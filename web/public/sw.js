@@ -5,7 +5,7 @@
 // - Everything else same-origin, and Google Fonts: cached copy at once,
 //   refreshed in the background.
 // Bump VERSION to drop every cached file (old hashed assets pile up until then).
-const VERSION = "core-v4";
+const VERSION = "core-v5";
 const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"];
 // Files shared from another app, waiting for the Feed to pick them up.
 // Kept apart from VERSION so an update never drops them.
@@ -124,6 +124,96 @@ function staleWhileRevalidate(event) {
     return net;
   });
 }
+
+// Background Sync for the Outbox queue (ADR-0009; the page's side is
+// src/contexts/outbox-context.tsx and its rules src/lib/outbox.ts). Where
+// the browser has it (Chrome on Android), what was queued sends after the
+// app has closed. Only the signed-in account's items send, in the order
+// they were made, an item waiting for another still queued holds, and the
+// page's Web Lock keeps a tab and this worker from sending at once.
+const OUTBOX_DB = "core-outbox";
+const OUTBOX_STORE = "items";
+const OUTBOX_LOCK = "core-outbox";
+
+function outboxDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(OUTBOX_DB);
+    req.onupgradeneeded = () => req.result.createObjectStore(OUTBOX_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function outboxDo(db, mode, f) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(OUTBOX_STORE, mode);
+    const req = f(tx.objectStore(OUTBOX_STORE));
+    tx.oncomplete = () => resolve(req && req.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+const outboxOrder = (a, b) => (a.made_at < b.made_at ? -1 : a.made_at > b.made_at ? 1 : a.seq - b.seq);
+
+async function sendOutbox() {
+  const db = await outboxDb();
+  try {
+    const current = await outboxDo(db, "readonly", (s) => s.get("current-account"));
+    if (!current) return;
+    for (;;) {
+      const all = (await outboxDo(db, "readonly", (s) => s.getAll())).filter(
+        (v) => v && typeof v === "object" && v.kind && v.account === current,
+      );
+      const queued = new Set(all.map((i) => i.id));
+      const next = all
+        .filter((i) => i.state === "waiting" && !i.after.some((id) => queued.has(id)))
+        .sort(outboxOrder)[0];
+      if (!next) return;
+      let res;
+      try {
+        res = await fetch(next.path, {
+          method: next.method,
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(next.body),
+        });
+      } catch {
+        // Offline again: the browser retries the sync later.
+        throw new Error("network");
+      }
+      if (res.status === 401) return;
+      if (res.status === 408 || res.status === 429 || res.status >= 500) throw new Error("retry");
+      if (res.ok) {
+        await outboxDo(db, "readwrite", (s) => s.delete(next.key));
+      } else {
+        const body = await res.json().catch(() => null);
+        const reason =
+          body && typeof body.error === "string" && body.error.trim()
+            ? body.error
+            : `The service refused it (error ${res.status}).`;
+        const { retry_at: _, ...rest } = next;
+        // Discarded in a tab meanwhile: it stays gone.
+        await outboxDo(db, "readwrite", (s) => {
+          const req = s.get(next.key);
+          req.onsuccess = () => req.result && s.put({ ...rest, state: "refused", reason }, next.key);
+          return req;
+        });
+      }
+      const pages = await self.clients.matchAll({ type: "window" });
+      pages.forEach((c) => c.postMessage("changed"));
+    }
+  } finally {
+    db.close();
+  }
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag !== "core-outbox") return;
+  const locks = self.navigator && self.navigator.locks;
+  event.waitUntil(
+    locks ? locks.request(OUTBOX_LOCK, { ifAvailable: true }, (lock) => lock && sendOutbox()) : sendOutbox(),
+  );
+});
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

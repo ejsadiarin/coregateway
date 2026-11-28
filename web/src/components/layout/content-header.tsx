@@ -12,6 +12,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
+import { useSignOut } from "@/contexts/outbox-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -71,13 +72,15 @@ function getRoleBadgeClasses(role?: string) {
 export function ContentHeader() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user, logout, isGuest, isAdmin } = useAuth();
+  const { user, isGuest, isAdmin } = useAuth();
+  const signOut = useSignOut();
   const breadcrumbs = useBreadcrumbs();
   const [theme] = useTheme();
   const palette = useRef<HTMLButtonElement>(null);
 
   const handleLogout = async () => {
-    await logout();
+    // Items still waiting to send: the owner may choose to stay.
+    if (!(await signOut())) return;
     queryClient.clear();
     navigate("/login");
   };

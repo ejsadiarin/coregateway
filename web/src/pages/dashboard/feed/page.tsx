@@ -16,6 +16,7 @@ import {
   Copy,
   MessageSquareText,
   MoreHorizontal,
+  Clock,
   Paperclip,
   Pencil,
   Plus,
@@ -71,6 +72,10 @@ import { MAX_SEARCH_LENGTH, MAX_SEARCH_RECORDS, searchSavedNotes } from "@/lib/f
 import { useOnline } from "@/hooks/use-online";
 import { useTouchDevice } from "@/hooks/use-touch-device";
 import { useAuth } from "@/contexts/auth-context";
+import { useOutbox } from "@/contexts/outbox-context";
+import type { OutboxItem } from "@/lib/outbox";
+import { nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
+import { OutboxCount, RefusedActions, type QueueActions } from "./outbox-list";
 import { ExchangeDialog } from "@/components/exchange/exchange-compare";
 import { AttachmentGrid, AttachmentViewer, UploadTray } from "./attachments";
 import { useUploads } from "./use-uploads";
@@ -392,7 +397,7 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
 const bubble =
   "min-w-0 max-w-[85%] rounded-xl border border-border bg-card px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]";
 
-function NoteTime({ note, className }: { note: Note; className?: string }) {
+function NoteTime({ note, className, waiting }: { note: Note; className?: string; waiting?: boolean }) {
   return (
     <time
       dateTime={note.posted_at}
@@ -401,6 +406,12 @@ function NoteTime({ note, className }: { note: Note; className?: string }) {
         className,
       )}
     >
+      {waiting && (
+        <>
+          <Clock className="mr-1 inline h-3 w-3 align-[-2px]" aria-hidden />
+          <span className="sr-only">Waiting to send, </span>
+        </>
+      )}
       {noteClock(note.posted_at)}
     </time>
   );
@@ -411,11 +422,15 @@ function LiveNote({
   actions,
   saving,
   categoryName,
+  queued,
 }: {
   note: Note;
   actions: NoteActions;
   saving: boolean;
   categoryName: CategoryName;
+  // Set while the note is in the Outbox queue: it can be replied to, but
+  // its other actions wait until coreban has it.
+  queued?: OutboxItem;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -504,7 +519,11 @@ function LiveNote({
             <AttachmentGrid attachments={note.attachments} onOpen={setViewing} />
           ) : null}
           {note.text && <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />}
-          <NoteTime note={note} className={cn("text-right", note.attachments?.length && "px-1.5")} />
+          <NoteTime
+            note={note}
+            waiting={queued?.state === "waiting"}
+            className={cn("text-right", note.attachments?.length && "px-1.5")}
+          />
         </div>
       )}
       {captioned && (
@@ -525,17 +544,35 @@ function LiveNote({
       >
         <Reply className="h-4 w-4" />
       </Button>
-      <NoteMenu note={note} actions={actions} onEditText={() => setDraft(note.text)} />
+      {queued ? (
+        // Holds the menu's place so a waiting note lines up with the rest.
+        <span className="h-11 w-11 shrink-0" aria-hidden />
+      ) : (
+        <NoteMenu note={note} actions={actions} onEditText={() => setDraft(note.text)} />
+      )}
     </div>
   );
 }
 
 // LiveNoteRow is a live note that a finger can swipe left to reply to.
-function LiveNoteRow(props: { note: Note; actions: NoteActions; saving: boolean; categoryName: CategoryName }) {
+function LiveNoteRow({
+  queueActions,
+  ...props
+}: {
+  note: Note;
+  actions: NoteActions;
+  saving: boolean;
+  categoryName: CategoryName;
+  queued?: OutboxItem;
+  queueActions: QueueActions;
+}) {
   return (
-    <SwipeToReply onReply={props.actions.reply}>
-      <LiveNote {...props} />
-    </SwipeToReply>
+    <>
+      <SwipeToReply onReply={props.actions.reply}>
+        <LiveNote {...props} />
+      </SwipeToReply>
+      {props.queued?.state === "refused" && <RefusedActions item={props.queued} actions={queueActions} />}
+    </>
   );
 }
 
@@ -626,7 +663,7 @@ export default function FeedPage() {
   const top = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const { isGuest } = useAuth();
+  const { isGuest, user } = useAuth();
   const uploads = useUploads(setActionError);
   // How far the view sat from the bottom before older notes loaded above
   // it, so it stays on the same note; null scrolls to the newest note.
@@ -691,7 +728,20 @@ export default function FeedPage() {
       .flatMap(([, data]) => (data ? [data] : []));
     return searchSavedNotes(views, term, { filter, withArchived: showArchived, records: budget.records });
   }, [offlineSearch, restoring, queryClient, term, filter, showArchived, budget.records]);
-  const feed = offlineSearch ? saved : feedNotes(feedQuery.data);
+  // Notes in the Outbox queue show in their place, waiting to send, until
+  // coreban has them (ADR-0009). They are plain notes: not in the Budget
+  // view, and not in a search.
+  const outbox = useOutbox();
+  const [queueing, setQueueing] = useState(false);
+  const [editingQueued, setEditingQueued] = useState<OutboxItem | null>(null);
+  const queuedItems = useMemo(() => outbox.items.filter((i) => i.kind === "note"), [outbox.items]);
+  const queuedById = useMemo(() => new Map(queuedItems.map((i) => [i.id, i])), [queuedItems]);
+  const served = feedNotes(feedQuery.data);
+  const feed = offlineSearch
+    ? saved
+    : searching || filter === "budget"
+      ? served
+      : withQueued(served, queuedNotes(queuedItems, served));
   const { hasNextPage, isFetchingNextPage, fetchNextPage, isPending: feedPending } = feedQuery;
   const pageCount = feedQuery.data?.pages.length ?? 0;
 
@@ -1063,7 +1113,7 @@ export default function FeedPage() {
   const pendingFiles = uploads.files.length > 0;
   // A note with attachments posts once every one is up; its text is their
   // caption and may be blank.
-  const canSend = !postMutation.isPending && (pendingFiles ? uploads.ready : draft.trim() !== "");
+  const canSend = !postMutation.isPending && !queueing && (pendingFiles ? uploads.ready : draft.trim() !== "");
   const send = () => {
     const text = draft.trim();
     if (!canSend) return;
@@ -1072,6 +1122,45 @@ export default function FeedPage() {
       return;
     }
     setActionError("");
+    // A text note or reply goes through the Outbox queue, online or not;
+    // one with images or videos still posts directly until they can queue
+    // too. Demo guests post directly.
+    if (!pendingFiles && outbox.enabled && user) {
+      const fresh = noteItem({
+        account: user.id,
+        id: crypto.randomUUID(),
+        text,
+        replyTo: replyingTo ?? undefined,
+        now: new Date(),
+        seq: nextSeq(),
+        queued: new Set(queuedItems.map((i) => i.id)),
+      });
+      // An edited couldn't send note goes again under its own id and place,
+      // so replies waiting for it still wait, and still answer it.
+      const item = editingQueued ? reworded(editingQueued, text) : fresh;
+      const replyTo = replyingTo;
+      setQueueing(true);
+      setDraft("");
+      setReplyingTo(null);
+      setEditingQueued(null);
+      toBottom.current = true;
+      outbox
+        .enqueue(item)
+        .catch(() => {
+          // Storage blocked (a private window) or full: online, post it
+          // straight away as before; offline, give the text back.
+          if (navigator.onLine && !editingQueued) {
+            postMutation.mutate({ text, replyTo: replyTo ?? undefined });
+            return;
+          }
+          setDraft(text);
+          setReplyingTo(replyTo);
+          setActionError("Couldn't keep this note on the device: storage is full or blocked.");
+        })
+        .finally(() => setQueueing(false));
+      input.current?.focus();
+      return;
+    }
     postMutation.mutate({
       text,
       attachments: uploads.sending?.ids,
@@ -1079,6 +1168,18 @@ export default function FeedPage() {
       replyTo: replyingTo ?? undefined,
     });
     input.current?.focus();
+  };
+  const queueActions: QueueActions = {
+    retry: (item) => void outbox.retry(item.key),
+    discard: (item) => void outbox.discard(item.key),
+    // Edit takes the note back into the composer; it stays queued, so its
+    // replies keep waiting, until it is sent again.
+    edit: (item) => {
+      setEditingQueued(item);
+      setDraft(noteBody(item).text);
+      setReplyingTo(null);
+      input.current?.focus();
+    },
   };
   const keys = useEnterToSend(send, replyingTo ? () => setReplyingTo(null) : undefined);
   // The reply bar shows the note as it is now; it goes once the note
@@ -1335,6 +1436,8 @@ export default function FeedPage() {
                             saving={editMutation.isPending}
                             actions={actionsFor(note)}
                             categoryName={categoryName}
+                            queued={queuedById.get(note.id)}
+                            queueActions={queueActions}
                           />
                         )}
                       </EnterItem>
@@ -1401,6 +1504,7 @@ export default function FeedPage() {
             FX
           </Button>
         </div>
+        <OutboxCount items={queuedItems} actions={queueActions} />
         {replyNote && (
           <ReplyBar
             note={replyNote}

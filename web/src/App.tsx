@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { MotionConfig } from "motion/react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { LastSeenProvider } from "@/contexts/last-seen-provider";
+import { OutboxProvider } from "@/contexts/outbox-context";
 import { OnlineOnly } from "@/components/layout/needs-connection";
 import { EntrancePortal } from "@/components/entrance/entrance-portal";
 import LoginPage from "@/pages/login";
@@ -57,7 +58,9 @@ export default function App() {
         path="/dashboard"
         element={
           <LastSeenProvider>
-            <DashboardLayout />
+            <OutboxProvider>
+              <DashboardLayout />
+            </OutboxProvider>
           </LastSeenProvider>
         }
       >

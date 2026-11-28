@@ -1,0 +1,104 @@
+// The Outbox queue (ADR-0009): every write the web makes waits here, in
+// IndexedDB on this device, until its service confirms it. These are the
+// rules for what goes next and what an answer means; the sending itself is
+// in contexts/outbox-context.tsx, and public/sw.js follows the same rules
+// for Background Sync.
+
+// An item is one write, stored as the request it makes, so anything that
+// can replay a request (a tab, the service worker) can send it.
+export interface OutboxItem {
+  // Where it is stored: one key per account and record.
+  key: string;
+  // The web-picked id of the record the write makes or changes.
+  id: string;
+  // The account that made it; only that account ever sends it.
+  account: string;
+  kind: "note";
+  method: "POST" | "PATCH" | "PUT" | "DELETE";
+  // Same-origin path, e.g. /api/coreban/notes.
+  path: string;
+  body: unknown;
+  // Ids of the items this one waits for (a reply waits for its note).
+  after: string[];
+  // When the owner made it, and a tiebreak for writes made the same
+  // millisecond; items send in this order.
+  made_at: string;
+  seq: number;
+  // waiting to send, or couldn't send (refused by its service).
+  state: "waiting" | "refused";
+  // A refusal's reason, in the service's words.
+  reason?: string;
+  attempts: number;
+  // Epoch ms before which a retry waits.
+  retry_at?: number;
+}
+
+export const outboxKey = (account: string, id: string) => `${account}:${id}`;
+
+// Outcome is what the queue does with an answer.
+// - sent: confirmed, the item leaves the queue
+// - refused: a definite no the owner has to act on (couldn't send)
+// - retry: the network, or a service that may answer later
+// - signed-out: the session ended; wait for the same account to sign in
+export type Outcome = "sent" | "refused" | "retry" | "signed-out";
+
+export function outcomeOf(status: number | undefined): Outcome {
+  if (status === undefined) return "retry";
+  if (status >= 200 && status < 300) return "sent";
+  if (status === 401) return "signed-out";
+  if (status === 408 || status === 429 || status >= 500) return "retry";
+  return "refused";
+}
+
+const byOrder = (a: OutboxItem, b: OutboxItem) =>
+  a.made_at < b.made_at ? -1 : a.made_at > b.made_at ? 1 : a.seq - b.seq;
+
+// ordered lists items in the order they were made.
+export const ordered = (items: OutboxItem[]) => [...items].sort(byOrder);
+
+// sendable lists, in order, the items that can go now: waiting, out of
+// their backoff, and not waiting for an item still in the queue (sent or
+// not). An item behind a refused one waits with it; the rest keep going.
+export function sendable(items: OutboxItem[], now: number): OutboxItem[] {
+  const queued = new Set(items.map((i) => i.id));
+  return ordered(items).filter(
+    (i) => i.state === "waiting" && (i.retry_at ?? 0) <= now && !i.after.some((id) => queued.has(id)),
+  );
+}
+
+const BASE_MS = 1000;
+const MAX_MS = 5 * 60_000;
+
+// backoffMs is how long the attempt-th retry waits: doubling from a second
+// up to five minutes, spread by up to a fifth either way.
+export function backoffMs(attempt: number, random = Math.random): number {
+  const base = Math.min(MAX_MS, BASE_MS * 2 ** Math.min(attempt, 20));
+  if (base === MAX_MS) return MAX_MS;
+  return Math.round(base * (0.8 + 0.4 * random()));
+}
+
+// withFailure is an item after an answer that wasn't a confirmation.
+export function withFailure(
+  item: OutboxItem,
+  outcome: "refused" | "retry",
+  now: number,
+  reason?: string,
+): OutboxItem {
+  if (outcome === "refused") {
+    const { retry_at: _, ...rest } = item;
+    return { ...rest, state: "refused", reason };
+  }
+  return { ...item, attempts: item.attempts + 1, retry_at: now + backoffMs(item.attempts) };
+}
+
+// refusalReason is what a couldn't send item says, in the service's words
+// when it gave any.
+export function refusalReason(status: number, body: unknown): string {
+  const error = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
+  if (typeof error === "string" && error.trim()) return error;
+  if (status === 413) return "Too large to send.";
+  if (status === 404) return "It was deleted on another device.";
+  return `The service refused it (error ${status}).`;
+}
+
+export const forAccount = (items: OutboxItem[], account: string) => items.filter((i) => i.account === account);

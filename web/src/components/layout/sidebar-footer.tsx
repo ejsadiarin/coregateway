@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
+import { useSignOut } from "@/contexts/outbox-context";
 import { useSidebar } from "./sidebar-context";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -34,13 +35,15 @@ function getRoleBadgeClasses(role?: string) {
 }
 
 export function SidebarFooter() {
-  const { user, logout, isGuest } = useAuth();
+  const { user, isGuest } = useAuth();
+  const signOut = useSignOut();
   const { isCollapsed } = useSidebar();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const handleLogout = async () => {
-    await logout();
+    // Items still waiting to send: the owner may choose to stay.
+    if (!(await signOut())) return;
     queryClient.clear();
     navigate("/login");
   };

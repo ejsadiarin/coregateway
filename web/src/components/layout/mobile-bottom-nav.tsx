@@ -4,6 +4,7 @@ import { motion, AnimatePresence, animate, useMotionValue, type Variants } from 
 import { LogOut, MoreHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
+import { useSignOut } from "@/contexts/outbox-context";
 import { matchNavPath } from "./sidebar-nav-items";
 import { overflowItems, primaryItems, type BottomNavItem } from "./bottom-nav-items";
 import { useQueryClient } from "@tanstack/react-query";
@@ -193,7 +194,8 @@ export function MobileBottomNav({
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { isAdmin, logout } = useAuth();
+  const { isAdmin } = useAuth();
+  const signOut = useSignOut();
   const [isOverflowOpen, setOverflowOpen] = useState(false);
   const navRef = useRef<HTMLElement>(null);
   const pull = useMotionValue(0);
@@ -267,7 +269,8 @@ export function MobileBottomNav({
   };
 
   const handleLogout = async () => {
-    await logout();
+    // Items still waiting to send: the owner may choose to stay.
+    if (!(await signOut())) return;
     queryClient.clear();
     navigate("/login");
   };
