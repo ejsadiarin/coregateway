@@ -1,7 +1,9 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
-COPY package.json pnpm-lock.yaml ./
-RUN printf 'allowBuilds:\n  esbuild: true\n' > pnpm-workspace.yaml
+# pnpm-workspace.yaml holds the install rules (build-script allowlist,
+# minimum release age, overrides); corepack runs the pnpm pinned, with its
+# checksum, in package.json's packageManager.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build

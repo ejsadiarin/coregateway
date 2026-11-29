@@ -378,7 +378,13 @@ staticcheck:
 		echo -e "${RED}staticcheck not found. Run: go install honnef.co/go/tools/cmd/staticcheck@latest${NC}"; \
 	fi
 
-check: fmt vet lint staticcheck
+# web-audit fails on a known high or critical advisory in a dependency the
+# web ships to the browser (pnpm audit; dev tooling is left out).
+web-audit:
+	@echo -e "${YELLOW}Auditing web dependencies...${NC}"
+	@cd web && pnpm audit --prod --audit-level high
+
+check: fmt vet lint staticcheck web-audit
 	@echo -e "${GREEN}All checks passed!${NC}"
 
 check-refs:
@@ -457,7 +463,7 @@ env-check:
 	@echo "GOVERSION=$(shell go version)"
 
 # Phony targets
-.PHONY: help run dev build build-docker start run-background \
+.PHONY: help run dev build build-docker start run-background web-audit \
         local-up local-down local-reset local-logs local-ps local-migrate local-check local-smoke \
         stack-up stack-down stack-logs stack-ps \
         migrate-up migrate-down migrate-redo migrate-status \

@@ -345,6 +345,27 @@ directory (`go test ./...`), since the root module never crosses the nested
 module boundary. Coreban (`services/coreban/`) is likewise its own module,
 with `make test` (Docker-backed) and `make test-unit` in that directory.
 
+### Web dependencies
+
+The web's install rules live in `web/pnpm-workspace.yaml`, which the web
+image copies, so a local install and the image's follow the same ones:
+
+- **pnpm is pinned** in `web/package.json` (`packageManager`, with its
+  sha512), and corepack fetches exactly that version.
+- **A version must be a day old** (`minimumReleaseAge: 1440`) before it is
+  installed, so a malicious release is usually caught and pulled first. A
+  lockfile entry younger than that fails the install; wait, or resolve an
+  older version.
+- **Overrides** force patched versions of dependencies of dependencies with
+  known advisories. Each says which package pulls it in; drop it once that
+  package ships the fix.
+- **Only `esbuild` may run install scripts** (`allowBuilds`).
+
+```bash
+make web-audit        # fails on a high or critical advisory in what the web ships (part of make check)
+cd web && pnpm audit  # every advisory, dev tooling included
+```
+
 ### Browser e2e (Kanban)
 
 A Playwright suite (`web/e2e/`) drives the dashboard's Kanban section through

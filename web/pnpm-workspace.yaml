@@ -1,2 +1,25 @@
+# pnpm settings for the web. The Dockerfile copies this file, so the image's
+# install and a local one follow the same rules.
+
+# Only these packages may run install scripts.
 allowBuilds:
   esbuild: true
+
+# Supply-chain safety: a version must be a day old (1440 minutes) before it
+# is installed, so a malicious release is usually caught and pulled first.
+minimumReleaseAge: 1440
+
+# Patched versions of dependencies of dependencies with known advisories
+# (pnpm audit). Remove one once its parent ships the fix itself.
+overrides:
+  # @excalidraw/excalidraw, @excalidraw/mermaid-to-excalidraw
+  "nanoid@<3.3.18": "^3.3.18"
+  "nanoid@>=4.0.0 <5.1.16": "^5.1.16"
+  "lodash-es@<4.18.0": "^4.18.0"
+  # mermaid (diagrams in Draw)
+  "katex@<0.18.2": "^0.18.2"
+  # build and lint tooling only
+  "source-map-js@<1.2.2": "^1.2.2"
+  "brace-expansion@<1.1.21": "^1.1.21"
+  "brace-expansion@>=4.0.0 <5.0.12": "^5.0.12"
+  "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
