@@ -175,6 +175,8 @@ test("Make card converts a note in place; archiving it archives the card and Res
   // Deleting the card on its board leaves the note showing it, deleted.
   await page.getByRole("dialog", { name: "Edit card" }).getByRole("button", { name: "Delete", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  // The delete is queued; wait for it to land before the Feed reads the card.
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden({ timeout: 20_000 });
   await page.goto("/dashboard/feed");
   await expect(noteItem(page, title)).toContainText(`${title} (deleted)`);
 
