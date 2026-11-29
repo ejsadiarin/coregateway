@@ -640,6 +640,10 @@ export function withQueuedBoard(
 
   for (const item of writes) {
     const shows = item.shows as KanbanShows;
+    if (item.kind === "kanban-board-title") {
+      if (shows.name) next.name = shows.name;
+      continue;
+    }
     if (item.kind === "kanban-column") {
       const column = shows.column;
       if (column && !next.columns?.some((c) => c.id === column.id)) {

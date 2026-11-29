@@ -64,6 +64,7 @@ describe("a board made offline", () => {
     expect(withQueuedBoards(undefined, [createIt])!.map((b) => b.name)).toEqual(["Home"]);
     const title = build((s) => kanbanBoardTitleItem({ account: "u1", boardId: "b1", name: "Flat", now, seq: s }));
     expect(withQueuedBoards(undefined, [createIt, title])!.map((b) => b.name)).toEqual(["Flat"]);
+    expect(withQueuedBoard(undefined, [createIt, title], "b1")!.name).toBe("Flat");
     const del = build((s) => kanbanBoardDeleteItem({ account: "u1", boardId: "b1", now, seq: s }));
     expect(withQueuedBoards(undefined, [createIt, title, del])).toEqual([]);
   });
