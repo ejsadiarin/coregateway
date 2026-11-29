@@ -170,8 +170,9 @@ interface Outbox {
   enqueue(item: OutboxItem): Promise<void>;
   // enqueueAll keeps several items at once, or none of them.
   enqueueAll(items: OutboxItem[]): Promise<void>;
-  // settled waits up to ms for an item's first answer: "sent", the refused
-  // item, or "waiting" when there is none yet (offline, or slow).
+  // settled waits up to ms for an item's first answer: "sent", the item
+  // once refused or retried (its status says which), or "waiting" when
+  // there is none yet (offline, or slow).
   settled(key: string, ms: number): Promise<"sent" | "waiting" | OutboxItem>;
   retry(key: string): Promise<void>;
   discard(key: string): Promise<void>;
@@ -242,7 +243,12 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
           refused.status = r.status;
           await set(next.key, refused, db).catch(() => {});
         } else {
-          await set(next.key, withFailure(r.item, "retry", now), db).catch(() => {});
+          // Kept with the retry: a sheet waiting on it can tell a 502 for a
+          // missing exchange rate from the network.
+          const error = (r.body as { error?: unknown } | null)?.error;
+          const retried: OutboxItem = { ...withFailure(r.item, "retry", now), status: r.status };
+          if (typeof error === "string" && error.trim()) retried.reason = error;
+          await set(next.key, retried, db).catch(() => {});
         }
         await reload();
         announce();
@@ -330,8 +336,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     for (;;) {
       const item = (await get(key, db).catch(() => undefined)) as OutboxItem | undefined;
       if (!item) return "sent" as const;
-      if (item.state === "refused") return item;
-      // A retry (the network, a busy service) won't be answered soon.
+      if (item.state === "refused" || (item.attempts > 0 && item.status !== undefined)) return item;
+      // A retry on the network, or no answer yet.
       if (item.attempts > 0 || Date.now() >= until) return "waiting" as const;
       await new Promise((r) => setTimeout(r, 150));
     }
@@ -369,7 +375,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
-    const waiting = account ? primary(await loadItems(account)).length : 0;
+    // Every item counts here, a record's waiting tags and note too.
+    const waiting = account ? (await loadItems(account)).length : 0;
     if (waiting > 0) {
       const stay = await new Promise<boolean>((resolve) => setConfirming(() => resolve));
       setConfirming(null);
@@ -391,7 +398,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     () => ({ items, enabled: !!account, enqueue, enqueueAll, settled, retry, discard, signOut }),
     [items, account, enqueue, enqueueAll, settled, retry, discard, signOut],
   );
-  const count = primary(items).length;
+  // What the owner made, or, when only a record's parts wait, those.
+  const count = primary(items).length || items.length;
   return (
     <OutboxContext.Provider value={value}>
       {children}

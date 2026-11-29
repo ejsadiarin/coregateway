@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, createExpense, createIncome, createTag, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
+import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
 import { readAll, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import { feedKey } from "@/lib/feed";
 import { clockOf, entryOf, ruleOf, skipStatus, today, withHues, type Cadence, type Entry, type LedgerKind, type Priority, type Rule } from "@/lib/ledger";
@@ -23,7 +23,7 @@ import {
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { nextSeq } from "@/lib/outbox-notes";
-import { recordItems, waitingEntries, withWaiting, type RecordRequest } from "@/lib/outbox-records";
+import { recordItems, recordsPath, waitingEntries, withWaiting, type RecordRequest } from "@/lib/outbox-records";
 import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
@@ -48,7 +48,10 @@ export function useEntries(kind: LedgerKind) {
     () => (q.data ? withWaiting(q.data, waiting) : waiting.length > 0 ? waiting : undefined),
     [q.data, waiting],
   );
-  return { ...q, data };
+  // Waiting entries with nothing else to show (offline, nothing loaded
+  // here yet) are the list, not a list still loading or failing.
+  const shown = !q.data && waiting.length > 0;
+  return { ...q, data, ...(shown && { isLoading: false, isPending: false, isError: false }) };
 }
 
 function useServedEntries(kind: LedgerKind) {
@@ -83,16 +86,25 @@ export function useKindCategories(kind: LedgerKind) {
   });
 }
 
-// useEntryTags maps each entry of a kind to the ids of its tags.
+// useEntryTags maps each entry of a kind to the ids of its tags, the
+// tags of entries still in the Outbox queue too.
 export function useEntryTags(kind: LedgerKind) {
   const q = useQuery({ queryKey: tagLinksKey, queryFn: fetchTagLinks, staleTime: 60000 });
+  const { items } = useOutbox();
   const byRecord = useMemo(() => {
     const m = new Map<string, string[]>();
-    for (const l of (kind === "expense" ? q.data?.expenses : q.data?.incomes) ?? []) {
-      m.set(l.record_id, [...(m.get(l.record_id) ?? []), l.tag_id]);
+    const add = (record: string, tag: string) => {
+      const had = m.get(record) ?? [];
+      if (!had.includes(tag)) m.set(record, [...had, tag]);
+    };
+    for (const l of (kind === "expense" ? q.data?.expenses : q.data?.incomes) ?? []) add(l.record_id, l.tag_id);
+    const prefix = `${recordsPath(kind)}/`;
+    for (const i of items) {
+      if (i.kind !== "record-tag" || !i.path.startsWith(prefix)) continue;
+      add(i.path.slice(prefix.length).split("/")[0], (i.body as { tag_id: string }).tag_id);
     }
     return m;
-  }, [q.data, kind]);
+  }, [q.data, kind, items]);
   return byRecord;
 }
 
@@ -222,7 +234,10 @@ export function useSaveEntry(kind: LedgerKind) {
           // taken back out of the queue and the sheet stays open.
           if (navigator.onLine) {
             const answer = await outbox.settled(items[0].key, 8000);
-            if (typeof answer === "object") {
+            // Refused, or a rate corefinance can't fetch now (502): the
+            // sheet says so as before. Anything else waiting retries.
+            const rate = typeof answer === "object" && answer.status === 502 && isRateUnavailableError(new ApiError(502, answer.reason ?? ""));
+            if (typeof answer === "object" && (answer.state === "refused" || rate)) {
               await outbox.discard(answer.key);
               throw new ApiError(answer.status ?? 400, answer.reason ?? "");
             }
@@ -244,6 +259,12 @@ export function useSaveEntry(kind: LedgerKind) {
         record = id
           ? await updateI.mutateAsync({ id, data: b as Parameters<typeof updateI.mutateAsync>[0]["data"] })
           : await createI.mutateAsync(b as Parameters<typeof createI.mutateAsync>[0]);
+      }
+      if (id) {
+        // A list read started before this edit (the sheet's own) would land
+        // after it and count as fresh: drop it, and read again.
+        await qc.cancelQueries({ queryKey: recordsKey(kind) });
+        void qc.invalidateQueries({ queryKey: recordsKey(kind) });
       }
       if (tags) {
         const want: string[] = [];

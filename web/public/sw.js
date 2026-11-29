@@ -199,7 +199,7 @@ async function sendOutbox() {
         // Discarded in a tab meanwhile: it stays gone.
         await outboxDo(db, "readwrite", (s) => {
           const req = s.get(next.key);
-          req.onsuccess = () => req.result && s.put({ ...rest, state: "refused", reason }, next.key);
+          req.onsuccess = () => req.result && s.put({ ...rest, state: "refused", reason, status: res.status }, next.key);
           return req;
         });
       }

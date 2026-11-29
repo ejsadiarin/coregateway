@@ -61,7 +61,13 @@ export function LedgerPage({ kind }: { kind: LedgerKind }) {
   // This kind's records still in the Outbox queue (ADR-0009).
   const outbox = useOutbox();
   const queued = useMemo(
-    () => outbox.items.filter((i) => i.kind === "record" && i.path === recordsPath(kind)),
+    () =>
+      outbox.items.filter(
+        (i) =>
+          (i.kind === "record" && i.path === recordsPath(kind)) ||
+          // A refused tag shows too, so it can be retried or dropped.
+          (i.kind === "record-tag" && i.state === "refused" && i.path.startsWith(`${recordsPath(kind)}/`)),
+      ),
     [outbox.items, kind],
   );
 

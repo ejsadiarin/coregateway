@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { partsOf } from "@/lib/outbox";
+import { partsOf, primary } from "@/lib/outbox";
+import { byMonth } from "@/lib/ledger";
 import { pesoEstimate, recordItems, waitingEntries, withWaiting, zonedMoment } from "@/lib/outbox-records";
 import type { Entry } from "@/lib/ledger";
 import type { RateSeries } from "@/lib/exchange";
@@ -106,6 +107,25 @@ describe("partsOf", () => {
         .map((i) => i.kind)
         .sort(),
     ).toEqual(["record-note", "record-sync", "record-tag"]);
+  });
+});
+
+describe("primary", () => {
+  it("counts what the owner made, and a part only once it is refused", () => {
+    const items = recordItems({ ...base, today: "2026-11-29", tagIds: ["t1"] });
+    expect(primary(items).map((i) => i.kind)).toEqual(["record"]);
+    const refused = items.map((i) => (i.kind === "record-tag" ? { ...i, state: "refused" as const } : i));
+    expect(primary(refused).map((i) => i.kind)).toEqual(["record", "record-tag"]);
+  });
+});
+
+describe("totals", () => {
+  it("count waiting records, not refused ones", () => {
+    const [record] = recordItems({ ...base, today: "2026-11-29" });
+    const [waiting] = waitingEntries([record], "expense");
+    const [refused] = waitingEntries([{ ...record, state: "refused" }], "expense");
+    expect(byMonth([waiting])[0].total).toBe(250);
+    expect(byMonth([refused])[0].total).toBe(0);
   });
 });
 

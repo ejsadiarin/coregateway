@@ -18,6 +18,9 @@ export interface QueueActions {
 }
 
 const preview = (item: OutboxItem) => {
+  const kind = /\/incomes(\/|$)/.test(item.path) ? "income" : "expense";
+  if (item.kind === "record-tag") return `A tag on a new ${kind}`;
+  if (item.kind === "record-note" || item.kind === "record-sync") return "A new record's Feed note";
   if (item.kind === "record") {
     const b = item.body as { description?: string; amount: number; currency: string };
     const noun = item.path.endsWith("/incomes") ? "Income" : "Expense";

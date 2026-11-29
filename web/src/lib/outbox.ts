@@ -38,7 +38,8 @@ export interface OutboxItem {
   state: "waiting" | "refused";
   // A refusal's reason, in the service's words.
   reason?: string;
-  // A refusal's status, so a caller waiting on it can tell refusals apart.
+  // The last answer's status (a refusal, or a 5xx being retried), so a
+  // caller waiting on it can tell them apart.
   status?: number;
   attempts: number;
   // Epoch ms before which a retry waits.
@@ -138,5 +139,6 @@ export function partsOf(items: OutboxItem[], item: OutboxItem): OutboxItem[] {
 }
 
 // primary lists the items the owner made, leaving out the parts that go
-// with them: what the queue counts and lists.
-export const primary = (items: OutboxItem[]) => items.filter((i) => !PARTS.has(i.kind));
+// with them while they wait: what the queue counts and lists. A refused
+// part shows, so it can be retried or discarded.
+export const primary = (items: OutboxItem[]) => items.filter((i) => !PARTS.has(i.kind) || i.state === "refused");

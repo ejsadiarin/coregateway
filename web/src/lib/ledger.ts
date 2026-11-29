@@ -346,8 +346,9 @@ export function splitUpcoming(entries: Entry[], from: string = today()): { upcom
   return { upcoming, past };
 }
 
-// counted tells an entry that adds to a total: a skipped one doesn't.
-export const counted = (e: Entry) => e.status !== "skipped";
+// counted tells an entry that adds to a total: a skipped one doesn't, nor
+// one corefinance refused (it never reached the budget).
+export const counted = (e: Entry) => e.status !== "skipped" && e.queued?.state !== "refused";
 
 // phpTotal adds what the counted entries come to in PHP.
 export function phpTotal(entries: Entry[]): number {

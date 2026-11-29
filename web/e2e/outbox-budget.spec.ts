@@ -123,15 +123,17 @@ test("a foreign-currency expense counts at the device's rate until corefinance s
 }) => {
   // The rates last saved on this device: ₱50 to the dollar. The rates
   // provider stays out of reach, so nothing replaces them.
+  // A read already on its way when the route went in could still land:
+  // the page starts again first, then gets its rates.
   await page.route("https://api.frankfurter.dev/**", (route) => route.abort());
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Expenses" })).toBeVisible();
   await page.evaluate((date) => {
     localStorage.setItem(
       "core-exchange-rates",
       JSON.stringify({ fetchedAt: Date.now(), series: { base: "PHP", rates: { [date]: { USD: 0.02 } } } }),
     );
   }, today());
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Expenses" })).toBeVisible();
   const description = unique("offline dollars");
   try {
     await goOffline(context, page);
