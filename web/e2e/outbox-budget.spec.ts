@@ -116,6 +116,62 @@ test("an expense added offline shows at once, and it and its note arrive once on
   dropOfflineNoise(consoleErrors);
 });
 
+// coregateway#102: a record added offline shows its Feed note at once,
+// waiting where its sync will put it; online there is exactly one.
+test("an expense added offline from the Feed shows its note at once", async ({ page, context, consoleErrors }) => {
+  const description = unique("offline feed lunch");
+  const feed = page.getByRole("log", { name: "Feed" });
+  const note = feed.getByRole("listitem").filter({ hasText: description });
+  try {
+    await page.goto("/dashboard/feed");
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+    await goOffline(context, page);
+
+    await page.getByRole("textbox", { name: "New note" }).fill(description);
+    const budget = page
+      .locator("form", { has: page.getByRole("textbox", { name: "New note" }) })
+      .getByRole("button", { name: "Budget", exact: true });
+    await budget.click();
+    const dialog = page.getByRole("dialog", { name: "New expense" });
+    await expect(dialog.getByLabel("What was it?")).toHaveValue(description);
+    await dialog.getByLabel("Amount").fill("275");
+    await dialog.getByRole("button", { name: /^Add expense/ }).click();
+    await expect(dialog).toBeHidden();
+
+    // Its note is in the Feed at once, where its sync will put it.
+    await expect(note).toHaveCount(1);
+    await expect(note).toContainText("−₱275.00");
+    await expect(note.getByText("Waiting to send", { exact: false })).toBeVisible();
+    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Budget" }).click();
+    await expect(note).toHaveCount(1);
+
+    // Opening it shows the queued record's details, with no edit yet.
+    await note.getByRole("button", { name: new RegExp(description) }).click();
+    const details = page.getByRole("dialog", { name: description });
+    await expect(details.getByRole("status")).toContainText("Waiting to send");
+    await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Closing and opening the app keeps it.
+    await page.reload();
+    await expect(note.getByText("Waiting to send", { exact: false })).toBeVisible();
+
+    await goOnline(context);
+    await page.reload();
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(note).toHaveCount(1);
+    await expect(note.getByText("Waiting to send", { exact: false })).toHaveCount(0);
+    expect(await expensesNamed(page, description)).toHaveLength(1);
+
+    await page.reload();
+    await expect(note).toHaveCount(1);
+  } finally {
+    await goOnline(context);
+    await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});
+
 test("a foreign-currency expense counts at the device's rate until corefinance sets it", async ({
   page,
   context,

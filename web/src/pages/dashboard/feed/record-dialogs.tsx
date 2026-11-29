@@ -12,7 +12,8 @@ import {
 import type { Expense, Income } from "@/types/api";
 import { postBudgetNote } from "@/lib/feed";
 import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
-import { entryOf } from "@/lib/ledger";
+import { entryOf, type Entry } from "@/lib/ledger";
+import { EntryDetails } from "@/components/budget/ledger/entry-details";
 import { EntrySheet, type SheetTarget } from "@/components/budget/ledger/entry-sheet";
 import { columnOption } from "@/lib/kanban-columns";
 import { Button } from "@/components/ui/button";
@@ -164,11 +165,15 @@ function CardForm({ state, onCancel, onSaved }: { state: CardDialogState; onCanc
 }
 
 // What the budget dialog is doing: capturing a new expense or income from
-// the Feed (its description pre-filled with text), or editing a linked one.
+// the Feed (its description pre-filled with text), editing a linked one,
+// or reading one still in the Outbox queue (coregateway#102): its details
+// wait until it has synced; editing it waits for #96.
 export type BudgetDialogState =
   | { mode: "new"; text: string }
   | { mode: "edit"; kind: "expense"; record: Expense }
-  | { mode: "edit"; kind: "income"; record: Income };
+  | { mode: "edit"; kind: "income"; record: Income }
+  | { mode: "waiting"; kind: "expense"; record: Expense; queued: NonNullable<Entry["queued"]> }
+  | { mode: "waiting"; kind: "income"; record: Income; queued: NonNullable<Entry["queued"]> };
 
 // BudgetDialog opens the Budget pages' entry sheet. A new record is
 // created in corefinance first, then its note in coreban, both through the
@@ -184,6 +189,17 @@ export function BudgetDialog({
   // noteId is the Feed note a new record got, for the Feed to show it landing.
   onSaved: (warning?: string, noteId?: string) => void;
 }) {
+  if (state?.mode === "waiting") {
+    return (
+      <EntryDetails
+        entry={{ ...entryOf(state.kind, state.record), queued: state.queued }}
+        tags={[]}
+        onClose={onClose}
+        onEdit={() => {}}
+        onOpenRule={() => {}}
+      />
+    );
+  }
   const target: SheetTarget | null =
     state === null ? null : state.mode === "new" ? { mode: "new" } : { mode: "edit", entry: entryOf(state.kind, state.record) };
 

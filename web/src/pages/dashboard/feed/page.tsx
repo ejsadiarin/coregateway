@@ -75,6 +75,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { primary, type OutboxItem } from "@/lib/outbox";
 import { nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
+import { waitingRecordNotes } from "@/lib/outbox-records";
 import { OutboxCount, RefusedActions, type QueueActions } from "./outbox-list";
 import { ExchangeDialog } from "@/components/exchange/exchange-compare";
 import { AttachmentGrid, AttachmentViewer, UploadTray } from "./attachments";
@@ -484,7 +485,9 @@ function LiveNote({
       ) : (
         <LinkLine link={link} categoryName={categoryName} />
       )}
-      {note.origin !== "budget" && <NoteTime note={note} className="text-right" />}
+      {(note.origin !== "budget" || queued) && (
+        <NoteTime note={note} waiting={queued?.state === "waiting"} className="text-right" />
+      )}
     </>
   );
   return (
@@ -739,9 +742,16 @@ export default function FeedPage() {
   // What the count by the composer lists: notes, and records added here
   // or on the budget pages, without the parts that go with them.
   const queuedAll = useMemo(() => primary(outbox.items), [outbox.items]);
-  const queuedById = useMemo(() => new Map(queuedItems.map((i) => [i.id, i])), [queuedItems]);
   const fileUrls = useFileUrls(queuedItems);
   const served = feedNotes(feedQuery.data);
+  // A queued record shows its Feed note at once, where its sync will put
+  // it (coregateway#102). It joins after the budget fill below: corefinance
+  // doesn't have the record yet, so the read must not see it as deleted.
+  const waiting = useMemo(
+    () => (outbox.enabled ? waitingRecordNotes(outbox.items, served) : []),
+    [outbox.enabled, outbox.items, served],
+  );
+  const waitingNotes = useMemo(() => waiting.map((w) => w.note), [waiting]);
   const feed = offlineSearch
     ? saved
     : searching || filter === "budget"
@@ -757,12 +767,23 @@ export default function FeedPage() {
   const updateAll = (f: (data: FeedData | undefined) => FeedData | undefined) =>
     queryClient.setQueriesData<FeedData>({ queryKey: feedKey, predicate: (q) => isFeedData(q.state.data) }, f);
 
-  const { notes, categoryName } = useBudgetRecords(
+  const { notes: filled, categoryName } = useBudgetRecords(
     feed,
     key,
     (saved) => updateAll((d) => replaceNote(d, saved)),
     (id) => updateAll((d) => removeNote(d, id)),
   );
+  // A queued record's note shows in All and Budget, where it will land; a
+  // search and the Notes view stay plain notes.
+  const notes =
+    offlineSearch || searching || filter === "notes" ? filled : withQueued(filled, waitingNotes);
+  // Its note has the record's own actions: Retry and Discard while it is
+  // refused, a clock while it waits.
+  const queuedById = useMemo(() => {
+    const m = new Map(queuedItems.map((i) => [i.id, i]));
+    for (const w of waiting) m.set(w.note.id, w.item);
+    return m;
+  }, [queuedItems, waiting]);
   // A note archived just now leaves the view at once.
   const days = feedDays(showArchived ? notes : notes.filter((n) => !n.archived_at));
   // Each note's place counted from the newest, so the bottom of the Feed,
@@ -1209,6 +1230,12 @@ export default function FeedPage() {
 
   const actionsFor = (note: Note): NoteActions => ({
     reply: () => {
+      // A record added elsewhere has no note to answer until its sync
+      // makes one (coregateway#102).
+      if (note.id.startsWith("queued-note:")) {
+        setStatus("Its note can be answered once it has sent.");
+        return;
+      }
       setReplyingTo(note.id);
       input.current?.focus();
     },
@@ -1239,6 +1266,18 @@ export default function FeedPage() {
       if (link.kind === "card" && link.card) {
         const c = link.card;
         navigate(`/dashboard/kanban/${c.board_id}${c.archived_at ? "" : `?card=${c.id}`}`);
+      }
+      // A record still in the queue opens read-only: corefinance doesn't
+      // have it to edit yet (#96).
+      const queued = queuedById.get(note.id);
+      if (queued?.kind === "record") {
+        const queue = { state: queued.state, key: queued.key, ...(queued.reason && { reason: queued.reason }) };
+        if (link.kind === "expense" && link.expense) {
+          return setBudgetDialog({ mode: "waiting", kind: "expense", record: link.expense, queued: queue });
+        }
+        if (link.kind === "income" && link.income) {
+          return setBudgetDialog({ mode: "waiting", kind: "income", record: link.income, queued: queue });
+        }
       }
       if (link.kind === "expense" && link.expense) setBudgetDialog({ mode: "edit", kind: "expense", record: link.expense });
       if (link.kind === "income" && link.income) setBudgetDialog({ mode: "edit", kind: "income", record: link.income });

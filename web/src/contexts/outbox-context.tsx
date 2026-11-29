@@ -24,6 +24,7 @@ import type { Board } from "@/types/draw";
 import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income } from "@/types/api";
+import { waitingRecordNotes } from "@/lib/outbox-records";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
 import {
@@ -79,17 +80,29 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
     void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
     return;
   }
-  if (item.kind === "record-note" || item.kind === "record-sync") {
+  if (item.kind === "record-note") {
+    void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind === "record-sync") {
+    // The sync is the last part to go: a capture's note takes the waiting
+    // note's place until the refetch has the server's copy (coregateway#102).
+    const [waiting] = waitingRecordNotes([item], []);
+    if (waiting?.note.origin === "feed") noteSent(queryClient, waiting.note, ["all", "budget"]);
     void queryClient.invalidateQueries({ queryKey: feedKey });
     return;
   }
   if (item.kind !== "note" || !answer || typeof answer !== "object") return;
-  const note = answer as Note;
+  noteSent(queryClient, answer as Note, ["all", "notes"]);
+}
+
+// noteSent puts a just-sent note into the Feed views that show it, by id,
+// so it doesn't blink out between leaving the queue and the next read.
+function noteSent(queryClient: QueryClient, note: Note, views: string[]) {
   queryClient.setQueriesData<FeedData>(
     {
       queryKey: feedKey,
-      predicate: (q) =>
-        isFeedData(q.state.data) && (q.queryKey[feedKey.length] === "all" || q.queryKey[feedKey.length] === "notes"),
+      predicate: (q) => isFeedData(q.state.data) && views.includes(q.queryKey[feedKey.length] as string),
     },
     (d) => {
       if (!d) return d;

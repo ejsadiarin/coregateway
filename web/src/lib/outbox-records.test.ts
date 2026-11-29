@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { partsOf, primary } from "@/lib/outbox";
 import { byMonth } from "@/lib/ledger";
-import { pesoEstimate, recordItems, waitingEntries, withWaiting, zonedMoment } from "@/lib/outbox-records";
+import { pesoEstimate, recordItems, waitingEntries, waitingRecordNotes, withWaiting, zonedMoment } from "@/lib/outbox-records";
+import type { Note } from "@/types/feed";
 import type { Entry } from "@/lib/ledger";
 import type { RateSeries } from "@/lib/exchange";
 
@@ -207,5 +208,88 @@ describe("withWaiting", () => {
     expect(withWaiting([served], [waiting]).map((e) => e.id)).toEqual(["e0", "e1"]);
     expect(withWaiting([served, { id: "e1" } as Entry], [waiting]).map((e) => e.id)).toEqual(["e0", "e1"]);
     expect(withWaiting([served], [])).toEqual([served]);
+  });
+});
+
+describe("waitingRecordNotes", () => {
+  const served = (over: Partial<Note> = {}): Note => ({
+    id: "n0",
+    text: "",
+    link: null,
+    archived_at: null,
+    posted_at: "2026-11-28T04:00:00.000Z",
+    origin: "feed",
+    created_at: "2026-11-28T04:00:00.000Z",
+    updated_at: "2026-11-28T04:00:00.000Z",
+    ...over,
+  });
+
+  it("shows a queued record's note, built from the record, where the sync will put it", () => {
+    const items = recordItems({ ...base, today: "2026-11-29" });
+    const [w] = waitingRecordNotes(items, []);
+    expect(w.item.kind).toBe("record");
+    expect(w.note).toMatchObject({
+      id: "queued-note:e1",
+      text: "",
+      origin: "budget",
+      archived_at: null,
+      link: { kind: "expense", deleted: false, record_id: "e1", expense: { id: "e1", description: "Lunch", amount: 250 } },
+    });
+    // Its own time (09:00 in Manila) on its own date.
+    expect(Date.parse(w.note.posted_at)).toBe(Date.parse("2026-11-29T01:00:00Z"));
+  });
+
+  it("takes a Feed capture's own note id, so the Feed's copy replaces it", () => {
+    const items = recordItems({ ...base, today: "2026-11-29", noteId: "n1" });
+    const [w] = waitingRecordNotes(items, []);
+    expect(w.note).toMatchObject({ id: "n1", origin: "feed" });
+  });
+
+  it("stays after the record has sent, while its note is still on the way", () => {
+    const items = recordItems({ ...base, today: "2026-11-29", noteId: "n1" }).filter((i) => i.kind !== "record");
+    const [w] = waitingRecordNotes(items, []);
+    expect(w.note.link).toMatchObject({ record_id: "e1", expense: { description: "Lunch" } });
+    expect(w.item.kind).toBe("record-note");
+  });
+
+  it("keeps the capture's note id after its note has sent, until the sync places it", () => {
+    const items = recordItems({ ...base, today: "2026-11-29", noteId: "n1" }).filter(
+      (i) => i.kind !== "record" && i.kind !== "record-note",
+    );
+    const [w] = waitingRecordNotes(items, []);
+    expect(w.note.id).toBe("n1");
+    expect(w.item.kind).toBe("record-sync");
+  });
+
+  it("gives way to the Feed's own note of the record", () => {
+    const items = recordItems({ ...base, today: "2026-11-29" });
+    const own = served({ id: "x", link: { kind: "expense", deleted: false, record_id: "e1" } });
+    expect(waitingRecordNotes(items, [own])).toEqual([]);
+    const capture = recordItems({ ...base, today: "2026-11-29", noteId: "n1" });
+    expect(waitingRecordNotes(capture, [served({ id: "n1" })])).toEqual([]);
+  });
+
+  it("shows nothing for a record dated after today: its note waits for its date", () => {
+    expect(waitingRecordNotes(recordItems({ ...base, today: "2026-11-28" }), [])).toEqual([]);
+  });
+
+  it("counts a foreign record at the device's estimate", () => {
+    const series: RateSeries = { base: "PHP", rates: { "2026-11-28": { USD: 0.02 } } };
+    const items = recordItems({
+      ...base,
+      today: "2026-11-29",
+      request: { ...request, currency: "USD", amount: 10 },
+      rates: series,
+    });
+    const link = waitingRecordNotes(items, [])[0].note.link as { expense: { amount_php: number } };
+    expect(link.expense.amount_php).toBeCloseTo(500);
+  });
+
+  it("carries a refused record, for its Retry and Discard", () => {
+    const items = recordItems({ ...base, today: "2026-11-29" }).map((i) =>
+      i.kind === "record" ? { ...i, state: "refused" as const, reason: "no" } : i,
+    );
+    const [w] = waitingRecordNotes(items, []);
+    expect(w.item).toMatchObject({ kind: "record", state: "refused" });
   });
 });

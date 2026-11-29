@@ -3,6 +3,7 @@ import { compareRates, type RateSeries } from "@/lib/exchange";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import { type OutboxItem, outboxKey } from "@/lib/outbox";
 import type { Expense, Income } from "@/types/api";
+import type { Note } from "@/types/feed";
 
 // Expenses and incomes through the Outbox queue (ADR-0009, corefinance
 // ADR-0004): a record is created with the id the web picked, and its Feed
@@ -23,9 +24,18 @@ export type RecordRequest = {
   date?: string;
 } & Record<string, unknown>;
 
-// What a waiting record shows that its request doesn't say.
+// What a waiting record (and each of its parts) shows that its request
+// doesn't say.
 interface RecordShows {
   kind: LedgerKind;
+  // The record's id, on its parts too.
+  record_id?: string;
+  // The id of the Feed note a capture queued, kept on its parts so the
+  // note keeps it after the note's own item has gone (coregateway#102).
+  note_id?: string;
+  // The record as corefinance will hold it, for its note in the Feed
+  // while it waits (coregateway#102).
+  record?: Expense | Income;
   // When it happened, read in the owner's zone from the sheet's time.
   occurred_at?: string;
   // A foreign-currency record's peso estimate; 0 when the device has no
@@ -103,11 +113,24 @@ export function recordItems({
   const at = now.toISOString();
   const date = (kind === "expense" ? request.expense_date : request.date) ?? "";
   const occurred_at = request.time ? zonedMoment(date, request.time, zone) : undefined;
+  const amount_php = request.currency !== "PHP" ? (pesoEstimate(request.amount, request.currency, rates) ?? 0) : undefined;
+  const record = {
+    ...request,
+    id,
+    created_at: at,
+    updated_at: at,
+    occurred_at: occurred_at ?? null,
+    ...(amount_php !== undefined && { amount_php }),
+  } as unknown as Expense | Income;
   const shows: RecordShows = {
     kind,
+    record_id: id,
+    ...(noteId && { note_id: noteId }),
+    record,
     ...(occurred_at && { occurred_at }),
-    ...(request.currency !== "PHP" && { amount_php: pesoEstimate(request.amount, request.currency, rates) ?? 0 }),
+    ...(amount_php !== undefined && { amount_php }),
   };
+  const partShows: RecordShows = { kind, record_id: id, ...(noteId && { note_id: noteId }), record };
   const item = (
     over: Pick<OutboxItem, "id" | "kind" | "path" | "body" | "after"> & { shows?: unknown },
   ): OutboxItem => ({
@@ -129,6 +152,7 @@ export function recordItems({
         path: `${recordsPath(kind)}/${id}/tags`,
         body: { tag_id: tag },
         after: [id],
+        shows: partShows,
       }),
     ),
   ];
@@ -140,6 +164,7 @@ export function recordItems({
         path: NOTES_PATH,
         body: { id: noteId, link: { kind, id }, posted_at: at },
         after: [id],
+        shows: partShows,
       }),
     );
   }
@@ -153,6 +178,7 @@ export function recordItems({
         path: `${NOTES_PATH}/sync`,
         body: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, records: [sync] },
         after: [noteId ?? id],
+        shows: partShows,
       }),
     );
   }
@@ -190,4 +216,53 @@ export function withWaiting(entries: Entry[], waiting: Entry[]): Entry[] {
   const have = new Set(entries.map((e) => e.id));
   const extra = waiting.filter((e) => !have.has(e.id));
   return extra.length === 0 ? entries : [...entries, ...extra];
+}
+
+// waitingRecordNotes are the Feed notes of records still in the queue
+// (coregateway#102): each built from its queued record, where its sync
+// will place it, under the id of the note a Feed capture posts (or one of
+// its own), until the Feed has the record's note. A record keeps its
+// note here until the last of its parts has gone, so it never blinks out.
+// item is what the note's Retry and Discard act on: the record while it
+// is queued, else the part still waiting. A record with neither a note
+// nor a sync queued (dated after today) has no note yet.
+export function waitingRecordNotes(items: OutboxItem[], served: Note[]): { note: Note; item: OutboxItem }[] {
+  const have = new Set(served.map((n) => n.id));
+  const linked = new Set(
+    served.flatMap((n) => (n.link && (n.link.kind === "expense" || n.link.kind === "income") ? [n.link.record_id] : [])),
+  );
+  const groups = new Map<string, OutboxItem[]>();
+  for (const i of items) {
+    const shows = i.shows as RecordShows | undefined;
+    if (!i.kind.startsWith("record") || !shows?.record_id || !shows.record) continue;
+    groups.set(shows.record_id, [...(groups.get(shows.record_id) ?? []), i]);
+  }
+  const out: { note: Note; item: OutboxItem }[] = [];
+  for (const [recordId, group] of groups) {
+    const noteItem = group.find((i) => i.kind === "record-note");
+    const syncItem = group.find((i) => i.kind === "record-sync");
+    if (!noteItem && !syncItem) continue;
+    const shows = group[0].shows as RecordShows;
+    const id = noteItem?.id ?? shows.note_id ?? `queued-note:${recordId}`;
+    if (have.has(id) || linked.has(recordId)) continue;
+    const placed = (syncItem?.body as { records?: { posted_at: string }[] } | undefined)?.records?.[0]?.posted_at;
+    const posted_at = new Date(placed ?? (noteItem?.body as { posted_at: string }).posted_at).toISOString();
+    const item =
+      group.find((i) => i.kind === "record") ?? group.find((i) => i.state === "refused") ?? noteItem ?? syncItem!;
+    out.push({
+      item,
+      note: {
+        id,
+        text: "",
+        link: { kind: shows.kind, deleted: false, record_id: recordId, [shows.kind]: shows.record } as Note["link"],
+        archived_at: null,
+        posted_at,
+        origin: noteItem ? "feed" : "budget",
+        reply_to: null,
+        created_at: group[0].made_at,
+        updated_at: group[0].made_at,
+      },
+    });
+  }
+  return out;
 }
