@@ -50,7 +50,8 @@ test("a reminder shows in the bell and is pushed to ntfy", async ({ page }) => {
 
   try {
     await page.reload();
-    const bell = page.getByRole("button", { name: /^Reminders/ });
+    // The bell in the top bar, not the sidebar's Reminders page.
+    const bell = page.getByRole("button", { name: /^Reminders, / });
     await expect(bell).toHaveAccessibleName(/in the next day/);
     await bell.click();
     await expect(page.getByRole("menuitem", { name: new RegExp(message) })).toBeVisible();
