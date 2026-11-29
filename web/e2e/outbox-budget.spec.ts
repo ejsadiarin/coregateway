@@ -1,0 +1,183 @@
+import type { BrowserContext, Page } from "@playwright/test";
+
+import { API_URL as api, expect, login, test } from "./fixtures";
+
+// Expenses and incomes in the Outbox queue (coregateway#95, ADR-0009): a
+// record added with no connection shows at once in its list, waiting to
+// send, and reaches corefinance once, with its Feed note after it, when
+// the connection is back. As in outbox.spec.ts, goOffline stands in for
+// the service worker the dev server doesn't have.
+
+const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const waitingCount = (page: Page) => page.getByRole("button", { name: /waiting to send|couldn't send/ });
+const row = (page: Page, description: string) =>
+  page.getByRole("main").getByRole("button").filter({ hasText: description });
+
+const today = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+};
+
+async function goOffline(context: BrowserContext, page: Page) {
+  const web = new URL(page.url()).origin;
+  await context.route(
+    (url) => url.origin === web,
+    async (route) => route.fulfill({ response: await route.fetch() }),
+  );
+  await context.setOffline(true);
+}
+
+async function goOnline(context: BrowserContext) {
+  await context.setOffline(false);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+function dropOfflineNoise(errors: string[]) {
+  const expected =
+    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|status of 50\d/;
+  for (let i = errors.length - 1; i >= 0; i--) {
+    if (expected.test(errors[i])) errors.splice(i, 1);
+  }
+}
+
+async function addExpense(page: Page, description: string, amount: number, currency = "PHP") {
+  await page.getByRole("button", { name: "Expense", exact: true }).filter({ visible: true }).click();
+  const dialog = page.getByRole("dialog", { name: "New expense" });
+  await dialog.getByLabel("Amount").fill(String(amount));
+  if (currency !== "PHP") await dialog.getByLabel("Currency").selectOption(currency);
+  await dialog.getByLabel("What was it?").fill(description);
+  await dialog.getByRole("button", { name: /^Add expense/ }).click();
+  await expect(dialog).toBeHidden();
+}
+
+// expensesNamed lists corefinance's expenses with this description.
+async function expensesNamed(page: Page, description: string) {
+  const res = await page.request.get(`${api}/api/budget/expenses?page=1&page_size=1000`);
+  expect(res.ok()).toBe(true);
+  const body = await res.json();
+  const rows = (Array.isArray(body) ? body : body.data) as { id: string; description: string }[];
+  return rows.filter((r) => r.description === description);
+}
+
+async function cleanUp(page: Page, description: string) {
+  for (const e of await expensesNamed(page, description)) {
+    await page.request.delete(`${api}/api/budget/expenses/${e.id}`);
+  }
+}
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+  await page.goto("/dashboard/budget/expenses");
+  await expect(page.getByRole("heading", { level: 1, name: "Expenses" })).toBeVisible();
+});
+
+test("an expense added offline shows at once, and it and its note arrive once online", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  const description = unique("offline lunch");
+  try {
+    await goOffline(context, page);
+    await addExpense(page, description, 275);
+    await expect(row(page, description)).toBeVisible();
+    await expect(row(page, description).getByRole("img", { name: "Waiting to send" })).toBeVisible();
+    await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
+
+    // Its details say what happens next; nothing to edit yet.
+    await row(page, description).click();
+    const details = page.getByRole("dialog", { name: description });
+    await expect(details.getByRole("status")).toContainText("Waiting to send");
+    await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Closing and opening the app keeps it.
+    await page.reload();
+    await expect(row(page, description).getByRole("img", { name: "Waiting to send" })).toBeVisible();
+
+    await goOnline(context);
+    await page.reload();
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(row(page, description)).toHaveCount(1);
+    await expect(row(page, description).getByRole("img", { name: "Waiting to send" })).toHaveCount(0);
+    expect(await expensesNamed(page, description)).toHaveLength(1);
+
+    // Its note is in the Feed once, after the record.
+    await page.goto("/dashboard/feed");
+    await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Budget" }).click();
+    const note = page.getByRole("log", { name: "Feed" }).getByRole("listitem").filter({ hasText: description });
+    await expect(note).toHaveCount(1, { timeout: 20_000 });
+    await page.reload();
+    await expect(note).toHaveCount(1);
+  } finally {
+    await goOnline(context);
+    await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});
+
+test("a foreign-currency expense counts at the device's rate until corefinance sets it", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  // The rates last saved on this device: ₱50 to the dollar. The rates
+  // provider stays out of reach, so nothing replaces them.
+  await page.route("https://api.frankfurter.dev/**", (route) => route.abort());
+  await page.evaluate((date) => {
+    localStorage.setItem(
+      "core-exchange-rates",
+      JSON.stringify({ fetchedAt: Date.now(), series: { base: "PHP", rates: { [date]: { USD: 0.02 } } } }),
+    );
+  }, today());
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Expenses" })).toBeVisible();
+  const description = unique("offline dollars");
+  try {
+    await goOffline(context, page);
+    await addExpense(page, description, 10, "USD");
+    await row(page, description).click();
+    const details = page.getByRole("dialog", { name: description });
+    await expect(details.getByTestId("estimate")).toHaveText("≈ ₱500.00 · rate set when sent");
+    await page.keyboard.press("Escape");
+
+    await goOnline(context);
+    await page.reload();
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+    await row(page, description).click();
+    // corefinance's rate for the record's date (the e2e fake: 61.573).
+    await expect(details.getByTestId("conversion")).toContainText("$10.00 · ₱615.73 at 61.573");
+    await expect(details.getByTestId("estimate")).toHaveCount(0);
+  } finally {
+    await goOnline(context);
+    await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});
+
+test("no exchange rate yet (502) retries instead of refusing", async ({ page, consoleErrors }) => {
+  let refused = 0;
+  await page.route("**/api/budget/expenses", (route) => {
+    if (route.request().method() === "POST" && refused < 1) {
+      refused++;
+      return route.fulfill({
+        status: 502,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "no exchange rate for this date yet" }),
+      });
+    }
+    return route.fallback();
+  });
+  const description = unique("rate later");
+  try {
+    await addExpense(page, description, 42);
+    await expect(row(page, description)).toBeVisible();
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+    expect(refused).toBe(1);
+    await expect(page.getByText("couldn't send", { exact: false })).toHaveCount(0);
+    expect(await expensesNamed(page, description)).toHaveLength(1);
+  } finally {
+    await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});

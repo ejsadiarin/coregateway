@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createExpense, createIncome, createTag, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
+import { ApiError, createExpense, createIncome, createTag, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
 import { readAll, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import { feedKey } from "@/lib/feed";
 import { clockOf, entryOf, ruleOf, skipStatus, today, withHues, type Cadence, type Entry, type LedgerKind, type Priority, type Rule } from "@/lib/ledger";
@@ -21,6 +21,10 @@ import {
   useUpdateIncome,
 } from "@/hooks/use-budget";
 import { useAuth } from "@/contexts/auth-context";
+import { useOutbox } from "@/contexts/outbox-context";
+import { nextSeq } from "@/lib/outbox-notes";
+import { recordItems, waitingEntries, withWaiting, type RecordRequest } from "@/lib/outbox-records";
+import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
 import type { Category, Expense, Income, Tag } from "@/types/api";
@@ -34,7 +38,20 @@ const rulesKey = (kind: LedgerKind) =>
 const tagLinksKey = [...budgetKeys.tags(), "links"] as const;
 const PAGE = 1000;
 
+// useEntries lists corefinance's entries of a kind, with the ones still in
+// the Outbox queue among them, marked (ADR-0009).
 export function useEntries(kind: LedgerKind) {
+  const q = useServedEntries(kind);
+  const { items } = useOutbox();
+  const waiting = useMemo(() => waitingEntries(items, kind), [items, kind]);
+  const data = useMemo(
+    () => (q.data ? withWaiting(q.data, waiting) : waiting.length > 0 ? waiting : undefined),
+    [q.data, waiting],
+  );
+  return { ...q, data };
+}
+
+function useServedEntries(kind: LedgerKind) {
   return useQuery<Entry[]>({
     queryKey: recordsKey(kind),
     queryFn: async () => {
@@ -122,7 +139,9 @@ export function entryRequest(kind: LedgerKind, e: EntryInput) {
 // useSaveEntry creates or updates an entry and sets its tags.
 export function useSaveEntry(kind: LedgerKind) {
   const qc = useQueryClient();
-  const { isGuest } = useAuth();
+  const { isGuest, user } = useAuth();
+  const outbox = useOutbox();
+  const zone = useUserTimezone().data?.timezone;
   const createE = useCreateExpense();
   const updateE = useUpdateExpense();
   const createI = useCreateIncome();
@@ -135,6 +154,7 @@ export function useSaveEntry(kind: LedgerKind) {
       tags,
       hadTags = [],
       fromFeed = false,
+      noteId,
     }: {
       id?: string;
       input: EntryInput;
@@ -143,9 +163,74 @@ export function useSaveEntry(kind: LedgerKind) {
       // A new entry captured in the Feed gets the note the Feed posts for
       // it, not a synced one.
       fromFeed?: boolean;
+      // The id of that note, picked by the Feed so it can show it landing.
+      noteId?: string;
     }) => {
       const b = entryRequest(kind, input);
       let record: Expense | Income;
+      // A new entry goes through the Outbox queue, online or not, with its
+      // tags and its note after it (ADR-0009); demo guests and an edit go
+      // straight to corefinance.
+      if (!id && outbox.enabled && user) {
+        // A new tag needs corefinance to name it: it is made now, so a new
+        // tag can't be added offline.
+        const tagIds: string[] = [];
+        for (const t of tags ?? []) {
+          if (t.id) tagIds.push(t.id);
+          else {
+            try {
+              tagIds.push((await createTag({ name: t.name })).id);
+            } catch {
+              throw new Error(`Couldn't make the tag “${t.name}”. A new tag needs a connection; pick an existing one or add it later.`);
+            }
+          }
+        }
+        const recordId = crypto.randomUUID();
+        const items = recordItems({
+          account: user.id,
+          kind,
+          id: recordId,
+          request: b as RecordRequest,
+          now: new Date(),
+          seq: nextSeq,
+          zone,
+          tagIds,
+          noteId: fromFeed ? (noteId ?? crypto.randomUUID()) : undefined,
+          rates: loadRates()?.series,
+        });
+        let kept = true;
+        try {
+          await outbox.enqueueAll(items);
+        } catch (err) {
+          // Storage blocked or full: online, a Budget page entry is saved
+          // straight away as before; otherwise the sheet keeps it.
+          kept = false;
+          if (fromFeed || !navigator.onLine) {
+            const full = err instanceof DOMException && err.name === "QuotaExceededError";
+            throw new Error(
+              full
+                ? "This device is full: free up some space, then save again."
+                : "Couldn't keep this on the device: storage is full or blocked.",
+            );
+          }
+          tags = tagIds.map((t) => ({ id: t, name: "" }));
+        }
+        if (kept) {
+          // Online, the sheet waits a moment for corefinance's answer, so a
+          // refusal the owner can fix (a category gone from the list, a
+          // currency it can't price) shows here as before: the record is
+          // taken back out of the queue and the sheet stays open.
+          if (navigator.onLine) {
+            const answer = await outbox.settled(items[0].key, 8000);
+            if (typeof answer === "object") {
+              await outbox.discard(answer.key);
+              throw new ApiError(answer.status ?? 400, answer.reason ?? "");
+            }
+          }
+          const at = items[0].made_at;
+          return { ...b, id: recordId, created_at: at, updated_at: at } as unknown as Expense | Income;
+        }
+      }
       if (fromFeed && !id) {
         if (isGuest) throw new GuestBlockedError();
         record = kind === "expense" ? await createExpense(b as Parameters<typeof createExpense>[0]) : await createIncome(b as Parameters<typeof createIncome>[0]);

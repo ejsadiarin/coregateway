@@ -24,6 +24,7 @@ import {
   type TagPick,
 } from "@/hooks/use-ledger";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
+import { useOutbox } from "@/contexts/outbox-context";
 import type { Expense, Income } from "@/types/api";
 import { clockLabel } from "@/lib/format";
 import {
@@ -60,7 +61,9 @@ const longDate = (d: string) => format(parseISO(d), "EEE, MMM d");
 // entry its note links to.
 export interface FeedOptions {
   prefill?: string;
-  onSaved: (record: Expense | Income, kind: LedgerKind, created: boolean) => void | Promise<void>;
+  // noteId is the note a new entry's capture queued for it, when it was
+  // queued (ADR-0009); without it, the Feed posts the note itself.
+  onSaved: (record: Expense | Income, kind: LedgerKind, created: boolean, noteId?: string) => void | Promise<void>;
 }
 
 export function EntrySheet({
@@ -144,6 +147,7 @@ function EntryForm({
   const recents = useMemo(() => recentsOf(entries), [entries]);
   const usual = useMemo(() => usualPriority(entries), [entries]);
   const saveEntry = useSaveEntry(kind);
+  const outbox = useOutbox();
   const saveRule = useSaveRule(kind);
   const { showToast } = useToast();
   const busy = saveEntry.isPending || saveRule.isPending;
@@ -187,8 +191,10 @@ function EntryForm({
         if (rule && (report.review.length || report.skipped)) onStale?.(rule, report);
         showToast(rule ? "Rule saved" : `Rule added: ${money(value, currency)} ${cadencePhrase(cadence, date)}`, "success");
       } else {
+        const noteId = feed && !entry ? crypto.randomUUID() : undefined;
         const record = await saveEntry.mutateAsync({
           fromFeed: !!feed,
+          noteId,
           id: entry?.id,
           input: {
             description: description.trim(),
@@ -208,7 +214,8 @@ function EntryForm({
           tags: tags ?? undefined,
           hadTags,
         });
-        await feed?.onSaved(record, kind, !entry);
+        // A capture's note was queued after its record when the queue took it.
+        await feed?.onSaved(record, kind, !entry, outbox.enabled ? noteId : undefined);
         showToast(entry ? "Saved" : `${expense ? "Expense" : "Income"} added${kind !== pageKind ? ` to ${expense ? "Expenses" : "Incomes"}` : ""}`, "success");
       }
       // The button turns into a check for a moment, then the sheet goes.

@@ -14,7 +14,10 @@ export interface OutboxItem {
   id: string;
   // The account that made it; only that account ever sends it.
   account: string;
-  kind: "note";
+  // note: a Feed note or reply. record: a new expense or income, with its
+  // parts: record-tag (a tag on it), record-note (the Feed note a capture
+  // posts for it) and record-sync (placing its note on its date).
+  kind: ItemKind;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   // Same-origin path, e.g. /api/coreban/notes.
   path: string;
@@ -22,6 +25,9 @@ export interface OutboxItem {
   // A note's photos and videos, uploaded before the note posts
   // (lib/outbox-files.ts). An item with files is sent by a tab only.
   files?: QueuedFile[];
+  // What the item shows as while it waits, beyond its request (a record's
+  // peso estimate); never sent.
+  shows?: unknown;
   // Ids of the items this one waits for (a reply waits for its note).
   after: string[];
   // When the owner made it, and a tiebreak for writes made the same
@@ -32,10 +38,14 @@ export interface OutboxItem {
   state: "waiting" | "refused";
   // A refusal's reason, in the service's words.
   reason?: string;
+  // A refusal's status, so a caller waiting on it can tell refusals apart.
+  status?: number;
   attempts: number;
   // Epoch ms before which a retry waits.
   retry_at?: number;
 }
+
+export type ItemKind = "note" | "record" | "record-tag" | "record-note" | "record-sync";
 
 export const outboxKey = (account: string, id: string) => `${account}:${id}`;
 
@@ -106,3 +116,27 @@ export function refusalReason(status: number, body: unknown): string {
 }
 
 export const forAccount = (items: OutboxItem[], account: string) => items.filter((i) => i.account === account);
+
+// A part is written only for the item it waits for, and goes with it.
+const PARTS = new Set<ItemKind>(["record-tag", "record-note", "record-sync"]);
+
+// partsOf lists the parts that go with item (a record's tags, note and
+// sync), and theirs, so discarding a record leaves no note for nothing.
+// Other items that wait for it (a reply) stay.
+export function partsOf(items: OutboxItem[], item: OutboxItem): OutboxItem[] {
+  const out: OutboxItem[] = [];
+  const walk = (id: string) => {
+    for (const i of items) {
+      if (PARTS.has(i.kind) && i.after.includes(id) && !out.includes(i)) {
+        out.push(i);
+        walk(i.id);
+      }
+    }
+  };
+  walk(item.id);
+  return out;
+}
+
+// primary lists the items the owner made, leaving out the parts that go
+// with them: what the queue counts and lists.
+export const primary = (items: OutboxItem[]) => items.filter((i) => !PARTS.has(i.kind));

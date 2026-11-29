@@ -40,6 +40,12 @@ export interface Entry {
   status: "pending" | "posted" | "skipped";
   ruleId?: string;
   createdAt: string;
+  // Set while the entry is in the Outbox queue (ADR-0009): waiting to
+  // send, or couldn't send with corefinance's reason.
+  queued?: { state: "waiting" | "refused"; key: string; reason?: string };
+  // Set while amountPHP is the device's estimate: corefinance sets the
+  // rate for the entry's date when it lands.
+  estimated?: true;
 }
 
 // Rule is a recurring rule as these pages show it.

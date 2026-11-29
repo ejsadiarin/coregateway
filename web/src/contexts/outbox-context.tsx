@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { createStore, del, entries, get, promisifyRequest, set } from "idb-keyval";
+import { createStore, del, entries, get, promisifyRequest, set, setMany } from "idb-keyval";
 import { useAuth } from "@/contexts/auth-context";
 import { apiBaseUrl } from "@/lib/api";
 import { appendNote, feedKey, isFeedData, replaceNote, type FeedData } from "@/lib/feed";
@@ -9,10 +9,15 @@ import {
   forAccount,
   ordered,
   outcomeOf,
+  partsOf,
+  primary,
   refusalReason,
   sendable,
   withFailure,
 } from "@/lib/outbox";
+import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
+import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
+import type { Expense, Income } from "@/types/api";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
 import {
@@ -54,10 +59,19 @@ async function loadItems(account: string): Promise<OutboxItem[]> {
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(OUTBOX_CHANNEL);
 const announce = () => channel?.postMessage("changed");
 
-// sent applies what coreban confirmed to every Feed view that shows plain
-// notes, so the note doesn't blink out between leaving the queue and the
-// next read.
+// sent applies what a service confirmed to the views that show it, so it
+// doesn't blink out between leaving the queue and the next read: a note to
+// every Feed view that shows plain notes, a record to its budget list.
 function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  if (item.kind === "record") return recordSent(queryClient, item, answer);
+  if (item.kind === "record-tag") {
+    void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
+    return;
+  }
+  if (item.kind === "record-note" || item.kind === "record-sync") {
+    void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
   if (item.kind !== "note" || !answer || typeof answer !== "object") return;
   const note = answer as Note;
   queryClient.setQueriesData<FeedData>(
@@ -72,6 +86,18 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
       return has ? replaceNote(d, note) : appendNote(d, note);
     },
   );
+}
+
+function recordSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  const kind: LedgerKind = item.path.endsWith("/incomes") ? "income" : "expense";
+  if (answer && typeof answer === "object") {
+    const entry = entryOf(kind, answer as Expense | Income);
+    queryClient.setQueryData<Entry[]>([...budgetKeys[kind === "expense" ? "expenses" : "incomes"](), "all"], (d) =>
+      d && !d.some((e) => e.id === entry.id) ? [...d, entry] : d,
+    );
+  }
+  void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
+  invalidateMoneyReads(queryClient);
 }
 
 const json = { "Content-Type": "application/json" };
@@ -142,6 +168,11 @@ interface Outbox {
   // Whether this account can queue: demo guests can't.
   enabled: boolean;
   enqueue(item: OutboxItem): Promise<void>;
+  // enqueueAll keeps several items at once, or none of them.
+  enqueueAll(items: OutboxItem[]): Promise<void>;
+  // settled waits up to ms for an item's first answer: "sent", the refused
+  // item, or "waiting" when there is none yet (offline, or slow).
+  settled(key: string, ms: number): Promise<"sent" | "waiting" | OutboxItem>;
   retry(key: string): Promise<void>;
   discard(key: string): Promise<void>;
   // signOut signs out, warning first if anything is still waiting; it
@@ -205,9 +236,10 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         } else if (!still) {
           // gone already
         } else if (outcome === "refused") {
-          const refused = r.file
+          const refused: OutboxItem = r.file
             ? refusedFile(r.item, r.file, r.status!, r.body)
             : withFailure(r.item, "refused", now, refusalReason(r.status!, r.body));
+          refused.status = r.status;
           await set(next.key, refused, db).catch(() => {});
         } else {
           await set(next.key, withFailure(r.item, "retry", now), db).catch(() => {});
@@ -253,6 +285,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     // sent shows once the Feed reads it again, and sending carries on here.
     const onMessage = () => {
       void queryClient.invalidateQueries({ queryKey: feedKey });
+      void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
       void reload().then(run);
     };
     channel?.addEventListener("message", onMessage);
@@ -267,11 +300,15 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     };
   }, [account, queryClient, reload, run]);
 
-  const enqueue = useCallback(
-    async (item: OutboxItem) => {
+  const enqueueAll = useCallback(
+    async (added: OutboxItem[]) => {
       // Written before it shows: once the owner sees it, it is kept.
-      await set(item.key, item, db);
-      setItems((all) => ordered([...all.filter((i) => i.key !== item.key), item]));
+      await setMany(
+        added.map((i) => [i.key, i]),
+        db,
+      );
+      const keys = new Set(added.map((i) => i.key));
+      setItems((all) => ordered([...all.filter((i) => !keys.has(i.key)), ...added]));
       announce();
       if (!asked.current) {
         asked.current = true;
@@ -286,6 +323,19 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     },
     [run],
   );
+  const enqueue = useCallback((item: OutboxItem) => enqueueAll([item]), [enqueueAll]);
+
+  const settled = useCallback(async (key: string, ms: number) => {
+    const until = Date.now() + ms;
+    for (;;) {
+      const item = (await get(key, db).catch(() => undefined)) as OutboxItem | undefined;
+      if (!item) return "sent" as const;
+      if (item.state === "refused") return item;
+      // A retry (the network, a busy service) won't be answered soon.
+      if (item.attempts > 0 || Date.now() >= until) return "waiting" as const;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }, []);
 
   const retry = useCallback(
     async (key: string) => {
@@ -306,16 +356,20 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
 
   const discard = useCallback(
     async (key: string) => {
-      await del(key, db).catch(() => {});
+      // A record's tags and note go with it.
+      const all = account ? await loadItems(account) : [];
+      const item = all.find((i) => i.key === key);
+      const parts = item ? partsOf(all, item) : [];
+      await Promise.all([key, ...parts.map((p) => p.key)].map((k) => del(k, db))).catch(() => {});
       await reload();
       announce();
       void run();
     },
-    [reload, run],
+    [account, reload, run],
   );
 
   const signOut = useCallback(async () => {
-    const waiting = account ? (await loadItems(account)).length : 0;
+    const waiting = account ? primary(await loadItems(account)).length : 0;
     if (waiting > 0) {
       const stay = await new Promise<boolean>((resolve) => setConfirming(() => resolve));
       setConfirming(null);
@@ -334,10 +388,10 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   }, [account, logout]);
 
   const value = useMemo<Outbox>(
-    () => ({ items, enabled: !!account, enqueue, retry, discard, signOut }),
-    [items, account, enqueue, retry, discard, signOut],
+    () => ({ items, enabled: !!account, enqueue, enqueueAll, settled, retry, discard, signOut }),
+    [items, account, enqueue, enqueueAll, settled, retry, discard, signOut],
   );
-  const count = items.length;
+  const count = primary(items).length;
   return (
     <OutboxContext.Provider value={value}>
       {children}
@@ -370,6 +424,8 @@ const none: Outbox = {
   items: [],
   enabled: false,
   enqueue: async () => {},
+  enqueueAll: async () => {},
+  settled: async () => "waiting",
   retry: async () => {},
   discard: async () => {},
   signOut: async () => true,

@@ -5,17 +5,24 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { OutboxItem } from "@/lib/outbox";
 import { noteBody } from "@/lib/outbox-notes";
 import { noteClock } from "@/lib/feed";
+import { money } from "@/lib/ledger";
 
-// What the Outbox queue holds for the Feed (ADR-0009): a count by the
-// composer that opens the list of what hasn't sent yet.
+// What the Outbox queue holds (ADR-0009): a count that opens the list of
+// what hasn't sent yet, by the Feed's composer and on the budget pages.
 
 export interface QueueActions {
   retry(item: OutboxItem): void;
-  edit(item: OutboxItem): void;
+  // Only a note can be edited in the queue.
+  edit?(item: OutboxItem): void;
   discard(item: OutboxItem): void;
 }
 
 const preview = (item: OutboxItem) => {
+  if (item.kind === "record") {
+    const b = item.body as { description?: string; amount: number; currency: string };
+    const noun = item.path.endsWith("/incomes") ? "Income" : "Expense";
+    return `${noun}: ${b.description || "(no description)"} · ${money(b.amount, b.currency)}`;
+  }
   const files = item.files?.length ?? 0;
   const attached = files === 1 ? "1 attachment" : `${files} attachments`;
   return noteBody(item).text || (files > 0 ? `(${attached})` : "(no text)");
@@ -33,9 +40,11 @@ export function RefusedActions({ item, actions }: { item: OutboxItem; actions: Q
         <Button variant="ghost" className="min-h-11" onClick={() => actions.retry(item)}>
           Retry
         </Button>
-        <Button variant="ghost" className="min-h-11" onClick={() => actions.edit(item)}>
-          Edit
-        </Button>
+        {actions.edit && item.kind === "note" && (
+          <Button variant="ghost" className="min-h-11" onClick={() => actions.edit?.(item)}>
+            Edit
+          </Button>
+        )}
         <Button variant="ghost" className="min-h-11 text-destructive" onClick={() => actions.discard(item)}>
           Discard
         </Button>
@@ -97,10 +106,12 @@ export function OutboxCount({ items, actions }: { items: OutboxItem[]; actions: 
                     item={item}
                     actions={{
                       ...actions,
-                      edit: (i) => {
-                        setOpen(false);
-                        actions.edit(i);
-                      },
+                      edit:
+                        actions.edit &&
+                        ((i) => {
+                          setOpen(false);
+                          actions.edit?.(i);
+                        }),
                     }}
                   />
                 ) : (

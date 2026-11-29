@@ -3,7 +3,10 @@ import { clockLabel } from "@/lib/format";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { format, parseISO } from "date-fns";
-import { ChevronDown, ListFilter, Plus, Repeat, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Clock, ListFilter, Plus, Repeat, X } from "lucide-react";
+import { useOutbox } from "@/contexts/outbox-context";
+import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
+import { recordsPath } from "@/lib/outbox-records";
 import { BottomSheet } from "./bottom-sheet";
 import { CategoryBadge, CategoryChip, NeedChip, RuleChip, StatusChip, TagChip, categoryIcon, hueClasses } from "./chips";
 import { EntryDetails } from "./entry-details";
@@ -55,6 +58,12 @@ export function LedgerPage({ kind }: { kind: LedgerKind }) {
   const { data: categories = [] } = useKindCategories(kind);
   const { data: tags = [] } = useTags();
   const tagIds = useEntryTags(kind);
+  // This kind's records still in the Outbox queue (ADR-0009).
+  const outbox = useOutbox();
+  const queued = useMemo(
+    () => outbox.items.filter((i) => i.kind === "record" && i.path === recordsPath(kind)),
+    [outbox.items, kind],
+  );
 
   const [filter, setFilter] = useState<Filter>({ source: "all" });
   const sourceGroup = useId();
@@ -146,6 +155,14 @@ export function LedgerPage({ kind }: { kind: LedgerKind }) {
         </nav>
         </div>
       </header>
+      {queued.length > 0 && (
+        <div className="px-3 pb-2 lg:px-0">
+          <OutboxCount
+            items={queued}
+            actions={{ retry: (i) => void outbox.retry(i.key), discard: (i) => void outbox.discard(i.key) }}
+          />
+        </div>
+      )}
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-8 xl:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
       <div className="min-w-0">
@@ -533,6 +550,11 @@ function EntryRow({ entry, category, tags, rule, onOpen }: { entry: Entry; categ
           {skipped && <StatusChip status="skipped" />}
         </span>
       </span>
+      {entry.queued?.state === "refused" ? (
+        <AlertTriangle role="img" aria-label="Couldn't send" className="h-4 w-4 shrink-0 text-destructive" />
+      ) : (
+        entry.queued && <Clock role="img" aria-label="Waiting to send" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      )}
       <span className={cn("font-mono text-[15px] tabular-nums text-foreground", skipped && "line-through")}>{signed(entry.kind, entry.amount, entry.currency)}</span>
     </button>
   );

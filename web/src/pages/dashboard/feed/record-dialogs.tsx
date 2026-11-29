@@ -171,8 +171,9 @@ export type BudgetDialogState =
   | { mode: "edit"; kind: "income"; record: Income };
 
 // BudgetDialog opens the Budget pages' entry sheet. A new record is
-// created in corefinance first, then its note in coreban; if the note
-// fails, the record stays and onSaved gets a warning to show.
+// created in corefinance first, then its note in coreban, both through the
+// Outbox queue (ADR-0009). Without the queue (a demo guest) the note is
+// posted here; if it fails, the record stays and onSaved gets a warning.
 export function BudgetDialog({
   state,
   onClose,
@@ -193,8 +194,10 @@ export function BudgetDialog({
       onClose={onClose}
       feed={{
         prefill: state?.mode === "new" ? state.text : undefined,
-        onSaved: async (record, kind, created) => {
+        onSaved: async (record, kind, created, noteId) => {
           if (!created) return onSaved();
+          // Queued: its note follows the record once corefinance has it.
+          if (noteId) return onSaved(undefined, noteId);
           try {
             const note = await postBudgetNote(kind, record.id);
             // The note is posted at now; a record with its own time has

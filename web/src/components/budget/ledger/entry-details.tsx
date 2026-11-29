@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cn } from "@/lib/utils";
 import { clockLabel } from "@/lib/format";
 import { format, parseISO } from "date-fns";
 import { ChevronRight, Repeat } from "lucide-react";
@@ -10,6 +11,8 @@ import { GuestBlockedError } from "@/hooks/use-budget";
 import { useDeleteEntry, useToggleSkip } from "@/hooks/use-ledger";
 import { cadenceLabel, clockOf, signed, today, type Entry, type Rule } from "@/lib/ledger";
 import { conversionLabel } from "@/lib/conversion";
+import { formatPeso } from "@/lib/format";
+import { useOutbox } from "@/contexts/outbox-context";
 import type { Category, Tag } from "@/types/api";
 
 // EntryDetails is what a tap on a row opens: the whole entry, and Edit and
@@ -36,6 +39,9 @@ export function EntryDetails({
   const { showToast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const noun = entry.kind === "expense" ? "expense" : "income";
+
+  const outbox = useOutbox();
+  const queued = entry.queued;
 
   const skip = useToggleSkip();
   const skipped = entry.status === "skipped";
@@ -67,6 +73,17 @@ export function EntryDetails({
         </div>
         <span className="font-mono text-xl">{signed(entry.kind, entry.amount, entry.currency)}</span>
       </div>
+
+      {entry.estimated && (
+        <p
+          data-testid="estimate"
+          className="rounded-2xl bg-background px-3.5 py-2.5 font-mono text-sm tabular-nums text-muted-foreground"
+        >
+          {entry.amountPHP
+            ? `≈ ${formatPeso(entry.amountPHP)} · rate set when sent`
+            : "No saved rate for this currency · rate set when sent"}
+        </p>
+      )}
 
       {conversion && (
         <p
@@ -123,7 +140,47 @@ export function EntryDetails({
         </div>
       )}
 
-      {confirm ? (
+      {queued ? (
+        // Until corefinance has it there is nothing to edit or delete
+        // there; a refused one can be sent again or dropped.
+        <div
+          role={queued.state === "refused" ? "alert" : "status"}
+          className={cn(
+            "flex flex-col gap-2.5 rounded-2xl border p-3.5",
+            queued.state === "refused" ? "border-destructive/40 bg-destructive/10" : "border-foreground/10 bg-background",
+          )}
+        >
+          <p className="text-sm leading-relaxed">
+            {queued.state === "refused"
+              ? `Couldn't send: ${queued.reason}`
+              : "Waiting to send. It reaches your budget, and its note the Feed, once there is a connection."}
+          </p>
+          {queued.state === "refused" && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void outbox.retry(queued.key);
+                  sheet.close();
+                }}
+                className="min-h-11 rounded-xl border border-foreground/15 text-sm font-medium"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void outbox.discard(queued.key);
+                  sheet.close();
+                }}
+                className="min-h-11 rounded-xl border border-destructive/40 text-sm font-medium text-[#f2777b]"
+              >
+                Discard
+              </button>
+            </div>
+          )}
+        </div>
+      ) : confirm ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-destructive/40 bg-destructive/10 p-3.5">
           <p className="text-sm">
             Delete this {noun}? It leaves the budget and its note leaves the Feed.

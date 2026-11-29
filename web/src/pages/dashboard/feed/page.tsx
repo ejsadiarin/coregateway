@@ -73,7 +73,7 @@ import { useOnline } from "@/hooks/use-online";
 import { useTouchDevice } from "@/hooks/use-touch-device";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
-import type { OutboxItem } from "@/lib/outbox";
+import { primary, type OutboxItem } from "@/lib/outbox";
 import { nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
 import { OutboxCount, RefusedActions, type QueueActions } from "./outbox-list";
 import { ExchangeDialog } from "@/components/exchange/exchange-compare";
@@ -736,6 +736,9 @@ export default function FeedPage() {
   const [queueing, setQueueing] = useState(false);
   const [editingQueued, setEditingQueued] = useState<OutboxItem | null>(null);
   const queuedItems = useMemo(() => outbox.items.filter((i) => i.kind === "note"), [outbox.items]);
+  // What the count by the composer lists: notes, and records added here
+  // or on the budget pages, without the parts that go with them.
+  const queuedAll = useMemo(() => primary(outbox.items), [outbox.items]);
   const queuedById = useMemo(() => new Map(queuedItems.map((i) => [i.id, i])), [queuedItems]);
   const fileUrls = useFileUrls(queuedItems);
   const served = feedNotes(feedQuery.data);
@@ -1513,7 +1516,7 @@ export default function FeedPage() {
             FX
           </Button>
         </div>
-        <OutboxCount items={queuedItems} actions={queueActions} />
+        <OutboxCount items={queuedAll} actions={queueActions} />
         {replyNote && (
           <ReplyBar
             note={replyNote}
