@@ -186,6 +186,20 @@ export function recordItems({
   return items;
 }
 
+// latestEdit is the newest waiting edit queued for record id, which
+// sends after its create (coregateway#96).
+export function latestEdit(items: OutboxItem[], kind: LedgerKind, id: string): OutboxItem | undefined {
+  return items
+    .filter(
+      (i) =>
+        i.kind === "record-edit" &&
+        i.state === "waiting" &&
+        (i.shows as RecordShows | undefined)?.kind === kind &&
+        (i.shows as RecordShows | undefined)?.record?.id === id,
+    )
+    .sort((a, b) => (a.made_at < b.made_at ? 1 : a.made_at > b.made_at ? -1 : b.seq - a.seq))[0];
+}
+
 // waitingEntries are the records of kind in the queue as the budget pages
 // show them, each marked waiting to send or couldn't send. A record edited
 // while it waits shows its latest waiting edit, which sends after it
@@ -195,15 +209,7 @@ export function waitingEntries(items: OutboxItem[], kind: LedgerKind): Entry[] {
     const shows = item.shows as RecordShows | undefined;
     if (item.kind !== "record" || shows?.kind !== kind) return [];
     const body = item.body as RecordRequest;
-    const edit = items
-      .filter(
-        (i) =>
-          i.kind === "record-edit" &&
-          i.state === "waiting" &&
-          (i.shows as RecordShows | undefined)?.kind === kind &&
-          (i.shows as RecordShows | undefined)?.record?.id === body.id,
-      )
-      .sort((a, b) => (a.made_at < b.made_at ? 1 : a.made_at > b.made_at ? -1 : b.seq - a.seq))[0];
+    const edit = latestEdit(items, kind, body.id as string);
     const shown = (edit?.shows as RecordShows | undefined)?.record;
     const raw =
       shown ??
@@ -258,6 +264,9 @@ export function waitingRecordNotes(items: OutboxItem[], served: Note[]): { note:
     const syncItem = group.find((i) => i.kind === "record-sync");
     if (!noteItem && !syncItem) continue;
     const shows = group[0].shows as RecordShows;
+    // The note shows the record as the budget pages do: with its latest
+    // waiting edit.
+    const record = (latestEdit(items, shows.kind, recordId)?.shows as RecordShows | undefined)?.record ?? shows.record;
     const id = noteItem?.id ?? shows.note_id ?? `queued-note:${recordId}`;
     if (have.has(id) || linked.has(recordId)) continue;
     const placed = (syncItem?.body as { records?: { posted_at: string }[] } | undefined)?.records?.[0]?.posted_at;
@@ -269,7 +278,7 @@ export function waitingRecordNotes(items: OutboxItem[], served: Note[]): { note:
       note: {
         id,
         text: "",
-        link: { kind: shows.kind, deleted: false, record_id: recordId, [shows.kind]: shows.record } as Note["link"],
+        link: { kind: shows.kind, deleted: false, record_id: recordId, [shows.kind]: record } as Note["link"],
         archived_at: null,
         posted_at,
         // A capture's note id is kept on its parts, so it is still a Feed

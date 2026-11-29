@@ -124,6 +124,7 @@ import {
   type CardDialogState,
 } from "./record-dialogs";
 import { ReminderDialog, type ReminderDialogState } from "@/pages/dashboard/kanban/reminders";
+import { newId } from "@/lib/new-id";
 
 
 // A note's text with its links tappable. Links open in a new tab and are
@@ -1247,12 +1248,13 @@ export default function FeedPage() {
       const keys = uploads.sending?.keys ?? [];
       const fresh = noteItem({
         account: user.id,
-        id: crypto.randomUUID(),
+        id: newId(),
         text,
         replyTo: replyingTo ?? undefined,
         now: new Date(),
         seq: nextSeq(),
-        queued: new Set(queuedItems.map((i) => i.id)),
+        // Any queued item: a reply to a waiting record's note waits for that note.
+        queued: new Set(outbox.items.map((i) => i.id)),
         files,
       });
       // An edited couldn't send note goes again under its own id and place,

@@ -16,9 +16,15 @@ export function LastSeenProvider({ children }: { children: ReactNode }) {
   // the copy kept on the device (coregateway#100).
   useEffect(() => {
     if (!user) return;
+    // Only reads kept as last-seen data count (Feed searches and budget
+    // batches have short lives of their own), and a read a page is showing
+    // is never dropped from under it.
     const trim = () => {
-      const drop = queriesToDrop(queryClient.getQueryCache().getAll());
-      if (drop.size > 0) queryClient.removeQueries({ predicate: (q) => drop.has(q.queryHash) });
+      const kept = queryClient.getQueryCache().getAll().filter((q) => keepsLastSeen(q.queryKey));
+      const drop = queriesToDrop(kept);
+      if (drop.size > 0) {
+        queryClient.removeQueries({ predicate: (q) => drop.has(q.queryHash) && q.getObserversCount() === 0 });
+      }
     };
     const first = setTimeout(trim, 10_000);
     const timer = setInterval(trim, 60_000);

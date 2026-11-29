@@ -321,6 +321,46 @@ export function tagItem({
   };
 }
 
+// queueNewTags gives each tag picked in a save an id: a tag the owner has
+// keeps its own; a new name gets the web's id and a queued create
+// (coregateway#104). With waitFor (the record a save makes or edits) the
+// create waits for it, so a save refused online takes its new tags back
+// with it instead of leaving a tag nobody confirmed.
+export function queueNewTags(
+  tags: ({ id?: string; name: string } | undefined)[] | undefined,
+  { account, now, seq, newId, waitFor }: { account: string; now: Date; seq: () => number; newId: () => string; waitFor?: string },
+): { ids: string[]; items: OutboxItem[]; fresh: Set<string> } {
+  const ids: string[] = [];
+  const items: OutboxItem[] = [];
+  const fresh = new Set<string>();
+  for (const t of tags ?? []) {
+    if (!t) continue;
+    if (t.id) {
+      ids.push(t.id);
+      continue;
+    }
+    const id = newId();
+    ids.push(id);
+    fresh.add(id);
+    const item = tagItem({ account, id, name: t.name, now, seq: seq() });
+    items.push(waitFor ? { ...item, after: [waitFor] } : item);
+  }
+  return { ids, items, fresh };
+}
+
+// withQueuedTags adds the tags still waiting to be created to the owner's
+// list, until corefinance lists them, so a tag made offline stays in the
+// picker across a refresh or a reload.
+export function withQueuedTags<T extends { id: string; name: string }>(tags: T[] | undefined, items: OutboxItem[]): T[] | undefined {
+  const queued = items.flatMap((i) =>
+    i.kind === "tag" && i.state === "waiting" ? [(i.shows as { tag: T } | undefined)?.tag].filter((t): t is T => !!t) : [],
+  );
+  if (queued.length === 0) return tags;
+  const have = new Set((tags ?? []).map((t) => t.id));
+  const extra = queued.filter((t) => !have.has(t.id));
+  return extra.length === 0 ? tags : [...(tags ?? []), ...extra];
+}
+
 // recordNoteDeletedItem removes a deleted record's note, after the delete.
 export function recordNoteDeletedItem({
   account,

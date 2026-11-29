@@ -25,6 +25,7 @@ import { nextSeq } from "@/lib/outbox-notes";
 import { pesoEstimate, recordItems, recordsPath, waitingEntries, withWaiting, zonedMoment, type RecordRequest } from "@/lib/outbox-records";
 import {
   changedFields,
+  queueNewTags,
   recordDeletedItem,
   recordEditItem,
   recordNoteDeletedItem,
@@ -36,6 +37,7 @@ import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
 import type { Category, Expense, Income, Tag } from "@/types/api";
+import { newId } from "@/lib/new-id";
 
 // The data behind the Expenses and Incomes pages: every entry of one kind,
 // its rules (paused ones too), its categories and the tags on each entry.
@@ -156,6 +158,15 @@ export function entryRequest(kind: LedgerKind, e: EntryInput) {
     : { ...shared, ...at, date: e.date };
 }
 
+// refusalOf is the error a sheet shows for an item's first answer: a
+// refusal, or an exchange rate corefinance can't fetch now (502). Anything
+// else (sent, still waiting, a retry) is no error.
+function refusalOf(answer: "sent" | "waiting" | OutboxItem): ApiError | undefined {
+  if (typeof answer !== "object") return undefined;
+  const rate = answer.status === 502 && isRateUnavailableError(new ApiError(502, answer.reason ?? ""));
+  return answer.state === "refused" || rate ? new ApiError(answer.status ?? 400, answer.reason ?? "") : undefined;
+}
+
 // useSaveEntry creates or updates an entry and sets its tags.
 export function useSaveEntry(kind: LedgerKind) {
   const qc = useQueryClient();
@@ -199,31 +210,30 @@ export function useSaveEntry(kind: LedgerKind) {
       if (id && original && outbox.enabled && user) {
         const failed = outbox.items.find((i) => i.kind === "record" && i.id === id && i.state === "refused");
         if (failed) {
+          // Its tags, note and sync are rebuilt from the edit too, so the
+          // retry sends what the sheet now says; the record keeps its place
+          // in the queue (coregateway#105).
           const now = new Date();
-          const at = now.toISOString();
-          const occurred_at = input.time ? zonedMoment(input.date, input.time, zone) : undefined;
-          const amount_php = pesoEstimate(input.amount, input.currency, loadRates()?.series);
-          const shown = {
-            ...b,
+          const newTags = queueNewTags(tags, { account: user.id, now, seq: nextSeq, newId, waitFor: id });
+          const fresh = recordItems({
+            account: user.id,
+            kind,
             id,
-            created_at: original.createdAt,
-            updated_at: at,
-            occurred_at: occurred_at ?? null,
-            ...(amount_php !== undefined && { amount_php }),
-          } as unknown as Expense | Income;
-          const { reason: _reason, retry_at: _retry, status: _status, ...rest } = failed;
-          await outbox.enqueue({
-            ...rest,
-            body: { ...b, id, edited_at: (failed.body as { edited_at?: string }).edited_at ?? at },
-            shows: {
-              ...(failed.shows as Record<string, unknown>),
-              record: shown,
-              ...(occurred_at && { occurred_at }),
-              ...(amount_php !== undefined && { amount_php }),
-            },
-            state: "waiting",
-            attempts: 0,
+            request: b as RecordRequest,
+            now,
+            seq: nextSeq,
+            zone,
+            tagIds: newTags.ids,
+            noteId: (failed.shows as { note_id?: string } | undefined)?.note_id,
+            rates: loadRates()?.series,
           });
+          fresh[0] = { ...fresh[0], made_at: failed.made_at, seq: failed.seq };
+          const parts = outbox.items.filter(
+            (i) => i.key !== failed.key && (i.shows as { record_id?: string } | undefined)?.record_id === id,
+          );
+          for (const part of parts) await outbox.discard(part.key);
+          await outbox.enqueueAll([...fresh, ...newTags.items]);
+          const shown = (fresh[0].shows as { record: Expense | Income }).record;
           rememberBudgetRecord(qc, kind, shown);
           qc.invalidateQueries({ queryKey: feedKey });
           return shown;
@@ -241,26 +251,19 @@ export function useSaveEntry(kind: LedgerKind) {
           occurred_at: (input.time && zonedMoment(input.date, input.time, zone)) || null,
           ...(amount_php !== undefined && { amount_php }),
         } as unknown as Expense | Income;
-        const items = [];
-        if (Object.keys(changes).length > 0) {
-          items.push(recordEditItem({ account: user.id, kind, changes, record: shown, now, seq: nextSeq() }));
-        }
+        const items: OutboxItem[] = [];
+        const edit =
+          Object.keys(changes).length > 0
+            ? recordEditItem({ account: user.id, kind, changes, record: shown, now, seq: nextSeq() })
+            : undefined;
+        if (edit) items.push(edit);
         // Tags changed with the edit wait for the record too; a tag made
-        // here gets the web's id and its link waits for it (coregateway#104).
-        const tagItems: OutboxItem[] = [];
-        const queuedTags = new Set<string>();
-        const want: string[] = [];
-        for (const t of tags ?? []) {
-          if (t.id) {
-            want.push(t.id);
-            continue;
-          }
-          const tagId = crypto.randomUUID();
-          want.push(tagId);
-          queuedTags.add(tagId);
-          tagItems.push(tagItem({ account: user.id, id: tagId, name: t.name, now, seq: nextSeq() }));
-          qc.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => (d ? [...d, { id: tagId, name: t.name }] : d));
-        }
+        // here gets the web's id and its link waits for it (coregateway#104),
+        // and it waits for the edit, so an edit refused here takes it back.
+        const newTags = queueNewTags(tags, { account: user.id, now, seq: nextSeq, newId, waitFor: edit?.id });
+        const tagItems = newTags.items;
+        const queuedTags = newTags.fresh;
+        const want = newTags.ids;
         for (const t of want) {
           if (!hadTags.includes(t)) {
             items.push(
@@ -282,7 +285,17 @@ export function useSaveEntry(kind: LedgerKind) {
         }
         items.push(...tagItems);
         if (items.length > 0) await outbox.enqueueAll(items);
-        if (Object.keys(changes).length > 0) {
+        // Online, the sheet waits a moment for corefinance's answer, as a
+        // create does, so a refusal the owner can fix shows here and the
+        // edit is taken back out of the queue (with what it queued).
+        if (edit && navigator.onLine) {
+          const refused = refusalOf(await outbox.settled(edit.key, 8000));
+          if (refused) {
+            for (const i of items) await outbox.discard(i.key);
+            throw refused;
+          }
+        }
+        if (edit) {
           const entry = entryOf(kind, shown);
           qc.setQueryData<Entry[]>(recordsKey(kind), (d) => d?.map((e) => (e.id === id ? entry : e)));
           rememberBudgetRecord(qc, kind, shown);
@@ -298,19 +311,11 @@ export function useSaveEntry(kind: LedgerKind) {
         // A tag made here gets the web's id, and the record's tag link
         // waits for it (coregateway#104).
         const now = new Date();
-        const tagIds: string[] = [];
-        const tagItems: OutboxItem[] = [];
-        for (const t of tags ?? []) {
-          if (t.id) {
-            tagIds.push(t.id);
-            continue;
-          }
-          const tagId = crypto.randomUUID();
-          tagIds.push(tagId);
-          tagItems.push(tagItem({ account: user.id, id: tagId, name: t.name, now, seq: nextSeq() }));
-          qc.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => (d ? [...d, { id: tagId, name: t.name }] : d));
-        }
-        const recordId = crypto.randomUUID();
+        const recordId = newId();
+        // New tags wait for the record: a save refused here takes them back.
+        const newTags = queueNewTags(tags, { account: user.id, now, seq: nextSeq, newId, waitFor: recordId });
+        const tagIds = newTags.ids;
+        const tagItems = newTags.items;
         const items = [
           ...recordItems({
             account: user.id,
@@ -321,7 +326,7 @@ export function useSaveEntry(kind: LedgerKind) {
             seq: nextSeq,
             zone,
             tagIds,
-            noteId: fromFeed ? (noteId ?? crypto.randomUUID()) : undefined,
+            noteId: fromFeed ? (noteId ?? newId()) : undefined,
             rates: loadRates()?.series,
           }),
           ...tagItems,
@@ -341,7 +346,7 @@ export function useSaveEntry(kind: LedgerKind) {
                 : "Couldn't keep this on the device: storage is full or blocked.",
             );
           }
-          tags = tagIds.map((t) => ({ id: t, name: "" }));
+          // The direct save below creates the new tags by name.
         }
         if (kept) {
           // Online, the sheet waits a moment for corefinance's answer, so a
@@ -349,13 +354,13 @@ export function useSaveEntry(kind: LedgerKind) {
           // currency it can't price) shows here as before: the record is
           // taken back out of the queue and the sheet stays open.
           if (navigator.onLine) {
-            const answer = await outbox.settled(items[0].key, 8000);
             // Refused, or a rate corefinance can't fetch now (502): the
-            // sheet says so as before. Anything else waiting retries.
-            const rate = typeof answer === "object" && answer.status === 502 && isRateUnavailableError(new ApiError(502, answer.reason ?? ""));
-            if (typeof answer === "object" && (answer.state === "refused" || rate)) {
-              await outbox.discard(answer.key);
-              throw new ApiError(answer.status ?? 400, answer.reason ?? "");
+            // sheet says so as before, and what this save queued goes.
+            // Anything else waiting retries.
+            const refused = refusalOf(await outbox.settled(items[0].key, 8000));
+            if (refused) {
+              for (const i of items) await outbox.discard(i.key);
+              throw refused;
             }
           }
           const at = items[0].made_at;
@@ -412,11 +417,11 @@ export function useSaveTag() {
     mutationFn: async ({ name, color }: { name: string; color?: string }) => {
       if (isGuest) throw new GuestBlockedError();
       if (!outbox.enabled || !user) return createTag({ name, color });
-      const id = crypto.randomUUID();
+      const id = newId();
       const now = new Date();
       const tag: Tag = { id, name, ...(color && { color }) };
+      // useTags shows it from the queue until corefinance lists it.
       await outbox.enqueue(tagItem({ account: user.id, id, name, color, now, seq: nextSeq() }));
-      qc.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => (d ? [...d, tag] : d));
       return tag;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: budgetKeys.tags() }),

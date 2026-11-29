@@ -256,6 +256,14 @@ describe("waitingRecordNotes", () => {
     expect(Date.parse(w.note.posted_at)).toBe(Date.parse("2026-11-29T01:00:00Z"));
   });
 
+  it("shows the record's latest waiting edit, as the budget pages do", () => {
+    const items = recordItems({ ...base, today: "2026-11-29" });
+    const edited = { ...(items[0].shows as { record: Expense }).record, amount: 300 };
+    const edit = recordEditItem({ account: "u1", kind: "expense", changes: { amount: 300 }, record: edited, now: new Date("2026-11-29T02:00:00Z"), seq: 99 });
+    const [w] = waitingRecordNotes([...items, edit], []);
+    expect(w.note.link).toMatchObject({ expense: { amount: 300 } });
+  });
+
   it("takes a Feed capture's own note id, so the Feed's copy replaces it", () => {
     const items = recordItems({ ...base, today: "2026-11-29", noteId: "n1" });
     const [w] = waitingRecordNotes(items, []);

@@ -45,6 +45,9 @@ import type {
   BudgetPeriod
 } from '@/types/api';
 import { useAuth } from '@/contexts/auth-context';
+import { useOutbox } from '@/contexts/outbox-context';
+import { withQueuedTags } from '@/lib/outbox-edits';
+import { useMemo } from 'react';
 
 export class GuestBlockedError extends Error {
   constructor(message = 'Guest user is read-only. Create an account to save changes') {
@@ -134,12 +137,18 @@ export function useIncomeCategories() {
 
 // Tags
 
+// useTags lists the owner's tags, with the ones still waiting in the
+// Outbox queue to be created (coregateway#104), so a tag made offline stays
+// in the picker until corefinance lists it.
 export function useTags() {
-  return useQuery<Tag[]>({
+  const { items } = useOutbox();
+  const query = useQuery<Tag[]>({
     queryKey: budgetKeys.tagsList(),
     queryFn: fetchTags,
     staleTime: 300000
   });
+  const data = useMemo(() => withQueuedTags(query.data, items), [query.data, items]);
+  return { ...query, data } as typeof query;
 }
 
 export function useUpdateTag() {

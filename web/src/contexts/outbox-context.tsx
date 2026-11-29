@@ -4,6 +4,7 @@ import { createStore, del, entries, get, promisifyRequest, set, setMany } from "
 import { useAuth } from "@/contexts/auth-context";
 import { apiBaseUrl } from "@/lib/api";
 import { appendNote, feedKey, isFeedData, removeNote, replaceNote, type FeedData } from "@/lib/feed";
+import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import {
   type OutboxItem,
   forAccount,
@@ -118,7 +119,16 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
   }
   if (item.kind === "record-edit") {
     recordSent(queryClient, item, answer);
-    void queryClient.invalidateQueries({ queryKey: feedKey });
+    // A new date or time moves the record's note, as a direct edit did
+    // (coreban ADR-0005): sync it from the record corefinance answered.
+    const kind = (item.shows as EditShows | undefined)?.kind;
+    if (kind && answer && typeof answer === "object") {
+      void syncBudgetNotes([syncRecordOf(kind, answer as Expense | Income)])
+        .catch(() => {})
+        .then(() => queryClient.invalidateQueries({ queryKey: feedKey }));
+    } else {
+      void queryClient.invalidateQueries({ queryKey: feedKey });
+    }
     return;
   }
   if (item.kind === "record-delete") {

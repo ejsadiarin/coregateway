@@ -8,6 +8,8 @@ import {
   noteTextItem,
   recordDeletedItem,
   recordEditItem,
+  queueNewTags,
+  withQueuedTags,
   tagItem,
 } from "@/lib/outbox-edits";
 import { recordItems } from "@/lib/outbox-records";
@@ -165,5 +167,44 @@ describe("changedFields", () => {
 
   it("ignores the fields every write carries", () => {
     expect(changedFields({ ...prev, id: "other", edited_at: "2026-11-29T01:00:00.000Z" }, prev)).toEqual({});
+  });
+});
+
+describe("queueNewTags", () => {
+  const ids = ["t-new-1", "t-new-2"];
+  const opts = (waitFor?: string) => {
+    let n = 0;
+    let i = 0;
+    return { account: "u1", now: new Date("2026-11-29T00:00:00Z"), seq: () => n++, newId: () => ids[i++], waitFor };
+  };
+
+  it("keeps existing tags and queues a create for each new name", () => {
+    const got = queueNewTags([{ id: "t1", name: "Food" }, { name: "Gym" }], opts());
+    expect(got.ids).toEqual(["t1", "t-new-1"]);
+    expect([...got.fresh]).toEqual(["t-new-1"]);
+    expect(got.items).toHaveLength(1);
+    expect(got.items[0]).toMatchObject({ kind: "tag", id: "t-new-1", body: { id: "t-new-1", name: "Gym" }, after: [] });
+  });
+
+  it("makes a new tag wait for the record its save makes", () => {
+    const got = queueNewTags([{ name: "Gym" }], opts("e1"));
+    expect(got.items[0].after).toEqual(["e1"]);
+  });
+});
+
+describe("withQueuedTags", () => {
+  const queued = tagItem({ account: "u1", id: "t9", name: "Travel", now: new Date(), seq: 0 });
+
+  it("adds tags still waiting to be created", () => {
+    expect(withQueuedTags([{ id: "t1", name: "Food" }], [queued])?.map((t) => t.name)).toEqual(["Food", "Travel"]);
+  });
+
+  it("shows them before the list has loaded, offline", () => {
+    expect(withQueuedTags(undefined, [queued])?.map((t) => t.id)).toEqual(["t9"]);
+  });
+
+  it("lists a tag once corefinance has it, and leaves out refused ones", () => {
+    expect(withQueuedTags([{ id: "t9", name: "Travel" }], [queued])).toHaveLength(1);
+    expect(withQueuedTags([], [{ ...queued, state: "refused" }])).toEqual([]);
   });
 });
