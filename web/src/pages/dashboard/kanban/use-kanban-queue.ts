@@ -21,6 +21,7 @@ import {
 } from "@/lib/kanban";
 import type { OutboxItem } from "@/lib/outbox";
 import { nextSeq } from "@/lib/outbox-notes";
+import { newId } from "@/lib/new-id";
 import type {
   KanbanBoard,
   KanbanCard,
@@ -85,7 +86,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
     async createCard(columnId: string, title: string, note?: FeedNote): Promise<KanbanCard> {
       if (!enabled) return createKanbanCard(boardId, columnId, title, note);
       const column = columns.find((c) => c.id === columnId);
-      const id = crypto.randomUUID();
+      const id = newId();
       const made = now();
       const card: KanbanCard = {
         id,
@@ -141,7 +142,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
       if (!enabled) return addKanbanColumn(boardId, edit);
       const made = now();
       const column: KanbanColumn = {
-        id: crypto.randomUUID(),
+        id: newId(),
         name: edit.name,
         status: edit.status,
         position: Math.max(-1, ...columns.map((c) => c.position)) + 1,
@@ -178,7 +179,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
 
     async createLabel(name: string): Promise<KanbanLabel> {
       if (!enabled) return createKanbanLabel(boardId, name);
-      const label = { id: crypto.randomUUID(), name };
+      const label = { id: newId(), name };
       await send(
         kanbanLabelCreateItem({ account: account!, boardId, label, now: now(), seq: nextSeq() }),
       );
@@ -224,10 +225,10 @@ export function useKanbanBoardsQueue() {
       if (!enabled) return createKanbanBoard(name);
       const made = now();
       const board = newKanbanBoard(
-        crypto.randomUUID(),
+        newId(),
         name,
         made,
-        [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()],
+        [newId(), newId(), newId()],
       );
       await send(kanbanBoardCreateItem({ account: account!, board, now: made, seq: nextSeq() }));
       return board;
