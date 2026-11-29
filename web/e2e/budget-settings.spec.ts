@@ -50,7 +50,7 @@ test("a save refused for an old category refetches the picker and asks again", a
     await route.fulfill({
       status: 400,
       headers: {
-        "access-control-allow-origin": "http://localhost:3001",
+        "access-control-allow-origin": new URL(page.url()).origin,
         "access-control-allow-credentials": "true",
         "content-type": "application/json",
       },

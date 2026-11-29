@@ -230,7 +230,9 @@ test.describe("on a phone", () => {
     expect(writes).toEqual(["POST"]);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(note).toContainText(`${first}\ncharger\npassport`, { useInnerText: true });
-    expect(writes).toEqual(["POST", "PATCH"]);
+    // The edit goes through the Outbox queue, so its PATCH follows the
+    // note's POST once the queue sends (coregateway#96).
+    await expect.poll(() => writes).toEqual(["POST", "PATCH"]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
   });
 });
