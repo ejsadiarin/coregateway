@@ -4,6 +4,7 @@ import { useCategoryBreakdown, useFiftyThirtyTwenty } from '@/hooks/use-budget';
 import { budgetPeriodBounds, previousBudgetPeriod } from '@/lib/budget-period';
 import { formatPeso, formatRate } from '@/lib/format';
 import { compareCategories, needsWantsSplit } from '@/lib/where-it-went';
+import { WaitingLine } from './waiting-line';
 import type { BudgetPeriod } from '@/types/api';
 
 interface WhereItWentCardProps {
@@ -121,6 +122,7 @@ export function WhereItWentCard({ period, date, className }: WhereItWentCardProp
             </div>
           </>
         )}
+        <WaitingLine from={current.start_date} to={current.end_date} className="mt-3" />
       </CardContent>
     </Card>
   );

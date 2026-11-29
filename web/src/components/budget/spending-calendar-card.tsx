@@ -1,4 +1,4 @@
-import { format, parseISO, startOfMonth } from 'date-fns';
+import { endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useCashFlow } from '@/hooks/use-budget';
 import { todayISODate } from '@/lib/budget-period';
@@ -11,6 +11,7 @@ import {
   requiredDayBuckets,
   spendLevel,
 } from '@/lib/spending-calendar';
+import { WaitingLine } from './waiting-line';
 
 interface SpendingCalendarCardProps {
   date: string;
@@ -107,6 +108,11 @@ export function SpendingCalendarCard({ date, onSelectDay, className }: SpendingC
             </div>
           </>
         )}
+        <WaitingLine
+          from={format(month, 'yyyy-MM-dd')}
+          to={format(endOfMonth(month), 'yyyy-MM-dd')}
+          className="mt-2"
+        />
       </CardContent>
     </Card>
   );
