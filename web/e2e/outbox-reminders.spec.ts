@@ -36,7 +36,7 @@ async function goOnline(context: BrowserContext) {
 
 function dropNoise(errors: string[]) {
   const known =
-    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|status of 50\d/;
+    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space|status of 50\d/;
   for (let i = errors.length - 1; i >= 0; i--) if (known.test(errors[i])) errors.splice(i, 1);
 }
 
@@ -115,6 +115,9 @@ test("a reminder on a card made offline waits for the card", async ({ page, cont
     await expect(again.getByText(message, { exact: true })).toBeVisible();
 
     await goOnline(context);
+    // A page goOffline served can't reach the API until it loads again
+    // (offline.spec.ts); the queue then sends the card, then its reminder.
+    await page.reload();
     await expect
       .poll(
         async () => {
