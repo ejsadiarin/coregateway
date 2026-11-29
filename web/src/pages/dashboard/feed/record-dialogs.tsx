@@ -2,13 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
-import {
-  createKanbanCard,
-  fetchKanbanBoard,
-  fetchKanbanBoards,
-  KanbanRequestError,
-  type FeedNote,
-} from "@/lib/kanban";
+import { fetchKanbanBoard, fetchKanbanBoards, KanbanRequestError, type FeedNote } from "@/lib/kanban";
+import { useOutbox } from "@/contexts/outbox-context";
+import { useKanbanQueue } from "@/pages/dashboard/kanban/use-kanban-queue";
+import { withQueuedBoard, withQueuedBoards } from "@/pages/dashboard/kanban/kanban-outbox";
 import type { Expense, Income } from "@/types/api";
 import { postBudgetNote } from "@/lib/feed";
 import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
@@ -53,19 +50,24 @@ function CardForm({ state, onCancel, onSaved }: { state: CardDialogState; onCanc
   const [chosenColumn, setColumnId] = useState("");
   const [missingTitle, setMissingTitle] = useState(false);
 
+  const outbox = useOutbox();
   const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
-  const boards = boardsQuery.data ?? [];
+  // A board or column made offline is here to pick, and its card queues
+  // after it (coregateway#97).
+  const boards = withQueuedBoards(boardsQuery.data, outbox.items) ?? [];
   const boardId = chosenBoard || boards[0]?.id || "";
   const boardQuery = useQuery({
     queryKey: ["kanban", "board", boardId],
     queryFn: () => fetchKanbanBoard(boardId),
     enabled: boardId !== "",
   });
-  const columns = boardQuery.data?.columns ?? [];
+  const board = withQueuedBoard(boardQuery.data, outbox.items, boardId);
+  const columns = board?.columns ?? [];
   const columnId = columns.some((c) => c.id === chosenColumn) ? chosenColumn : (columns[0]?.id ?? "");
+  const queue = useKanbanQueue(boardId, columns);
 
   const mutation = useMutation({
-    mutationFn: () => createKanbanCard(boardId, columnId, title.trim(), state.note),
+    mutationFn: () => queue.createCard(columnId, title.trim(), state.note),
     onSuccess: onSaved,
   });
 
