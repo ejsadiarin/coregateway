@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import {
   FEED_PAGES_KEPT,
+  LAST_SEEN_MAX_BYTES,
+  LAST_SEEN_PER_FAMILY,
   createLastSeenPersister,
+  familyOf,
   keepsLastSeen,
   lastSeenKey,
   trimForStorage,
@@ -18,11 +21,11 @@ import {
 
 type DehydratedQuery = PersistedClient["clientState"]["queries"][number];
 
-const query = (queryKey: unknown[], data: unknown): DehydratedQuery =>
+const query = (queryKey: unknown[], data: unknown, updated = 1): DehydratedQuery =>
   ({
     queryKey,
     queryHash: JSON.stringify(queryKey),
-    state: { data, status: "success", dataUpdatedAt: 1 },
+    state: { data, status: "success", dataUpdatedAt: updated },
   }) as unknown as DehydratedQuery;
 
 const client = (...queries: DehydratedQuery[]): PersistedClient => ({
@@ -76,6 +79,49 @@ describe("trimForStorage", () => {
     const days = query(["coreban", "feed", "days", "2026-11"], ["2026-11-02"]);
     const trimmed = trimForStorage(client(short, other, days));
     expect(trimmed.clientState.queries).toEqual([short, other, days]);
+  });
+});
+
+describe("familyOf", () => {
+  it("shares a family between a list's pages and filters, not across views", () => {
+    expect(familyOf(["budget", "expenses", "list", { q: "a" }, 1, 50])).toBe(
+      familyOf(["budget", "expenses", "list", { q: "a" }, 2, 50]),
+    );
+    expect(familyOf(["budget", "expenses", "list", { q: "a" }, 1, 50])).not.toBe(
+      familyOf(["budget", "expenses", "list", { q: "b" }, 1, 50]),
+    );
+    expect(familyOf(["coreban", "feed", "all", false])).not.toBe(familyOf(["coreban", "feed", "notes", false]));
+    expect(familyOf(["coreban", "feed", "days", "2026-11"])).toBe(familyOf(["coreban", "feed", "days", "2026-12"]));
+  });
+});
+
+describe("trimForStorage bounds each family and the whole account", () => {
+  it("keeps a family's newest keys, dropping the oldest", () => {
+    const pages = Array.from({ length: LAST_SEEN_PER_FAMILY + 3 }, (_, i) =>
+      query(["budget", "expenses", "list", { q: "a" }, i + 1, 50], [{ id: `e${i}` }], i + 1),
+    );
+    const trimmed = trimForStorage(client(...pages));
+    expect(trimmed.clientState.queries.map((q) => q.queryKey[4])).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  });
+
+  it("keeps the newest Feed months", () => {
+    const months = Array.from({ length: LAST_SEEN_PER_FAMILY + 2 }, (_, i) =>
+      query(["coreban", "feed", "days", `2026-${String(i + 1).padStart(2, "0")}`], [], i + 1),
+    );
+    expect(trimForStorage(client(...months)).clientState.queries).toHaveLength(LAST_SEEN_PER_FAMILY);
+  });
+
+  it("drops the oldest reads first when the account is over its size limit", () => {
+    const big = "x".repeat(2 * 1024 * 1024);
+    const reads = [
+      query(["one"], big, 1),
+      query(["two"], big, 2),
+      query(["three"], big, 3),
+      query(["four"], big, 4),
+    ];
+    const trimmed = trimForStorage(client(...reads));
+    // Three reads are past the limit; the two newest stay.
+    expect(trimmed.clientState.queries.map((q) => q.queryKey[0])).toEqual(["three", "four"]);
   });
 });
 

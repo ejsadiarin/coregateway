@@ -14,6 +14,14 @@ export const LAST_SEEN_VERSION = "1";
 // not every page ever scrolled back to.
 export const FEED_PAGES_KEPT = 3;
 
+// How many keys one query family keeps: the last ten budget list pages, the
+// last ten months of Feed days, and so on. The newest read of each key stays.
+export const LAST_SEEN_PER_FAMILY = 10;
+
+// The most an account's last-seen data may take, in bytes of its data. Past
+// it, the oldest reads go first.
+export const LAST_SEEN_MAX_BYTES = 5 * 1024 * 1024;
+
 // Where an account's last-seen data lives in IndexedDB.
 export const lastSeenKey = (userId: string) => `last-seen:${userId}`;
 
@@ -35,8 +43,34 @@ export function keepsLastSeen(queryKey: readonly unknown[]): boolean {
   return queryKey[feedKey.length] !== "search" && queryKey[feedKey.length + 2] !== "budget";
 }
 
-// trimForStorage cuts each of the Feed's cached views down to its newest
-// FEED_PAGES_KEPT pages; everything else is kept as it is.
+// familyOf groups reads that differ only by page, date or filter, so each
+// family keeps its most recent keys rather than growing without end. A
+// Feed view keeps its pages as one query (trimForStorage), so its family is
+// just the view; Feed days keep one key per month.
+export function familyOf(queryKey: readonly unknown[]): string {
+  if (startsWith(queryKey, feedKey)) return JSON.stringify([...feedKey, String(queryKey[feedKey.length])]);
+  if (queryKey[0] === "budget") {
+    const list = queryKey.indexOf("list");
+    // A list's pages share the filters they were read with.
+    if (list >= 0) return JSON.stringify(queryKey.slice(0, list + 2));
+    return JSON.stringify(queryKey.slice(0, 3));
+  }
+  if (queryKey[0] === "kanban") return JSON.stringify(["kanban", String(queryKey[1])]);
+  return JSON.stringify(queryKey.slice(0, 3));
+}
+
+const bytesOf = (q: PersistedClient["clientState"]["queries"][number]) => {
+  try {
+    return new TextEncoder().encode(JSON.stringify(q.state.data) ?? "").length;
+  } catch {
+    return 0;
+  }
+};
+
+// trimForStorage bounds what an account keeps: each of the Feed's views to
+// its newest FEED_PAGES_KEPT pages, each query family to its newest
+// LAST_SEEN_PER_FAMILY keys, and the whole to LAST_SEEN_MAX_BYTES, dropping
+// the oldest reads first. What a page was last shown stays.
 export function trimForStorage(client: PersistedClient): PersistedClient {
   const queries = client.clientState.queries.map((q) => {
     const data = q.state.data;
@@ -47,7 +81,34 @@ export function trimForStorage(client: PersistedClient): PersistedClient {
     };
     return { ...q, state: { ...q.state, data: trimmed } };
   });
-  return { ...client, clientState: { ...client.clientState, queries } };
+
+  const families = new Map<string, typeof queries>();
+  for (const q of queries) {
+    const family = familyOf(q.queryKey);
+    families.set(family, [...(families.get(family) ?? []), q]);
+  }
+  const drop = new Set<object>();
+  for (const family of families.values()) {
+    if (family.length <= LAST_SEEN_PER_FAMILY) continue;
+    [...family]
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+      .slice(LAST_SEEN_PER_FAMILY)
+      .forEach((q) => drop.add(q));
+  }
+
+  // Then the account's total: the oldest reads go until it fits.
+  const kept = queries.filter((q) => !drop.has(q));
+  let total = kept.reduce((n, q) => n + bytesOf(q), 0);
+  for (const q of [...kept].sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)) {
+    if (total <= LAST_SEEN_MAX_BYTES) break;
+    drop.add(q);
+    total -= bytesOf(q);
+  }
+
+  return {
+    ...client,
+    clientState: { ...client.clientState, queries: queries.filter((q) => !drop.has(q)) },
+  };
 }
 
 // LastSeenStore is the key-value storage behind it: idb-keyval in the app,
