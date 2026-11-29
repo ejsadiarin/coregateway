@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { planFile, prepare, roomFor } from "@/lib/attachments";
 import { type QueuedFile, queuedFile } from "@/lib/outbox-files";
+import { newId } from "@/lib/new-id";
 
 // A file picked for the next note, from the moment it is picked until the
 // note is queued (ADR-0009): it is prepared on the device at once, offline
@@ -61,7 +62,7 @@ export function useUploads() {
         (p) => {
           if (!live.current.has(f.key)) return;
           // The attachment's id is picked now, and kept through a resend.
-          const prepared = queuedFile(f.prepared?.id ?? crypto.randomUUID(), f.file.name, p);
+          const prepared = queuedFile(f.prepared?.id ?? newId(), f.file.name, p);
           const preview = !f.preview && p.poster ? showing(f.key, p.poster) : f.preview;
           patch(f.key, { status: "ready", prepared, preview });
         },

@@ -31,6 +31,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
+import { newId } from "@/lib/new-id";
 
 export default function BoardsPage() {
   const navigate = useNavigate();
@@ -115,7 +116,7 @@ export default function BoardsPage() {
       createMutation.mutate(title);
       return;
     }
-    const id = crypto.randomUUID();
+    const id = newId();
     const now = new Date();
     // It opens from here until coredraw has it.
     queryClient.setQueryData<Board>(boardKey(id), newBoard(id, title, now));

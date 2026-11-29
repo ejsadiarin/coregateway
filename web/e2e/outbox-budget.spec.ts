@@ -34,7 +34,7 @@ async function goOnline(context: BrowserContext) {
 
 function dropOfflineNoise(errors: string[]) {
   const expected =
-    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|status of 50\d/;
+    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space|status of 50\d/;
   for (let i = errors.length - 1; i >= 0; i--) {
     if (expected.test(errors[i])) errors.splice(i, 1);
   }

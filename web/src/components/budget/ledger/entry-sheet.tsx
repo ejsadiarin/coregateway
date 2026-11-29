@@ -42,6 +42,7 @@ import {
   type Rule,
 } from "@/lib/ledger";
 import { staleReport, type StaleReport } from "@/lib/rule-review";
+import { newId } from "@/lib/new-id";
 
 export type SheetTarget = { mode: "new"; repeat?: boolean } | { mode: "edit"; entry: Entry } | { mode: "rule"; rule: Rule };
 
@@ -191,7 +192,7 @@ function EntryForm({
         if (rule && (report.review.length || report.skipped)) onStale?.(rule, report);
         showToast(rule ? "Rule saved" : `Rule added: ${money(value, currency)} ${cadencePhrase(cadence, date)}`, "success");
       } else {
-        const noteId = feed && !entry ? crypto.randomUUID() : undefined;
+        const noteId = feed && !entry ? newId() : undefined;
         const record = await saveEntry.mutateAsync({
           fromFeed: !!feed,
           noteId,
