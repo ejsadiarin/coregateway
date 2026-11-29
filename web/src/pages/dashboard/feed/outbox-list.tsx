@@ -25,7 +25,6 @@ const recordLine = (kind: string, record: { description?: string; amount?: unkno
 
 const preview = (item: OutboxItem) => {
   const kind = /\/incomes(\/|$)/.test(item.path) ? "income" : "expense";
-  const noun = kind === "income" ? "Income" : "Expense";
   const shows = item.shows as EditShows | undefined;
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
@@ -47,7 +46,7 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "record-note-delete") return `A deleted ${kind}'s Feed note`;
   if (item.kind === "record") {
     const b = item.body as { description?: string; amount: number; currency: string };
-    return recordLine(noun.toLowerCase(), b);
+    return recordLine(kind, b);
   }
   const files = item.files?.length ?? 0;
   const attached = files === 1 ? "1 attachment" : `${files} attachments`;

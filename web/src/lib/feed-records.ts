@@ -54,18 +54,17 @@ export async function fetchBudgetRecords(ids: Record<BudgetKind, string[]>): Pro
   };
 }
 
+// isFeedBudgetBatch tells the Feed's reads of its budget records from its
+// pages.
+const isFeedBudgetBatch = (q: { queryKey: readonly unknown[] }) =>
+  Array.isArray(q.queryKey) && q.queryKey[0] === "coreban" && q.queryKey[1] === "feed" && q.queryKey.includes("budget");
+
 // rememberBudgetRecord puts an edited record into the Feed's batch reads
 // on this device, so its note shows the edit before corefinance answers
 // again (coregateway#96).
 export function rememberBudgetRecord(queryClient: QueryClient, kind: BudgetKind, record: Expense | Income): void {
   queryClient.setQueriesData<BudgetRecords>(
-    {
-      predicate: (q) =>
-        Array.isArray(q.queryKey) &&
-        q.queryKey[0] === "coreban" &&
-        q.queryKey[1] === "feed" &&
-        q.queryKey.includes("budget"),
-    },
+    { predicate: isFeedBudgetBatch },
     (d) => {
       if (!d) return d;
       return {
@@ -83,13 +82,7 @@ export function rememberBudgetRecord(queryClient: QueryClient, kind: BudgetKind,
 // again (coregateway#96).
 export function forgetBudgetRecord(queryClient: QueryClient, kind: BudgetKind, id: string): void {
   queryClient.setQueriesData<BudgetRecords>(
-    {
-      predicate: (q) =>
-        Array.isArray(q.queryKey) &&
-        q.queryKey[0] === "coreban" &&
-        q.queryKey[1] === "feed" &&
-        q.queryKey.includes("budget"),
-    },
+    { predicate: isFeedBudgetBatch },
     (d) => {
       if (!d) return d;
       return {

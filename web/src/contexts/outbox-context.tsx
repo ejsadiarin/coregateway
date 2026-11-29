@@ -455,7 +455,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       // in case it stops (a retry, a 401) with items still waiting.
       timer.current = setTimeout(() => void run(), 5000);
     });
-  }, [account, queryClient, reload]);
+  }, [account, queryClient, reload, reportUpload]);
 
   // Load and send on sign-in, back online, back in view, and whenever
   // another tab or the service worker changed the queue.

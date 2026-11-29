@@ -44,7 +44,6 @@ function toNumber(value: unknown): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
-/** e.g. 10000 → "₱10,000.00". Currency taken from the row; falls back to PHP. */
 // formatBytes is a file size for a person: 0 B, 850 KB, 1.4 MB.
 export function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "0 B";
@@ -54,6 +53,7 @@ export function formatBytes(value: number): string {
   return `${amount.toFixed(power === 0 ? 0 : 1)} ${units[power]}`;
 }
 
+/** e.g. 10000 → "₱10,000.00". Currency taken from the row; falls back to PHP. */
 export function formatPeso(value: unknown, currency = "PHP"): string {
   const n = toNumber(value);
   if (n === null) return "—";

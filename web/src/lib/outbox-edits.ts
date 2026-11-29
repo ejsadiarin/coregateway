@@ -305,21 +305,19 @@ export function tagItem({
 }): OutboxItem {
   // Its id is the tag's, so a record's tag link can wait for it.
   return {
-    ...item({
-      account,
-      id,
-      op: "tag",
-      kind: "tag",
-      method: "POST",
-      path: "/api/budget/tags",
-      body: { id, name, ...(color && { color }) },
-      shows: { tag: { id, name, ...(color && { color }) } },
-      after: [],
-      now,
-      seq,
-    }),
-    id,
     key: outboxKey(account, id),
+    id,
+    account,
+    kind: "tag",
+    method: "POST",
+    path: "/api/budget/tags",
+    body: { id, name, ...(color && { color }) },
+    shows: { tag: { id, name, ...(color && { color }) } },
+    after: [],
+    made_at: now.toISOString(),
+    seq,
+    state: "waiting",
+    attempts: 0,
   };
 }
 
