@@ -562,9 +562,10 @@ export function kanbanCardLabelItem({
 }
 
 // applies says whether a queued write still shapes the view: a refused
-// edit, move or delete did not happen, except a 404, where the record is
-// gone and the item keeps its content for a copy.
-const applies = (i: OutboxItem) => i.state !== "refused" || i.status === 404;
+// edit or move did not happen, and is only kept in the queue for a copy. A
+// delete that found the record gone (404) still removes it; it is gone
+// either way.
+const applies = (i: OutboxItem) => i.state !== "refused" || (i.status === 404 && i.kind.endsWith("delete"));
 const creates = (i: OutboxItem) => i.kind === "kanban-board" || i.kind === "kanban-column" || i.kind === "kanban-card" || i.kind === "kanban-label";
 
 const cloneBoard = (b: KanbanBoard): KanbanBoard => ({

@@ -128,7 +128,10 @@ export function reminderStatus(r: KanbanReminder, currentYear: number): Reminder
   const wall = (iso: string) => formatWall(iso, currentYear);
   const queued = queuedReminderNote(r);
   if (queued) {
-    return r.next_fire_at ? { tone: queued.tone, text: `${queued.text} Next: ${wall(r.next_fire_at)}` } : queued;
+    // Don't lead with a "next" time that has already passed.
+    return r.next_fire_at && Date.parse(r.next_fire_at) > Date.now()
+      ? { tone: queued.tone, text: `${queued.text} Next: ${wall(r.next_fire_at)}` }
+      : queued;
   }
   if (r.next_fire_at) {
     const at = wall(r.next_fire_at);
