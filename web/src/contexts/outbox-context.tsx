@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { createStore, del, entries, get, set } from "idb-keyval";
+import { createStore, del, entries, get, promisifyRequest, set } from "idb-keyval";
 import { useAuth } from "@/contexts/auth-context";
 import { apiBaseUrl } from "@/lib/api";
 import { appendNote, feedKey, isFeedData, replaceNote, type FeedData } from "@/lib/feed";
@@ -99,20 +99,29 @@ const fileIO = (key: string): FileIO => ({
       return undefined;
     }
   },
-  save: async (item) => {
-    if (await get(key, db).catch(() => undefined)) await set(key, item, db).catch(() => {});
-  },
+  // One transaction, so a Discard can't land between the look and the
+  // write and be undone.
+  save: (item) =>
+    db("readwrite", (store) => {
+      const req = store.get(key);
+      req.onsuccess = () => req.result && store.put(item, key);
+      return promisifyRequest(store.transaction);
+    }).catch(() => {}),
 });
 
 // deliver makes an item's request, after uploading its files when it has
 // any. status is undefined for a network error; file names the file that
-// didn't go; item is the item with its upload progress.
-async function deliver(item: OutboxItem): Promise<{ status?: number; body: unknown; item: OutboxItem; file?: string }> {
+// didn't go; item is the item with its upload progress; gone is set when
+// the item was discarded while its files went up, so it isn't posted.
+async function deliver(
+  item: OutboxItem,
+): Promise<{ status?: number; body: unknown; item: OutboxItem; file?: string; gone?: true }> {
   let current = item;
   if (item.files?.length) {
     const r = await sendFiles(item, fileIO(item.key));
     if (!r.ok) return { status: r.status, body: r.body, item: r.item, file: r.file };
     current = r.item;
+    if (!(await get(item.key, db).catch(() => undefined))) return { body: null, item: current, gone: true };
   }
   try {
     const res = await fetch(`${apiBaseUrl}${item.path}`, {
@@ -173,6 +182,10 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
         const r = await deliver(next);
+        if (r.gone) {
+          await reload();
+          continue;
+        }
         const outcome = outcomeOf(r.status);
         if (outcome === "signed-out") return;
         // Discarded while it was on its way: nothing to mark.
@@ -280,7 +293,9 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       if (!item) return;
       const { reason: _, retry_at: __, ...rest } = item;
       const again: OutboxItem = { ...rest, state: "waiting", attempts: 0 };
-      if (rest.files) again.files = withoutReasons(rest.files);
+      // Its files go up again: a note refused because one never arrived
+      // whole can then succeed.
+      if (rest.files) again.files = withoutReasons(rest.files).map(({ uploaded: _, ...f }) => f);
       await set(key, again, db).catch(() => {});
       await reload();
       announce();

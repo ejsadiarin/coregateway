@@ -153,7 +153,10 @@ test("a photo posted offline shows at once, survives a reload, and posts once on
   dropOfflineNoise(consoleErrors);
 });
 
-test("a refused file marks its note couldn't send; Edit drops it and the rest sends", async ({ page, consoleErrors }) => {
+test("a refused file marks its note couldn't send; Edit drops it and the rest sends", async ({
+  page,
+  consoleErrors,
+}) => {
   // The second file reserved is refused, as coreban refuses one over quota.
   let reserved = 0;
   let refuse = true;

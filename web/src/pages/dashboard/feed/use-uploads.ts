@@ -94,12 +94,14 @@ export function useUploads() {
     return dropped;
   };
 
-  // restore puts a queued note's files back in the tray, for Edit: each
-  // is ready as it was prepared, and one that was refused says why.
+  // restore puts a queued note's files back in the tray, for Edit, after
+  // any picked meanwhile: each is ready as it was prepared, and one that
+  // was refused says why.
   const restore = (queued: QueuedFile[]) => {
-    drop(files.map((f) => f.key));
-    setFiles(
-      queued.map((q): PendingFile => {
+    if (queued.length === 0) return;
+    setFiles((fs) => [
+      ...fs,
+      ...queued.map((q): PendingFile => {
         const key = `f${nextKey++}`;
         live.current.add(key);
         const shown = q.kind === "video" ? q.poster : q.blob;
@@ -115,7 +117,7 @@ export function useUploads() {
           prepared: q,
         };
       }),
-    );
+    ]);
   };
 
   const remove = (key: string) => {
@@ -139,10 +141,12 @@ export function useUploads() {
     setFiles((fs) => fs.filter((f) => !keys.includes(f.key)));
   };
 
-  // Leaving the Feed: free every preview.
+  // Leaving the Feed: free every preview, and forget files still being
+  // prepared so they make none.
   useEffect(() => {
     const shown = previews.current;
-    return () => drop(new Set(shown.keys()));
+    const preparing = live.current;
+    return () => drop(new Set([...shown.keys(), ...preparing]));
   }, [drop]);
 
   const ready = files.length > 0 && files.every((f) => f.status === "ready");

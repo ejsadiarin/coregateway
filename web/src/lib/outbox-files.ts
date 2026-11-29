@@ -65,8 +65,7 @@ export interface FileIO {
 }
 
 export type FilesSent =
-  | { ok: true; item: OutboxItem }
-  | { ok: false; item: OutboxItem; status?: number; body?: unknown; file: string };
+  { ok: true; item: OutboxItem } | { ok: false; item: OutboxItem; status?: number; body?: unknown; file: string };
 
 // sendFiles reserves and uploads, in order, each file of a queued note,
 // and stops at the first that doesn't go. Every file is reserved again on
@@ -92,7 +91,10 @@ export async function sendFiles(item: OutboxItem, io: FileIO): Promise<FilesSent
       if (f.poster && res.poster_upload) links.push([res.poster_upload, f.poster]);
       for (const [link, blob] of links) {
         const status = await io.put(link, blob);
-        if (outcomeOf(status) !== "sent") return fail(status);
+        // A signed link the bucket turned down (a clock off, a link gone
+        // stale) is tried again with a fresh one, not refused for good.
+        const outcome = outcomeOf(status);
+        if (outcome !== "sent") return fail(outcome === "refused" ? undefined : status);
       }
     }
     if (!f.uploaded) {

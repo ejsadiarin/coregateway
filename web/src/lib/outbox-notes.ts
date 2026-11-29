@@ -1,13 +1,13 @@
-import type { Note } from '@/types/feed';
-import type { Attachment } from '@/lib/attachments';
-import { type OutboxItem, outboxKey } from '@/lib/outbox';
-import { type QueuedFile, withoutReasons } from '@/lib/outbox-files';
+import type { Note } from "@/types/feed";
+import type { Attachment } from "@/lib/attachments";
+import { type OutboxItem, outboxKey } from "@/lib/outbox";
+import { type QueuedFile, withoutReasons } from "@/lib/outbox-files";
 
 // Feed notes through the Outbox queue (ADR-0009): a note is posted with
 // the id the web picked and when it was written (coreban ADR-0007), and
 // shows in the Feed, waiting to send, until coreban has it.
 
-export const NOTES_PATH = '/api/coreban/notes';
+export const NOTES_PATH = "/api/coreban/notes";
 
 interface NoteBody {
   id: string;
@@ -28,7 +28,7 @@ export function noteItem({
   now,
   seq,
   queued,
-  files
+  files,
 }: {
   account: string;
   id: string;
@@ -46,17 +46,17 @@ export function noteItem({
       key: outboxKey(account, id),
       id,
       account,
-      kind: 'note',
-      method: 'POST',
+      kind: "note",
+      method: "POST",
       path: NOTES_PATH,
       body,
       after: replyTo && queued.has(replyTo) ? [replyTo] : [],
       made_at: at,
       seq,
-      state: 'waiting',
-      attempts: 0
+      state: "waiting",
+      attempts: 0,
     },
-    files ?? []
+    files ?? [],
   );
 }
 
@@ -80,12 +80,17 @@ export const nextSeq = () => seq++;
 // place.
 export function reworded(item: OutboxItem, text: string, files?: QueuedFile[]): OutboxItem {
   const { reason: _, retry_at: __, ...rest } = item;
-  const again: OutboxItem = { ...rest, body: { ...noteBody(item), text }, state: 'waiting', attempts: 0 };
+  const again: OutboxItem = { ...rest, body: { ...noteBody(item), text }, state: "waiting", attempts: 0 };
   return withFiles(again, files ?? item.files ?? []);
 }
 
 // FileUrls says where a queued file shows from on this device.
 export type FileUrls = (f: QueuedFile) => { url?: string; poster_url?: string };
+
+// fileName is what a queued file downloads as: its picked name, with the
+// extension of what it became (a photo re-encoded to WebP).
+const fileName = (f: QueuedFile) =>
+  f.content_type === "image/webp" && !/\.webp$/i.test(f.name) ? `${f.name.replace(/\.[^./]*$/, "")}.webp` : f.name;
 
 const queuedAttachment = (f: QueuedFile, urls?: FileUrls): Attachment => {
   const at = urls?.(f) ?? {};
@@ -96,9 +101,9 @@ const queuedAttachment = (f: QueuedFile, urls?: FileUrls): Attachment => {
     size: f.blob.size,
     ...(f.width !== undefined && { width: f.width }),
     ...(f.height !== undefined && { height: f.height }),
-    filename: f.name,
+    filename: fileName(f),
     ...(at.url && { url: at.url }),
-    ...(at.poster_url && { poster_url: at.poster_url })
+    ...(at.poster_url && { poster_url: at.poster_url }),
   };
 };
 
@@ -113,11 +118,11 @@ export function queuedNote(item: OutboxItem, answered?: Note, urls?: FileUrls): 
     link: null,
     archived_at: null,
     posted_at: body.posted_at,
-    origin: 'feed',
+    origin: "feed",
     reply_to: answered ? { deleted: false, note: { ...answered, reply_to: null } } : null,
     created_at: body.posted_at,
     updated_at: body.posted_at,
-    ...(item.files?.length && { attachments: item.files.map((f) => queuedAttachment(f, urls)) })
+    ...(item.files?.length && { attachments: item.files.map((f) => queuedAttachment(f, urls)) }),
   };
 }
 

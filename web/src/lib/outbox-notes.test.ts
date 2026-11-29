@@ -77,7 +77,8 @@ describe("with files", () => {
     const video = file("v", { kind: "video", content_type: "video/mp4", poster: new Blob(["p"]) });
     const item = noteItem({ account: "u1", id: "n1", text: "", now, seq: 0, queued: new Set(), files: [file("a"), video] });
     expect(queuedNote(item, undefined, urls).attachments).toEqual([
-      { id: "a", kind: "image", content_type: "image/webp", size: 7, width: 4, height: 3, filename: "a.png", url: "blob:a" },
+      // A photo was re-encoded to WebP, and downloads as one.
+      { id: "a", kind: "image", content_type: "image/webp", size: 7, width: 4, height: 3, filename: "a.webp", url: "blob:a" },
       {
         id: "v",
         kind: "video",

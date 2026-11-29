@@ -60,7 +60,12 @@ describe("noteItem with files", () => {
 
 describe("reservationBody", () => {
   it("declares the prepared file, and its poster's size, under the web's id", () => {
-    const video = photo("v", { kind: "video", content_type: "video/mp4", blob: blob(30, "video/mp4"), poster: blob(5) });
+    const video = photo("v", {
+      kind: "video",
+      content_type: "video/mp4",
+      blob: blob(30, "video/mp4"),
+      poster: blob(5),
+    });
     expect(reservationBody(video)).toEqual({
       id: "v",
       kind: "video",
@@ -106,7 +111,9 @@ describe("sendFiles", () => {
   });
 
   it("stops at a refused reservation, saying which file and why", async () => {
-    const f = fake({ reserve: (b) => (b.id === "b" ? { status: 409, body: { error: "over your quota" } } : undefined!) });
+    const f = fake({
+      reserve: (b) => (b.id === "b" ? { status: 409, body: { error: "over your quota" } } : undefined!),
+    });
     const r = await sendFiles(withFiles([photo("a"), photo("b"), photo("c")]), f.io);
     expect(r).toMatchObject({ ok: false, status: 409, body: { error: "over your quota" }, file: "b" });
     expect(f.calls).not.toContain("reserve c");
@@ -118,6 +125,12 @@ describe("sendFiles", () => {
     const r = await sendFiles(withFiles([photo("a")]), f.io);
     expect(r).toMatchObject({ ok: false, status: 503, file: "a" });
     expect(r.item.files?.[0].uploaded).toBeFalsy();
+  });
+
+  it("retries an upload the bucket refused, with a fresh link next time", async () => {
+    const f = fake({ put: 403 });
+    const r = await sendFiles(withFiles([photo("a")]), f.io);
+    expect(r).toMatchObject({ ok: false, status: undefined, file: "a" });
   });
 
   it("stops at a network error with no status", async () => {
