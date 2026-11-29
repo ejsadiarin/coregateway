@@ -1,26 +1,21 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { reconcileElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { SNAPSHOT_VERSION } from "@/lib/snapshot-version";
 import { mergeSnapshots, sendBoardSave, type BoardSaveBody, type Reconcile } from "./scene-merge";
 import { sceneToSnapshot } from "./engine";
 
-// Excalidraw's reconcileElements rule (0.18, data/reconcile.ts), which the
-// app passes in: the later version of each element wins, a tie goes to
-// the lower versionNonce, and an element only one side has is kept. The
-// real one also orders by fractional index; these elements have none.
-const reconcile: Reconcile = (local, remote) => {
-  const mine = new Map(local.map((e) => [e.id, e]));
-  const out: ExcalidrawElement[] = [];
-  const added = new Set<string>();
-  for (const r of remote) {
-    const l = mine.get(r.id);
-    const keepLocal = l && (l.version > r.version || (l.version === r.version && l.versionNonce <= r.versionNonce));
-    out.push(keepLocal ? l! : r);
-    added.add(r.id);
-  }
-  for (const l of local) if (!added.has(l.id)) out.push(l);
-  return out;
-};
+// Excalidraw's real reconcileElements, as the app passes it in: the later
+// version of each element wins, a tie goes to the lower versionNonce, and
+// an element only one side has is kept. An Excalidraw upgrade that changes
+// that rule fails these tests (coregateway#107).
+const reconcile: Reconcile = (local, remote) =>
+  reconcileElements(
+    local as Parameters<typeof reconcileElements>[0],
+    remote as unknown as Parameters<typeof reconcileElements>[1],
+    {} as Parameters<typeof reconcileElements>[2],
+  );
 
 const el = (id: string, version = 1, over: Partial<ExcalidrawElement> = {}) =>
   ({ id, type: "rectangle", version, versionNonce: 1, isDeleted: false, ...over }) as ExcalidrawElement;
