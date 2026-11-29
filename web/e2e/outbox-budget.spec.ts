@@ -172,6 +172,49 @@ test("an expense added offline from the Feed shows its note at once", async ({ p
   dropOfflineNoise(consoleErrors);
 });
 
+// coregateway#105: a refused record opens in its sheet, and saving the fix
+// sends it again under the same id.
+test("a couldn't send expense can be edited and sent again", async ({ page, context, consoleErrors }) => {
+  const description = unique("refused lunch");
+  const fixed = unique("fixed lunch");
+  try {
+    await goOffline(context, page);
+    await addExpense(page, description, 275);
+    expect(await expensesNamed(page, description)).toHaveLength(0);
+
+    await goOnline(context);
+    await page.route("**/api/budget/expenses", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "amount too large" }) })
+        : route.fallback(),
+    );
+    await expect(waitingCount(page)).toHaveText(/1 couldn't send/, { timeout: 20_000 });
+
+    await row(page, description).click();
+    const details = page.getByRole("dialog", { name: description });
+    await expect(details.getByRole("alert")).toContainText("Couldn't send: amount too large");
+    await details.getByRole("button", { name: "Edit" }).click();
+
+    const sheet = page.getByRole("dialog", { name: "Edit expense" });
+    await expect(sheet.getByLabel("What was it?")).toHaveValue(description);
+    await sheet.getByLabel("What was it?").fill(fixed);
+    await sheet.getByLabel("Amount").fill("45");
+    await page.unroute("**/api/budget/expenses");
+    await sheet.getByRole("button", { name: "Save changes" }).click();
+    await expect(sheet).toBeHidden();
+
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+    await expect(row(page, fixed)).toBeVisible();
+    expect(await expensesNamed(page, fixed)).toHaveLength(1);
+    expect(await expensesNamed(page, description)).toHaveLength(0);
+  } finally {
+    await goOnline(context);
+    await cleanUp(page, fixed);
+    await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});
+
 test("a foreign-currency expense counts at the device's rate until corefinance sets it", async ({
   page,
   context,

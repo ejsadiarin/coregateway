@@ -191,8 +191,41 @@ export function useSaveEntry(kind: LedgerKind) {
       let record: Expense | Income;
       // An edit goes through the queue too: only the fields it changes,
       // with the device's edit time (coregateway#96). A record still in
-      // the queue waits for its create.
+      // the queue waits for its create; a refused one is replaced with the
+      // edit under the same id, so its tags and note keep waiting behind
+      // it (coregateway#105).
       if (id && original && outbox.enabled && user) {
+        const failed = outbox.items.find((i) => i.kind === "record" && i.id === id && i.state === "refused");
+        if (failed) {
+          const now = new Date();
+          const at = now.toISOString();
+          const occurred_at = input.time ? zonedMoment(input.date, input.time, zone) : undefined;
+          const amount_php = pesoEstimate(input.amount, input.currency, loadRates()?.series);
+          const shown = {
+            ...b,
+            id,
+            created_at: original.createdAt,
+            updated_at: at,
+            occurred_at: occurred_at ?? null,
+            ...(amount_php !== undefined && { amount_php }),
+          } as unknown as Expense | Income;
+          const { reason: _reason, retry_at: _retry, status: _status, ...rest } = failed;
+          await outbox.enqueue({
+            ...rest,
+            body: { ...b, id, edited_at: (failed.body as { edited_at?: string }).edited_at ?? at },
+            shows: {
+              ...(failed.shows as Record<string, unknown>),
+              record: shown,
+              ...(occurred_at && { occurred_at }),
+              ...(amount_php !== undefined && { amount_php }),
+            },
+            state: "waiting",
+            attempts: 0,
+          });
+          rememberBudgetRecord(qc, kind, shown);
+          qc.invalidateQueries({ queryKey: feedKey });
+          return shown;
+        }
         const prev = entryRequest(kind, entryInput(original, {}, zone)) as Record<string, unknown>;
         const changes = changedFields(b as Record<string, unknown>, prev);
         const now = new Date();

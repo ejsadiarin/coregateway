@@ -141,8 +141,9 @@ export function EntryDetails({
       )}
 
       {queued ? (
-        // Until corefinance has it there is nothing to edit or delete
-        // there; a refused one can be sent again or dropped.
+        // A queued record is edited in the queue under the same id, so its
+        // tags and note keep waiting behind it; a refused one can also be
+        // sent again or dropped (coregateway#105).
         <div
           role={queued.state === "refused" ? "alert" : "status"}
           className={cn(
@@ -155,6 +156,13 @@ export function EntryDetails({
               ? `Couldn't send: ${queued.reason}`
               : "Waiting to send. It reaches your budget, and its note the Feed, once there is a connection."}
           </p>
+          <button
+            type="button"
+            onClick={onEdit}
+            className="min-h-11 rounded-xl bg-foreground text-sm font-semibold text-background"
+          >
+            Edit
+          </button>
           {queued.state === "refused" && (
             <div className="grid grid-cols-2 gap-2">
               <button
