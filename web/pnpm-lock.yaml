@@ -204,9 +204,6 @@ importers:
       '@eslint/js':
         specifier: ^9.39.5
         version: 9.39.5
-      '@napi-rs/canvas':
-        specifier: ^1.2.1
-        version: 1.2.1
       '@playwright/test':
         specifier: 1.65.0
         version: 1.65.0
@@ -4784,6 +4781,7 @@ snapshots:
       '@napi-rs/canvas-linux-x64-musl': 1.2.1
       '@napi-rs/canvas-win32-arm64-msvc': 1.2.1
       '@napi-rs/canvas-win32-x64-msvc': 1.2.1
+    optional: true
 
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
