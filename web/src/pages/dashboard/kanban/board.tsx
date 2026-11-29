@@ -35,10 +35,8 @@ import ReactMarkdown from "react-markdown";
 import { Archive, ArrowLeft, MoreHorizontal, Plus, Tag, Trash2 } from "lucide-react";
 import {
   fetchKanbanBoard,
-  editKanbanCard,
   fetchKanbanArchivedCards,
   fetchKanbanReminders,
-  editKanbanReminder,
   fetchKanbanLabels,
   KanbanBoardNotFoundError,
   KanbanRequestError,
@@ -51,6 +49,7 @@ import type {
   KanbanColumnEdit,
   KanbanDue,
   KanbanLabel,
+  KanbanReminder,
   KanbanStatus,
 } from "@/types/kanban";
 import {
@@ -1162,11 +1161,7 @@ function ArchivedDialog({
     onChanged();
   };
   const restoreMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const card = cards?.find((k) => k.id === id);
-      if (card) return queue.editCard(card, { archived: false });
-      return editKanbanCard(boardId, id, { archived: false });
-    },
+    mutationFn: (card: KanbanCard) => queue.editCard(card, { archived: false }),
     onMutate: () => setError(""),
     onSuccess: changed,
     onError: (err) => setError(errorText(err, "Couldn't restore this card")),
@@ -1210,7 +1205,7 @@ function ArchivedDialog({
                   variant="outline"
                   className="min-h-11"
                   disabled={restoreMutation.isPending}
-                  onClick={() => restoreMutation.mutate(k.id)}
+                  onClick={() => restoreMutation.mutate(k)}
                 >
                   Restore
                 </Button>
@@ -1414,8 +1409,7 @@ function LabelsDialog({
     ) => {
       if (op.kind === "create") await queue.createLabel(op.name);
       else if (op.kind === "rename") {
-        const label = labels.find((l) => l.id === op.id);
-        if (label) await queue.renameLabel(label, op.name);
+        await queue.renameLabel(labels.find((l) => l.id === op.id) ?? { id: op.id, name: op.name }, op.name);
       } else await queue.deleteLabel(op.id);
     },
     onMutate: () => setError(""),
@@ -1571,11 +1565,7 @@ function CardReminders({ card }: { card: KanbanCard }) {
     onError: (err) => setError(errorText(err, "Couldn't add the reminder")),
   });
   const detachMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const reminder = reminders.find((r) => r.id === id);
-      if (reminder) return queue.edit(reminder, { card_id: null });
-      return editKanbanReminder(id, { card_id: null });
-    },
+    mutationFn: (reminder: KanbanReminder) => queue.edit(reminder, { card_id: null }),
     onMutate: () => setError(""),
     onSuccess: refresh,
     onError: (err) => setError(errorText(err, "Couldn't detach the reminder")),
@@ -1603,7 +1593,7 @@ function CardReminders({ card }: { card: KanbanCard }) {
                 variant="ghost"
                 className="min-h-11"
                 disabled={detachMutation.isPending}
-                onClick={() => detachMutation.mutate(r.id)}
+                onClick={() => detachMutation.mutate(r)}
               >
                 Detach
               </Button>

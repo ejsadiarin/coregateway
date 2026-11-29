@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, BellOff, BellRing, ChevronRight, Plus } from "lucide-react";
@@ -116,7 +116,13 @@ export default function KanbanRemindersPage() {
   const reminders = withQueuedReminders(remindersQuery.data, outbox.items);
   const queued = primary(outbox.items).filter((i) => i.kind.startsWith("kanban-reminder"));
   const zone = timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const now = new Date();
+  // A queued reminder's "will send late" turns over as its time passes
+  // while the page is open.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const today = todayIn(now, zone);
   const groups = reminders && showList ? groupReminders(reminders, now, zone) : [];
   const open = (state: ReminderDialogState) => {

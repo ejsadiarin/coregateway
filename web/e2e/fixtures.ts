@@ -45,6 +45,8 @@ export async function newBoard(page: Page, prefix: string): Promise<string> {
   const name = `${prefix} ${Date.now().toString(36)}`;
   await page.goto("/dashboard/kanban");
   await page.getByLabel("New board").fill(name);
+  // A first paint that re-mounts can clear a value typed too early.
+  await expect(page.getByLabel("New board")).toHaveValue(name);
   await page.getByRole("main").getByRole("button", { name: "Create" }).click();
   await page.getByRole("main").getByText(name, { exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();

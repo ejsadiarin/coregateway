@@ -17,8 +17,6 @@ import type {
 // (coreban ADR-0002).
 
 export const REMINDERS_PATH = "/api/coreban/reminders";
-export const remindersKey = ["kanban", "reminders"] as const;
-export const cardRemindersKey = (cardId: string) => [...remindersKey, "card", cardId] as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -38,7 +36,6 @@ export function nextFireAt(schedule: KanbanSchedule, made: Date): string | null 
     const at = new Date(schedule.at);
     return Number.isNaN(at.getTime()) ? null : at.toISOString();
   }
-  const start = ymd(made);
   for (let i = 0; i <= 366; i++) {
     const day = ymd(new Date(made.getFullYear(), made.getMonth(), made.getDate() + i));
     const fires =
@@ -97,7 +94,6 @@ export interface ReminderShows {
 function write({
   account,
   recordId,
-  op,
   kind,
   method,
   path,
