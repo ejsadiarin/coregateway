@@ -5,10 +5,9 @@ import { download, type Attachment } from "@/lib/attachments";
 import type { PendingFile } from "./use-uploads";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 
-// The files picked for the next note, above the chat box, each with its
-// progress, and Retry and Remove once it fails.
+// The files picked for the next note, above the chat box, each preparing
+// or ready, and Retry and Remove once it fails.
 export function UploadTray({
   files,
   onRemove,
@@ -18,7 +17,7 @@ export function UploadTray({
   files: PendingFile[];
   onRemove: (key: string) => void;
   onRetry: (key: string) => void;
-  // While the note posts, its files can't be removed.
+  // While the note is queued, its files can't be removed.
   locked: boolean;
 }) {
   if (files.length === 0) return null;
@@ -40,10 +39,10 @@ export function UploadTray({
               <Film className="h-5 w-5 text-muted-foreground" aria-hidden />
             )}
           </div>
-          {f.status === "uploading" && (
-            <Progress value={Math.round(f.progress * 100)} aria-label={`Uploading ${f.file.name}`} className="h-1" />
+          {f.status === "preparing" && (
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Preparing</p>
           )}
-          {f.status === "done" && <span className="sr-only">Uploaded</span>}
+          {f.status === "ready" && <span className="sr-only">Ready</span>}
           {f.status === "failed" && (
             <>
               <p role="alert" className="line-clamp-3 text-[10px] leading-tight text-destructive">

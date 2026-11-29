@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "@/types/feed";
-import { noteItem, queuedNote, withQueued } from "@/lib/outbox-notes";
+import { noteItem, queuedNote, reworded, withQueued } from "@/lib/outbox-notes";
+import type { QueuedFile } from "@/lib/outbox-files";
 
 const note = (id: string, posted_at: string, over: Partial<Note> = {}): Note => ({
   id,
@@ -56,6 +57,62 @@ describe("queuedNote", () => {
     const answered = note("n0", "2026-11-28T09:00:00.000Z", { reply_to: { deleted: false, note: null } });
     const item = noteItem({ account: "u1", id: "r", text: "re", replyTo: "n0", now, seq: 0, queued: new Set() });
     expect(queuedNote(item, answered).reply_to).toEqual({ deleted: false, note: { ...answered, reply_to: null } });
+  });
+});
+
+describe("with files", () => {
+  const file = (id: string, over: Partial<QueuedFile> = {}): QueuedFile => ({
+    id,
+    name: `${id}.png`,
+    kind: "image",
+    content_type: "image/webp",
+    blob: new Blob([new Uint8Array(7)], { type: "image/webp" }),
+    width: 4,
+    height: 3,
+    ...over,
+  });
+  const urls = (f: QueuedFile) => ({ url: `blob:${f.id}`, poster_url: f.poster ? `blob:${f.id}.poster` : undefined });
+
+  it("shows a waiting note's files from the device, at once", () => {
+    const video = file("v", { kind: "video", content_type: "video/mp4", poster: new Blob(["p"]) });
+    const item = noteItem({ account: "u1", id: "n1", text: "", now, seq: 0, queued: new Set(), files: [file("a"), video] });
+    expect(queuedNote(item, undefined, urls).attachments).toEqual([
+      { id: "a", kind: "image", content_type: "image/webp", size: 7, width: 4, height: 3, filename: "a.png", url: "blob:a" },
+      {
+        id: "v",
+        kind: "video",
+        content_type: "video/mp4",
+        size: 7,
+        width: 4,
+        height: 3,
+        filename: "v.png",
+        url: "blob:v",
+        poster_url: "blob:v.poster",
+      },
+    ]);
+  });
+
+  it("an edited note sends again with only the files kept, refusals cleared", () => {
+    const item = noteItem({
+      account: "u1",
+      id: "n1",
+      text: "x",
+      now,
+      seq: 0,
+      queued: new Set(),
+      files: [file("a"), file("b", { reason: "over your quota" })],
+    });
+    const again = reworded({ ...item, state: "refused", reason: "b.png: over your quota" }, "y", [file("a")]);
+    expect(again).toMatchObject({ id: "n1", state: "waiting", attempts: 0, body: { text: "y", attachments: ["a"] } });
+    expect(again.reason).toBeUndefined();
+    expect(again.files?.map((f) => f.id)).toEqual(["a"]);
+  });
+
+  it("an edit that drops every file sends plain text", () => {
+    const item = noteItem({ account: "u1", id: "n1", text: "x", now, seq: 0, queued: new Set(), files: [file("a")] });
+    const again = reworded(item, "y", []);
+    expect(again.body).not.toHaveProperty("attachments");
+    expect(again.files).toBeUndefined();
   });
 });
 

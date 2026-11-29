@@ -15,7 +15,11 @@ export interface QueueActions {
   discard(item: OutboxItem): void;
 }
 
-const preview = (item: OutboxItem) => noteBody(item).text || "(no text)";
+const preview = (item: OutboxItem) => {
+  const files = item.files?.length ?? 0;
+  const attached = files === 1 ? "1 attachment" : `${files} attachments`;
+  return noteBody(item).text || (files > 0 ? `(${attached})` : "(no text)");
+};
 
 // RefusedActions is a couldn't send note's reason and what can be done.
 export function RefusedActions({ item, actions }: { item: OutboxItem; actions: QueueActions }) {

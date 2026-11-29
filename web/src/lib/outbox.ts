@@ -3,6 +3,7 @@
 // rules for what goes next and what an answer means; the sending itself is
 // in contexts/outbox-context.tsx, and public/sw.js follows the same rules
 // for Background Sync.
+import type { QueuedFile } from "@/lib/outbox-files";
 
 // An item is one write, stored as the request it makes, so anything that
 // can replay a request (a tab, the service worker) can send it.
@@ -18,6 +19,9 @@ export interface OutboxItem {
   // Same-origin path, e.g. /api/coreban/notes.
   path: string;
   body: unknown;
+  // A note's photos and videos, uploaded before the note posts
+  // (lib/outbox-files.ts). An item with files is sent by a tab only.
+  files?: QueuedFile[];
   // Ids of the items this one waits for (a reply waits for its note).
   after: string[];
   // When the owner made it, and a tiebreak for writes made the same

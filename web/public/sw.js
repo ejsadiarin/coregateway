@@ -130,7 +130,9 @@ function staleWhileRevalidate(event) {
 // the browser has it (Chrome on Android), what was queued sends after the
 // app has closed. Only the signed-in account's items send, in the order
 // they were made, an item waiting for another still queued holds, and the
-// page's Web Lock keeps a tab and this worker from sending at once.
+// page's Web Lock keeps a tab and this worker from sending at once. A note
+// with photos or videos (files) is more than one request (reserve, upload,
+// post): this worker leaves it, and what waits for it, to the next tab.
 const OUTBOX_DB = "core-outbox";
 const OUTBOX_STORE = "items";
 const OUTBOX_LOCK = "core-outbox";
@@ -166,7 +168,9 @@ async function sendOutbox() {
       );
       const queued = new Set(all.map((i) => i.id));
       const next = all
-        .filter((i) => i.state === "waiting" && !i.after.some((id) => queued.has(id)))
+        .filter(
+          (i) => i.state === "waiting" && !(i.files && i.files.length) && !i.after.some((id) => queued.has(id)),
+        )
         .sort(outboxOrder)[0];
       if (!next) return;
       let res;

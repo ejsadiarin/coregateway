@@ -12,6 +12,9 @@ const feed = (page: Page) => page.getByRole("log", { name: "Feed" });
 const noteItem = (page: Page, text: string) => feed(page).getByRole("listitem").filter({ hasText: text });
 const tray = (page: Page) => page.getByRole("list", { name: "Attachments to send" });
 const send = (page: Page) => page.getByRole("button", { name: "Send" });
+// sent waits for the Outbox queue to have sent every note.
+const sent = (page: Page) =>
+  expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
 
 // png makes a real width × height PNG, a different colour per seed, so
 // the browser has something to decode and re-encode.
@@ -59,15 +62,16 @@ async function attach(page: Page, files: { name: string; mimeType: string; buffe
   await (await chooser).setFiles(files);
 }
 
-// postAttached attaches files, waits for every upload, and posts them
-// with caption.
+// postAttached attaches files, waits for each to be prepared, and posts
+// them with caption; they upload from the Outbox queue.
 async function postAttached(page: Page, caption: string, files: { name: string; mimeType: string; buffer: Buffer }[]) {
   await attach(page, files);
-  await expect(tray(page).getByText("Uploaded")).toHaveCount(files.length, { timeout: 20_000 });
+  await expect(tray(page).getByText("Ready")).toHaveCount(files.length, { timeout: 20_000 });
   await page.getByRole("textbox", { name: "New note" }).fill(caption);
   await send(page).click();
   await expect(noteItem(page, caption)).toBeVisible();
   await expect(tray(page)).toHaveCount(0);
+  await sent(page);
 }
 
 async function erase(page: Page, note: Locator) {
@@ -144,9 +148,10 @@ test.describe("as the owner", () => {
     const files = Array.from({ length: 10 }, (_, i) => image(`p${i}.png`, i));
     await attach(page, files);
     await expect(page.getByRole("button", { name: "Attach images or videos" })).toBeDisabled();
-    await expect(tray(page).getByText("Uploaded")).toHaveCount(10, { timeout: 30_000 });
+    await expect(tray(page).getByText("Ready")).toHaveCount(10, { timeout: 30_000 });
     await page.getByRole("textbox", { name: "New note" }).fill(caption);
     await send(page).click();
+    await sent(page);
 
     const note = noteItem(page, caption);
     await expect(note.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveCount(10);
@@ -162,7 +167,7 @@ test.describe("as the owner", () => {
     await erase(page, note);
   });
 
-  test("a failed upload can be retried, and the note waits for it", async ({ page }) => {
+  test("a failed upload retries by itself, and the note waits for it", async ({ page }) => {
     let failed = false;
     const bucket = new URL(API_URL.replace(/:\d+$/, ":19070")).origin;
     await page.route(`${bucket}/**`, (route) => {
@@ -174,17 +179,16 @@ test.describe("as the owner", () => {
     });
 
     const caption = unique("retry");
-    await attach(page, [image("flaky.png")]);
-    const item = tray(page).getByRole("listitem", { name: "flaky.png" });
-    await expect(item.getByRole("alert")).toContainText("Upload failed");
-    await page.getByRole("textbox", { name: "New note" }).fill(caption);
-    await expect(send(page)).toBeDisabled();
-
-    await item.getByRole("button", { name: "Retry flaky.png" }).click();
-    await expect(item.getByText("Uploaded")).toBeAttached({ timeout: 20_000 });
-    await send(page).click();
+    await postAttached(page, caption, [image("flaky.png")]);
     const note = noteItem(page, caption);
-    await expect(note.getByRole("button", { name: "Open image 1 of 1" })).toBeVisible();
+    // Shown from the device until coreban has it, then from the bucket.
+    await expect(note.getByRole("button", { name: "Open image 1 of 1" }).locator("img")).toHaveAttribute(
+      "src",
+      /^http/,
+      { timeout: 20_000 },
+    );
+    expect(failed).toBe(true);
+    await sent(page);
 
     await erase(page, note);
   });
@@ -207,12 +211,13 @@ test.describe("as the owner", () => {
     test("the picker, tray, album and viewer fit a 390px screen", async ({ page }) => {
       const caption = unique("phone album");
       await attach(page, [image("a.png", 1), image("b.png", 2), clip]);
-      await expect(tray(page).getByText("Uploaded")).toHaveCount(3, { timeout: 20_000 });
+      await expect(tray(page).getByText("Ready")).toHaveCount(3, { timeout: 20_000 });
       const noScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
       expect(await noScroll()).toBe(true);
 
       await page.getByRole("textbox", { name: "New note" }).fill(caption);
       await send(page).click();
+      await sent(page);
       const note = noteItem(page, caption);
       await expect(note.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveCount(3);
       const box = await note.boundingBox();

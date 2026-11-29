@@ -1,21 +1,25 @@
-import type { Note } from "@/types/feed";
-import { type OutboxItem, outboxKey } from "@/lib/outbox";
+import type { Note } from '@/types/feed';
+import type { Attachment } from '@/lib/attachments';
+import { type OutboxItem, outboxKey } from '@/lib/outbox';
+import { type QueuedFile, withoutReasons } from '@/lib/outbox-files';
 
 // Feed notes through the Outbox queue (ADR-0009): a note is posted with
 // the id the web picked and when it was written (coreban ADR-0007), and
 // shows in the Feed, waiting to send, until coreban has it.
 
-export const NOTES_PATH = "/api/coreban/notes";
+export const NOTES_PATH = '/api/coreban/notes';
 
 interface NoteBody {
   id: string;
   text: string;
   posted_at: string;
   reply_to?: string;
+  attachments?: string[];
 }
 
-// noteItem is the queued post of a plain note. A reply to a note still in
-// the queue (queued) waits for it.
+// noteItem is the queued post of a plain note, with any photos and videos
+// it carries (files). A reply to a note still in the queue (queued) waits
+// for it.
 export function noteItem({
   account,
   id,
@@ -24,6 +28,7 @@ export function noteItem({
   now,
   seq,
   queued,
+  files
 }: {
   account: string;
   id: string;
@@ -32,23 +37,35 @@ export function noteItem({
   now: Date;
   seq: number;
   queued: Set<string>;
+  files?: QueuedFile[];
 }): OutboxItem {
   const at = now.toISOString();
   const body: NoteBody = { id, text, posted_at: at, ...(replyTo && { reply_to: replyTo }) };
-  return {
-    key: outboxKey(account, id),
-    id,
-    account,
-    kind: "note",
-    method: "POST",
-    path: NOTES_PATH,
-    body,
-    after: replyTo && queued.has(replyTo) ? [replyTo] : [],
-    made_at: at,
-    seq,
-    state: "waiting",
-    attempts: 0,
-  };
+  return withFiles(
+    {
+      key: outboxKey(account, id),
+      id,
+      account,
+      kind: 'note',
+      method: 'POST',
+      path: NOTES_PATH,
+      body,
+      after: replyTo && queued.has(replyTo) ? [replyTo] : [],
+      made_at: at,
+      seq,
+      state: 'waiting',
+      attempts: 0
+    },
+    files ?? []
+  );
+}
+
+// withFiles is item carrying files, named in the note as its attachments.
+function withFiles(item: OutboxItem, files: QueuedFile[]): OutboxItem {
+  const { attachments: _, ...body } = item.body as NoteBody;
+  const { files: __, ...rest } = item;
+  if (files.length === 0) return { ...rest, body };
+  return { ...rest, body: { ...body, attachments: files.map((f) => f.id) }, files: withoutReasons(files) };
 }
 
 export const noteBody = (item: OutboxItem) => item.body as NoteBody;
@@ -58,16 +75,37 @@ export const noteBody = (item: OutboxItem) => item.body as NoteBody;
 let seq = 0;
 export const nextSeq = () => seq++;
 
-// reworded is a couldn't send note with new text, waiting to send again
-// under the same id, in the same place.
-export function reworded(item: OutboxItem, text: string): OutboxItem {
+// reworded is a couldn't send note with new text, and the files the owner
+// kept (when given), waiting to send again under the same id, in the same
+// place.
+export function reworded(item: OutboxItem, text: string, files?: QueuedFile[]): OutboxItem {
   const { reason: _, retry_at: __, ...rest } = item;
-  return { ...rest, body: { ...noteBody(item), text }, state: "waiting", attempts: 0 };
+  const again: OutboxItem = { ...rest, body: { ...noteBody(item), text }, state: 'waiting', attempts: 0 };
+  return withFiles(again, files ?? item.files ?? []);
 }
 
+// FileUrls says where a queued file shows from on this device.
+export type FileUrls = (f: QueuedFile) => { url?: string; poster_url?: string };
+
+const queuedAttachment = (f: QueuedFile, urls?: FileUrls): Attachment => {
+  const at = urls?.(f) ?? {};
+  return {
+    id: f.id,
+    kind: f.kind,
+    content_type: f.content_type,
+    size: f.blob.size,
+    ...(f.width !== undefined && { width: f.width }),
+    ...(f.height !== undefined && { height: f.height }),
+    filename: f.name,
+    ...(at.url && { url: at.url }),
+    ...(at.poster_url && { poster_url: at.poster_url })
+  };
+};
+
 // queuedNote is the note a queued post will be, as the Feed shows it in
-// the meantime; answered is the note it replies to, as the Feed has it.
-export function queuedNote(item: OutboxItem, answered?: Note): Note {
+// the meantime, its files from the device (urls); answered is the note it
+// replies to, as the Feed has it.
+export function queuedNote(item: OutboxItem, answered?: Note, urls?: FileUrls): Note {
   const body = noteBody(item);
   return {
     id: body.id,
@@ -75,20 +113,21 @@ export function queuedNote(item: OutboxItem, answered?: Note): Note {
     link: null,
     archived_at: null,
     posted_at: body.posted_at,
-    origin: "feed",
+    origin: 'feed',
     reply_to: answered ? { deleted: false, note: { ...answered, reply_to: null } } : null,
     created_at: body.posted_at,
     updated_at: body.posted_at,
+    ...(item.files?.length && { attachments: item.files.map((f) => queuedAttachment(f, urls)) })
   };
 }
 
 // queuedNotes are the queued posts as the Feed shows them, each reply
 // quoting its note whether coreban has it (served) or it is queued too.
-export function queuedNotes(items: OutboxItem[], served: Note[]): Note[] {
+export function queuedNotes(items: OutboxItem[], served: Note[], urls?: FileUrls): Note[] {
   const byId = new Map(served.map((n) => [n.id, n]));
   return items.map((item) => {
     const to = noteBody(item).reply_to;
-    const note = queuedNote(item, to ? byId.get(to) : undefined);
+    const note = queuedNote(item, to ? byId.get(to) : undefined, urls);
     byId.set(note.id, note);
     return note;
   });

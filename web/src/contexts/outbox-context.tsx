@@ -13,6 +13,7 @@ import {
   sendable,
   withFailure,
 } from "@/lib/outbox";
+import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
 import {
   AlertDialog,
@@ -73,6 +74,59 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
   );
 }
 
+const json = { "Content-Type": "application/json" };
+
+// fileIO reserves and uploads a queued note's files, keeping its progress
+// in the queue unless the item was discarded meanwhile.
+const fileIO = (key: string): FileIO => ({
+  reserve: async (body) => {
+    try {
+      const res = await fetch(`${apiBaseUrl}${ATTACHMENTS_PATH}`, {
+        method: "POST",
+        headers: json,
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      return { status: res.status, body: await res.json().catch(() => null) };
+    } catch {
+      return {};
+    }
+  },
+  put: async (link, blob) => {
+    try {
+      return (await fetch(link.url, { method: link.method, headers: link.headers, body: blob })).status;
+    } catch {
+      return undefined;
+    }
+  },
+  save: async (item) => {
+    if (await get(key, db).catch(() => undefined)) await set(key, item, db).catch(() => {});
+  },
+});
+
+// deliver makes an item's request, after uploading its files when it has
+// any. status is undefined for a network error; file names the file that
+// didn't go; item is the item with its upload progress.
+async function deliver(item: OutboxItem): Promise<{ status?: number; body: unknown; item: OutboxItem; file?: string }> {
+  let current = item;
+  if (item.files?.length) {
+    const r = await sendFiles(item, fileIO(item.key));
+    if (!r.ok) return { status: r.status, body: r.body, item: r.item, file: r.file };
+    current = r.item;
+  }
+  try {
+    const res = await fetch(`${apiBaseUrl}${item.path}`, {
+      method: item.method,
+      headers: json,
+      credentials: "include",
+      body: JSON.stringify(item.body),
+    });
+    return { status: res.status, body: await res.json().catch(() => null), item: current };
+  } catch {
+    return { body: null, item: current };
+  }
+}
+
 interface Outbox {
   // This account's items, in the order they were made.
   items: OutboxItem[];
@@ -118,26 +172,15 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-        let res: Response | undefined;
-        try {
-          res = await fetch(`${apiBaseUrl}${next.path}`, {
-            method: next.method,
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify(next.body),
-          });
-        } catch {
-          res = undefined;
-        }
-        const outcome = outcomeOf(res?.status);
+        const r = await deliver(next);
+        const outcome = outcomeOf(r.status);
         if (outcome === "signed-out") return;
         // Discarded while it was on its way: nothing to mark.
         const still = await get(next.key, db).catch(() => undefined);
         if (outcome === "sent") {
-          const answer = await res!.json().catch(() => null);
-          sent(queryClient, next, answer);
+          sent(queryClient, next, r.body);
           // A delete that fails would send the same item again at once:
-          // stop, and let the next wake try.
+          // stop, and let the next wake try. The item's files go with it.
           const gone = await del(next.key, db).then(
             () => true,
             () => false,
@@ -149,10 +192,12 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         } else if (!still) {
           // gone already
         } else if (outcome === "refused") {
-          const body = await res!.json().catch(() => null);
-          await set(next.key, withFailure(next, "refused", now, refusalReason(res!.status, body)), db).catch(() => {});
+          const refused = r.file
+            ? refusedFile(r.item, r.file, r.status!, r.body)
+            : withFailure(r.item, "refused", now, refusalReason(r.status!, r.body));
+          await set(next.key, refused, db).catch(() => {});
         } else {
-          await set(next.key, withFailure(next, "retry", now), db).catch(() => {});
+          await set(next.key, withFailure(r.item, "retry", now), db).catch(() => {});
         }
         await reload();
         announce();
@@ -234,7 +279,9 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       const item = (await get(key, db).catch(() => undefined)) as OutboxItem | undefined;
       if (!item) return;
       const { reason: _, retry_at: __, ...rest } = item;
-      await set(key, { ...rest, state: "waiting", attempts: 0 }, db).catch(() => {});
+      const again: OutboxItem = { ...rest, state: "waiting", attempts: 0 };
+      if (rest.files) again.files = withoutReasons(rest.files);
+      await set(key, again, db).catch(() => {});
       await reload();
       announce();
       void run();

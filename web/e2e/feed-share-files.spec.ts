@@ -135,13 +135,14 @@ test("a shared image waits in the chat box with its caption, and Send posts it",
   await page.waitForURL("**/dashboard/feed");
   await expect(tray(page).getByRole("listitem", { name: "IMG_0001.png" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue(caption);
-  await expect(tray(page).getByText("Uploaded")).toHaveCount(1, { timeout: 20_000 });
+  await expect(tray(page).getByText("Ready")).toHaveCount(1, { timeout: 20_000 });
   // Nothing posts until Send.
   await expect(noteItem(page, caption)).toHaveCount(0);
 
   await page.getByRole("button", { name: "Send" }).click();
   const note = noteItem(page, caption);
   await expect(note.getByRole("button", { name: "Open image 1 of 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
 
   // A reload doesn't bring the shared files back.
   await page.reload();

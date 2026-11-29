@@ -79,6 +79,7 @@ import { OutboxCount, RefusedActions, type QueueActions } from "./outbox-list";
 import { ExchangeDialog } from "@/components/exchange/exchange-compare";
 import { AttachmentGrid, AttachmentViewer, UploadTray } from "./attachments";
 import { useUploads } from "./use-uploads";
+import { useFileUrls } from "./use-file-urls";
 import { QuoteBlock, ReplyBar, SwipeToReply } from "./reply";
 import { ATTACH_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
 import { takeSharedFiles } from "@/lib/shared-files";
@@ -664,7 +665,7 @@ export default function FeedPage() {
   const input = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const { isGuest, user } = useAuth();
-  const uploads = useUploads(setActionError);
+  const uploads = useUploads();
   // How far the view sat from the bottom before older notes loaded above
   // it, so it stays on the same note; null scrolls to the newest note.
   const keepFromBottom = useRef<number | null>(null);
@@ -736,12 +737,13 @@ export default function FeedPage() {
   const [editingQueued, setEditingQueued] = useState<OutboxItem | null>(null);
   const queuedItems = useMemo(() => outbox.items.filter((i) => i.kind === "note"), [outbox.items]);
   const queuedById = useMemo(() => new Map(queuedItems.map((i) => [i.id, i])), [queuedItems]);
+  const fileUrls = useFileUrls(queuedItems);
   const served = feedNotes(feedQuery.data);
   const feed = offlineSearch
     ? saved
     : searching || filter === "budget"
       ? served
-      : withQueued(served, queuedNotes(queuedItems, served));
+      : withQueued(served, queuedNotes(queuedItems, served, fileUrls));
   const { hasNextPage, isFetchingNextPage, fetchNextPage, isPending: feedPending } = feedQuery;
   const pageCount = feedQuery.data?.pages.length ?? 0;
 
@@ -988,11 +990,10 @@ export default function FeedPage() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, pageCount]);
 
   const postMutation = useMutation({
-    mutationFn: (v: { text: string; attachments?: string[]; keys?: string[]; replyTo?: string }) => postNote(v),
-    onSuccess: (note, { keys }) => {
+    mutationFn: (v: { text: string; replyTo?: string }) => postNote(v),
+    onSuccess: (note) => {
       setDraft("");
       setReplyingTo(null);
-      if (keys) uploads.posted(keys);
       toBottom.current = true;
       // A posted note isn't a budget note: the Budget view doesn't show it.
       if (filter === "budget") queryClient.invalidateQueries({ queryKey: feedKey });
@@ -1111,8 +1112,8 @@ export default function FeedPage() {
   addShared.current = addFiles;
 
   const pendingFiles = uploads.files.length > 0;
-  // A note with attachments posts once every one is up; its text is their
-  // caption and may be blank.
+  // A note with attachments is queued once every one is prepared; its text
+  // is their caption and may be blank.
   const canSend = !postMutation.isPending && !queueing && (pendingFiles ? uploads.ready : draft.trim() !== "");
   const send = () => {
     const text = draft.trim();
@@ -1122,10 +1123,12 @@ export default function FeedPage() {
       return;
     }
     setActionError("");
-    // A text note or reply goes through the Outbox queue, online or not;
-    // one with images or videos still posts directly until they can queue
-    // too. Demo guests post directly.
-    if (!pendingFiles && outbox.enabled && user) {
+    // A note or reply goes through the Outbox queue, online or not, with
+    // its photos and videos as prepared (ADR-0009). Demo guests post
+    // directly, and can't attach.
+    if (outbox.enabled && user) {
+      const files = uploads.sending?.files ?? [];
+      const keys = uploads.sending?.keys ?? [];
       const fresh = noteItem({
         account: user.id,
         id: crypto.randomUUID(),
@@ -1134,11 +1137,14 @@ export default function FeedPage() {
         now: new Date(),
         seq: nextSeq(),
         queued: new Set(queuedItems.map((i) => i.id)),
+        files,
       });
       // An edited couldn't send note goes again under its own id and place,
-      // so replies waiting for it still wait, and still answer it.
-      const item = editingQueued ? reworded(editingQueued, text) : fresh;
+      // with the files left in the tray, so replies waiting for it still
+      // wait, and still answer it.
+      const item = editingQueued ? reworded(editingQueued, text, files) : fresh;
       const replyTo = replyingTo;
+      const editing = editingQueued;
       setQueueing(true);
       setDraft("");
       setReplyingTo(null);
@@ -1146,27 +1152,29 @@ export default function FeedPage() {
       toBottom.current = true;
       outbox
         .enqueue(item)
-        .catch(() => {
-          // Storage blocked (a private window) or full: online, post it
-          // straight away as before; offline, give the text back.
-          if (navigator.onLine && !editingQueued) {
+        .then(() => uploads.posted(keys))
+        .catch((err: unknown) => {
+          // Storage blocked (a private window) or full: online, a text note
+          // posts straight away as before; otherwise the composer keeps it.
+          if (navigator.onLine && !editing && files.length === 0) {
             postMutation.mutate({ text, replyTo: replyTo ?? undefined });
             return;
           }
           setDraft(text);
           setReplyingTo(replyTo);
-          setActionError("Couldn't keep this note on the device: storage is full or blocked.");
+          setEditingQueued(editing);
+          const full = err instanceof DOMException && err.name === "QuotaExceededError";
+          setActionError(
+            full
+              ? "This device is full: free up some space, then send this note again."
+              : "Couldn't keep this note on the device: storage is full or blocked.",
+          );
         })
         .finally(() => setQueueing(false));
       input.current?.focus();
       return;
     }
-    postMutation.mutate({
-      text,
-      attachments: uploads.sending?.ids,
-      keys: uploads.sending?.keys,
-      replyTo: replyingTo ?? undefined,
-    });
+    postMutation.mutate({ text, replyTo: replyingTo ?? undefined });
     input.current?.focus();
   };
   const queueActions: QueueActions = {
@@ -1177,6 +1185,7 @@ export default function FeedPage() {
     edit: (item) => {
       setEditingQueued(item);
       setDraft(noteBody(item).text);
+      uploads.restore(item.files ?? []);
       setReplyingTo(null);
       input.current?.focus();
     },
@@ -1519,7 +1528,7 @@ export default function FeedPage() {
           files={uploads.files}
           onRemove={uploads.remove}
           onRetry={uploads.retry}
-          locked={postMutation.isPending}
+          locked={queueing}
         />
         <div className="flex items-end gap-2">
           {!isGuest && (

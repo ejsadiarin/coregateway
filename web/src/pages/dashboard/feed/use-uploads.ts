@@ -1,50 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { planFile, roomFor, upload } from "@/lib/attachments";
-import { NoteRequestError } from "@/lib/feed";
+import { planFile, prepare, roomFor } from "@/lib/attachments";
+import { type QueuedFile, queuedFile } from "@/lib/outbox-files";
 
 // A file picked for the next note, from the moment it is picked until the
-// note posts.
+// note is queued (ADR-0009): it is prepared on the device at once, offline
+// too, and uploads with its note from the Outbox queue.
 export interface PendingFile {
   key: string;
   file: File;
   kind: "image" | "video";
-  // An object URL to show an image while it uploads.
+  // An object URL to show it in the tray: the image, or a video's poster.
   preview?: string;
-  progress: number;
-  status: "uploading" | "done" | "failed";
+  status: "preparing" | "ready" | "failed";
   error?: string;
-  // Whether it failed with the phone offline: it retries itself once back.
-  offline?: boolean;
   // Whether Retry can help: a refused file only goes with Remove.
   retryable: boolean;
-  // The upload's id once it is up.
-  id?: string;
+  // What is queued with the note once it is ready.
+  prepared?: QueuedFile;
 }
 
 let nextKey = 0;
 
-// useUploads holds the files picked for the next note and uploads each as
-// soon as it is picked. A failed upload stays with Retry and Remove; one
-// that failed offline retries itself when the phone is back online.
-// onRefused hears coreban's own refusals (over quota), for the chat box.
-// Leaving the Feed stops whatever is still uploading.
-export function useUploads(onRefused: (message: string) => void) {
+// useUploads holds the files picked for the next note and prepares each
+// (WebP, a poster frame) as soon as it is picked. One that couldn't be
+// prepared stays with Retry and Remove. Leaving the Feed frees every
+// preview.
+export function useUploads() {
   const [files, setFiles] = useState<PendingFile[]>([]);
-  const controllers = useRef(new Map<string, AbortController>());
+  // Keys still in the tray: a file removed while preparing stays out.
+  const live = useRef(new Set<string>());
   const previews = useRef(new Map<string, string>());
-  const refused = useRef(onRefused);
-  refused.current = onRefused;
 
   const patch = useCallback(
     (key: string, p: Partial<PendingFile>) => setFiles((fs) => fs.map((f) => (f.key === key ? { ...f, ...p } : f))),
     [],
   );
 
-  // drop stops and forgets files by key.
+  const showing = (key: string, blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const old = previews.current.get(key);
+    if (old) URL.revokeObjectURL(old);
+    previews.current.set(key, url);
+    return url;
+  };
+
+  // drop forgets files by key.
   const drop = useCallback((keys: Iterable<string>) => {
     for (const key of keys) {
-      controllers.current.get(key)?.abort();
-      controllers.current.delete(key);
+      live.current.delete(key);
       const preview = previews.current.get(key);
       if (preview) URL.revokeObjectURL(preview);
       previews.current.delete(key);
@@ -53,17 +56,18 @@ export function useUploads(onRefused: (message: string) => void) {
 
   const start = useCallback(
     (f: PendingFile) => {
-      const controller = new AbortController();
-      controllers.current.set(f.key, controller);
-      patch(f.key, { status: "uploading", progress: 0, error: undefined, offline: false });
-      upload(f.file, (progress) => patch(f.key, { progress }), controller.signal).then(
-        (id) => patch(f.key, { status: "done", progress: 1, id }),
+      patch(f.key, { status: "preparing", error: undefined });
+      prepare(f.file).then(
+        (p) => {
+          if (!live.current.has(f.key)) return;
+          // The attachment's id is picked now, and kept through a resend.
+          const prepared = queuedFile(f.prepared?.id ?? crypto.randomUUID(), f.file.name, p);
+          const preview = !f.preview && p.poster ? showing(f.key, p.poster) : f.preview;
+          patch(f.key, { status: "ready", prepared, preview });
+        },
         (err: unknown) => {
-          if (controller.signal.aborted) return;
-          const offline = !navigator.onLine;
-          const message = offline ? "You're offline" : err instanceof Error ? err.message : "Upload failed";
-          patch(f.key, { status: "failed", error: message, offline });
-          if (err instanceof NoteRequestError) refused.current(message);
+          if (!live.current.has(f.key)) return;
+          patch(f.key, { status: "failed", error: err instanceof Error ? err.message : "Couldn't prepare this file" });
         },
       );
     },
@@ -79,15 +83,39 @@ export function useUploads(onRefused: (message: string) => void) {
       const kind =
         plan.action === "keep" ? plan.kind : plan.action === "refuse" && file.type.startsWith("video/") ? "video" : "image";
       const key = `f${nextKey++}`;
-      const preview = kind === "image" && plan.action !== "refuse" ? URL.createObjectURL(file) : undefined;
-      if (preview) previews.current.set(key, preview);
+      live.current.add(key);
+      const preview = kind === "image" && plan.action !== "refuse" ? showing(key, file) : undefined;
       return plan.action === "refuse"
-        ? { key, file, kind, progress: 0, status: "failed", error: plan.reason, retryable: false }
-        : { key, file, kind, preview, progress: 0, status: "uploading", retryable: true };
+        ? { key, file, kind, status: "failed", error: plan.reason, retryable: false }
+        : { key, file, kind, preview, status: "preparing", retryable: true };
     });
     setFiles((fs) => [...fs, ...added]);
     added.filter((f) => f.retryable).forEach(start);
     return dropped;
+  };
+
+  // restore puts a queued note's files back in the tray, for Edit: each
+  // is ready as it was prepared, and one that was refused says why.
+  const restore = (queued: QueuedFile[]) => {
+    drop(files.map((f) => f.key));
+    setFiles(
+      queued.map((q): PendingFile => {
+        const key = `f${nextKey++}`;
+        live.current.add(key);
+        const shown = q.kind === "video" ? q.poster : q.blob;
+        const file = new File([q.blob], q.name, { type: q.content_type });
+        return {
+          key,
+          file,
+          kind: q.kind,
+          preview: shown && showing(key, shown),
+          status: q.reason ? "failed" : "ready",
+          error: q.reason,
+          retryable: true,
+          prepared: q,
+        };
+      }),
+    );
   };
 
   const remove = (key: string) => {
@@ -97,32 +125,28 @@ export function useUploads(onRefused: (message: string) => void) {
 
   const retry = (key: string) => {
     const f = files.find((x) => x.key === key);
-    if (f?.retryable && f.status === "failed") start(f);
+    if (!f?.retryable || f.status !== "failed") return;
+    // A file back from the queue is prepared already: Retry sends it as
+    // it is (the owner may have made room since).
+    if (f.prepared) patch(key, { status: "ready", error: undefined });
+    else start(f);
   };
 
-  // posted takes the files a note just posted out of the tray, leaving any
-  // picked since.
+  // posted takes the files of a note just queued out of the tray, leaving
+  // any picked since.
   const posted = (keys: string[]) => {
     drop(keys);
     setFiles((fs) => fs.filter((f) => !keys.includes(f.key)));
   };
 
-  // Back online: retry what failed while offline.
+  // Leaving the Feed: free every preview.
   useEffect(() => {
-    const online = () => files.filter((f) => f.status === "failed" && f.offline).forEach(start);
-    window.addEventListener("online", online);
-    return () => window.removeEventListener("online", online);
-  }, [files, start]);
-
-  // Leaving the Feed: stop every upload and free every preview.
-  useEffect(() => {
-    const all = controllers.current;
     const shown = previews.current;
-    return () => drop(new Set([...all.keys(), ...shown.keys()]));
+    return () => drop(new Set(shown.keys()));
   }, [drop]);
 
-  const ready = files.length > 0 && files.every((f) => f.status === "done");
-  // What a note posted now carries: the tray's keys and their upload ids.
-  const sending = ready ? { keys: files.map((f) => f.key), ids: files.map((f) => f.id!) } : null;
-  return { files, add, remove, retry, posted, ready, sending };
+  const ready = files.length > 0 && files.every((f) => f.status === "ready");
+  // What a note queued now carries: the tray's keys and its prepared files.
+  const sending = ready ? { keys: files.map((f) => f.key), files: files.map((f) => f.prepared!) } : null;
+  return { files, add, restore, remove, retry, posted, ready, sending };
 }

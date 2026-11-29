@@ -1,9 +1,8 @@
 // Attachments: the images and videos a plain note carries (coreban
 // ADR-0004). The phone prepares each file (images re-encoded to WebP, a
-// poster frame taken from each video), asks coreban for upload links, and
-// uploads straight to the bucket; the note then names the uploads.
-import { apiBaseUrl } from "@/lib/api";
-import { NoteRequestError, SessionExpiredError } from "@/lib/feed";
+// poster frame taken from each video) when it is picked; the Outbox queue
+// then asks coreban for upload links, uploads straight to the bucket, and
+// posts the note naming the uploads (lib/outbox-files.ts).
 
 // coreban's limits, in bytes, and how many attachments one note holds.
 export const MAX_IMAGE_BYTES = 5 << 20;
@@ -207,81 +206,6 @@ export async function prepare(file: File): Promise<Prepared> {
   if (plan.action === "encode") return encodeImage(file);
   if (plan.kind === "image") return { kind: "image", blob: file, contentType: plan.contentType, ...(await imageSize(file)) };
   return { kind: "video", blob: file, contentType: plan.contentType, ...(await videoPoster(file)) };
-}
-
-// A signed request to make straight to the bucket.
-interface Link {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-}
-
-export interface Reservation {
-  id: string;
-  upload: Link;
-  poster_upload?: Link;
-  expires_at: string;
-}
-
-// reserve asks coreban for upload links for a prepared file. Refusals the
-// owner can act on (too large, over quota, a demo account) carry coreban's
-// own message.
-export async function reserve(p: Prepared, signal?: AbortSignal): Promise<Reservation> {
-  const res = await fetch(`${apiBaseUrl}/api/coreban/attachments`, {
-    method: "POST",
-    signal,
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({
-      kind: p.kind,
-      content_type: p.contentType,
-      size: p.blob.size,
-      width: p.width,
-      height: p.height,
-      poster: p.poster ? { size: p.poster.size } : undefined,
-    }),
-  });
-  if (res.status === 401) throw new SessionExpiredError();
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    if (typeof body?.error === "string" && res.status < 500) throw new NoteRequestError(body.error);
-    if (res.status === 503) throw new Error("Attachments aren't set up on this server yet.");
-    throw new Error(`Couldn't start this upload (error ${res.status})`);
-  }
-  return res.json();
-}
-
-// put uploads blob to a signed link, reporting progress from 0 to 1.
-export function put(link: Link, blob: Blob, onProgress: (done: number) => void, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) return reject(new DOMException("Upload cancelled", "AbortError"));
-    const xhr = new XMLHttpRequest();
-    xhr.open(link.method, link.url);
-    for (const [k, v] of Object.entries(link.headers)) xhr.setRequestHeader(k, v);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () =>
-      xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (error ${xhr.status})`));
-    xhr.onerror = () => reject(new Error(navigator.onLine ? "Upload failed" : "You're offline"));
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
-    signal?.addEventListener("abort", () => xhr.abort(), { once: true });
-    xhr.send(blob);
-  });
-}
-
-// upload prepares a picked file, reserves it, and uploads it (and its
-// poster), reporting overall progress; it resolves to the upload's id.
-export async function upload(file: File, onProgress: (done: number) => void, signal?: AbortSignal): Promise<string> {
-  const p = await prepare(file);
-  signal?.throwIfAborted();
-  const r = await reserve(p, signal);
-  const total = p.blob.size + (p.poster?.size ?? 0);
-  await put(r.upload, p.blob, (d) => onProgress((d * p.blob.size) / total), signal);
-  if (p.poster && r.poster_upload) {
-    const poster = p.poster;
-    await put(r.poster_upload, poster, (d) => onProgress((p.blob.size + d * poster.size) / total), signal);
-  }
-  onProgress(1);
-  return r.id;
 }
 
 // download saves an attachment under its filename. It fetches the file
