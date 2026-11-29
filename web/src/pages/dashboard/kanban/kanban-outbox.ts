@@ -561,6 +561,12 @@ export function kanbanCardLabelItem({
   });
 }
 
+// applies says whether a queued write still shapes the view: a refused
+// edit, move or delete did not happen, except a 404, where the record is
+// gone and the item keeps its content for a copy.
+const applies = (i: OutboxItem) => i.state !== "refused" || i.status === 404;
+const creates = (i: OutboxItem) => i.kind === "kanban-board" || i.kind === "kanban-column" || i.kind === "kanban-card" || i.kind === "kanban-label";
+
 const cloneBoard = (b: KanbanBoard): KanbanBoard => ({
   ...b,
   columns: (b.columns ?? []).map((c) => ({ ...c, cards: (c.cards ?? []).map((k) => ({ ...k, labels: [...k.labels] })) })),
@@ -569,8 +575,10 @@ const cloneBoard = (b: KanbanBoard): KanbanBoard => ({
 // withQueuedBoards lists coreban's boards with the queued creates, renames
 // and deletes applied.
 export function withQueuedBoards(boards: KanbanBoard[] | undefined, items: OutboxItem[]): KanbanBoard[] | undefined {
-  const writes = ordered(items).filter((i) =>
-    i.kind === "kanban-board" || i.kind === "kanban-board-title" || i.kind === "kanban-board-delete",
+  const writes = ordered(items).filter(
+    (i) =>
+      (i.kind === "kanban-board" || i.kind === "kanban-board-title" || i.kind === "kanban-board-delete") &&
+      (i.kind === "kanban-board" || applies(i)),
   );
   if (writes.length === 0) return boards;
   const list = (boards ?? []).map((b) => ({ ...b }));
@@ -603,7 +611,7 @@ export function withQueuedBoard(
 ): KanbanBoard | undefined {
   const writes = ordered(items).filter((i) => {
     const shows = i.shows as KanbanShows | undefined;
-    return i.kind.startsWith("kanban-") && shows?.board_id === boardId;
+    return i.kind.startsWith("kanban-") && shows?.board_id === boardId && (creates(i) || applies(i));
   });
   const created = writes.find((i) => i.kind === "kanban-board")?.shows as KanbanShows | undefined;
   const base = board ?? created?.board;
@@ -743,7 +751,8 @@ export function withQueuedArchived(
     const shows = i.shows as KanbanShows | undefined;
     return (
       shows?.board_id === boardId &&
-      (i.kind === "kanban-card-edit" || i.kind === "kanban-card-delete")
+      (i.kind === "kanban-card-edit" || i.kind === "kanban-card-delete") &&
+      applies(i)
     );
   });
   if (writes.length === 0) return cards;
@@ -796,7 +805,8 @@ export function withQueuedLabels(
     const shows = i.shows as KanbanShows | undefined;
     return (
       shows?.board_id === boardId &&
-      (i.kind === "kanban-label" || i.kind === "kanban-label-edit" || i.kind === "kanban-label-delete")
+      (i.kind === "kanban-label" || i.kind === "kanban-label-edit" || i.kind === "kanban-label-delete") &&
+      (i.kind === "kanban-label" || applies(i))
     );
   });
   if (writes.length === 0) return labels;

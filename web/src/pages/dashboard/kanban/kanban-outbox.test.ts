@@ -103,6 +103,10 @@ describe("columns", () => {
     );
     got = withQueuedBoard(got, [del], "b1")!;
     expect(got.columns!.map((c) => c.id)).toEqual(["c3", "c1", "c4"]);
+
+    // A refused delete (the column still holds cards) leaves it there.
+    const refused = { ...del, state: "refused" as const, reason: "column is not empty", status: 409 };
+    expect(withQueuedBoard(base, [refused], "b1")!.columns!.map((c) => c.id)).toEqual(["c1", "c2", "c3"]);
   });
 });
 

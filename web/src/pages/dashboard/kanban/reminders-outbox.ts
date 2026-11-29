@@ -246,6 +246,9 @@ export function withQueuedReminders(
   if (writes.length === 0) return reminders;
   let list = [...(reminders ?? [])];
   for (const item of writes) {
+    // A refused edit or delete did not happen; a 404 keeps the item so its
+    // content can be copied (ADR-0009, decision 4).
+    if (item.kind !== "kanban-reminder" && item.state === "refused" && item.status !== 404) continue;
     const reminder = (item.shows as ReminderShows).reminder;
     const queued = {
       ...reminder,
