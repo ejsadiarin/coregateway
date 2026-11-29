@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useParams } from "react-router-dom";
 import { ExcalidrawCanvas } from "@/pages/dashboard/draw/excalidraw-canvas";
+import { combineScenes } from "@/pages/dashboard/draw/combine";
 import {
   snapshotToScene,
   toolForShortcut,
@@ -101,7 +102,13 @@ export default function DrawPage() {
       setScene(snapshotToScene(snapshot, version));
       setLoadEpoch((epoch) => epoch + 1);
     },
-    merge: (snapshot, version) => adapterRef.current?.mergeScene(snapshot, version),
+    merge: (snapshot, version) => {
+      const adapter = adapterRef.current;
+      if (!adapter) return false;
+      adapter.mergeScene(snapshot, version);
+      return true;
+    },
+    combine: combineScenes,
   });
 
   const sync = useBoardSync(boardId, engineRef.current);

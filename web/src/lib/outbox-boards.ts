@@ -164,13 +164,31 @@ export function withQueuedBoards(boards: BoardSummary[], items: OutboxItem[]): B
   return [...created.reverse(), ...boards].map((b) => (titles.has(b.id) ? { ...b, title: titles.get(b.id)! } : b));
 }
 
-// A board's open editors hear here when a save of it is confirmed: its
-// new revision, and the scene coredraw now holds when that was a merge.
+// A board's open editors, in this tab and others, hear when a save of it
+// is confirmed: its new revision, the doc coredraw kept and when it was
+// edited, and the scene coredraw now holds (a merge, or another tab's
+// drawing), which an editor takes in before it saves on that revision.
 export interface BoardSaved {
   id: string;
   revision: number;
-  merged?: { snapshot: unknown; snapshot_version: number };
+  doc?: string;
+  doc_edited_at?: string;
+  scene: { snapshot: unknown; snapshot_version: number };
 }
-export const boardSaves = new EventTarget();
-export const announceBoardSaved = (saved: BoardSaved) =>
-  boardSaves.dispatchEvent(new CustomEvent<BoardSaved>("saved", { detail: saved }));
+const saves = new EventTarget();
+const tabs = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("core-board-saves");
+tabs?.addEventListener("message", (e: MessageEvent<BoardSaved>) =>
+  saves.dispatchEvent(new CustomEvent<BoardSaved>("saved", { detail: e.data })),
+);
+
+export function announceBoardSaved(saved: BoardSaved) {
+  saves.dispatchEvent(new CustomEvent<BoardSaved>("saved", { detail: saved }));
+  tabs?.postMessage(saved);
+}
+
+// onBoardSaved listens for confirmed saves; it returns how to stop.
+export function onBoardSaved(listen: (saved: BoardSaved) => void): () => void {
+  const handle = (e: Event) => listen((e as CustomEvent<BoardSaved>).detail);
+  saves.addEventListener("saved", handle);
+  return () => saves.removeEventListener("saved", handle);
+}

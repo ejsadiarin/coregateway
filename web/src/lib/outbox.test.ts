@@ -122,8 +122,8 @@ describe("refusalReason", () => {
     expect(refusalReason(409, "nope")).toMatch(/refused/i);
   });
 
-  it("says a record gone is deleted on another device (ADR-0009)", () => {
-    expect(refusalReason(404, { error: "board not found" })).toBe("It was deleted on another device.");
+  it("says a record gone without a reason is deleted on another device (ADR-0009)", () => {
+    expect(refusalReason(404, null)).toBe("It was deleted on another device.");
   });
 });
 

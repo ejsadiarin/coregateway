@@ -120,12 +120,14 @@ export function withFailure(
 
 // refusalReason is what a couldn't send item says, in the service's words
 // when it gave any.
+// What a write to a record that is gone says (ADR-0009, decision 4).
+export const DELETED_ELSEWHERE = "It was deleted on another device.";
+
 export function refusalReason(status: number, body: unknown): string {
-  // A write to a record that is gone (ADR-0009, decision 4).
-  if (status === 404) return "It was deleted on another device.";
   const error = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
   if (typeof error === "string" && error.trim()) return error;
   if (status === 413) return "Too large to send.";
+  if (status === 404) return DELETED_ELSEWHERE;
   return `The service refused it (error ${status}).`;
 }
 

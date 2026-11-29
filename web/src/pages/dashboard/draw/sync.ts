@@ -11,9 +11,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsRestoring, useQueryClient } from "@tanstack/react-query";
-import { fetchBoard, saveBoard, snapshotVersion } from "@/lib/draw";
+import { fetchBoard, snapshotVersion } from "@/lib/draw";
+import { saveBoardMerging } from "@/lib/board-save";
 import type { Board } from "@/types/draw";
-import { boardKey, boardSaveItem, boardSaves, type BoardSaved } from "@/lib/outbox-boards";
+import { BOARDS_PATH, boardKey, boardSaveItem, onBoardSaved } from "@/lib/outbox-boards";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useAuth } from "@/contexts/auth-context";
 import { useOnline } from "@/hooks/use-online";
@@ -47,9 +48,15 @@ export interface SyncEngine {
   // the blob.
   apply(snapshot: unknown, version: number): void;
   // Take in a merged scene element by element, keeping what was drawn here
-  // since the save that was merged.
-  merge(snapshot: unknown, version: number): void;
+  // since the save that was merged; false when no canvas is there to.
+  merge(snapshot: unknown, version: number): boolean;
+  // Merge two saved snapshots element by element, local winning ties.
+  combine(local: unknown, remote: unknown, remoteVersion: number): unknown;
 }
+
+// A doc edit time older than any: a save from a device that never edited
+// the doc (and doesn't know when it was) leaves coredraw's doc be.
+const NEVER = new Date(0).toISOString();
 
 export interface BoardSync {
   phase: Phase;
@@ -136,8 +143,15 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
         loadedRef.current = body
           ? { snapshot: body.snapshot, version: body.snapshot_version }
           : { snapshot: board.snapshot, version: board.snapshot_version };
-        docEditedAt.current = body?.edited_at ?? board.doc_edited_at ?? "";
-        setMeta({ id: board.id, title: board.title, doc: body?.doc ?? board.doc, revision: board.revision });
+        docEditedAt.current = body?.edited_at ?? board.doc_edited_at ?? NEVER;
+        // Opened on a queued save, it keeps that save's revision: its next
+        // save must merge with what coredraw got since, not overwrite it.
+        setMeta({
+          id: board.id,
+          title: board.title,
+          doc: body?.doc ?? board.doc,
+          revision: body?.revision ?? board.revision,
+        });
         setDirect(null);
         pendingRef.current = null;
         setPhase("ready");
@@ -160,22 +174,37 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
         snapshot_version: snapshotVersion,
         doc: current.doc,
         revision: current.revision,
-        edited_at: docEditedAt.current || new Date().toISOString(),
+        edited_at: docEditedAt.current || NEVER,
       };
       // What the board opens on next, here, even before it sends.
       queryClient.setQueryData<Board>(boardKey(current.id), (b) => b && { ...b, snapshot, doc: current.doc });
       const box = outboxRef.current;
       if (!box.enabled || !account) {
-        // No queue (a demo guest): straight to coredraw, as before it.
+        // No queue (a demo guest): straight to coredraw, merging as the
+        // queue does when another tab saved first.
         setDirect("saving");
-        try {
-          const updated = await saveBoard(current.id, { snapshot, snapshotVersion, doc: current.doc, revision: current.revision });
-          if (alive.current) setMeta((m) => m && { ...m, revision: updated.revision });
+        const r = await saveBoardMerging(`${BOARDS_PATH}/${current.id}`, body);
+        const saved = r.body as Board | null;
+        if (r.status === 200 && saved) {
+          if (alive.current) {
+            const taken = !r.merged || engineRef.current.merge(r.sent.snapshot, r.sent.snapshot_version);
+            if (taken) setMeta((m) => m && { ...m, revision: saved.revision });
+          }
           setDirect(null);
-        } catch {
+        } else {
           setDirect("failed");
         }
         return;
+      }
+      // Read from the device: another tab's save of this board, still
+      // queued, is merged into this one rather than replaced by it, and a
+      // create still queued is waited for.
+      const key = outboxKey(account, `${current.id}:save`);
+      const [stored, create] = await Promise.all([box.peek(key), box.peek(outboxKey(account, current.id))]);
+      const before = stored?.body as BoardSaveBody | undefined;
+      if (before) {
+        body.snapshot = engineRef.current.combine(snapshot, before.snapshot, before.snapshot_version);
+        body.revision = Math.min(body.revision, before.revision);
       }
       const item = boardSaveItem({
         account,
@@ -183,7 +212,7 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
         body,
         now: new Date(),
         seq: nextSeq(),
-        queued: new Set(box.items.map((i) => i.id)),
+        queued: new Set(create ? [current.id] : []),
         title: current.title,
       });
       await box.enqueue(item).catch(() => {
@@ -216,16 +245,30 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
 
   // A save of this board confirmed: its new revision, and the merged
   // scene when it was merged with another device's.
-  useEffect(() => {
-    const onSaved = (e: Event) => {
-      const saved = (e as CustomEvent<BoardSaved>).detail;
-      if (saved.id !== boardId) return;
-      setMeta((m) => m && { ...m, revision: saved.revision });
-      if (saved.merged) engineRef.current.merge(saved.merged.snapshot, saved.merged.snapshot_version);
-    };
-    boardSaves.addEventListener("saved", onSaved);
-    return () => boardSaves.removeEventListener("saved", onSaved);
-  }, [boardId]);
+  // The doc coredraw kept is taken in unless it was edited here since.
+  useEffect(
+    () =>
+      onBoardSaved((saved) => {
+        if (saved.id !== boardId) return;
+        const newer =
+          saved.doc !== undefined && Date.parse(saved.doc_edited_at ?? NEVER) >= Date.parse(docEditedAt.current || NEVER);
+        if (newer && saved.doc_edited_at) docEditedAt.current = saved.doc_edited_at;
+        // The scene first: an editor may only save on this revision once it
+        // holds what coredraw holds at it (from this tab, it changes nothing).
+        // Without a canvas to take it in, the revision stays: the next save
+        // is refused and merged instead.
+        const taken = engineRef.current.merge(saved.scene.snapshot, saved.scene.snapshot_version);
+        setMeta(
+          (m) =>
+            m && {
+              ...m,
+              ...(taken && { revision: Math.max(m.revision, saved.revision) }),
+              ...(newer && { doc: saved.doc! }),
+            },
+        );
+      }),
+    [boardId],
+  );
 
   const doSave = useCallback(async () => {
     const current = metaRef.current;

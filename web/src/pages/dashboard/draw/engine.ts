@@ -284,7 +284,9 @@ export function flattenFreehandPressure(
 ): { elements: ExcalidrawElement[]; changed: boolean } {
   let changed = false;
   const out = elements.map((el) => {
-    if (el.type !== "freedraw") return el;
+    // A tombstone stays as it was deleted: a bumped version would beat
+    // another device's later edit of it in a merge.
+    if (el.type !== "freedraw" || el.isDeleted) return el;
     const free = el as ExcalidrawFreeDrawElement;
     // A real pen stroke (simulatePressure false) keeps its samples; only
     // Excalidraw's synthesised taper is rewritten. A simulated stroke whose
@@ -301,6 +303,7 @@ export function flattenFreehandPressure(
 
 export function applyFormalStyle(elements: readonly ExcalidrawElement[]): ExcalidrawElement[] {
   return elements.map((el) => {
+    if (el.isDeleted) return el;
     let styled = el;
     if (el.type === "freedraw") {
       const free = el as ExcalidrawFreeDrawElement;

@@ -190,3 +190,29 @@ test("a drawing saved to a board deleted elsewhere is kept to save as a file", a
   await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
   dropNoise(consoleErrors);
 });
+
+test("two tabs drawing offline on one board keep both drawings", async ({ page, context, consoleErrors }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  await newDrawBoard(page, "two tabs");
+  const id = page.url().split("/").pop()!;
+  const tab = await context.newPage();
+  await tab.goto(`/dashboard/draw/${id}`);
+  await expect(tab.locator(".coredraw-canvas")).toBeVisible();
+
+  await goOffline(context, page);
+  await stroke(page, 0.2, 0.3);
+  await expect(status(page)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+  // The second tab's save of the board joins the first's, not replaces it.
+  await stroke(tab, 0.6, 0.6);
+  await expect(status(tab)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+
+  await goOnline(context);
+  await expect
+    .poll(async () => (await saved(page, id)).elements.filter((e) => e.type === "freedraw" && !e.isDeleted).length, {
+      timeout: 15_000,
+    })
+    .toBe(2);
+  await tab.close();
+  dropNoise(consoleErrors);
+});

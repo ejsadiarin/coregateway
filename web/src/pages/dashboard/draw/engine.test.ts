@@ -168,6 +168,13 @@ describe("flattenFreehandPressure", () => {
     expect(out.strokeColor).toBe("#ff0000");
   });
 
+  it("leaves a deleted stroke as it was deleted, for a merge", () => {
+    const el = freedraw({ isDeleted: true });
+    const result = flattenFreehandPressure([el]);
+    expect(result.changed).toBe(false);
+    expect(result.elements[0]).toBe(el);
+  });
+
   it("leaves already-flat strokes untouched", () => {
     const el = freedraw({ simulatePressure: false, pressures: [0.5, 0.5] });
     const result = flattenFreehandPressure([el]);
@@ -266,6 +273,11 @@ describe("SceneEditTracker", () => {
 });
 
 describe("applyFormalStyle", () => {
+  it("leaves deleted elements as they were", () => {
+    const gone = { ...freedraw(), isDeleted: true } as ExcalidrawFreeDrawElement;
+    expect(applyFormalStyle([gone])[0]).toBe(gone);
+  });
+
   it("forces the formal preset on every element", () => {
     const text = {
       ...buildShapeElement("text", 0, 0),

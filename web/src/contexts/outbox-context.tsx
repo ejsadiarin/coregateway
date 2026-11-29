@@ -11,13 +11,15 @@ import {
   outcomeOf,
   partsOf,
   primary,
+  DELETED_ELSEWHERE,
   refusalReason,
   sameItem,
   sendable,
   withFailure,
 } from "@/lib/outbox";
 import { announceBoardSaved, boardKey, boardOf } from "@/lib/outbox-boards";
-import { sendBoardSave, type BoardSaveBody } from "@/pages/dashboard/draw/scene-merge";
+import type { BoardSaveBody } from "@/pages/dashboard/draw/scene-merge";
+import { saveBoardMerging } from "@/lib/board-save";
 import type { Board } from "@/types/draw";
 import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
@@ -109,57 +111,39 @@ function recordSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   invalidateMoneyReads(queryClient);
 }
 
-// boardSent keeps the board's new revision (and, after a merge, the scene
-// coredraw now holds) for when it opens next, and tells an open editor.
+// boardSent keeps the board's new revision, the doc coredraw kept (the
+// later of this device's and another's) and, after a merge, the scene it
+// now holds, for when the board opens next, and tells open editors.
 function boardSent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merged?: BoardSaveBody) {
   const id = boardOf(item);
-  const revision = (answer as { revision?: number } | null)?.revision;
-  if (typeof revision !== "number") return;
+  const board = answer as Partial<Board> | null;
+  if (typeof board?.revision !== "number") return;
+  const revision = board.revision;
   const saved = merged ?? (item.body as BoardSaveBody);
+  const doc = typeof board.doc === "string" ? board.doc : saved.doc;
   queryClient.setQueryData<Board>(boardKey(id), (b) =>
-    b ? { ...b, revision, snapshot: saved.snapshot, snapshot_version: saved.snapshot_version, doc: saved.doc } : b,
+    b
+      ? {
+          ...b,
+          revision,
+          snapshot: saved.snapshot,
+          snapshot_version: saved.snapshot_version,
+          doc,
+          ...(board.doc_edited_at && { doc_edited_at: board.doc_edited_at }),
+        }
+      : b,
   );
   void queryClient.invalidateQueries({ queryKey: ["boards"] });
   announceBoardSaved({
     id,
     revision,
-    ...(merged && { merged: { snapshot: merged.snapshot, snapshot_version: merged.snapshot_version } }),
+    doc,
+    ...(board.doc_edited_at && { doc_edited_at: board.doc_edited_at }),
+    scene: { snapshot: saved.snapshot, snapshot_version: saved.snapshot_version },
   });
 }
 
 const json = { "Content-Type": "application/json" };
-
-// call makes one JSON request; status is undefined for a network error.
-async function call(method: string, path: string, body?: unknown): Promise<{ status?: number; body?: unknown }> {
-  try {
-    const res = await fetch(`${apiBaseUrl}${path}`, {
-      method,
-      headers: json,
-      credentials: "include",
-      ...(body !== undefined && { body: JSON.stringify(body) }),
-    });
-    return { status: res.status, body: await res.json().catch(() => null) };
-  } catch {
-    return {};
-  }
-}
-
-// saveBoard sends a board save, merging with what coredraw holds while it
-// refuses an old revision (coredraw ADR-0001). Excalidraw's reconcile is
-// loaded only now: a board save is only ever queued from its editor.
-async function saveBoard(item: OutboxItem) {
-  const { reconcileElements } = await import("@excalidraw/excalidraw");
-  return sendBoardSave(item.body as BoardSaveBody, {
-    put: (b) => call("PUT", item.path, b),
-    get: () => call("GET", item.path),
-    reconcile: (local, remote) =>
-      reconcileElements(
-        local as Parameters<typeof reconcileElements>[0],
-        remote as Parameters<typeof reconcileElements>[1],
-        {} as Parameters<typeof reconcileElements>[2],
-      ),
-  });
-}
 
 // removeIfSame deletes the stored item only if it is still the one sent,
 // in one transaction.
@@ -218,7 +202,7 @@ async function deliver(
   merged?: BoardSaveBody;
 }> {
   if (item.kind === "board-save") {
-    const r = await saveBoard(item);
+    const r = await saveBoardMerging(item.path, item.body as BoardSaveBody);
     return { status: r.status, body: r.body ?? null, item, ...(r.merged && { merged: r.sent }) };
   }
   let current = item;
@@ -319,9 +303,11 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         } else if (!still) {
           // gone already
         } else if (outcome === "refused") {
+          // A board gone is gone for good: say so, whatever coredraw said.
+          const gone = r.status === 404 && next.kind.startsWith("board");
           const refused: OutboxItem = r.file
             ? refusedFile(r.item, r.file, r.status!, r.body)
-            : withFailure(r.item, "refused", now, refusalReason(r.status!, r.body));
+            : withFailure(r.item, "refused", now, gone ? DELETED_ELSEWHERE : refusalReason(r.status!, r.body));
           refused.status = r.status;
           await set(next.key, refused, db).catch(() => {});
         } else {
