@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { expect, login, test } from "./fixtures";
+import { API_URL as api, expect, login, test } from "./fixtures";
 
 // The Outbox queue (coregateway#93, ADR-0009): a note or reply posted with
 // no connection shows at once, waiting to send, is kept across a reload,
@@ -113,6 +113,130 @@ test("a note coreban refuses waits as couldn't send, with Retry and Discard", as
   await page.getByRole("alert").filter({ hasText: "not today" }).getByRole("button", { name: "Discard" }).click();
   await expect(noteItem(page, dropped)).toHaveCount(0);
   await expect(waitingCount(page)).toHaveCount(0);
+  dropOfflineNoise(consoleErrors);
+});
+
+// coregateway#96: two devices edit different fields of one note offline,
+// and both changes are kept when each syncs in turn.
+test("two devices editing different fields of one note offline both keep them", async ({
+  page,
+  browser,
+  context,
+  consoleErrors,
+}) => {
+  await login(page);
+  await page.goto("/dashboard/feed");
+  await expect(feed(page)).toBeVisible();
+  const text = unique("shared note");
+  const edited = unique("edited on the phone");
+  await post(page, text);
+  await expect(noteItem(page, text)).toBeVisible();
+  await expect(waitingCount(page)).toHaveCount(0);
+  const id = await noteItem(page, text).getAttribute("data-note-id");
+  const byId = (p: Page) => feed(p).locator(`[data-note-id="${id}"]`);
+
+  const other = await browser.newContext();
+  const b = await other.newPage();
+  try {
+    await login(b);
+    await b.goto("/dashboard/feed");
+    await expect(noteItem(b, text)).toBeVisible();
+
+    await goOffline(context, page);
+    await goOffline(other, b);
+
+    // A edits the text; B archives the note a moment later, so its edit
+    // time is newer, and B syncs first.
+    await byId(page).hover();
+    await byId(page).getByRole("button", { name: "Note actions" }).click();
+    await page.getByRole("menuitem", { name: "Edit text" }).click();
+    await byId(page).getByRole("textbox", { name: "Note text" }).fill(edited);
+    await byId(page).getByRole("button", { name: "Save" }).click();
+    await expect(byId(page)).toContainText(edited);
+    await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
+
+    await page.waitForTimeout(1200);
+
+    await byId(b).hover();
+    await byId(b).getByRole("button", { name: "Note actions" }).click();
+    await b.getByRole("menuitem", { name: "Archive" }).click();
+    await expect(byId(b)).toHaveCount(0);
+    await expect(waitingCount(b)).toHaveText(/1 waiting to send/);
+
+    await goOnline(other);
+    await b.reload();
+    await expect(waitingCount(b)).toHaveCount(0, { timeout: 20_000 });
+
+    await goOnline(context);
+    await page.reload();
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+
+    // Both kept: archived, with the text edited on the other device.
+    await page.getByRole("button", { name: "Archived", exact: true }).click();
+    await expect(byId(page)).toContainText(edited);
+    await expect(byId(page)).toContainText("Archived");
+  } finally {
+    await other.close();
+    if (id) await page.request.delete(`${api}/api/coreban/notes/${id}`);
+  }
+  dropOfflineNoise(consoleErrors);
+});
+
+// coregateway#96: an edit whose note was deleted on another device stays
+// in the queue, with its content to copy, until the owner dismisses it.
+test("an edit to a note deleted elsewhere waits as couldn't send, with its content", async ({
+  page,
+  browser,
+  context,
+  consoleErrors,
+}) => {
+  await login(page);
+  await page.goto("/dashboard/feed");
+  const text = unique("note to edit");
+  const edited = unique("edited before it went");
+  await post(page, text);
+  await expect(noteItem(page, text)).toBeVisible();
+  await expect(waitingCount(page)).toHaveCount(0);
+  const id = await noteItem(page, text).getAttribute("data-note-id");
+  const byId = (p: Page) => feed(p).locator(`[data-note-id="${id}"]`);
+
+  const other = await browser.newContext();
+  const b = await other.newPage();
+  try {
+    await login(b);
+    await b.goto("/dashboard/feed");
+    await expect(noteItem(b, text)).toBeVisible();
+
+    await goOffline(context, page);
+    await byId(page).hover();
+    await byId(page).getByRole("button", { name: "Note actions" }).click();
+    await page.getByRole("menuitem", { name: "Edit text" }).click();
+    await byId(page).getByRole("textbox", { name: "Note text" }).fill(edited);
+    await byId(page).getByRole("button", { name: "Save" }).click();
+    await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
+
+    // The other device deletes it for good.
+    await byId(b).hover();
+    await byId(b).getByRole("button", { name: "Note actions" }).click();
+    await b.getByRole("menuitem", { name: "Permanently delete" }).click();
+    await b.getByRole("alertdialog").getByRole("button", { name: "Permanently delete" }).click();
+    await expect(byId(b)).toHaveCount(0);
+
+    await goOnline(context);
+    await page.reload();
+    const queued = page.getByRole("button", { name: /1 couldn't send/ });
+    await expect(queued).toBeVisible({ timeout: 20_000 });
+    await queued.click();
+    const dialog = page.getByRole("dialog", { name: "Waiting to send" });
+    await expect(dialog).toContainText("It was deleted on another device.");
+    await expect(dialog).toContainText(edited);
+    await expect(dialog.getByRole("button", { name: "Copy" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Discard" }).click();
+    await expect(waitingCount(page)).toHaveCount(0);
+  } finally {
+    await other.close();
+    if (id) await page.request.delete(`${api}/api/coreban/notes/${id}`);
+  }
   dropOfflineNoise(consoleErrors);
 });
 

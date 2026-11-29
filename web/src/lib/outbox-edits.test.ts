@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import { partsOf } from "@/lib/outbox";
+import {
+  changedFields,
+  noteArchivedItem,
+  noteDeletedItem,
+  noteSnapshotItem,
+  noteTextItem,
+  recordDeletedItem,
+  recordEditItem,
+} from "@/lib/outbox-edits";
+import type { Expense } from "@/types/api";
+import type { Note } from "@/types/feed";
+
+const now = new Date("2026-11-29T01:00:00.000Z");
+const at = "2026-11-29T01:00:00.000Z";
+const note: Note = {
+  id: "n1",
+  text: "old",
+  link: null,
+  archived_at: null,
+  posted_at: "2026-11-28T04:00:00.000Z",
+  origin: "feed",
+  created_at: "2026-11-28T04:00:00.000Z",
+  updated_at: "2026-11-28T04:00:00.000Z",
+};
+const expense = { id: "e1", description: "Lunch", amount: 250, currency: "PHP" } as Expense;
+
+describe("note writes", () => {
+  it("an edit sends only its text and edit time, and waits for the note's create", () => {
+    const item = noteTextItem({ account: "u1", note, text: "new", now, seq: 3 });
+    expect(item).toMatchObject({
+      id: "n1:text:3",
+      key: "u1:n1:text:3",
+      kind: "note-edit",
+      method: "PATCH",
+      path: "/api/coreban/notes/n1",
+      body: { text: "new", edited_at: at },
+      after: ["n1"],
+      state: "waiting",
+    });
+    expect(item.shows).toMatchObject({ note: { id: "n1", text: "new" } });
+  });
+
+  it("archive and restore send only archived and edit time", () => {
+    for (const archived of [true, false]) {
+      const item = noteArchivedItem({ account: "u1", note, archived, now, seq: 1 });
+      expect(item).toMatchObject({
+        kind: "note-archive",
+        method: "PATCH",
+        body: { archived, edited_at: at },
+        after: ["n1"],
+      });
+      expect(item.shows).toMatchObject({ note: { archived_at: archived ? at : null } });
+    }
+  });
+
+  it("a delete is a DELETE that waits for the note's create", () => {
+    const item = noteDeletedItem({ account: "u1", note, now, seq: 1 });
+    expect(item).toMatchObject({
+      kind: "note-delete",
+      method: "DELETE",
+      path: "/api/coreban/notes/n1",
+      body: {},
+      after: ["n1"],
+    });
+    expect(item.shows).toMatchObject({ note: { id: "n1", text: "old" } });
+  });
+
+  it("a record's delete goes before the note's snapshot and archive", () => {
+    const del = recordDeletedItem({ account: "u1", kind: "expense", record: expense, now, seq: 1 });
+    expect(del).toMatchObject({ kind: "record-delete", method: "DELETE", after: ["e1"] });
+    const snapshot = noteSnapshotItem({
+      account: "u1",
+      note,
+      snapshot: expense,
+      now,
+      seq: 2,
+      after: [del.id, note.id],
+    });
+    const archive = noteArchivedItem({ account: "u1", note, archived: true, now, seq: 3, after: [del.id, note.id] });
+    expect(snapshot.after).toEqual([del.id, note.id]);
+    expect(archive.after).toEqual([del.id, note.id]);
+    // Discarding the record's delete leaves no note snapshot behind.
+    expect(partsOf([del, snapshot, archive], del)).toEqual([snapshot, archive]);
+  });
+});
+
+describe("record writes", () => {
+  it("an edit carries the record and only the changes it was given", () => {
+    const updated = { ...expense, description: "Lunch with drinks" };
+    const item = recordEditItem({
+      account: "u1",
+      kind: "expense",
+      changes: { description: "Lunch with drinks" },
+      record: updated,
+      now,
+      seq: 2,
+    });
+    expect(item).toMatchObject({
+      kind: "record-edit",
+      method: "PUT",
+      path: "/api/budget/expenses/e1",
+      body: { description: "Lunch with drinks", edited_at: at },
+      after: ["e1"],
+    });
+    expect(item.shows).toMatchObject({ kind: "expense", record: updated });
+  });
+});
+
+describe("changedFields", () => {
+  const prev = {
+    id: "e1",
+    description: "Lunch",
+    amount: 250,
+    currency: "PHP",
+    category_id: "c1",
+    notes: "table 4",
+    priority: "need",
+    status: "posted",
+    expense_date: "2026-11-29",
+    time: "09:00",
+    recurring_type: "one-time",
+    is_debt: false,
+    edited_at: "2026-11-28T04:00:00.000Z",
+  };
+
+  it("lists only what changed", () => {
+    expect(changedFields({ ...prev, amount: "300" }, prev)).toEqual({ amount: "300" });
+  });
+
+  it("clears a field the write leaves out instead of letting it stay", () => {
+    const next: Record<string, unknown> = { ...prev, notes: undefined, time: undefined, category_id: undefined };
+    expect(changedFields(next, prev)).toEqual({ notes: null, time: null, category_id: null });
+  });
+
+  it("ignores the fields every write carries", () => {
+    expect(changedFields({ ...prev, id: "other", edited_at: "2026-11-29T01:00:00.000Z" }, prev)).toEqual({});
+  });
+});

@@ -14,10 +14,13 @@ export interface OutboxItem {
   id: string;
   // The account that made it; only that account ever sends it.
   account: string;
-  // note: a Feed note or reply. record: a new expense or income, with its
-  // parts: record-tag (a tag on it), record-note (the Feed note a capture
-  // posts for it) and record-sync (placing its note on its date). board,
-  // board-title and board-save: a draw board's create, rename and save.
+  // note: a Feed note or reply; note-edit, note-archive, note-delete and
+  // note-snapshot: a change to one. record: a new expense or income, with
+  // its parts record-tag (a tag on it), record-note (the Feed note a
+  // capture posts for it) and record-sync (placing its note on its date);
+  // record-edit, record-delete, record-note-delete and record-tag-change:
+  // a change to one. board, board-title and board-save: a draw board's
+  // create, rename and save.
   kind: ItemKind;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   // Same-origin path, e.g. /api/coreban/notes.
@@ -52,7 +55,15 @@ export interface OutboxItem {
 
 export type ItemKind =
   | "note"
+  | "note-edit"
+  | "note-archive"
+  | "note-delete"
+  | "note-snapshot"
   | "record"
+  | "record-edit"
+  | "record-delete"
+  | "record-note-delete"
+  | "record-tag-change"
   | "record-tag"
   | "record-note"
   | "record-sync"
@@ -124,21 +135,43 @@ export function withFailure(
 export const DELETED_ELSEWHERE = "It was deleted on another device.";
 
 export function refusalReason(status: number, body: unknown): string {
+  // A write to something gone means it was deleted elsewhere, whatever
+  // the service calls that record (ADR-0009, decision 4).
+  if (status === 404) return DELETED_ELSEWHERE;
   const error = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
   if (typeof error === "string" && error.trim()) return error;
   if (status === 413) return "Too large to send.";
-  if (status === 404) return DELETED_ELSEWHERE;
   return `The service refused it (error ${status}).`;
 }
 
 export const forAccount = (items: OutboxItem[], account: string) => items.filter((i) => i.account === account);
 
-// A part is written only for the item it waits for, and goes with it.
-const PARTS = new Set<ItemKind>(["record-tag", "record-note", "record-sync"]);
+// A part is written only for the item it waits for, and goes with it. A
+// delete's note snapshot and a record's note delete are parts of the delete.
+const PARTS = new Set<ItemKind>([
+  "record-tag",
+  "record-note",
+  "record-sync",
+  "note-snapshot",
+  "record-note-delete",
+]);
 
 // What goes when the item it waits for is discarded: a record's parts, and
-// a board's title and save while its create is queued.
-const FOLLOWERS = new Set<ItemKind>([...PARTS, "board-title", "board-save"]);
+// a board's title and save while its create is queued, and edits and
+// deletes that were made to a record still waiting to be made.
+const FOLLOWERS = new Set<ItemKind>([
+  ...PARTS,
+  "board-title",
+  "board-save",
+  "note-edit",
+  "note-archive",
+  "note-delete",
+  "note-snapshot",
+  "record-edit",
+  "record-delete",
+  "record-note-delete",
+  "record-tag-change",
+]);
 
 // partsOf lists the parts that go with item (a record's tags, note and
 // sync), and theirs, so discarding a record leaves no note for nothing.

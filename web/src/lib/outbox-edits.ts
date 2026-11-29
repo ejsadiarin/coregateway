@@ -1,0 +1,344 @@
+import type { Expense, Income } from "@/types/api";
+import type { LedgerKind } from "@/lib/ledger";
+import type { Note } from "@/types/feed";
+import { outboxKey, type OutboxItem } from "@/lib/outbox";
+import { NOTES_PATH } from "@/lib/outbox-notes";
+import { recordsPath } from "@/lib/outbox-records";
+
+// Edits, archives and deletes through the Outbox queue (ADR-0009,
+// coregateway#96): each write carries only the fields it changes, with the
+// device time of the change, so an older edit from another device can't
+// undo a newer one. A delete made offline goes after what it depends on
+// (a record before its note), and an edit to a record deleted elsewhere
+// stays in the queue as deleted on another device, with its content.
+
+// EditShows is what a queued write shows beyond its request: the note or
+// record as this device has it, for the queue's list and for a refusal
+// that keeps the content to copy.
+export interface EditShows {
+  note?: Note;
+  record?: Expense | Income;
+  kind?: LedgerKind;
+}
+
+function item({
+  account,
+  id,
+  op,
+  kind,
+  method,
+  path,
+  body,
+  shows,
+  after,
+  now,
+  seq,
+}: {
+  account: string;
+  id: string;
+  op: string;
+  kind: OutboxItem["kind"];
+  method: OutboxItem["method"];
+  path: string;
+  body?: unknown;
+  shows: EditShows;
+  after: string[];
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  const write = `${id}:${op}:${seq}`;
+  return {
+    key: outboxKey(account, write),
+    id: write,
+    account,
+    kind,
+    method,
+    path,
+    body: body ?? {},
+    shows,
+    after,
+    made_at: now.toISOString(),
+    seq,
+    state: "waiting",
+    attempts: 0,
+  };
+}
+
+// noteTextItem is an edit of a note's text. It waits for the note's create
+// if that is still in the queue.
+export function noteTextItem({
+  account,
+  note,
+  text,
+  now,
+  seq,
+}: {
+  account: string;
+  note: Note;
+  text: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: note.id,
+    op: "text",
+    kind: "note-edit",
+    method: "PATCH",
+    path: `${NOTES_PATH}/${note.id}`,
+    body: { text, edited_at: at },
+    shows: { note: { ...note, text, updated_at: at } },
+    after: [note.id],
+    now,
+    seq,
+  });
+}
+
+// noteArchivedItem archives or restores a note. after names what it must
+// wait for: its own create, and a record's delete when it archives one.
+export function noteArchivedItem({
+  account,
+  note,
+  archived,
+  now,
+  seq,
+  after = [note.id],
+}: {
+  account: string;
+  note: Note;
+  archived: boolean;
+  now: Date;
+  seq: number;
+  after?: string[];
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: note.id,
+    op: archived ? "archive" : "restore",
+    kind: "note-archive",
+    method: "PATCH",
+    path: `${NOTES_PATH}/${note.id}`,
+    body: { archived, edited_at: at },
+    shows: { note: { ...note, archived_at: archived ? at : null, updated_at: at } },
+    after,
+    now,
+    seq,
+  });
+}
+
+// noteDeletedItem permanently deletes a note.
+export function noteDeletedItem({
+  account,
+  note,
+  now,
+  seq,
+}: {
+  account: string;
+  note: Note;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return item({
+    account,
+    id: note.id,
+    op: "delete",
+    kind: "note-delete",
+    method: "DELETE",
+    path: `${NOTES_PATH}/${note.id}`,
+    shows: { note },
+    after: [note.id],
+    now,
+    seq,
+  });
+}
+
+// noteSnapshotItem keeps what a deleted record last showed on its note
+// (coreban ADR-0003), after the record's own delete.
+export function noteSnapshotItem({
+  account,
+  note,
+  snapshot,
+  now,
+  seq,
+  after,
+}: {
+  account: string;
+  note: Note;
+  snapshot: Expense | Income;
+  now: Date;
+  seq: number;
+  after: string[];
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: note.id,
+    op: "snapshot",
+    kind: "note-snapshot",
+    method: "PATCH",
+    path: `${NOTES_PATH}/${note.id}`,
+    body: { snapshot, edited_at: at },
+    shows: { note },
+    after,
+    now,
+    seq,
+  });
+}
+
+// recordEditItem is an edit of an expense or income, already narrowed to
+// the fields it changes. record is the record as this device now shows it.
+export function recordEditItem({
+  account,
+  kind,
+  changes,
+  record,
+  now,
+  seq,
+}: {
+  account: string;
+  kind: LedgerKind;
+  changes: Record<string, unknown>;
+  record: Expense | Income;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: record.id,
+    op: "edit",
+    kind: "record-edit",
+    method: "PUT",
+    path: `${recordsPath(kind)}/${record.id}`,
+    body: { ...changes, edited_at: at },
+    shows: { kind, record: { ...record, updated_at: at } },
+    after: [record.id],
+    now,
+    seq,
+  });
+}
+
+// recordDeletedItem deletes an expense or income. It waits for a create
+// still in the queue with its id, if any.
+export function recordDeletedItem({
+  account,
+  kind,
+  record,
+  now,
+  seq,
+}: {
+  account: string;
+  kind: LedgerKind;
+  record: Expense | Income;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return item({
+    account,
+    id: record.id,
+    op: "delete",
+    kind: "record-delete",
+    method: "DELETE",
+    path: `${recordsPath(kind)}/${record.id}`,
+    shows: { kind, record },
+    after: [record.id],
+    now,
+    seq,
+  });
+}
+
+// recordTagItem adds (tagId) or removes a tag on an existing record.
+export function recordTagItem({
+  account,
+  kind,
+  recordId,
+  tagId,
+  add,
+  now,
+  seq,
+}: {
+  account: string;
+  kind: LedgerKind;
+  recordId: string;
+  tagId: string;
+  add: boolean;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return item({
+    account,
+    id: recordId,
+    op: `${add ? "tag" : "untag"}:${tagId}`,
+    kind: "record-tag-change",
+    method: add ? "POST" : "DELETE",
+    path: `${recordsPath(kind)}/${recordId}/tags${add ? "" : `/${tagId}`}`,
+    body: add ? { tag_id: tagId } : {},
+    shows: { kind },
+    after: [recordId],
+    now,
+    seq,
+  });
+}
+
+// recordNoteDeletedItem removes a deleted record's note, after the delete.
+export function recordNoteDeletedItem({
+  account,
+  kind,
+  record,
+  now,
+  seq,
+  after,
+}: {
+  account: string;
+  kind: LedgerKind;
+  record: Expense | Income;
+  now: Date;
+  seq: number;
+  after: string[];
+}): OutboxItem {
+  return item({
+    account,
+    id: record.id,
+    op: "note-delete",
+    kind: "record-note-delete",
+    method: "DELETE",
+    path: `${NOTES_PATH}/records/${kind}/${record.id}`,
+    shows: { kind, record },
+    after,
+    now,
+    seq,
+  });
+}
+
+const notFields = new Set(["id", "edited_at", "created_at", "updated_at"]);
+
+// same compares two field values: by JSON for arrays and objects, and by
+// their text otherwise, so 250 and its API string "250" are no change.
+function same(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (a === undefined || a === null || b === undefined || b === null) return false;
+  if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) === JSON.stringify(b);
+  return String(a) === String(b);
+}
+
+// changedFields is the fields next changes from prev, and nothing else: a
+// field next leaves out but prev had is sent as null, so a timed write
+// clears it rather than leaving it (corefinance ADR-0004, coreban
+// ADR-0007).
+export function changedFields(
+  next: Record<string, unknown>,
+  prev: Record<string, unknown>,
+): Record<string, unknown> {
+  const keys = new Set([...Object.keys(next), ...Object.keys(prev)]);
+  const out: Record<string, unknown> = {};
+  for (const k of keys) {
+    if (notFields.has(k)) continue;
+    const a = next[k];
+    const b = prev[k];
+    if (same(a, b)) continue;
+    out[k] = a === undefined ? null : a;
+  }
+  return out;
+}

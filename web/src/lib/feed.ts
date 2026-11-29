@@ -198,6 +198,20 @@ export const removeNote = (data: FeedData | undefined, id: string) =>
     notes: p.notes.filter((n) => n.id !== id).map((n) => requote(n, id, { deleted: true, note: null })),
   }));
 
+// removeRecordNotes drops the notes of a deleted expense or income, and
+// marks their quotes gone (coregateway#96).
+export const removeRecordNotes = (data: FeedData | undefined, recordId: string): FeedData | undefined => {
+  if (!data) return data;
+  const gone = (l: NoteLink | null | undefined) =>
+    !!l && (l.kind === "expense" || l.kind === "income") && l.record_id === recordId;
+  return mapPages(data, (p) => ({
+    ...p,
+    notes: p.notes
+      .filter((n) => !gone(n.link))
+      .map((n) => (n.reply_to && gone(n.reply_to.note?.link) ? { ...n, reply_to: { deleted: true, note: null } } : n)),
+  }));
+};
+
 // noteTime says when a note was posted, in the device's timezone: just
 // the time today, with the day before that, and the year once it differs.
 export function noteTime(iso: string, now: Date = new Date()): string {

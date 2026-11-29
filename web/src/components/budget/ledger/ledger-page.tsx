@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { clockLabel } from "@/lib/format";
+import { clockLabel, formatPeso } from "@/lib/format";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { format, parseISO } from "date-fns";
@@ -7,6 +7,8 @@ import { AlertTriangle, ChevronDown, Clock, ListFilter, Plus, Repeat, X } from "
 import { useOutbox } from "@/contexts/outbox-context";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { recordsPath } from "@/lib/outbox-records";
+import type { EditShows } from "@/lib/outbox-edits";
+import { copyText } from "@/lib/feed";
 import { BottomSheet } from "./bottom-sheet";
 import { CategoryBadge, CategoryChip, NeedChip, RuleChip, StatusChip, TagChip, categoryIcon, hueClasses } from "./chips";
 import { EntryDetails } from "./entry-details";
@@ -165,7 +167,14 @@ export function LedgerPage({ kind }: { kind: LedgerKind }) {
         <div className="px-3 pb-2 lg:px-0">
           <OutboxCount
             items={queued}
-            actions={{ retry: (i) => void outbox.retry(i.key), discard: (i) => void outbox.discard(i.key) }}
+            actions={{
+              retry: (i) => void outbox.retry(i.key),
+              discard: (i) => void outbox.discard(i.key),
+              copy: (i) => {
+                const record = (i.shows as EditShows | undefined)?.record;
+                if (record) void copyText(`${record.description || ""} · ${formatPeso(record.amount, record.currency)}`);
+              },
+            }}
           />
         </div>
       )}

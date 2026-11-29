@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 
 import { API_URL as api, expect, login, test } from "./fixtures";
 
@@ -37,6 +37,20 @@ async function captureExpense(page: Page, description: string, amount: string): 
 
 const expenseStatus = async (page: Page, id: string) =>
   (await page.request.get(`${api}/api/budget/expenses/${id}`)).status();
+
+async function goOffline(context: BrowserContext, page: Page) {
+  const web = new URL(page.url()).origin;
+  await context.route(
+    (url) => url.origin === web,
+    async (route) => route.fulfill({ response: await route.fetch() }),
+  );
+  await context.setOffline(true);
+}
+
+async function goOnline(context: BrowserContext) {
+  await context.setOffline(false);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+}
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -126,21 +140,26 @@ test("a live expense's note can't be erased; a deleted one's can, for good", asy
   await expect(noteItem(page, snack)).toHaveCount(0);
 });
 
-test("going offline between the two delete steps leaves the expense gone and the note deleted", async ({ page }) => {
+// coregateway#96: a record's delete waits in the queue, then applies with
+// the note's last content; the record is gone once it has sent.
+test("deleting a record offline queues it, then leaves the record gone and the note deleted", async ({
+  page,
+  context,
+}) => {
   const coffee = unique("Coffee");
   const id = await captureExpense(page, coffee, "95");
 
-  // The expense is deleted; saving its snapshot never reaches coreban.
-  await page.route("**/api/coreban/notes/*", (route) =>
-    route.request().method() === "PATCH" ? route.abort("internetdisconnected") : route.continue(),
-  );
+  await goOffline(context, page);
   await noteAction(page, coffee, "Delete expense");
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
-  await expect(page.getByText("Failed to fetch")).toBeVisible();
-  expect(await expenseStatus(page, id)).toBe(404);
+  await expect(noteItem(page, coffee)).toContainText("(deleted)");
+  await expect(page.getByRole("button", { name: /1 waiting to send/ })).toBeVisible();
+  expect(await expenseStatus(page, id)).toBe(200);
 
-  await page.unrouteAll();
+  await goOnline(context);
   await page.reload();
+  await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
+  await expect.poll(() => expenseStatus(page, id), { timeout: 20_000 }).toBe(404);
   await expect(noteItem(page, coffee)).toContainText(`₱95.00 · ${coffee} (deleted)`);
 });
 

@@ -3,7 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createStore, del, entries, get, promisifyRequest, set, setMany } from "idb-keyval";
 import { useAuth } from "@/contexts/auth-context";
 import { apiBaseUrl } from "@/lib/api";
-import { appendNote, feedKey, isFeedData, replaceNote, type FeedData } from "@/lib/feed";
+import { appendNote, feedKey, isFeedData, removeNote, replaceNote, type FeedData } from "@/lib/feed";
 import {
   type OutboxItem,
   forAccount,
@@ -25,6 +25,7 @@ import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income } from "@/types/api";
 import { waitingRecordNotes } from "@/lib/outbox-records";
+import type { EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
 import {
@@ -76,8 +77,45 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
     void queryClient.invalidateQueries({ queryKey: ["boards"] });
     return;
   }
-  if (item.kind === "record-tag") {
+  if (item.kind === "record-tag" || item.kind === "record-tag-change") {
     void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
+    if (item.kind === "record-tag-change") void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind === "note-edit" || item.kind === "note-archive" || item.kind === "note-snapshot") {
+    // The server's note, with the fields its edit time kept, takes the
+    // device's copy (coregateway#96).
+    if (answer && typeof answer === "object") noteSent(queryClient, answer as Note);
+    void queryClient.invalidateQueries({ queryKey: feedKey });
+    if (item.kind === "note-archive") {
+      // Archiving a linked note archives its card or deletes its reminder.
+      void queryClient.invalidateQueries({ queryKey: ["kanban"] });
+      void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
+    }
+    return;
+  }
+  if (item.kind === "note-delete") {
+    const note = (item.shows as EditShows | undefined)?.note;
+    if (note) noteRemoved(queryClient, note.id);
+    void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind === "record-edit") {
+    recordSent(queryClient, item, answer);
+    void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind === "record-delete") {
+    recordRemoved(queryClient, item);
+    void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
+    invalidateMoneyReads(queryClient);
+    void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind === "record-note-delete") {
+    // The note either goes (a budget-made one) or stays as a deleted line
+    // (one posted from the Feed): the Feed's read says which.
+    void queryClient.invalidateQueries({ queryKey: feedKey });
     return;
   }
   if (item.kind === "record-note") {
@@ -98,11 +136,12 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
 
 // noteSent puts a just-sent note into the Feed views that show it, by id,
 // so it doesn't blink out between leaving the queue and the next read.
-function noteSent(queryClient: QueryClient, note: Note, views: string[]) {
+function noteSent(queryClient: QueryClient, note: Note, views?: string[]) {
   queryClient.setQueriesData<FeedData>(
     {
       queryKey: feedKey,
-      predicate: (q) => isFeedData(q.state.data) && views.includes(q.queryKey[feedKey.length] as string),
+      predicate: (q) =>
+        isFeedData(q.state.data) && (!views || views.includes(q.queryKey[feedKey.length] as string)),
     },
     (d) => {
       if (!d) return d;
@@ -112,16 +151,38 @@ function noteSent(queryClient: QueryClient, note: Note, views: string[]) {
   );
 }
 
+// noteRemoved drops a just-deleted note from every Feed view.
+function noteRemoved(queryClient: QueryClient, id: string) {
+  queryClient.setQueriesData<FeedData>(
+    { queryKey: feedKey, predicate: (q) => isFeedData(q.state.data) },
+    (d) => removeNote(d, id),
+  );
+}
+
+
+
 function recordSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
-  const kind: LedgerKind = item.path.endsWith("/incomes") ? "income" : "expense";
+  const kind: LedgerKind =
+    (item.shows as EditShows | undefined)?.kind ?? (item.path.includes("/incomes") ? "income" : "expense");
   if (answer && typeof answer === "object") {
     const entry = entryOf(kind, answer as Expense | Income);
-    queryClient.setQueryData<Entry[]>([...budgetKeys[kind === "expense" ? "expenses" : "incomes"](), "all"], (d) =>
-      d && !d.some((e) => e.id === entry.id) ? [...d, entry] : d,
-    );
+    queryClient.setQueryData<Entry[]>([...budgetKeys[kind === "expense" ? "expenses" : "incomes"](), "all"], (d) => {
+      if (!d) return d;
+      return d.some((e) => e.id === entry.id) ? d.map((e) => (e.id === entry.id ? entry : e)) : [...d, entry];
+    });
   }
   void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
   invalidateMoneyReads(queryClient);
+}
+
+// recordRemoved drops a just-deleted record from its list.
+function recordRemoved(queryClient: QueryClient, item: OutboxItem) {
+  const shows = item.shows as EditShows | undefined;
+  if (!shows?.record || !shows.kind) return;
+  const kind = shows.kind;
+  queryClient.setQueryData<Entry[]>([...budgetKeys[kind === "expense" ? "expenses" : "incomes"](), "all"], (d) =>
+    d?.filter((e) => e.id !== shows.record!.id),
+  );
 }
 
 // boardSent keeps the board's new revision, the doc coredraw kept (the
@@ -296,7 +357,12 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
           await reload();
           continue;
         }
-        const outcome = outcomeOf(r.status);
+        // A delete of something already gone has done its job; a record's
+        // note kept from the Feed (409) is left as it is.
+        const done =
+          (next.method === "DELETE" && r.status === 404) ||
+          (next.kind === "record-note-delete" && (r.status === 404 || r.status === 409));
+        const outcome = done ? "sent" : outcomeOf(r.status);
         if (outcome === "signed-out") return;
         // Discarded while it was on its way, or replaced by a newer one
         // (a board's next save): nothing to mark.

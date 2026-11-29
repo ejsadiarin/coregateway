@@ -61,7 +61,8 @@ import {
   splitLinks,
   type FeedData,
 } from "@/lib/feed";
-import { budgetRecordOf, deleteBudgetRecord, isBudgetLink } from "@/lib/feed-records";
+import { budgetRecordOf, deleteBudgetRecord, forgetBudgetRecord, isBudgetLink } from "@/lib/feed-records";
+import type { Expense, Income } from "@/types/api";
 import { budgetKeys, useTags } from "@/hooks/use-budget";
 import type { FeedFilter, Note, NoteLink } from "@/types/feed";
 import { syncAllBudgetNotes } from "@/lib/budget-sync";
@@ -76,6 +77,14 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { primary, type OutboxItem } from "@/lib/outbox";
 import { nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
 import { waitingRecordNotes } from "@/lib/outbox-records";
+import {
+  noteArchivedItem,
+  noteDeletedItem,
+  noteSnapshotItem,
+  noteTextItem,
+  recordDeletedItem,
+  type EditShows,
+} from "@/lib/outbox-edits";
 import { OutboxCount, RefusedActions, type QueueActions } from "./outbox-list";
 import { ExchangeDialog } from "@/components/exchange/exchange-compare";
 import { AttachmentGrid, AttachmentViewer, UploadTray } from "./attachments";
@@ -739,6 +748,10 @@ export default function FeedPage() {
   const [queueing, setQueueing] = useState(false);
   const [editingQueued, setEditingQueued] = useState<OutboxItem | null>(null);
   const queuedItems = useMemo(() => outbox.items.filter((i) => i.kind === "note"), [outbox.items]);
+  const queuedEdits = useMemo(
+    () => outbox.items.filter((i) => i.kind === "note-edit" || i.kind === "note-archive" || i.kind === "note-delete"),
+    [outbox.items],
+  );
   // What the count by the composer lists: notes, and records added here
   // or on the budget pages, without the parts that go with them.
   const queuedAll = useMemo(() => primary(outbox.items), [outbox.items]);
@@ -756,7 +769,7 @@ export default function FeedPage() {
     ? saved
     : searching || filter === "budget"
       ? served
-      : withQueued(served, queuedNotes(queuedItems, served, fileUrls));
+      : withQueued(served, queuedNotes(queuedItems, served, fileUrls, queuedEdits));
   const { hasNextPage, isFetchingNextPage, fetchNextPage, isPending: feedPending } = feedQuery;
   const pageCount = feedQuery.data?.pages.length ?? 0;
 
@@ -1027,7 +1040,12 @@ export default function FeedPage() {
   });
 
   const editMutation = useMutation({
-    mutationFn: ({ id, text }: { id: string; text: string; done: () => void }) => editNoteText(id, text),
+    mutationFn: async ({ note, text }: { note: Note; text: string; done: () => void }) => {
+      if (!outbox.enabled || !user) return editNoteText(note.id, text);
+      const now = new Date();
+      await outbox.enqueue(noteTextItem({ account: user.id, note, text, now, seq: nextSeq() }));
+      return { ...note, text, updated_at: now.toISOString() };
+    },
     onSuccess: (note, { done }) => {
       done();
       updateAll((d) => replaceNote(d, note));
@@ -1040,12 +1058,27 @@ export default function FeedPage() {
   // (coreban ADR-0006).
   const archiveMutation = useMutation({
     mutationFn: async ({ note, archived }: { note: Note; archived: boolean }) => {
-      return setNoteArchived(note.id, archived);
+      if (!outbox.enabled || !user) return setNoteArchived(note.id, archived);
+      const now = new Date();
+      // A record's delete goes first: archiving its note after it keeps
+      // today's order (coregateway#96).
+      const after = [note.id];
+      if (isBudgetLink(note.link)) {
+        for (const i of outbox.items) {
+          if (i.kind === "record-delete" && (i.shows as EditShows | undefined)?.record?.id === note.link.record_id) {
+            after.push(i.id);
+          }
+        }
+      }
+      await outbox.enqueue(noteArchivedItem({ account: user.id, note, archived, now, seq: nextSeq(), after }));
+      return { ...note, archived_at: archived ? now.toISOString() : null, updated_at: now.toISOString() };
     },
     onSuccess: (note) => {
       updateAll((d) => replaceNote(d, note));
       // Archiving or restoring may have archived, restored, or deleted the
-      // note's record: let its own pages read it afresh.
+      // note's record: let its own pages read it afresh. A queued change
+      // does so when it sends.
+      if (outbox.enabled) return;
       if (isBudgetLink(note.link)) queryClient.invalidateQueries({ queryKey: budgetKeys.all });
       else if (note.link) queryClient.invalidateQueries({ queryKey: ["kanban"] });
     },
@@ -1056,15 +1089,54 @@ export default function FeedPage() {
   // corefinance first (ADR-0003), then the note keeps what it last showed.
   const [removing, setRemoving] = useState<{ note: Note; prompt: string } | null>(null);
   const deleteRecordMutation = useMutation({
-    mutationFn: async (note: Note) => {
+    mutationFn: async (note: Note): Promise<Note | null> => {
       const link = note.link;
       if (!isBudgetLink(link) || link.deleted) return note;
       const last = budgetRecordOf(link);
+      // A record still in the queue was never made: dropping its create
+      // drops its note too.
+      const queued = queuedById.get(note.id);
+      if (outbox.enabled && user) {
+        if (queued?.kind === "record") {
+          await outbox.discard(queued.key);
+          return null;
+        }
+        const now = new Date();
+        const del = recordDeletedItem({
+          account: user.id,
+          kind: link.kind,
+          record: last ?? ({ id: link.record_id } as Expense | Income),
+          now,
+          seq: nextSeq(),
+        });
+        const items = [del];
+        if (last) {
+          items.push(
+            noteSnapshotItem({
+              account: user.id,
+              note,
+              snapshot: last,
+              now,
+              seq: nextSeq(),
+              after: [del.id, note.id],
+            }),
+          );
+        }
+        await outbox.enqueueAll(items);
+        // corefinance doesn't have it any more; the Feed reads it deleted
+        // and keeps what it last showed.
+        forgetBudgetRecord(queryClient, link.kind, link.record_id);
+        return {
+          ...note,
+          link: { kind: link.kind, deleted: true, record_id: link.record_id, [link.kind]: last } as NoteLink,
+        };
+      }
       await deleteBudgetRecord(link.kind, link.record_id);
       return last ? saveSnapshot(note.id, last) : note;
     },
-    onSuccess: (note) => {
-      updateAll((d) => replaceNote(d, note));
+    onSuccess: (result, note) => {
+      if (result) updateAll((d) => replaceNote(d, result));
+      else updateAll((d) => removeNote(d, note.id));
       queryClient.invalidateQueries({ queryKey: budgetKeys.all });
     },
     onError: fail("Couldn't delete this record"),
@@ -1085,10 +1157,13 @@ export default function FeedPage() {
   };
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteNote(id),
-    onSuccess: (_, id) => {
+    mutationFn: async (note: Note) => {
+      if (!outbox.enabled || !user) return deleteNote(note.id);
+      await outbox.enqueue(noteDeletedItem({ account: user.id, note, now: new Date(), seq: nextSeq() }));
+    },
+    onSuccess: (_, note) => {
       setDeleting(null);
-      updateAll((d) => removeNote(d, id));
+      updateAll((d) => removeNote(d, note.id));
     },
     onError: (err) => {
       setDeleting(null);
@@ -1204,6 +1279,14 @@ export default function FeedPage() {
   const queueActions: QueueActions = {
     retry: (item) => void outbox.retry(item.key),
     discard: (item) => void outbox.discard(item.key),
+    // A write deleted elsewhere keeps its content for a copy.
+    copy: (item) => {
+      const shows = item.shows as EditShows | undefined;
+      if (shows?.note) void copyText(noteCopyText(shows.note, new Date().getFullYear(), categoryName));
+      else if (shows?.record) {
+        void copyText(`${shows.record.description || ""} · ${formatPeso(shows.record.amount, shows.record.currency)}`);
+      }
+    },
     // Edit takes the note back into the composer; it stays queued, so its
     // replies keep waiting, until it is sent again.
     edit: (item) => {
@@ -1254,7 +1337,7 @@ export default function FeedPage() {
       ),
     saveText: (text, done) => {
       setActionError("");
-      editMutation.mutate({ id: note.id, text, done });
+      editMutation.mutate({ note, text, done });
     },
     makeReminder: () => setReminderDialog({ mode: "new", text: note.text, note: note.id }),
     makeCard: () => setCardDialog({ text: note.text, note: note.id }),
@@ -1697,7 +1780,7 @@ export default function FeedPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => deleting && deleteMutation.mutate(deleting.id)}
+              onClick={() => deleting && deleteMutation.mutate(deleting)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Permanently delete

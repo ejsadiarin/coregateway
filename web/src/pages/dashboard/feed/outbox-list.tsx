@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { OutboxItem } from "@/lib/outbox";
 import { noteBody } from "@/lib/outbox-notes";
+import type { EditShows } from "@/lib/outbox-edits";
 import { noteClock } from "@/lib/feed";
 import { money } from "@/lib/ledger";
 
@@ -19,22 +20,41 @@ export interface QueueActions {
   copy?(item: OutboxItem): void;
 }
 
+const recordLine = (kind: string, record: { description?: string; amount?: unknown; currency?: string }) =>
+  `${kind}: ${record.description || "(no description)"} · ${money(Number(record.amount ?? 0), record.currency || "PHP")}`;
+
 const preview = (item: OutboxItem) => {
   const kind = /\/incomes(\/|$)/.test(item.path) ? "income" : "expense";
+  const noun = kind === "income" ? "Income" : "Expense";
+  const shows = item.shows as EditShows | undefined;
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
   if (item.kind === "board-save") return `Drawing on ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
   if (item.kind === "record-tag") return `A tag on a new ${kind}`;
+  if (item.kind === "record-tag-change") return `A tag on an ${kind}`;
   if (item.kind === "record-note" || item.kind === "record-sync") return "A new record's Feed note";
+  if (item.kind === "note-edit") return `Edited note: ${shows?.note?.text || "(no text)"}`;
+  if (item.kind === "note-archive") {
+    const archived = (item.body as { archived?: boolean }).archived;
+    return `${archived ? "Archived" : "Restored"} a note${shows?.note?.text ? `: ${shows.note.text}` : ""}`;
+  }
+  if (item.kind === "note-delete") return `Deleted a note${shows?.note?.text ? `: ${shows.note.text}` : ""}`;
+  if (item.kind === "note-snapshot") return "A deleted record's last content";
+  if (item.kind === "record-edit") return `Edited ${shows?.record ? recordLine(kind, shows.record) : `a ${kind}`}`;
+  if (item.kind === "record-delete") return `Deleted ${shows?.record ? recordLine(kind, shows.record) : `a ${kind}`}`;
+  if (item.kind === "record-note-delete") return `A deleted ${kind}'s Feed note`;
   if (item.kind === "record") {
     const b = item.body as { description?: string; amount: number; currency: string };
-    const noun = item.path.endsWith("/incomes") ? "Income" : "Expense";
-    return `${noun}: ${b.description || "(no description)"} · ${money(b.amount, b.currency)}`;
+    return recordLine(noun.toLowerCase(), b);
   }
   const files = item.files?.length ?? 0;
   const attached = files === 1 ? "1 attachment" : `${files} attachments`;
   return noteBody(item).text || (files > 0 ? `(${attached})` : "(no text)");
 };
+
+// copyable tells an item whose content the queue keeps for a copy.
+const copyable = (item: OutboxItem) =>
+  ["board-save", "note-edit", "note-archive", "note-delete", "record-edit", "record-delete"].includes(item.kind);
 
 // RefusedActions is a couldn't send note's reason and what can be done.
 export function RefusedActions({ item, actions }: { item: OutboxItem; actions: QueueActions }) {
@@ -53,9 +73,9 @@ export function RefusedActions({ item, actions }: { item: OutboxItem; actions: Q
             Edit
           </Button>
         )}
-        {actions.copy && item.kind === "board-save" && (
+        {actions.copy && copyable(item) && (
           <Button variant="ghost" className="min-h-11" onClick={() => actions.copy?.(item)}>
-            Save a copy
+            {item.kind === "board-save" ? "Save a copy" : "Copy"}
           </Button>
         )}
         <Button variant="ghost" className="min-h-11 text-destructive" onClick={() => actions.discard(item)}>

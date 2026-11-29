@@ -2,6 +2,7 @@
 // corefinance, so the Feed reads them there in one batch, remembers on this
 // device what it last showed of each, and hands coreban that content as a
 // note's snapshot once it finds the record gone (ADR-0003).
+import type { QueryClient } from "@tanstack/react-query";
 import type { BudgetKind, Note, NoteLink, ShownRecord } from "@/types/feed";
 import type { Expense, Income } from "@/types/api";
 import { apiBaseUrl, fetchExpensesByIds, fetchIncomesByIds } from "@/lib/api";
@@ -51,6 +52,53 @@ export async function fetchBudgetRecords(ids: Record<BudgetKind, string[]>): Pro
     expense: new Map(expenses.map((e) => [e.id, e])),
     income: new Map(incomes.map((i) => [i.id, i])),
   };
+}
+
+// rememberBudgetRecord puts an edited record into the Feed's batch reads
+// on this device, so its note shows the edit before corefinance answers
+// again (coregateway#96).
+export function rememberBudgetRecord(queryClient: QueryClient, kind: BudgetKind, record: Expense | Income): void {
+  queryClient.setQueriesData<BudgetRecords>(
+    {
+      predicate: (q) =>
+        Array.isArray(q.queryKey) &&
+        q.queryKey[0] === "coreban" &&
+        q.queryKey[1] === "feed" &&
+        q.queryKey.includes("budget"),
+    },
+    (d) => {
+      if (!d) return d;
+      return {
+        ...d,
+        asked: new Set([...d.asked, record.id]),
+        expense: kind === "expense" ? new Map(d.expense).set(record.id, record as Expense) : d.expense,
+        income: kind === "income" ? new Map(d.income).set(record.id, record as Income) : d.income,
+      };
+    },
+  );
+}
+
+// forgetBudgetRecord drops a deleted record from the Feed's batch reads on
+// this device, so its note reads deleted before corefinance can be asked
+// again (coregateway#96).
+export function forgetBudgetRecord(queryClient: QueryClient, kind: BudgetKind, id: string): void {
+  queryClient.setQueriesData<BudgetRecords>(
+    {
+      predicate: (q) =>
+        Array.isArray(q.queryKey) &&
+        q.queryKey[0] === "coreban" &&
+        q.queryKey[1] === "feed" &&
+        q.queryKey.includes("budget"),
+    },
+    (d) => {
+      if (!d) return d;
+      return {
+        ...d,
+        expense: kind === "expense" ? new Map([...d.expense].filter(([key]) => key !== id)) : d.expense,
+        income: kind === "income" ? new Map([...d.income].filter(([key]) => key !== id)) : d.income,
+      };
+    },
+  );
 }
 
 // deleteBudgetRecord deletes an expense or income in corefinance, the

@@ -128,14 +128,32 @@ export function queuedNote(item: OutboxItem, answered?: Note, urls?: FileUrls): 
 
 // queuedNotes are the queued posts as the Feed shows them, each reply
 // quoting its note whether coreban has it (served) or it is queued too.
-export function queuedNotes(items: OutboxItem[], served: Note[], urls?: FileUrls): Note[] {
+// edits are the queued changes to notes: an edit's new text or archive
+// shows on the waiting note, and a delete drops it (coregateway#96).
+export function queuedNotes(items: OutboxItem[], served: Note[], urls?: FileUrls, edits: OutboxItem[] = []): Note[] {
   const byId = new Map(served.map((n) => [n.id, n]));
-  return items.map((item) => {
-    const to = noteBody(item).reply_to;
-    const note = queuedNote(item, to ? byId.get(to) : undefined, urls);
-    byId.set(note.id, note);
-    return note;
-  });
+  const latest = new Map<string, OutboxItem>();
+  const deleted = new Set<string>();
+  for (const e of edits) {
+    const id = (e.shows as { note?: Note } | undefined)?.note?.id;
+    if (!id) continue;
+    if (e.kind === "note-delete") deleted.add(id);
+    else latest.set(id, e);
+  }
+  return items
+    .filter((item) => !deleted.has(item.id))
+    .map((item) => {
+      const to = noteBody(item).reply_to;
+      let note = queuedNote(item, to ? byId.get(to) : undefined, urls);
+      const edit = latest.get(note.id);
+      if (edit?.kind === "note-edit") note = { ...note, text: (edit.body as { text: string }).text };
+      if (edit?.kind === "note-archive") {
+        const archived = (edit.body as { archived: boolean }).archived;
+        note = { ...note, archived_at: archived ? edit.made_at : null };
+      }
+      byId.set(note.id, note);
+      return note;
+    });
 }
 
 // withQueued merges waiting notes into the Feed's, oldest first. Once

@@ -196,6 +196,7 @@ function EntryForm({
           fromFeed: !!feed,
           noteId,
           id: entry?.id,
+          original: entry,
           input: {
             description: description.trim(),
             amount: value,

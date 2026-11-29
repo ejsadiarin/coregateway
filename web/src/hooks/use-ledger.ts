@@ -1,8 +1,9 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
+import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, deleteExpense, deleteIncome, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
 import { readAll, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
-import { feedKey } from "@/lib/feed";
+import { feedKey, isFeedData, removeRecordNotes, type FeedData } from "@/lib/feed";
+import { forgetBudgetRecord, rememberBudgetRecord } from "@/lib/feed-records";
 import { clockOf, entryOf, ruleOf, skipStatus, today, withHues, type Cadence, type Entry, type LedgerKind, type Priority, type Rule } from "@/lib/ledger";
 import { ruleReviewKey } from "@/hooks/use-rule-review";
 import { editToPickCategory } from "@/lib/category-error";
@@ -15,15 +16,20 @@ import {
   saveFailureMessage,
   useCreateExpense,
   useCreateIncome,
-  useDeleteExpense,
-  useDeleteIncome,
   useUpdateExpense,
   useUpdateIncome,
 } from "@/hooks/use-budget";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { nextSeq } from "@/lib/outbox-notes";
-import { recordItems, recordsPath, waitingEntries, withWaiting, type RecordRequest } from "@/lib/outbox-records";
+import { pesoEstimate, recordItems, recordsPath, waitingEntries, withWaiting, zonedMoment, type RecordRequest } from "@/lib/outbox-records";
+import {
+  changedFields,
+  recordDeletedItem,
+  recordEditItem,
+  recordNoteDeletedItem,
+  recordTagItem,
+} from "@/lib/outbox-edits";
 import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
@@ -167,6 +173,7 @@ export function useSaveEntry(kind: LedgerKind) {
       hadTags = [],
       fromFeed = false,
       noteId,
+      original,
     }: {
       id?: string;
       input: EntryInput;
@@ -177,12 +184,55 @@ export function useSaveEntry(kind: LedgerKind) {
       fromFeed?: boolean;
       // The id of that note, picked by the Feed so it can show it landing.
       noteId?: string;
+      // The entry as it was before an edit, for the fields it changed.
+      original?: Entry;
     }) => {
       const b = entryRequest(kind, input);
       let record: Expense | Income;
+      // An edit goes through the queue too: only the fields it changes,
+      // with the device's edit time (coregateway#96). A record still in
+      // the queue waits for its create.
+      if (id && original && outbox.enabled && user) {
+        const prev = entryRequest(kind, entryInput(original, {}, zone)) as Record<string, unknown>;
+        const changes = changedFields(b as Record<string, unknown>, prev);
+        const now = new Date();
+        const at = now.toISOString();
+        const amount_php = pesoEstimate(input.amount, input.currency, loadRates()?.series);
+        const shown = {
+          ...b,
+          id,
+          created_at: original.createdAt,
+          updated_at: at,
+          occurred_at: (input.time && zonedMoment(input.date, input.time, zone)) || null,
+          ...(amount_php !== undefined && { amount_php }),
+        } as unknown as Expense | Income;
+        const items = [];
+        if (Object.keys(changes).length > 0) {
+          items.push(recordEditItem({ account: user.id, kind, changes, record: shown, now, seq: nextSeq() }));
+        }
+        // Tags changed with the edit wait for the record too; a new tag
+        // still needs a connection to be named.
+        const want: string[] = [];
+        for (const t of tags ?? []) want.push(t.id ?? (await createTag({ name: t.name })).id);
+        for (const t of want) {
+          if (!hadTags.includes(t)) items.push(recordTagItem({ account: user.id, kind, recordId: id, tagId: t, add: true, now, seq: nextSeq() }));
+        }
+        for (const t of hadTags) {
+          if (!want.includes(t)) items.push(recordTagItem({ account: user.id, kind, recordId: id, tagId: t, add: false, now, seq: nextSeq() }));
+        }
+        if (items.length > 0) await outbox.enqueueAll(items);
+        if (Object.keys(changes).length > 0) {
+          const entry = entryOf(kind, shown);
+          qc.setQueryData<Entry[]>(recordsKey(kind), (d) => d?.map((e) => (e.id === id ? entry : e)));
+          rememberBudgetRecord(qc, kind, shown);
+        }
+        qc.invalidateQueries({ queryKey: feedKey });
+        qc.invalidateQueries({ queryKey: budgetKeys.tags() });
+        return shown;
+      }
       // A new entry goes through the Outbox queue, online or not, with its
-      // tags and its note after it (ADR-0009); demo guests and an edit go
-      // straight to corefinance.
+      // tags and its note after it (ADR-0009); demo guests go straight to
+      // corefinance.
       if (!id && outbox.enabled && user) {
         // A new tag needs corefinance to name it: it is made now, so a new
         // tag can't be added offline.
@@ -286,9 +336,56 @@ export function useSaveEntry(kind: LedgerKind) {
 }
 
 export function useDeleteEntry(kind: LedgerKind) {
-  const e = useDeleteExpense();
-  const i = useDeleteIncome();
-  return kind === "expense" ? e : i;
+  const qc = useQueryClient();
+  const { isGuest, user } = useAuth();
+  const outbox = useOutbox();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      if (isGuest) throw new GuestBlockedError();
+      if (!outbox.enabled || !user) {
+        await (kind === "expense" ? deleteExpense(id) : deleteIncome(id));
+        return;
+      }
+      const entry = (qc.getQueryData<Entry[]>(recordsKey(kind)) ?? []).find((e) => e.id === id);
+      // A record still in the queue was never made: drop its create.
+      if (entry?.queued) {
+        const item = outbox.items.find((i) => i.kind === "record" && i.id === id);
+        if (item) {
+          await outbox.discard(item.key);
+          qc.setQueryData<Entry[]>(recordsKey(kind), (d) => d?.filter((e) => e.id !== id));
+          qc.setQueriesData<FeedData>({ queryKey: feedKey, predicate: (q) => isFeedData(q.state.data) }, (d) =>
+            removeRecordNotes(d, id),
+          );
+          return;
+        }
+      }
+      const record = {
+        id,
+        description: entry?.description,
+        amount: entry?.amount,
+        currency: entry?.currency,
+      } as Expense | Income;
+      const now = new Date();
+      const del = recordDeletedItem({ account: user.id, kind, record, now, seq: nextSeq() });
+      const note = recordNoteDeletedItem({
+        account: user.id,
+        kind,
+        record,
+        now,
+        seq: nextSeq(),
+        after: [del.id],
+      });
+      await outbox.enqueueAll([del, note]);
+      // The list drops it now; its note follows the Feed's read, which
+      // keeps a Feed-made note as a deleted line and drops a budget-made one.
+      qc.setQueryData<Entry[]>(recordsKey(kind), (d) => d?.filter((e) => e.id !== id));
+      forgetBudgetRecord(qc, kind, id);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: budgetKeys.tags() });
+      invalidateMoneyReads(qc);
+    },
+  });
 }
 
 // useSaveRule creates a rule or replaces one (edit, pause, resume, end).
@@ -379,7 +476,7 @@ export function useToggleSkip() {
   const toggle = async (e: Entry): Promise<boolean> => {
     const save = e.kind === "expense" ? saveExpense : saveIncome;
     try {
-      await save.mutateAsync({ id: e.id, input: entryInput(e, { status: skipStatus(e.status) }, zone) });
+      await save.mutateAsync({ id: e.id, input: entryInput(e, { status: skipStatus(e.status) }, zone), original: e });
       // The note shows the record's new status even if its sync is slow.
       qc.invalidateQueries({ queryKey: feedKey });
       return true;

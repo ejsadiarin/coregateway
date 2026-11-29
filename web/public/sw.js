@@ -192,7 +192,12 @@ async function sendOutbox() {
       }
       if (res.status === 401) return;
       if (res.status === 408 || res.status === 429 || res.status >= 500) throw new Error("retry");
-      if (res.ok) {
+      // A delete of something already gone has done its job; a record's
+      // note kept from the Feed (409) is left as it is.
+      const done =
+        (next.method === "DELETE" && res.status === 404) ||
+        (next.kind === "record-note-delete" && (res.status === 404 || res.status === 409));
+      if (res.ok || done) {
         // Only if it wasn't replaced by a newer one meanwhile (a board's title).
         await outboxDo(db, "readwrite", (s) => {
           const req = s.get(next.key);
