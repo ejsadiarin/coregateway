@@ -4,6 +4,7 @@ import type { Note } from "@/types/feed";
 import { outboxKey, type OutboxItem } from "@/lib/outbox";
 import { NOTES_PATH } from "@/lib/outbox-notes";
 import { recordsPath } from "@/lib/outbox-records";
+import { newId } from "@/lib/new-id";
 
 // Edits, archives and deletes through the Outbox queue (ADR-0009,
 // coregateway#96): each write carries only the fields it changes, with the
@@ -47,7 +48,9 @@ function item({
   now: Date;
   seq: number;
 }): OutboxItem {
-  const write = `${id}:${op}:${seq}`;
+  // seq restarts with every page and tab, so a random part keeps two
+  // writes to one record from sharing a key and replacing each other.
+  const write = `${id}:${op}:${seq}:${newId()}`;
   return {
     key: outboxKey(account, write),
     id: write,

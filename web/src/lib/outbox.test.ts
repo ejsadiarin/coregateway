@@ -8,6 +8,7 @@ import {
   withFailure,
   forAccount,
   outboxKey,
+  undoOfCreate,
 } from "@/lib/outbox";
 
 const item = (id: string, over: Partial<OutboxItem> = {}): OutboxItem => ({
@@ -74,6 +75,31 @@ describe("sendable", () => {
     expect(sendable(items, 0).map((i) => i.id)).toEqual(["other"]);
   });
 
+  it("holds a board's later kanban writes behind one waiting out a retry", () => {
+    const k = (id: string, seq: number, board: string, over: Partial<OutboxItem> = {}) =>
+      item(id, { kind: "kanban-card-move" as OutboxItem["kind"], seq, shows: { board_id: board }, ...over });
+    const items = [
+      k("move", 0, "b1", { retry_at: 5000, attempts: 1 }),
+      k("delete-column", 1, "b1"),
+      k("other-board", 2, "b2"),
+    ];
+    expect(sendable(items, 0).map((i) => i.id)).toEqual(["other-board"]);
+    expect(sendable(items, 5000).map((i) => i.id)).toEqual(["move", "other-board"]);
+  });
+
+  it("lets a board's writes pass one stuck behind a refused item", () => {
+    const k = (id: string, seq: number, over: Partial<OutboxItem> = {}) =>
+      item(id, { kind: "kanban-card" as OutboxItem["kind"], seq, shows: { board_id: "b1" }, ...over });
+    const items = [item("note", { state: "refused" }), k("card-from-note", 1, { after: ["note"] }), k("next", 2)];
+    expect(sendable(items, 0).map((i) => i.id)).toEqual(["next"]);
+  });
+
+  it("lets a board's writes pass a refused one", () => {
+    const k = (id: string, seq: number, over: Partial<OutboxItem> = {}) =>
+      item(id, { kind: "kanban-card-edit" as OutboxItem["kind"], seq, shows: { board_id: "b1" }, ...over });
+    expect(sendable([k("bad", 0, { state: "refused" }), k("next", 1)], 0).map((i) => i.id)).toEqual(["next"]);
+  });
+
   it("waits out an item's backoff", () => {
     const items = [item("a", { retry_at: 5000 })];
     expect(sendable(items, 4999)).toEqual([]);
@@ -132,5 +158,25 @@ describe("forAccount", () => {
     const mine = item("a");
     const theirs = item("b", { account: "u2", key: outboxKey("u2", "b") });
     expect(forAccount([mine, theirs], "u1")).toEqual([mine]);
+  });
+});
+
+describe("undoOfCreate", () => {
+  const now = new Date("2026-11-29T00:00:00Z");
+
+  it("deletes a create that landed after it was discarded", () => {
+    const board = item("b1", { kind: "kanban-board" as OutboxItem["kind"], path: "/api/coreban/boards", body: { id: "b1", name: "x" } });
+    expect(undoOfCreate(board, now, "u")).toMatchObject({
+      kind: "undo-create",
+      method: "DELETE",
+      path: "/api/coreban/boards/b1",
+      state: "waiting",
+      after: [],
+    });
+  });
+
+  it("has nothing to undo for an edit or a write without an id", () => {
+    expect(undoOfCreate(item("e", { method: "PATCH", body: { id: "x" } }), now, "u")).toBeUndefined();
+    expect(undoOfCreate(item("t", { body: { tag_id: "t1" } }), now, "u")).toBeUndefined();
   });
 });

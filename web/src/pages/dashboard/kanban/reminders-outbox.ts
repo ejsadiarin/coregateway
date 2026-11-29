@@ -9,6 +9,7 @@ import type {
   KanbanScheduleInput,
   KanbanWeekday,
 } from "@/types/kanban";
+import { newId } from "@/lib/new-id";
 
 // Reminders through the Outbox queue (coregateway#98, coreban ADR-0007):
 // a reminder is made with the web's id and when the device made it; one on
@@ -188,7 +189,7 @@ export function reminderEditItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${reminder.id}:edit:${seq}`,
+    recordId: `${reminder.id}:edit:${seq}:${newId()}`,
     op: "edit",
     kind: "kanban-reminder-edit",
     method: "PATCH",
@@ -214,7 +215,7 @@ export function reminderDeleteItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${reminder.id}:delete:${seq}`,
+    recordId: `${reminder.id}:delete:${seq}:${newId()}`,
     op: "delete",
     kind: "kanban-reminder-delete",
     method: "DELETE",
@@ -241,15 +242,37 @@ export function withQueuedReminders(
   });
   if (writes.length === 0) return reminders;
   let list = [...(reminders ?? [])];
+  // Reminders still waiting to be created: an edit to one is part of a new
+  // reminder, which sends late; an edit to one coreban has does not.
+  const creating = new Set(
+    writes.filter((i) => i.kind === "kanban-reminder").map((i) => (i.shows as ReminderShows).reminder.id),
+  );
   for (const item of writes) {
     // A refused edit or delete did not happen; a 404 keeps the item so its
     // content can be copied (ADR-0009, decision 4).
     if (item.kind !== "kanban-reminder" && item.state === "refused" && item.status !== 404) continue;
     const reminder = (item.shows as ReminderShows).reminder;
-    const queued = {
-      ...reminder,
-      queued: { state: item.state, ...(item.reason && { reason: item.reason }) },
-    } as KanbanReminder;
+    const isEdit = item.kind === "kanban-reminder-edit";
+    const mark = {
+      state: item.state,
+      ...(item.reason && { reason: item.reason }),
+      ...(isEdit && !creating.has(reminder.id) && { edit: true as const }),
+    };
+    // An edit shows only what it changed over the list's reminder, so a
+    // newer change from elsewhere isn't hidden while it waits.
+    const current = list.find((r) => r.id === reminder.id);
+    const body = item.body as KanbanReminderEdit;
+    const queued = (
+      isEdit && current
+        ? {
+            ...current,
+            ...(body.message !== undefined && { message: reminder.message }),
+            ...(body.schedule !== undefined && { schedule: reminder.schedule, next_fire_at: reminder.next_fire_at }),
+            ...(body.card_id !== undefined && { card: reminder.card }),
+            queued: mark,
+          }
+        : { ...reminder, queued: mark }
+    ) as KanbanReminder;
     if (item.kind === "kanban-reminder-delete") {
       if (item.state === "refused") {
         if (!list.some((r) => r.id === reminder.id)) list = [queued, ...list];

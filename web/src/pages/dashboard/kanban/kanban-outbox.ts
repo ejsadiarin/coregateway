@@ -11,6 +11,7 @@ import type {
 } from "@/types/kanban";
 import { moveCard } from "./drop";
 import type { FeedNote } from "@/lib/kanban";
+import { newId } from "@/lib/new-id";
 
 // Kanban through the Outbox queue (ADR-0009, coreban ADR-0007): boards,
 // columns, cards and labels are made with the ids the web picked, and their
@@ -159,7 +160,7 @@ export function kanbanBoardTitleItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${boardId}:title:${seq}`,
+    recordId: `${boardId}:title:${seq}:${newId()}`,
     op: "title",
     kind: "kanban-board-title",
     method: "PATCH",
@@ -185,7 +186,7 @@ export function kanbanBoardDeleteItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${boardId}:delete:${seq}`,
+    recordId: `${boardId}:delete:${seq}:${newId()}`,
     op: "delete",
     kind: "kanban-board-delete",
     method: "DELETE",
@@ -247,7 +248,7 @@ export function kanbanColumnEditItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${column.id}:edit:${seq}`,
+    recordId: `${column.id}:edit:${seq}:${newId()}`,
     op: "edit",
     kind: "kanban-column-edit",
     method: "PATCH",
@@ -277,7 +278,7 @@ export function kanbanColumnMoveItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${columnId}:move:${seq}`,
+    recordId: `${columnId}:move:${seq}:${newId()}`,
     op: "move",
     kind: "kanban-column-move",
     method: "POST",
@@ -305,7 +306,7 @@ export function kanbanColumnDeleteItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${columnId}:delete:${seq}`,
+    recordId: `${columnId}:delete:${seq}:${newId()}`,
     op: "delete",
     kind: "kanban-column-delete",
     method: "DELETE",
@@ -372,7 +373,7 @@ export function kanbanCardEditItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${card.id}:edit:${seq}`,
+    recordId: `${card.id}:edit:${seq}:${newId()}`,
     op: "edit",
     kind: "kanban-card-edit",
     method: "PATCH",
@@ -404,7 +405,7 @@ export function kanbanCardMoveItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${cardId}:move:${seq}`,
+    recordId: `${cardId}:move:${seq}:${newId()}`,
     op: "move",
     kind: "kanban-card-move",
     method: "POST",
@@ -432,7 +433,7 @@ export function kanbanCardDeleteItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${cardId}:delete:${seq}`,
+    recordId: `${cardId}:delete:${seq}:${newId()}`,
     op: "delete",
     kind: "kanban-card-delete",
     method: "DELETE",
@@ -457,7 +458,7 @@ export function kanbanLabelCreateItem({
   now: Date;
   seq: number;
 }): OutboxItem {
-  return write({
+  const item = write({
     account,
     recordId: label.id,
     op: "create",
@@ -470,6 +471,10 @@ export function kanbanLabelCreateItem({
     now,
     seq,
   });
+  // coreban may answer with a label of the same name already on the board
+  // (coreban#42); only a tab re-points the writes waiting on it, so the
+  // service worker leaves the create (and so what waits on it) alone.
+  return { ...item, tab_only: true };
 }
 
 export function kanbanLabelEditItem({
@@ -489,7 +494,7 @@ export function kanbanLabelEditItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${label.id}:edit:${seq}`,
+    recordId: `${label.id}:edit:${seq}:${newId()}`,
     op: "edit",
     kind: "kanban-label-edit",
     method: "PATCH",
@@ -517,7 +522,7 @@ export function kanbanLabelDeleteItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${labelId}:delete:${seq}`,
+    recordId: `${labelId}:delete:${seq}:${newId()}`,
     op: "delete",
     kind: "kanban-label-delete",
     method: "DELETE",
@@ -548,7 +553,7 @@ export function kanbanCardLabelItem({
 }): OutboxItem {
   return write({
     account,
-    recordId: `${cardId}:label:${label.id}:${seq}`,
+    recordId: `${cardId}:label:${label.id}:${seq}:${newId()}`,
     op: on ? "apply" : "remove",
     kind: "kanban-card-label",
     method: on ? "PUT" : "DELETE",
@@ -651,7 +656,14 @@ export function withQueuedBoard(
         next.columns = [...(next.columns ?? []), { ...column, cards: [] }];
       }
     } else if (item.kind === "kanban-column-edit") {
-      next.columns = next.columns?.map((c) => (c.id === shows.column_id && shows.column ? { ...c, ...shows.column, cards: c.cards } : c));
+      // Only what the edit changed: the rest (its place, a newer edit made
+      // elsewhere) stays as the board has it.
+      const edit = item.body as KanbanColumnEdit;
+      next.columns = next.columns?.map((c) =>
+        c.id === shows.column_id
+          ? { ...c, ...(edit.name !== undefined && { name: edit.name }), ...(edit.status !== undefined && { status: edit.status }) }
+          : c,
+      );
     } else if (item.kind === "kanban-column-move") {
       const id = shows.column_id;
       const index = shows.index ?? 0;
@@ -682,18 +694,27 @@ export function withQueuedBoard(
     } else if (item.kind === "kanban-card-edit") {
       const card = shows.card;
       if (!card) continue;
+      const edit = item.body as KanbanCardEdit;
       const existing = next.columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === card.id);
       if (!existing) {
-        if (!card.archived_at) place(card, card.column_id);
+        // Only a restore brings a card back: one archived or deleted
+        // elsewhere stays off the board while a mere edit to it waits.
+        if (edit.archived === false) place({ ...card, archived_at: null }, card.column_id);
         continue;
       }
-      if (card.archived_at) {
+      if (edit.archived === true) {
         next.columns = next.columns?.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== card.id) }));
       } else {
-        // An ordinary edit keeps the card's place.
+        // Only the fields the edit changed, in the card's place: its labels
+        // and any newer edit made elsewhere stay as the board has them.
+        const changed: Partial<KanbanCard> = {
+          ...(edit.title !== undefined && { title: edit.title }),
+          ...(edit.description !== undefined && { description: edit.description }),
+          ...(edit.due !== undefined && { due: edit.due }),
+        };
         next.columns = next.columns?.map((c) => ({
           ...c,
-          cards: (c.cards ?? []).map((k) => (k.id === card.id ? { ...card, column_id: existing.column_id, status: existing.status } : k)),
+          cards: (c.cards ?? []).map((k) => (k.id === card.id ? { ...k, ...changed } : k)),
         }));
       }
     } else if (item.kind === "kanban-card-move") {

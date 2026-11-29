@@ -89,7 +89,8 @@ export type ItemKind =
   | "board"
   | "board-title"
   | "board-save"
-  | "board-delete";
+  | "board-delete"
+  | "undo-create";
 
 export const outboxKey = (account: string, id: string) => `${account}:${id}`;
 
@@ -119,9 +120,25 @@ export const ordered = (items: OutboxItem[]) => [...items].sort(byOrder);
 // not). An item behind a refused one waits with it; the rest keep going.
 export function sendable(items: OutboxItem[], now: number): OutboxItem[] {
   const queued = new Set(items.map((i) => i.id));
-  return ordered(items).filter(
-    (i) => i.state === "waiting" && (i.retry_at ?? 0) <= now && !i.after.some((id) => queued.has(id)),
-  );
+  // Kanban writes to one board go strictly in the order they were made:
+  // one waiting out a retry holds the ones after it (a column's delete
+  // after the move that empties it, two moves to the same slot). A refused
+  // one doesn't: the owner acts on it.
+  // A write stuck behind a refused item holds nothing either.
+  const refused = new Set(items.filter((i) => i.state === "refused").map((i) => i.id));
+  const held = new Set<string>();
+  return ordered(items).filter((i) => {
+    const board = kanbanBoardOf(i);
+    const blocked = board !== undefined && held.has(board);
+    if (board !== undefined && i.state === "waiting" && !i.after.some((id) => refused.has(id))) held.add(board);
+    return !blocked && i.state === "waiting" && (i.retry_at ?? 0) <= now && !i.after.some((id) => queued.has(id));
+  });
+}
+
+// kanbanBoardOf is the board a kanban write belongs to, if it is one.
+export function kanbanBoardOf(item: OutboxItem): string | undefined {
+  if (!item.kind.startsWith("kanban")) return undefined;
+  return (item.shows as { board_id?: string } | undefined)?.board_id;
 }
 
 const BASE_MS = 1000;
@@ -238,3 +255,27 @@ export const primary = (items: OutboxItem[]) => items.filter((i) => !PARTS.has(i
 // it while the older was on its way.
 export const sameItem = (stored: OutboxItem | undefined, sent: OutboxItem) =>
   !!stored && stored.made_at === sent.made_at && stored.seq === sent.seq;
+
+// undoOfCreate is the delete that takes back a create the owner discarded
+// while it was already on its way: it landed, so it is deleted again,
+// after anything else queued. Every create here is a POST carrying the
+// record's id, deleted at the same path plus that id.
+export function undoOfCreate(item: OutboxItem, now: Date, unique: string): OutboxItem | undefined {
+  const id = (item.body as { id?: unknown } | null)?.id;
+  if (item.method !== "POST" || typeof id !== "string" || !id) return undefined;
+  const key = `${id}:undo:${unique}`;
+  return {
+    key: outboxKey(item.account, key),
+    id: key,
+    account: item.account,
+    kind: "undo-create",
+    method: "DELETE",
+    path: `${item.path}/${id}`,
+    body: {},
+    after: [],
+    made_at: now.toISOString(),
+    seq: 0,
+    state: "waiting",
+    attempts: 0,
+  };
+}

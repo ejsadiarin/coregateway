@@ -110,6 +110,17 @@ export function queuedReminderNote(r: KanbanReminder, now = Date.now()): Reminde
   if (!r.next_fire_at) return { tone: "pending", text: "Waiting to send." };
   const at = Date.parse(r.next_fire_at);
   if (at > now) return { tone: "pending", text: "Waiting to send." };
+  // Only a new reminder sends late; an edit whose time passed is saved
+  // without sending that time (coreban ADR-0007).
+  if (r.queued.edit) {
+    return {
+      tone: "warning",
+      text:
+        r.schedule.kind === "once"
+          ? "Waiting to send; its time has passed, so it won't send."
+          : "Waiting to send; its time has passed, so it won't send then. Its next time will.",
+    };
+  }
   if (now - at <= 24 * 60 * 60 * 1000) {
     return { tone: "warning", text: "Waiting to send; its time passed, so it will send late." };
   }

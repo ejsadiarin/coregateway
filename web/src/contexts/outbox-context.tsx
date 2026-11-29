@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { apiBaseUrl } from "@/lib/api";
 import { appendNote, feedKey, isFeedData, removeNote, replaceNote, type FeedData } from "@/lib/feed";
 import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
+import { newId } from "@/lib/new-id";
 import {
   type OutboxItem,
   forAccount,
@@ -15,6 +16,7 @@ import {
   DELETED_ELSEWHERE,
   refusalReason,
   sameItem,
+  undoOfCreate,
   sendable,
   withFailure,
 } from "@/lib/outbox";
@@ -197,6 +199,9 @@ function noteRemoved(queryClient: QueryClient, id: string) {
 // views that show it, then lets a fresh read settle the order
 // (coregateway#97).
 function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  // A card or reminder made from a Feed note turns that note into a link
+  // on coreban: the Feed reads it again.
+  if ((item.body as { note?: unknown } | null)?.note) void queryClient.invalidateQueries({ queryKey: feedKey });
   if (item.kind.startsWith("kanban-reminder")) {
     void queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
     return;
@@ -208,13 +213,22 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   const a = answer as Partial<KanbanBoard & KanbanColumn & KanbanCard & KanbanLabel> | null;
   const board = (f: (b: KanbanBoard) => KanbanBoard) =>
     queryClient.setQueryData<KanbanBoard>(boardQ, (b) => (b ? f(b) : b));
-  const cardIn = (b: KanbanBoard, card: KanbanCard) => ({
-    ...b,
-    columns: b.columns?.map((c) => ({
-      ...c,
-      cards: [...(c.cards ?? []).filter((k) => k.id !== card.id)].concat(c.id === card.column_id ? [card] : []),
-    })),
-  });
+  // cardIn puts coreban's answer for a card on the board: an archived card
+  // leaves it; one already in its column stays where it sits; one landing
+  // in a new column goes to the slot it was moved to, or the bottom.
+  const cardIn = (b: KanbanBoard, card: KanbanCard, index?: number) => {
+    const inPlace = b.columns?.some((c) => c.id === card.column_id && (c.cards ?? []).some((k) => k.id === card.id));
+    return {
+      ...b,
+      columns: b.columns?.map((c) => {
+        const rest = (c.cards ?? []).filter((k) => k.id !== card.id);
+        if (card.archived_at || c.id !== card.column_id) return { ...c, cards: rest };
+        if (inPlace) return { ...c, cards: (c.cards ?? []).map((k) => (k.id === card.id ? card : k)) };
+        const slot = index === undefined ? rest.length : Math.max(0, Math.min(index, rest.length));
+        return { ...c, cards: [...rest.slice(0, slot), card, ...rest.slice(slot)] };
+      }),
+    };
+  };
 
   if (item.kind === "kanban-board") {
     if (answer && typeof answer === "object") {
@@ -252,7 +266,8 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   } else if (item.kind === "kanban-card") {
     if (a) board((b) => cardIn(b, a as KanbanCard));
   } else if (item.kind === "kanban-card-edit" || item.kind === "kanban-card-move" || item.kind === "kanban-card-label") {
-    if (a) board((b) => cardIn(b, a as KanbanCard));
+    const index = item.kind === "kanban-card-move" ? (item.shows as { index?: number } | undefined)?.index : undefined;
+    if (a) board((b) => cardIn(b, a as KanbanCard, index));
   } else if (item.kind === "kanban-card-delete") {
     const cardId = (item.shows as { card_id?: string } | undefined)?.card_id;
     board((b) => ({
@@ -508,7 +523,18 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         if (outcome === "signed-out") return;
         // Discarded while it was on its way, or replaced by a newer one
         // (a board's next save): nothing to mark.
-        const still = sameItem(await get(next.key, db).catch(() => undefined), next);
+        const stored = (await get(next.key, db).catch(() => undefined)) as OutboxItem | undefined;
+        const still = sameItem(stored, next);
+        if (outcome === "sent" && stored === undefined) {
+          // Discarded while it was on its way, yet it landed: take a create
+          // back with a delete, and show nothing of it (coregateway#97).
+          const undo = undoOfCreate(next, new Date(), newId());
+          if (undo) await set(undo.key, undo, db).catch(() => {});
+          await removeIfSame(next).catch(() => {});
+          await reload();
+          announce();
+          continue;
+        }
         if (outcome === "sent") {
           if (next.kind === "kanban-label") await repointKanbanLabel(account, next, r.body);
           sent(queryClient, next, r.body, r.merged);
@@ -583,6 +609,9 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       void queryClient.invalidateQueries({ queryKey: feedKey });
       void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
       void queryClient.invalidateQueries({ queryKey: ["boards"] });
+      // Kanban boards, cards, labels and reminders another tab or the
+      // service worker sent.
+      void queryClient.invalidateQueries({ queryKey: ["kanban"] });
       void reload().then(run);
     };
     channel?.addEventListener("message", onMessage);

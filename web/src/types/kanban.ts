@@ -95,7 +95,9 @@ export interface KanbanReminder {
   // The card the reminder is about, if any.
   card: { id: string; board_id: string; title: string } | null;
   // Set while the reminder is in the Outbox queue (coregateway#98).
-  queued?: { state: "waiting" | "refused"; reason?: string };
+  // Set while in the Outbox queue. edit marks a waiting edit of a reminder
+  // coreban already has: only a new reminder sends late (coreban ADR-0007).
+  queued?: { state: "waiting" | "refused"; reason?: string; edit?: true };
   created_at: string;
   updated_at: string;
 }

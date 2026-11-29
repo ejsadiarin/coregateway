@@ -103,6 +103,12 @@ describe("a reminder still waiting to send", () => {
     expect(queuedReminderNote(stale, now)?.text).toMatch(/won't send/);
   });
 
+  it("never promises a late send for an edit of a reminder coreban has", () => {
+    const edited = reminder({ next_fire_at: "2026-11-29T11:00:00Z", queued: { state: "waiting", edit: true } });
+    expect(queuedReminderNote(edited, now)?.text).toMatch(/won't send/);
+    expect(queuedReminderNote(edited, now)?.text).not.toMatch(/late/);
+  });
+
   it("says why a refused one couldn't send, and leaves a sent one alone", () => {
     const refused = reminder({ queued: { state: "refused", reason: "card not found" } });
     expect(queuedReminderNote(refused, now)).toMatchObject({ tone: "error", text: "Couldn't send: card not found" });

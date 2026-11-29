@@ -127,3 +127,15 @@ describe("withQueuedReminders", () => {
     expect(withQueuedReminders([r], [del], "other")).toEqual([]);
   });
 });
+
+describe("a waiting edit of a reminder coreban has", () => {
+  it("is marked as an edit, and shows only what it changed", () => {
+    const served = reminder({ message: "Old", next_fire_at: "2026-11-30T01:00:00.000Z" });
+    const edit = build((s) =>
+      reminderEditItem({ account: "u1", reminder: { ...served, message: "New" }, edit: { message: "New" }, now, seq: s }),
+    );
+    const newer = { ...served, next_fire_at: "2026-12-01T01:00:00.000Z" };
+    const [r] = withQueuedReminders([newer], [edit])!;
+    expect(r).toMatchObject({ message: "New", next_fire_at: "2026-12-01T01:00:00.000Z", queued: { edit: true } });
+  });
+});

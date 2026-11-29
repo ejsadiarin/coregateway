@@ -226,3 +226,48 @@ describe("labels", () => {
     expect(pointedDelete.path).toMatch(/\/labels\/existing$/);
   });
 });
+
+describe("a label create", () => {
+  it("stays with a tab, which re-points what waits on a label matched by name", () => {
+    const item = kanbanLabelCreateItem({
+      account: "u1",
+      boardId: "b1",
+      label: { id: "l1", name: "bug", color: "red" } as never,
+      now: new Date("2026-11-29T00:00:00Z"),
+      seq: 0,
+    });
+    expect(item.tab_only).toBe(true);
+  });
+});
+
+describe("a waiting card edit on the board", () => {
+  const served = (cards: KanbanCard[]): KanbanBoard => ({
+    ...board,
+    columns: board.columns!.map((c) => ({ ...c, cards: cards.filter((k) => k.column_id === c.id) })),
+  });
+  const edit = (k: KanbanCard, change: Record<string, unknown>) =>
+    build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: { ...k, ...change } as KanbanCard, edit: change, now, seq: s }),
+    );
+
+  it("shows only what it changed, over newer labels and edits from elsewhere", () => {
+    const before = card({ title: "old", description: "old desc" });
+    const waiting = edit(before, { title: "new" });
+    const now = card({ title: "old", description: "newer desc", labels: [{ id: "l1", name: "bug" } as never] });
+    const got = withQueuedBoard(served([now]), [waiting], "b1")!;
+    const shown = got.columns!.flatMap((c) => c.cards ?? []).find((k) => k.id === now.id)!;
+    expect(shown).toMatchObject({ title: "new", description: "newer desc", labels: [{ id: "l1" }] });
+  });
+
+  it("doesn't bring back a card deleted or archived elsewhere", () => {
+    const gone = card({ title: "old" });
+    const got = withQueuedBoard(served([]), [edit(gone, { title: "new" })], "b1")!;
+    expect(got.columns!.flatMap((c) => c.cards ?? [])).toEqual([]);
+  });
+
+  it("brings a card back when the edit restores it", () => {
+    const archived = card({ archived_at: at });
+    const got = withQueuedBoard(served([]), [edit(archived, { archived: false })], "b1")!;
+    expect(got.columns!.flatMap((c) => c.cards ?? []).map((k) => k.id)).toEqual([archived.id]);
+  });
+});

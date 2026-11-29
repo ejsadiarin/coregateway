@@ -34,8 +34,8 @@ describe("note writes", () => {
   it("an edit sends only its text and edit time, and waits for the note's create", () => {
     const item = noteTextItem({ account: "u1", note, text: "new", now, seq: 3 });
     expect(item).toMatchObject({
-      id: "n1:text:3",
-      key: "u1:n1:text:3",
+      id: expect.stringMatching(/^n1:text:3:[0-9a-f-]{36}$/),
+      key: expect.stringMatching(/^u1:n1:text:3:[0-9a-f-]{36}$/),
       kind: "note-edit",
       method: "PATCH",
       path: "/api/coreban/notes/n1",
@@ -167,6 +167,15 @@ describe("changedFields", () => {
 
   it("ignores the fields every write carries", () => {
     expect(changedFields({ ...prev, id: "other", edited_at: "2026-11-29T01:00:00.000Z" }, prev)).toEqual({});
+  });
+});
+
+describe("write ids", () => {
+  it("never repeat for one record across page loads, where seq starts again", () => {
+    const at = new Date("2026-11-29T00:00:00Z");
+    const a = noteTextItem({ account: "u1", note: { id: "n1", text: "a" } as never, text: "a", now: at, seq: 0 });
+    const b = noteTextItem({ account: "u1", note: { id: "n1", text: "b" } as never, text: "b", now: at, seq: 0 });
+    expect(a.key).not.toBe(b.key);
   });
 });
 
