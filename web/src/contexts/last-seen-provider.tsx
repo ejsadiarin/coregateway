@@ -44,10 +44,14 @@ export function LastSeenProvider({ children }: { children: ReactNode }) {
         buster: LAST_SEEN_VERSION,
         dehydrateOptions: {
           shouldDehydrateQuery: (q) => q.state.status === "success" && keepsLastSeen(q.queryKey),
-          // Writes aren't kept yet: the Outbox queue (ADR-0009) is to come.
+          // Writes live in the Outbox queue (ADR-0009), not here.
           shouldDehydrateMutation: () => false,
         },
       }}
+      // What the device kept shows at once, but it is never taken as fresh:
+      // a change made just before the app closed (sent, or made on another
+      // device) is read again as soon as there is a connection.
+      onSuccess={() => void queryClient.invalidateQueries()}
     >
       {children}
     </PersistQueryClientProvider>
