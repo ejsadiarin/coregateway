@@ -1,0 +1,815 @@
+import type { OutboxItem } from "@/lib/outbox";
+import { ordered, outboxKey } from "@/lib/outbox";
+import type {
+  KanbanBoard,
+  KanbanCard,
+  KanbanCardEdit,
+  KanbanColumn,
+  KanbanColumnEdit,
+  KanbanLabel,
+  KanbanStatus,
+} from "@/types/kanban";
+import { moveCard } from "./drop";
+import type { FeedNote } from "@/lib/kanban";
+
+// Kanban through the Outbox queue (ADR-0009, coreban ADR-0007): boards,
+// columns, cards and labels are made with the ids the web picked, and their
+// edits carry the device's time. A card waits for its column, a column for
+// its board, so a board made offline opens with its default columns and can
+// take cards before coreban has any of it (coregateway#97).
+
+export const BOARDS_PATH = "/api/coreban/boards";
+export const boardsKey = ["kanban", "boards"] as const;
+export const boardKey = (boardId: string) => ["kanban", "board", boardId] as const;
+export const archivedKey = (boardId: string) => [...boardKey(boardId), "archived"] as const;
+export const labelsKey = (boardId: string) => [...boardKey(boardId), "labels"] as const;
+
+export const DEFAULT_COLUMNS: { name: string; status: KanbanStatus }[] = [
+  { name: "Todo", status: "todo" },
+  { name: "Doing", status: "in_progress" },
+  { name: "Done", status: "done" },
+];
+
+// What a queued kanban write shows beyond its request: the cache replay and
+// the queue's previews use it.
+export interface KanbanShows {
+  board_id: string;
+  board?: KanbanBoard;
+  name?: string;
+  column?: KanbanColumn;
+  column_id?: string;
+  card?: KanbanCard;
+  card_id?: string;
+  label?: KanbanLabel;
+  label_id?: string;
+  index?: number;
+  on?: boolean;
+}
+
+const at = (now: Date) => now.toISOString();
+
+function write({
+  account,
+  recordId,
+  kind,
+  method,
+  path,
+  body,
+  shows,
+  after,
+  now,
+  seq,
+}: {
+  account: string;
+  recordId: string;
+  op: string;
+  kind: OutboxItem["kind"];
+  method: OutboxItem["method"];
+  path: string;
+  body?: unknown;
+  shows: KanbanShows;
+  after: string[];
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return {
+    key: outboxKey(account, recordId),
+    id: recordId,
+    account,
+    kind,
+    method,
+    path,
+    body: body ?? {},
+    shows,
+    after,
+    made_at: at(now),
+    seq,
+    state: "waiting",
+    attempts: 0,
+  };
+}
+
+// newKanbanBoard is a board just made here: Todo, Doing, Done with the ids
+// the create takes to coreban.
+export function newKanbanBoard(
+  id: string,
+  name: string,
+  now: Date,
+  columnIds: [string, string, string],
+): KanbanBoard {
+  const moment = at(now);
+  return {
+    id,
+    name,
+    created_at: moment,
+    updated_at: moment,
+    columns: DEFAULT_COLUMNS.map((c, i) => ({
+      id: columnIds[i],
+      name: c.name,
+      status: c.status,
+      position: i,
+      cards: [],
+    })),
+  };
+}
+
+export function kanbanBoardCreateItem({
+  account,
+  board,
+  now,
+  seq,
+}: {
+  account: string;
+  board: KanbanBoard;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: board.id,
+    op: "create",
+    kind: "kanban-board",
+    method: "POST",
+    path: BOARDS_PATH,
+    body: {
+      id: board.id,
+      name: board.name,
+      edited_at: at(now),
+      column_ids: board.columns?.map((c) => c.id) ?? [],
+    },
+    shows: { board_id: board.id, board, name: board.name },
+    after: [],
+    now,
+    seq,
+  });
+}
+
+export function kanbanBoardTitleItem({
+  account,
+  boardId,
+  name,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  name: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${boardId}:title:${seq}`,
+    op: "title",
+    kind: "kanban-board-title",
+    method: "PATCH",
+    path: `${BOARDS_PATH}/${boardId}`,
+    body: { name, edited_at: at(now) },
+    shows: { board_id: boardId, name },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanBoardDeleteItem({
+  account,
+  boardId,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${boardId}:delete:${seq}`,
+    op: "delete",
+    kind: "kanban-board-delete",
+    method: "DELETE",
+    path: `${BOARDS_PATH}/${boardId}`,
+    shows: { board_id: boardId },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanColumnCreateItem({
+  account,
+  boardId,
+  column,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  column: KanbanColumn;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: column.id,
+    op: "create",
+    kind: "kanban-column",
+    method: "POST",
+    path: `${BOARDS_PATH}/${boardId}/columns`,
+    body: {
+      id: column.id,
+      name: column.name,
+      status: column.status,
+      edited_at: at(now),
+    },
+    shows: { board_id: boardId, column_id: column.id, column },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanColumnEditItem({
+  account,
+  boardId,
+  column,
+  edit,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  column: KanbanColumn;
+  edit: KanbanColumnEdit;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${column.id}:edit:${seq}`,
+    op: "edit",
+    kind: "kanban-column-edit",
+    method: "PATCH",
+    path: `${BOARDS_PATH}/${boardId}/columns/${column.id}`,
+    body: { ...edit, edited_at: at(now) },
+    shows: { board_id: boardId, column_id: column.id, column },
+    after: [column.id, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanColumnMoveItem({
+  account,
+  boardId,
+  columnId,
+  index,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  columnId: string;
+  index: number;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${columnId}:move:${seq}`,
+    op: "move",
+    kind: "kanban-column-move",
+    method: "POST",
+    path: `${BOARDS_PATH}/${boardId}/columns/${columnId}/move`,
+    body: { index, edited_at: at(now) },
+    shows: { board_id: boardId, column_id: columnId, index },
+    after: [columnId, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanColumnDeleteItem({
+  account,
+  boardId,
+  columnId,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  columnId: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${columnId}:delete:${seq}`,
+    op: "delete",
+    kind: "kanban-column-delete",
+    method: "DELETE",
+    path: `${BOARDS_PATH}/${boardId}/columns/${columnId}`,
+    shows: { board_id: boardId, column_id: columnId },
+    after: [columnId, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanCardCreateItem({
+  account,
+  boardId,
+  card,
+  note,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  card: KanbanCard;
+  note?: FeedNote;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: card.id,
+    op: "create",
+    kind: "kanban-card",
+    method: "POST",
+    path: `${BOARDS_PATH}/${boardId}/cards`,
+    body: {
+      id: card.id,
+      column_id: card.column_id,
+      title: card.title,
+      ...(note && { note }),
+      edited_at: at(now),
+    },
+    shows: { board_id: boardId, card_id: card.id, column_id: card.column_id, card },
+    // A card waits for its column (and the board that column waits for),
+    // and for a note it links by id.
+    after: [card.column_id, boardId, ...(typeof note === "string" ? [note] : [])],
+    now,
+    seq,
+  });
+}
+
+export function kanbanCardEditItem({
+  account,
+  boardId,
+  card,
+  edit,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  card: KanbanCard;
+  edit: KanbanCardEdit;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${card.id}:edit:${seq}`,
+    op: "edit",
+    kind: "kanban-card-edit",
+    method: "PATCH",
+    path: `${BOARDS_PATH}/${boardId}/cards/${card.id}`,
+    body: { ...edit, edited_at: at(now) },
+    shows: { board_id: boardId, card_id: card.id, card },
+    after: [card.id, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanCardMoveItem({
+  account,
+  boardId,
+  cardId,
+  columnId,
+  index,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  cardId: string;
+  columnId: string;
+  index: number;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${cardId}:move:${seq}`,
+    op: "move",
+    kind: "kanban-card-move",
+    method: "POST",
+    path: `${BOARDS_PATH}/${boardId}/cards/${cardId}/move`,
+    body: { column_id: columnId, index, edited_at: at(now) },
+    shows: { board_id: boardId, card_id: cardId, column_id: columnId, index },
+    after: [cardId, columnId, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanCardDeleteItem({
+  account,
+  boardId,
+  cardId,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  cardId: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${cardId}:delete:${seq}`,
+    op: "delete",
+    kind: "kanban-card-delete",
+    method: "DELETE",
+    path: `${BOARDS_PATH}/${boardId}/cards/${cardId}`,
+    shows: { board_id: boardId, card_id: cardId },
+    after: [cardId, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanLabelCreateItem({
+  account,
+  boardId,
+  label,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  label: KanbanLabel;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: label.id,
+    op: "create",
+    kind: "kanban-label",
+    method: "POST",
+    path: `${BOARDS_PATH}/${boardId}/labels`,
+    body: { id: label.id, name: label.name, edited_at: at(now) },
+    shows: { board_id: boardId, label_id: label.id, label },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanLabelEditItem({
+  account,
+  boardId,
+  label,
+  name,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  label: KanbanLabel;
+  name: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${label.id}:edit:${seq}`,
+    op: "edit",
+    kind: "kanban-label-edit",
+    method: "PATCH",
+    path: `${BOARDS_PATH}/${boardId}/labels/${label.id}`,
+    body: { name, edited_at: at(now) },
+    shows: { board_id: boardId, label_id: label.id, label: { ...label, name } },
+    after: [label.id, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanLabelDeleteItem({
+  account,
+  boardId,
+  labelId,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  labelId: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${labelId}:delete:${seq}`,
+    op: "delete",
+    kind: "kanban-label-delete",
+    method: "DELETE",
+    path: `${BOARDS_PATH}/${boardId}/labels/${labelId}`,
+    shows: { board_id: boardId, label_id: labelId },
+    after: [labelId, boardId],
+    now,
+    seq,
+  });
+}
+
+export function kanbanCardLabelItem({
+  account,
+  boardId,
+  cardId,
+  label,
+  on,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  cardId: string;
+  label: KanbanLabel;
+  on: boolean;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${cardId}:label:${label.id}:${seq}`,
+    op: on ? "apply" : "remove",
+    kind: "kanban-card-label",
+    method: on ? "PUT" : "DELETE",
+    path: `${BOARDS_PATH}/${boardId}/cards/${cardId}/labels/${label.id}`,
+    body: { edited_at: at(now) },
+    shows: { board_id: boardId, card_id: cardId, label_id: label.id, label, on },
+    after: [cardId, label.id, boardId],
+    now,
+    seq,
+  });
+}
+
+const cloneBoard = (b: KanbanBoard): KanbanBoard => ({
+  ...b,
+  columns: (b.columns ?? []).map((c) => ({ ...c, cards: (c.cards ?? []).map((k) => ({ ...k, labels: [...k.labels] })) })),
+});
+
+// withQueuedBoards lists coreban's boards with the queued creates, renames
+// and deletes applied.
+export function withQueuedBoards(boards: KanbanBoard[] | undefined, items: OutboxItem[]): KanbanBoard[] | undefined {
+  const writes = ordered(items).filter((i) =>
+    i.kind === "kanban-board" || i.kind === "kanban-board-title" || i.kind === "kanban-board-delete",
+  );
+  if (writes.length === 0) return boards;
+  const list = (boards ?? []).map((b) => ({ ...b }));
+  for (const item of writes) {
+    const shows = item.shows as KanbanShows | undefined;
+    if (!shows?.board_id) continue;
+    if (item.kind === "kanban-board") {
+      const board = shows.board;
+      if (board && !list.some((b) => b.id === board.id)) {
+        list.push({ id: board.id, name: board.name, created_at: board.created_at, updated_at: board.updated_at });
+      }
+    } else if (item.kind === "kanban-board-title") {
+      const board = list.find((b) => b.id === shows.board_id);
+      if (board) board.name = shows.name ?? board.name;
+    } else {
+      const at = list.findIndex((b) => b.id === shows.board_id);
+      if (at !== -1) list.splice(at, 1);
+    }
+  }
+  return list;
+}
+
+// withQueuedBoard is the board as the queue will leave it: a board made
+// offline comes from its create, then every queued column, card and label
+// write applies in order.
+export function withQueuedBoard(
+  board: KanbanBoard | undefined,
+  items: OutboxItem[],
+  boardId: string,
+): KanbanBoard | undefined {
+  const writes = ordered(items).filter((i) => {
+    const shows = i.shows as KanbanShows | undefined;
+    return i.kind.startsWith("kanban-") && shows?.board_id === boardId;
+  });
+  const created = writes.find((i) => i.kind === "kanban-board")?.shows as KanbanShows | undefined;
+  const base = board ?? created?.board;
+  if (!base) return undefined;
+  if (writes.length === 0) return base;
+  const next = cloneBoard(base);
+
+  const firstColumn = () => next.columns?.[0];
+  const place = (card: KanbanCard, columnId: string, index?: number) => {
+    const to = next.columns?.find((c) => c.id === columnId);
+    if (!to) {
+      // Its column is gone: the board's first column, at the bottom.
+      const first = firstColumn();
+      if (!first) return;
+      first.cards = [...(first.cards ?? []), { ...card, column_id: first.id, status: first.status, column_gone: true }];
+      return;
+    }
+    const others = (to.cards ?? []).filter((k) => k.id !== card.id);
+    const slot = Math.max(0, Math.min(index ?? others.length, others.length));
+    to.cards = [
+      ...others.slice(0, slot),
+      { ...card, column_id: to.id, status: to.status, column_gone: false },
+      ...others.slice(slot),
+    ];
+  };
+
+  for (const item of writes) {
+    const shows = item.shows as KanbanShows;
+    if (item.kind === "kanban-column") {
+      const column = shows.column;
+      if (column && !next.columns?.some((c) => c.id === column.id)) {
+        next.columns = [...(next.columns ?? []), { ...column, cards: [] }];
+      }
+    } else if (item.kind === "kanban-column-edit") {
+      next.columns = next.columns?.map((c) => (c.id === shows.column_id && shows.column ? { ...c, ...shows.column, cards: c.cards } : c));
+    } else if (item.kind === "kanban-column-move") {
+      const id = shows.column_id;
+      const index = shows.index ?? 0;
+      if (id && next.columns) {
+        const from = next.columns.findIndex((c) => c.id === id);
+        if (from !== -1) {
+          const [column] = next.columns.splice(from, 1);
+          const slot = Math.max(0, Math.min(index, next.columns.length));
+          // The midpoint between the new neighbours, as coreban places it;
+          // equal positions fall back to id at the end.
+          const left = next.columns[slot - 1]?.position;
+          const right = next.columns[slot]?.position;
+          column.position =
+            left === undefined && right === undefined
+              ? 0
+              : left === undefined
+                ? right! - 1
+                : right === undefined
+                  ? left + 1
+                  : (left + right) / 2;
+          next.columns.splice(slot, 0, column);
+        }
+      }
+    } else if (item.kind === "kanban-column-delete") {
+      next.columns = next.columns?.filter((c) => c.id !== shows.column_id);
+    } else if (item.kind === "kanban-card") {
+      if (shows.card) place(shows.card, shows.card.column_id);
+    } else if (item.kind === "kanban-card-edit") {
+      const card = shows.card;
+      if (!card) continue;
+      const existing = next.columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === card.id);
+      if (!existing) {
+        if (!card.archived_at) place(card, card.column_id);
+        continue;
+      }
+      if (card.archived_at) {
+        next.columns = next.columns?.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== card.id) }));
+      } else {
+        // An ordinary edit keeps the card's place.
+        next.columns = next.columns?.map((c) => ({
+          ...c,
+          cards: (c.cards ?? []).map((k) => (k.id === card.id ? { ...card, column_id: existing.column_id, status: existing.status } : k)),
+        }));
+      }
+    } else if (item.kind === "kanban-card-move") {
+      const found = next.columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === shows.card_id);
+      if (!found || !shows.column_id) continue;
+      if (next.columns?.some((c) => c.id === shows.column_id)) {
+        next.columns = moveCard(next.columns, shows.card_id!, shows.column_id, shows.index ?? 0);
+      } else {
+        next.columns = next.columns?.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== found.id) }));
+        const first = firstColumn();
+        if (first) {
+          first.cards = [...(first.cards ?? []), { ...found, column_id: first.id, status: first.status, column_gone: true }];
+        }
+      }
+    } else if (item.kind === "kanban-card-delete") {
+      next.columns = next.columns?.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== shows.card_id) }));
+    } else if (item.kind === "kanban-label-delete") {
+      const id = shows.label_id;
+      next.columns = next.columns?.map((c) => ({
+        ...c,
+        cards: (c.cards ?? []).map((k) => ({ ...k, labels: k.labels.filter((l) => l.id !== id) })),
+      }));
+    } else if (item.kind === "kanban-label-edit") {
+      const label = shows.label;
+      if (!label) continue;
+      next.columns = next.columns?.map((c) => ({
+        ...c,
+        cards: (c.cards ?? []).map((k) => ({
+          ...k,
+          labels: k.labels.map((l) => (l.id === label.id ? label : l)),
+        })),
+      }));
+    } else if (item.kind === "kanban-card-label") {
+      const label = shows.label;
+      if (!label) continue;
+      next.columns = next.columns?.map((c) => ({
+        ...c,
+        cards: (c.cards ?? []).map((k) => {
+          if (k.id !== shows.card_id) return k;
+          const labels = shows.on
+            ? [...k.labels.filter((l) => l.id !== label.id), label]
+            : k.labels.filter((l) => l.id !== label.id);
+          return { ...k, labels };
+        }),
+      }));
+    }
+  }
+  next.columns?.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  return next;
+}
+
+// withQueuedArchived applies archive, restore and delete writes to the
+// archived list.
+export function withQueuedArchived(
+  cards: KanbanCard[] | undefined,
+  items: OutboxItem[],
+  boardId: string,
+): KanbanCard[] | undefined {
+  const writes = ordered(items).filter((i) => {
+    const shows = i.shows as KanbanShows | undefined;
+    return (
+      shows?.board_id === boardId &&
+      (i.kind === "kanban-card-edit" || i.kind === "kanban-card-delete")
+    );
+  });
+  if (writes.length === 0) return cards;
+  let list = [...(cards ?? [])];
+  for (const item of writes) {
+    const shows = item.shows as KanbanShows;
+    if (item.kind === "kanban-card-delete") {
+      list = list.filter((k) => k.id !== shows.card_id);
+      continue;
+    }
+    const card = shows.card;
+    if (!card) continue;
+    if (card.archived_at) {
+      list = [card, ...list.filter((k) => k.id !== card.id)];
+    } else {
+      list = list.filter((k) => k.id !== card.id);
+    }
+  }
+  return list;
+}
+
+// withQueuedLabels applies label creates, renames and deletes.
+// repointLabelWrites points queued card-label writes and label edits at the
+// label coreban matched by name, in place of the id the web picked
+// (coregateway#42).
+export function repointLabelWrites(items: OutboxItem[], oldId: string, newId: string): OutboxItem[] {
+  return items
+    .filter(
+      (i) =>
+        (i.kind === "kanban-card-label" || i.kind === "kanban-label-edit" || i.kind === "kanban-label-delete") &&
+        (i.shows as KanbanShows | undefined)?.label_id === oldId,
+    )
+    .map((i) => {
+      const shows = i.shows as KanbanShows;
+      return {
+        ...i,
+        path: i.path.replace(/[^/]+$/, newId),
+        shows: { ...shows, label_id: newId, ...(shows.label && { label: { ...shows.label, id: newId } }) },
+        after: i.after.filter((a) => a !== oldId),
+      };
+    });
+}
+
+export function withQueuedLabels(
+  labels: KanbanLabel[] | undefined,
+  items: OutboxItem[],
+  boardId: string,
+): KanbanLabel[] | undefined {
+  const writes = ordered(items).filter((i) => {
+    const shows = i.shows as KanbanShows | undefined;
+    return (
+      shows?.board_id === boardId &&
+      (i.kind === "kanban-label" || i.kind === "kanban-label-edit" || i.kind === "kanban-label-delete")
+    );
+  });
+  if (writes.length === 0) return labels;
+  let list = [...(labels ?? [])];
+  for (const item of writes) {
+    const shows = item.shows as KanbanShows;
+    if (item.kind === "kanban-label") {
+      if (shows.label && !list.some((l) => l.id === shows.label!.id)) list.push(shows.label);
+    } else if (item.kind === "kanban-label-edit") {
+      if (shows.label) list = list.map((l) => (l.id === shows.label!.id ? shows.label! : l));
+    } else {
+      list = list.filter((l) => l.id !== shows.label_id);
+    }
+  }
+  return list;
+}

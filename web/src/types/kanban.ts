@@ -18,6 +18,9 @@ export interface KanbanCard {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  // Set when the card's column was gone and it landed in the board's first
+  // column instead (coreban ADR-0007).
+  column_gone?: boolean;
 }
 
 // KanbanLabel is a named tag defined on one board and applied to its cards.

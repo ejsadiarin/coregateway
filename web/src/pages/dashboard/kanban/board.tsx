@@ -18,27 +18,27 @@ import {
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { columnOption, newCardColumn, statusLabel } from "@/lib/kanban-columns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useOutbox } from "@/contexts/outbox-context";
+import { primary } from "@/lib/outbox";
+import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
+import { copyText } from "@/lib/feed";
+import { useKanbanQueue } from "./use-kanban-queue";
+import {
+  withQueuedArchived,
+  withQueuedBoard,
+  withQueuedLabels,
+  type KanbanShows,
+} from "./kanban-outbox";
 import ReactMarkdown from "react-markdown";
 import { Archive, ArrowLeft, MoreHorizontal, Plus, Tag, Trash2 } from "lucide-react";
 import {
   fetchKanbanBoard,
-  createKanbanCard,
   editKanbanCard,
-  moveKanbanCard,
-  deleteKanbanCard,
   fetchKanbanArchivedCards,
   fetchKanbanReminders,
   createKanbanReminder,
   editKanbanReminder,
   fetchKanbanLabels,
-  createKanbanLabel,
-  renameKanbanLabel,
-  deleteKanbanLabel,
-  setKanbanCardLabel,
-  addKanbanColumn,
-  editKanbanColumn,
-  moveKanbanColumn,
-  deleteKanbanColumn,
   KanbanBoardNotFoundError,
   KanbanRequestError,
 } from "@/lib/kanban";
@@ -166,11 +166,21 @@ export default function KanbanBoardPage() {
     queryFn: () => fetchKanbanBoard(boardId),
     retry: (count, err) => !(err instanceof KanbanBoardNotFoundError) && count < 3,
   });
-  usePageTitle(boardQuery.data?.name);
+  const outbox = useOutbox();
+  // The board as coreban has it with every queued write replayed on top, so
+  // a board made offline opens with its columns and cards at once
+  // (coregateway#97).
+  const board = withQueuedBoard(boardQuery.data, outbox.items, boardId);
+  const columns = board?.columns ?? [];
+  const queue = useKanbanQueue(boardId, columns);
+  usePageTitle(board?.name);
   const timezoneQuery = useUserTimezone();
   const labelsKey = [...boardKey, "labels"];
   const labelsQuery = useQuery({ queryKey: labelsKey, queryFn: () => fetchKanbanLabels(boardId) });
-  const boardLabels = labelsQuery.data ?? [];
+  const boardLabels = withQueuedLabels(labelsQuery.data, outbox.items, boardId) ?? [];
+  const queued = primary(outbox.items).filter(
+    (i) => (i.shows as KanbanShows | undefined)?.board_id === boardId,
+  );
   // A label change shows on the board's cards as well as in the label list.
   const refreshLabels = () => queryClient.invalidateQueries({ queryKey: boardKey });
   const fail = (fallback: string) => (err: unknown) => setActionError(errorText(err, fallback));
@@ -192,10 +202,12 @@ export default function KanbanBoardPage() {
     queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
   };
 
-  // Moves apply to the cached board at once and roll back if coreban refuses.
+  // A queued move shows through the replay; without the queue, it applies
+  // to the cached board at once and rolls back if coreban refuses.
   const moveMutation = useMutation({
-    mutationFn: ({ cardId, columnId, index }: Move) => moveKanbanCard(boardId, cardId, columnId, index),
+    mutationFn: ({ cardId, columnId, index }: Move) => queue.moveCard(cardId, columnId, index),
     onMutate: async ({ cardId, columnId, index }) => {
+      if (queue.enabled) return {};
       await queryClient.cancelQueries({ queryKey: boardKey });
       const prev = queryClient.getQueryData<KanbanBoard>(boardKey);
       if (prev?.columns) {
@@ -207,21 +219,19 @@ export default function KanbanBoardPage() {
       return { prev };
     },
     onError: (err, _move, ctx) => {
-      if (ctx?.prev) queryClient.setQueryData(boardKey, ctx.prev);
+      if (!queue.enabled && ctx?.prev) queryClient.setQueryData(boardKey, ctx.prev);
       fail("Couldn't move this card")(err);
     },
     onSettled: refresh,
   });
-
-  const columns = boardQuery.data?.columns ?? [];
 
   // Column moves and deletes from a column's menu; refusals show above the board.
   const columnMutation = useMutation({
     mutationFn: async (
       op: { kind: "move"; column: KanbanColumn; index: number } | { kind: "delete"; column: KanbanColumn },
     ) => {
-      if (op.kind === "move") await moveKanbanColumn(boardId, op.column.id, op.index);
-      else await deleteKanbanColumn(boardId, op.column.id);
+      if (op.kind === "move") await queue.moveColumn(op.column.id, op.index);
+      else await queue.deleteColumn(op.column.id);
     },
     onMutate: () => setActionError(""),
     onError: fail("Couldn't change this column"),
@@ -328,7 +338,7 @@ export default function KanbanBoardPage() {
   };
   const draggingCard = draggingId ? columns.flatMap((c) => c.cards ?? []).find((k) => k.id === draggingId) : undefined;
 
-  if (boardQuery.error instanceof KanbanBoardNotFoundError) {
+  if (boardQuery.error instanceof KanbanBoardNotFoundError && !board) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
         <p className="text-sm text-muted-foreground">{boardQuery.error.message}.</p>
@@ -351,7 +361,7 @@ export default function KanbanBoardPage() {
         </Link>
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">
-            {boardQuery.data?.name ?? <span className="inline-block h-8 w-48 animate-pulse rounded bg-muted" />}
+            {board?.name ?? <span className="inline-block h-8 w-48 animate-pulse rounded bg-muted" />}
           </h1>
           <div className="flex gap-1">
             <Button variant="ghost" className="min-h-11" onClick={() => setLabelsOpen(true)}>
@@ -380,10 +390,26 @@ export default function KanbanBoardPage() {
             New card
           </Button>
         )}
+        <OutboxCount
+          items={queued}
+          actions={{
+            retry: (item) => void outbox.retry(item.key),
+            discard: (item) => void outbox.discard(item.key),
+            copy: (item) => {
+              const shows = item.shows as KanbanShows | undefined;
+              if (shows?.card) {
+                void copyText(
+                  [shows.card.title, shows.card.description].filter(Boolean).join("\n\n"),
+                );
+              } else if (shows?.column) void copyText(shows.column.name);
+              else if (shows?.label) void copyText(shows.label.name);
+            },
+          }}
+        />
         {actionError && <p className="mt-3 text-sm text-destructive">{actionError}</p>}
       </div>
 
-      {boardQuery.error && !(boardQuery.error instanceof KanbanBoardNotFoundError) && (
+      {boardQuery.error && !(boardQuery.error instanceof KanbanBoardNotFoundError) && !board && (
         <div className="mt-6 px-4 md:px-6">
           <p className="text-sm text-destructive">Couldn't load this board.</p>
           <Button variant="outline" className="mt-2 min-h-11" onClick={() => boardQuery.refetch()}>
@@ -473,6 +499,7 @@ export default function KanbanBoardPage() {
 
       <LabelsDialog
         boardId={boardId}
+        columns={columns}
         open={labelsOpen}
         labels={boardLabels}
         onClose={() => setLabelsOpen(false)}
@@ -490,6 +517,7 @@ export default function KanbanBoardPage() {
       <ColumnDialog
         key={`column-${columnDialog === "new" ? "new" : (columnDialog?.id ?? "none")}`}
         boardId={boardId}
+        columns={columns}
         column={columnDialog}
         onClose={() => setColumnDialog(null)}
         onSaved={refresh}
@@ -504,8 +532,9 @@ export default function KanbanBoardPage() {
           setNewCard(null);
           refresh();
           if (details) {
-            // The editor reads the card from the board, so wait for it to be there.
-            await queryClient.refetchQueries({ queryKey: boardKey });
+            // A queued card is already in the replay; an online one waits for
+            // the board to read it back.
+            if (!outbox.enabled) await queryClient.refetchQueries({ queryKey: boardKey });
             setEditingId(card.id);
           }
         }}
@@ -627,6 +656,7 @@ function CardItem({
           statusLabel[card.status],
           due && `${due.text}${due.overdue ? ", overdue" : ""}`,
           card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(", ")}`,
+          card.column_gone && "its column was deleted, so it is in the first column",
         ]
           .filter(Boolean)
           .join(", ")}
@@ -646,10 +676,11 @@ function CardItem({
           </span>
         )}
         <span className="line-clamp-3 break-words">{card.title}</span>
-        {(due || card.description.trim() !== "") && (
+        {(due || card.description.trim() !== "" || card.column_gone) && (
           <span className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
             {due && <span className={cn("tabular-nums", due.overdue && "text-destructive")}>{due.text}</span>}
             {card.description.trim() !== "" && <span>Notes</span>}
+            {card.column_gone && <span className="text-destructive">Column gone</span>}
           </span>
         )}
       </button>
@@ -711,8 +742,9 @@ function NewCardForm({
   const [chosenColumnId, setColumnId] = useState(initialColumnId ?? "");
   const [missingTitle, setMissingTitle] = useState(false);
   const columnId = newCardColumn(columns, chosenColumnId);
+  const queue = useKanbanQueue(boardId, columns);
   const mutation = useMutation({
-    mutationFn: ({ title }: { title: string; details: boolean }) => createKanbanCard(boardId, columnId, title),
+    mutationFn: ({ title }: { title: string; details: boolean }) => queue.createCard(columnId, title),
     onSuccess: (card, { details }) => onCreated(card, details),
   });
 
@@ -801,19 +833,19 @@ function CardEditor({
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const queue = useKanbanQueue(boardId, columns);
   const done = () => {
     onSaved();
     onClose();
   };
   const saveMutation = useMutation({
-    mutationFn: (edit: KanbanCardEdit) => editKanbanCard(boardId, card!.id, edit),
+    mutationFn: (edit: KanbanCardEdit) => queue.editCard(card!, edit),
     onSuccess: done,
     onError: (err) => setError(errorText(err, "Couldn't save this card")),
   });
   // Labels apply at once, apart from Save.
   const labelMutation = useMutation({
-    mutationFn: ({ label, on }: { label: KanbanLabel; on: boolean }) =>
-      setKanbanCardLabel(boardId, card!.id, label.id, on),
+    mutationFn: ({ label, on }: { label: KanbanLabel; on: boolean }) => queue.setCardLabel(card!, label, on),
     onMutate: () => setError(""),
     onSuccess: onSaved,
     onError: (err) => setError(errorText(err, "Couldn't change this card's labels")),
@@ -821,7 +853,7 @@ function CardEditor({
   const applied = new Set(card?.labels.map((l) => l.id));
 
   const deleteMutation = useMutation({
-    mutationFn: () => deleteKanbanCard(boardId, card!.id),
+    mutationFn: () => queue.deleteCard(card!.id),
     onSuccess: done,
     onError: (err) => {
       setConfirmDelete(false);
@@ -1113,6 +1145,8 @@ function ArchivedDialog({
   onChanged: () => void;
 }) {
   const queryClient = useQueryClient();
+  const outbox = useOutbox();
+  const queue = useKanbanQueue(boardId, columns);
   const archivedKey = ["kanban", "board", boardId, "archived"];
   const [deleting, setDeleting] = useState<KanbanCard | null>(null);
   const [error, setError] = useState("");
@@ -1121,25 +1155,29 @@ function ArchivedDialog({
     queryFn: () => fetchKanbanArchivedCards(boardId),
     enabled: open,
   });
+  const cards = withQueuedArchived(archivedQuery.data, outbox.items, boardId);
   const changed = () => {
     queryClient.invalidateQueries({ queryKey: archivedKey });
     onChanged();
   };
   const restoreMutation = useMutation({
-    mutationFn: (id: string) => editKanbanCard(boardId, id, { archived: false }),
+    mutationFn: async (id: string) => {
+      const card = cards?.find((k) => k.id === id);
+      if (card) return queue.editCard(card, { archived: false });
+      return editKanbanCard(boardId, id, { archived: false });
+    },
     onMutate: () => setError(""),
     onSuccess: changed,
     onError: (err) => setError(errorText(err, "Couldn't restore this card")),
   });
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteKanbanCard(boardId, id),
+    mutationFn: (id: string) => queue.deleteCard(id),
     onMutate: () => setError(""),
     onSuccess: changed,
     onError: (err) => setError(errorText(err, "Couldn't delete this card")),
     onSettled: () => setDeleting(null),
   });
   const columnName = (id: string) => columns.find((c) => c.id === id)?.name ?? "";
-  const cards = archivedQuery.data;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -1151,7 +1189,7 @@ function ArchivedDialog({
           </DialogDescription>
         </DialogHeader>
         {archivedQuery.isLoading && <div className="h-14 animate-pulse rounded bg-muted" aria-busy="true" />}
-        {archivedQuery.error && <p className="text-sm text-destructive">Couldn't load archived cards.</p>}
+        {archivedQuery.error && !cards && <p className="text-sm text-destructive">Couldn't load archived cards.</p>}
         {cards && cards.length === 0 && (
           <p className="text-sm leading-relaxed text-muted-foreground">
             Nothing archived. Archive a card from its editor.
@@ -1244,16 +1282,19 @@ function ColumnMenu({
 // ColumnDialog adds a column ("new") or renames one and changes its status.
 function ColumnDialog({
   boardId,
+  columns,
   column,
   onClose,
   onSaved,
 }: {
   boardId: string;
+  columns: KanbanColumn[];
   column: KanbanColumn | "new" | null;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const existing = column === "new" ? null : column;
+  const queue = useKanbanQueue(boardId, columns);
   const [name, setName] = useState(existing?.name ?? "");
   const [status, setStatus] = useState<KanbanStatus>(existing?.status ?? "in_progress");
   const [nameError, setNameError] = useState("");
@@ -1262,8 +1303,8 @@ function ColumnDialog({
   const saveMutation = useMutation({
     mutationFn: (edit: KanbanColumnEdit) =>
       existing
-        ? editKanbanColumn(boardId, existing.id, edit)
-        : addKanbanColumn(boardId, { name: edit.name!, status: edit.status! }),
+        ? queue.editColumn(existing, edit)
+        : queue.addColumn({ name: edit.name!, status: edit.status! }),
     onSuccess: () => {
       onSaved();
       onClose();
@@ -1344,17 +1385,20 @@ function ColumnDialog({
 // LabelsDialog adds, renames, and deletes the board's labels.
 function LabelsDialog({
   boardId,
+  columns,
   open,
   labels,
   onClose,
   onChanged,
 }: {
   boardId: string;
+  columns: KanbanColumn[];
   open: boolean;
   labels: KanbanLabel[];
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const queue = useKanbanQueue(boardId, columns);
   const [newName, setNewName] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState<KanbanLabel | null>(null);
@@ -1367,9 +1411,11 @@ function LabelsDialog({
         | { kind: "rename"; id: string; name: string }
         | { kind: "delete"; id: string },
     ) => {
-      if (op.kind === "create") await createKanbanLabel(boardId, op.name);
-      else if (op.kind === "rename") await renameKanbanLabel(boardId, op.id, op.name);
-      else await deleteKanbanLabel(boardId, op.id);
+      if (op.kind === "create") await queue.createLabel(op.name);
+      else if (op.kind === "rename") {
+        const label = labels.find((l) => l.id === op.id);
+        if (label) await queue.renameLabel(label, op.name);
+      } else await queue.deleteLabel(op.id);
     },
     onMutate: () => setError(""),
     onSuccess: (_, op) => {

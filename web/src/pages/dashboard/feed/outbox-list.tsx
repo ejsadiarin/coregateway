@@ -26,10 +26,28 @@ const recordLine = (kind: string, record: { description?: string; amount?: unkno
 const preview = (item: OutboxItem) => {
   const kind = /\/incomes(\/|$)/.test(item.path) ? "income" : "expense";
   const shows = item.shows as EditShows | undefined;
+  const k = item.shows as
+    | { column?: { name?: string }; card?: { title?: string }; label?: { name?: string }; on?: boolean }
+    | undefined;
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
   if (item.kind === "board-save") return `Drawing on ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
   if (item.kind === "board-delete") return `Deleted board: ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
+  if (item.kind === "kanban-board") return `New kanban board: ${(item.body as { name?: string }).name || "a board"}`;
+  if (item.kind === "kanban-board-title") return `Kanban board renamed to ${(item.body as { name?: string }).name || ""}`;
+  if (item.kind === "kanban-board-delete") return "Deleted a kanban board";
+  if (item.kind === "kanban-column") return `New column: ${k?.column?.name || ""}`;
+  if (item.kind === "kanban-column-edit") return `Edited column: ${k?.column?.name || ""}`;
+  if (item.kind === "kanban-column-move") return "Moved a column";
+  if (item.kind === "kanban-column-delete") return "Deleted a column";
+  if (item.kind === "kanban-card") return `New card: ${k?.card?.title || ""}`;
+  if (item.kind === "kanban-card-edit") return `Edited card: ${k?.card?.title || ""}`;
+  if (item.kind === "kanban-card-move") return "Moved a card";
+  if (item.kind === "kanban-card-delete") return "Deleted a card";
+  if (item.kind === "kanban-label") return `New label: #${k?.label?.name || ""}`;
+  if (item.kind === "kanban-label-edit") return `Label renamed to #${k?.label?.name || ""}`;
+  if (item.kind === "kanban-label-delete") return "Deleted a label";
+  if (item.kind === "kanban-card-label") return `${k?.on ? "Applied" : "Removed"} label #${k?.label?.name || ""}`;
   if (item.kind === "record-tag") return `A tag on a new ${kind}`;
   if (item.kind === "record-tag-change") return `A tag on an ${kind}`;
   if (item.kind === "tag") return `New tag: #${shows?.tag?.name || (item.body as { name?: string }).name || ""}`;
@@ -55,7 +73,18 @@ const preview = (item: OutboxItem) => {
 
 // copyable tells an item whose content the queue keeps for a copy.
 const copyable = (item: OutboxItem) =>
-  ["board-save", "note-edit", "note-archive", "note-delete", "record-edit", "record-delete"].includes(item.kind);
+  [
+    "board-save",
+    "note-edit",
+    "note-archive",
+    "note-delete",
+    "record-edit",
+    "record-delete",
+    "kanban-board",
+    "kanban-column",
+    "kanban-card",
+    "kanban-card-edit",
+  ].includes(item.kind);
 
 // RefusedActions is a couldn't send note's reason and what can be done.
 export function RefusedActions({ item, actions }: { item: OutboxItem; actions: QueueActions }) {

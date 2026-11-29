@@ -68,6 +68,21 @@ export type ItemKind =
   | "record-note"
   | "record-sync"
   | "tag"
+  | "kanban-board"
+  | "kanban-board-title"
+  | "kanban-board-delete"
+  | "kanban-column"
+  | "kanban-column-edit"
+  | "kanban-column-move"
+  | "kanban-column-delete"
+  | "kanban-card"
+  | "kanban-card-edit"
+  | "kanban-card-move"
+  | "kanban-card-delete"
+  | "kanban-label"
+  | "kanban-label-edit"
+  | "kanban-label-delete"
+  | "kanban-card-label"
   | "board"
   | "board-title"
   | "board-save"
@@ -173,6 +188,21 @@ const FOLLOWERS = new Set<ItemKind>([
   "record-delete",
   "record-note-delete",
   "record-tag-change",
+  "kanban-board",
+  "kanban-board-title",
+  "kanban-board-delete",
+  "kanban-column",
+  "kanban-column-edit",
+  "kanban-column-move",
+  "kanban-column-delete",
+  "kanban-card",
+  "kanban-card-edit",
+  "kanban-card-move",
+  "kanban-card-delete",
+  "kanban-label",
+  "kanban-label-edit",
+  "kanban-label-delete",
+  "kanban-card-label",
 ]);
 
 // partsOf lists the parts that go with item (a record's tags, note and

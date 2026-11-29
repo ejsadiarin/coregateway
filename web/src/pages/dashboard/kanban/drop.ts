@@ -31,7 +31,7 @@ export function moveCard(
   const slot = Math.max(0, Math.min(index, others.length));
   if (from === to && from.cards!.indexOf(card) === slot) return columns;
 
-  const placed = { ...card, column_id: to.id, status: to.status };
+  const placed = { ...card, column_id: to.id, status: to.status, column_gone: false };
   return columns.map((c) => {
     if (c === to) return { ...c, cards: [...others.slice(0, slot), placed, ...others.slice(slot)] };
     if (c === from) return { ...c, cards: c.cards!.filter((k) => k.id !== cardId) };

@@ -1,0 +1,223 @@
+import { describe, expect, it } from "vitest";
+import type { KanbanBoard, KanbanCard, KanbanColumn } from "@/types/kanban";
+import {
+  kanbanBoardCreateItem,
+  kanbanBoardDeleteItem,
+  kanbanBoardTitleItem,
+  kanbanCardCreateItem,
+  kanbanCardDeleteItem,
+  kanbanCardEditItem,
+  kanbanCardLabelItem,
+  kanbanCardMoveItem,
+  kanbanColumnCreateItem,
+  kanbanColumnDeleteItem,
+  kanbanColumnEditItem,
+  kanbanColumnMoveItem,
+  kanbanLabelCreateItem,
+  kanbanLabelDeleteItem,
+  kanbanLabelEditItem,
+  newKanbanBoard,
+  repointLabelWrites,
+  withQueuedArchived,
+  withQueuedBoard,
+  withQueuedBoards,
+  withQueuedLabels,
+} from "./kanban-outbox";
+
+const now = new Date("2026-11-29T09:00:00.000Z");
+const at = now.toISOString();
+let seq = 0;
+const build = <T>(f: (seq: number) => T) => f(seq++);
+
+const board = newKanbanBoard("b1", "Home", now, ["c1", "c2", "c3"]);
+const card = (over: Partial<KanbanCard> = {}): KanbanCard => ({
+  id: "k1",
+  board_id: "b1",
+  column_id: "c1",
+  status: "todo",
+  title: "Fix the NAS",
+  description: "",
+  labels: [],
+  due: null,
+  archived_at: null,
+  created_at: at,
+  updated_at: at,
+  ...over,
+});
+const style = (b: KanbanBoard) => b.columns!.map((c) => [c.id, (c.cards ?? []).map((k) => k.id)]);
+
+describe("a board made offline", () => {
+  const create = () => kanbanBoardCreateItem({ account: "u1", board, now, seq: build((s) => s) });
+
+  it("opens with the ids its default columns were given", () => {
+    const got = withQueuedBoard(undefined, [create()], "b1")!;
+    expect(got.name).toBe("Home");
+    expect(got.columns!.map((c) => [c.id, c.name, c.status])).toEqual([
+      ["c1", "Todo", "todo"],
+      ["c2", "Doing", "in_progress"],
+      ["c3", "Done", "done"],
+    ]);
+  });
+
+  it("lists at once, renames in place, and leaves when deleted", () => {
+    const createIt = create();
+    expect(withQueuedBoards(undefined, [createIt])!.map((b) => b.name)).toEqual(["Home"]);
+    const title = build((s) => kanbanBoardTitleItem({ account: "u1", boardId: "b1", name: "Flat", now, seq: s }));
+    expect(withQueuedBoards(undefined, [createIt, title])!.map((b) => b.name)).toEqual(["Flat"]);
+    const del = build((s) => kanbanBoardDeleteItem({ account: "u1", boardId: "b1", now, seq: s }));
+    expect(withQueuedBoards(undefined, [createIt, title, del])).toEqual([]);
+  });
+});
+
+describe("columns", () => {
+  const base = withQueuedBoard(undefined, [kanbanBoardCreateItem({ account: "u1", board, now, seq: 0 })], "b1")!;
+
+  it("adds, edits, moves and deletes in the cached board", () => {
+    const column: KanbanColumn = { id: "c4", name: "Later", status: "todo", position: 3, cards: [] };
+    const add = build((s) => kanbanColumnCreateItem({ account: "u1", boardId: "b1", column, now, seq: s }));
+    expect(add.after).toEqual(["b1"]);
+    let got = withQueuedBoard(base, [add], "b1")!;
+    expect(got.columns!.map((c) => c.id)).toEqual(["c1", "c2", "c3", "c4"]);
+
+    const edit = build((s) =>
+      kanbanColumnEditItem({
+        account: "u1",
+        boardId: "b1",
+        column: { ...column, name: "Later still", status: "in_progress" },
+        edit: { name: "Later still", status: "in_progress" },
+        now,
+        seq: s,
+      }),
+    );
+    got = withQueuedBoard(got, [edit], "b1")!;
+    expect(got.columns!.find((c) => c.id === "c4")).toMatchObject({ name: "Later still", status: "in_progress" });
+
+    const move = build((s) =>
+      kanbanColumnMoveItem({ account: "u1", boardId: "b1", columnId: "c3", index: 0, now, seq: s }),
+    );
+    got = withQueuedBoard(got, [move], "b1")!;
+    expect(got.columns!.map((c) => c.id)).toEqual(["c3", "c1", "c2", "c4"]);
+
+    const del = build((s) =>
+      kanbanColumnDeleteItem({ account: "u1", boardId: "b1", columnId: "c2", now, seq: s }),
+    );
+    got = withQueuedBoard(got, [del], "b1")!;
+    expect(got.columns!.map((c) => c.id)).toEqual(["c3", "c1", "c4"]);
+  });
+});
+
+describe("cards", () => {
+  const boardCreate = kanbanBoardCreateItem({ account: "u1", board, now, seq: 0 });
+  const base = withQueuedBoard(undefined, [boardCreate], "b1")!;
+
+  it("waits for its column and board, then shows in its column", () => {
+    const k = card();
+    const add = build((s) => kanbanCardCreateItem({ account: "u1", boardId: "b1", card: k, now, seq: s }));
+    expect(add.after).toEqual(["c1", "b1"]);
+    const got = withQueuedBoard(base, [add], "b1")!;
+    expect(style(got)).toEqual([
+      ["c1", ["k1"]],
+      ["c2", []],
+      ["c3", []],
+    ]);
+  });
+
+  it("moves to the column and slot the drop named", () => {
+    const add = kanbanCardCreateItem({ account: "u1", boardId: "b1", card: card(), now, seq: 1 });
+    const one = withQueuedBoard(base, [add], "b1")!;
+    const move = build((s) =>
+      kanbanCardMoveItem({ account: "u1", boardId: "b1", cardId: "k1", columnId: "c2", index: 0, now, seq: s }),
+    );
+    expect(move.after).toEqual(["k1", "c2", "b1"]);
+    const got = withQueuedBoard(one, [move], "b1")!;
+    expect(style(got)).toEqual([
+      ["c1", []],
+      ["c2", ["k1"]],
+      ["c3", []],
+    ]);
+    expect(got.columns![1].cards![0]).toMatchObject({ column_id: "c2", status: "in_progress" });
+  });
+
+  it("keeps its place on an ordinary edit, and leaves on archive", () => {
+    const add = kanbanCardCreateItem({ account: "u1", boardId: "b1", card: card(), now, seq: 1 });
+    const one = withQueuedBoard(base, [add], "b1")!;
+    const edited = card({ title: "Fixed the NAS" });
+    const edit = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: edited, edit: { title: edited.title }, now, seq: s }),
+    );
+    let got = withQueuedBoard(one, [edit], "b1")!;
+    expect(style(got)).toEqual([["c1", ["k1"]], ["c2", []], ["c3", []]]);
+    expect(got.columns![0].cards![0].title).toBe("Fixed the NAS");
+
+    const archived = card({ title: "Fixed the NAS", archived_at: at });
+    const archive = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: archived, edit: { archived: true }, now, seq: s }),
+    );
+    got = withQueuedBoard(one, [archive], "b1")!;
+    expect(style(got)).toEqual([["c1", []], ["c2", []], ["c3", []]]);
+    expect(withQueuedArchived(undefined, [archive], "b1")).toEqual([archived]);
+  });
+
+  it("lands in the first column, marked, when its column is gone", () => {
+    const add = build((s) =>
+      kanbanCardCreateItem({ account: "u1", boardId: "b1", card: card({ column_id: "gone" }), now, seq: s }),
+    );
+    const got = withQueuedBoard(base, [add], "b1")!;
+    expect(got.columns![0].cards![0]).toMatchObject({ column_id: "c1", status: "todo", column_gone: true });
+  });
+
+  it("deletes from the board", () => {
+    const add = kanbanCardCreateItem({ account: "u1", boardId: "b1", card: card(), now, seq: 1 });
+    const one = withQueuedBoard(base, [add], "b1")!;
+    const del = build((s) => kanbanCardDeleteItem({ account: "u1", boardId: "b1", cardId: "k1", now, seq: s }));
+    expect(style(withQueuedBoard(one, [del], "b1")!)).toEqual([["c1", []], ["c2", []], ["c3", []]]);
+  });
+});
+
+describe("labels", () => {
+  const boardCreate = kanbanBoardCreateItem({ account: "u1", board, now, seq: 0 });
+  const base = withQueuedBoard(undefined, [boardCreate], "b1")!;
+
+  it("adds, renames, applies and deletes a label on the board and its cards", () => {
+    const label = { id: "l1", name: "k8s" };
+    const addLabel = build((s) => kanbanLabelCreateItem({ account: "u1", boardId: "b1", label, now, seq: s }));
+    let labels = withQueuedLabels(undefined, [addLabel], "b1");
+    expect(labels).toEqual([label]);
+
+    const rename = build((s) => kanbanLabelEditItem({ account: "u1", boardId: "b1", label, name: "Kubernetes", now, seq: s }));
+    labels = withQueuedLabels(labels, [rename], "b1");
+    expect(labels).toEqual([{ id: "l1", name: "Kubernetes" }]);
+
+    const cardCreate = kanbanCardCreateItem({ account: "u1", boardId: "b1", card: card(), now, seq: 1 });
+    const one = withQueuedBoard(base, [cardCreate], "b1")!;
+    const apply = build((s) =>
+      kanbanCardLabelItem({ account: "u1", boardId: "b1", cardId: "k1", label, on: true, now, seq: s }),
+    );
+    let got = withQueuedBoard(one, [apply], "b1")!;
+    expect(got.columns![0].cards![0].labels).toEqual([label]);
+
+    const del = build((s) => kanbanLabelDeleteItem({ account: "u1", boardId: "b1", labelId: "l1", now, seq: s }));
+    got = withQueuedBoard(one, [apply, del], "b1")!;
+    expect(got.columns![0].cards![0].labels).toEqual([]);
+    expect(withQueuedLabels(labels, [del], "b1")).toEqual([]);
+  });
+
+  it("points queued label writes at the label matched by name", () => {
+    const label = { id: "picked", name: "k8s" };
+    const apply = kanbanCardLabelItem({
+      account: "u1",
+      boardId: "b1",
+      cardId: "k1",
+      label,
+      on: true,
+      now,
+      seq: 3,
+    });
+    const del = kanbanLabelDeleteItem({ account: "u1", boardId: "b1", labelId: "picked", now, seq: 4 });
+    const [pointedApply, pointedDelete] = repointLabelWrites([apply, del], "picked", "existing");
+    expect(pointedApply.path).toMatch(/\/labels\/existing$/);
+    expect(pointedApply.shows).toMatchObject({ label_id: "existing", label: { id: "existing" } });
+    expect(pointedApply.after).toEqual(["k1", "b1"]);
+    expect(pointedDelete.path).toMatch(/\/labels\/existing$/);
+  });
+});

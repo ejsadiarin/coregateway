@@ -25,6 +25,8 @@ import type { Board } from "@/types/draw";
 import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income, Tag } from "@/types/api";
+import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
+import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
 import { waitingRecordNotes } from "@/lib/outbox-records";
 import type { EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
@@ -86,6 +88,10 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
   if (item.kind === "record-tag" || item.kind === "record-tag-change") {
     void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
     if (item.kind === "record-tag-change") void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind.startsWith("kanban-")) {
+    kanbanSent(queryClient, item, answer);
     return;
   }
   if (item.kind === "tag") {
@@ -187,6 +193,79 @@ function noteRemoved(queryClient: QueryClient, id: string) {
 
 
 
+// kanbanSent applies a confirmed board, column, card or label write to the
+// views that show it, then lets a fresh read settle the order
+// (coregateway#97).
+function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  const shows = item.shows as { board_id?: string; label_id?: string } | undefined;
+  const boardId = shows?.board_id;
+  if (!boardId) return;
+  const boardQ = ["kanban", "board", boardId];
+  const a = answer as Partial<KanbanBoard & KanbanColumn & KanbanCard & KanbanLabel> | null;
+  const board = (f: (b: KanbanBoard) => KanbanBoard) =>
+    queryClient.setQueryData<KanbanBoard>(boardQ, (b) => (b ? f(b) : b));
+  const cardIn = (b: KanbanBoard, card: KanbanCard) => ({
+    ...b,
+    columns: b.columns?.map((c) => ({
+      ...c,
+      cards: [...(c.cards ?? []).filter((k) => k.id !== card.id)].concat(c.id === card.column_id ? [card] : []),
+    })),
+  });
+
+  if (item.kind === "kanban-board") {
+    if (answer && typeof answer === "object") {
+      queryClient.setQueryData<KanbanBoard>(boardQ, answer as KanbanBoard);
+      queryClient.setQueryData<KanbanBoard[]>(["kanban", "boards"], (list) => {
+        if (!list) return list;
+        const b = answer as KanbanBoard;
+        return list.some((x) => x.id === b.id)
+          ? list.map((x) => (x.id === b.id ? { ...x, name: b.name, updated_at: b.updated_at } : x))
+          : [...list, { id: b.id, name: b.name, created_at: b.created_at, updated_at: b.updated_at }];
+      });
+    }
+    return;
+  }
+  if (item.kind === "kanban-board-title") {
+    const name = a?.name ?? (item.body as { name?: string }).name;
+    if (name) board((b) => ({ ...b, name }));
+    queryClient.setQueryData<KanbanBoard[]>(["kanban", "boards"], (list) =>
+      list?.map((b) => (b.id === boardId && name ? { ...b, name } : b)),
+    );
+    return;
+  }
+  if (item.kind === "kanban-board-delete") {
+    queryClient.removeQueries({ queryKey: boardQ });
+    queryClient.setQueryData<KanbanBoard[]>(["kanban", "boards"], (list) => list?.filter((b) => b.id !== boardId));
+    return;
+  }
+  if (item.kind === "kanban-column") {
+    if (a) board((b) => ({ ...b, columns: [...(b.columns ?? []).filter((c) => c.id !== a.id), a as KanbanColumn] }));
+  } else if (item.kind === "kanban-column-edit" || item.kind === "kanban-column-move") {
+    if (a) board((b) => ({ ...b, columns: b.columns?.map((c) => (c.id === a.id ? { ...c, ...a, cards: c.cards } : c)) }));
+  } else if (item.kind === "kanban-column-delete") {
+    const columnId = (item.shows as { column_id?: string } | undefined)?.column_id;
+    board((b) => ({ ...b, columns: b.columns?.filter((c) => c.id !== columnId) }));
+  } else if (item.kind === "kanban-card") {
+    if (a) board((b) => cardIn(b, a as KanbanCard));
+  } else if (item.kind === "kanban-card-edit" || item.kind === "kanban-card-move" || item.kind === "kanban-card-label") {
+    if (a) board((b) => cardIn(b, a as KanbanCard));
+  } else if (item.kind === "kanban-card-delete") {
+    const cardId = (item.shows as { card_id?: string } | undefined)?.card_id;
+    board((b) => ({
+      ...b,
+      columns: b.columns?.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== cardId) })),
+    }));
+    queryClient.setQueryData<KanbanCard[]>(["kanban", "board", boardId, "archived"], (list) =>
+      list?.filter((k) => k.id !== cardId),
+    );
+  }
+  if (item.kind === "kanban-label" || item.kind === "kanban-label-edit" || item.kind === "kanban-label-delete") {
+    void queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId, "labels"] });
+  }
+  void queryClient.invalidateQueries({ queryKey: boardQ });
+  void queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
+}
+
 function recordSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
   const kind: LedgerKind =
     (item.shows as EditShows | undefined)?.kind ?? (item.path.includes("/incomes") ? "income" : "expense");
@@ -244,6 +323,16 @@ function boardSent(queryClient: QueryClient, item: OutboxItem, answer: unknown, 
 }
 
 const json = { "Content-Type": "application/json" };
+
+// repointKanbanLabel points the writes waiting on a label made offline at
+// the label coreban matched by name, so its card links find it
+// (coregateway#42, #97).
+async function repointKanbanLabel(account: string, item: OutboxItem, answer: unknown) {
+  const matched = answer as { id?: string; matched?: boolean } | null;
+  if (!matched?.matched || !matched.id || matched.id === item.id) return;
+  const changed = repointLabelWrites(await loadItems(account), item.id, matched.id);
+  if (changed.length > 0) await setMany(changed.map((i) => [i.key, i]), db).catch(() => {});
+}
 
 // removeIfSame deletes the stored item only if it is still the one sent,
 // in one transaction.
@@ -417,6 +506,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         // (a board's next save): nothing to mark.
         const still = sameItem(await get(next.key, db).catch(() => undefined), next);
         if (outcome === "sent") {
+          if (next.kind === "kanban-label") await repointKanbanLabel(account, next, r.body);
           sent(queryClient, next, r.body, r.merged);
           // A delete that fails would send the same item again at once:
           // stop, and let the next wake try. The item's files go with it.

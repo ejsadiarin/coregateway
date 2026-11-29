@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BellRing, Pencil, Plus, Settings, SquareKanban, Trash2 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
-import {
-  fetchKanbanBoards,
-  createKanbanBoard,
-  renameKanbanBoard,
-  deleteKanbanBoard,
-} from "@/lib/kanban";
+import { fetchKanbanBoards } from "@/lib/kanban";
+import { useOutbox } from "@/contexts/outbox-context";
+import { primary } from "@/lib/outbox";
+import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
+import { useKanbanBoardsQueue } from "./use-kanban-queue";
+import { withQueuedBoards } from "./kanban-outbox";
 import type { KanbanBoard } from "@/types/kanban";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,12 +35,14 @@ export default function KanbanBoardsPage() {
   const [actionError, setActionError] = useState("");
 
   const boardsQuery = useQuery({ queryKey: boardsKey, queryFn: fetchKanbanBoards });
+  const outbox = useOutbox();
+  const queue = useKanbanBoardsQueue();
   const refresh = () => queryClient.invalidateQueries({ queryKey: boardsKey });
   const fail = (fallback: string) => (err: unknown) =>
     setActionError(err instanceof Error ? err.message : fallback);
 
   const createMutation = useMutation({
-    mutationFn: createKanbanBoard,
+    mutationFn: (name: string) => queue.create(name),
     onSuccess: () => {
       setNewName("");
       refresh();
@@ -49,7 +51,7 @@ export default function KanbanBoardsPage() {
   });
 
   const renameMutation = useMutation({
-    mutationFn: ({ id, name }: { id: string; name: string }) => renameKanbanBoard(id, name),
+    mutationFn: ({ id, name }: { id: string; name: string }) => queue.rename(id, name),
     onSuccess: () => {
       setRenamingId(null);
       refresh();
@@ -58,7 +60,7 @@ export default function KanbanBoardsPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteKanbanBoard(id),
+    mutationFn: (id: string) => queue.remove(id),
     onSuccess: () => {
       setDeleting(null);
       refresh();
@@ -68,6 +70,7 @@ export default function KanbanBoardsPage() {
       fail("Couldn't delete this board")(err);
     },
   });
+  const queued = primary(outbox.items).filter((i) => i.kind.startsWith("kanban-board"));
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,7 +101,7 @@ export default function KanbanBoardsPage() {
     renameMutation.mutate({ id, name });
   };
 
-  const boards = boardsQuery.data;
+  const boards = withQueuedBoards(boardsQuery.data, outbox.items);
   const isEmpty = boards !== undefined && boards.length === 0;
 
   // The view's one create action: inside the empty state when there are no
@@ -149,9 +152,16 @@ export default function KanbanBoardsPage() {
 
       {!isEmpty && <div className="mt-6">{createForm}</div>}
 
+      <OutboxCount
+        items={queued}
+        actions={{
+          retry: (item) => void outbox.retry(item.key),
+          discard: (item) => void outbox.discard(item.key),
+        }}
+      />
       {actionError && <p className="mt-3 text-sm text-destructive">{actionError}</p>}
 
-      {boardsQuery.isLoading && (
+      {boardsQuery.isLoading && !boards && (
         <div className="mt-6 divide-y divide-border border-y border-border" aria-busy="true">
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex h-14 items-center">
@@ -161,7 +171,7 @@ export default function KanbanBoardsPage() {
         </div>
       )}
 
-      {boardsQuery.error && (
+      {boardsQuery.error && !boards && (
         <div className="mt-6">
           <p className="text-sm text-destructive">Couldn't load boards.</p>
           <Button variant="outline" className="mt-2 min-h-11" onClick={() => boardsQuery.refetch()}>
