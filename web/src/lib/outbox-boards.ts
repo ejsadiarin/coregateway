@@ -109,6 +109,32 @@ export function boardSaveItem({
   };
 }
 
+// boardDeleteItem deletes a board; a save or title still in the queue for
+// it is dropped before it (coregateway#104).
+export function boardDeleteItem({
+  account,
+  id,
+  title,
+  now,
+  seq,
+}: {
+  account: string;
+  id: string;
+  title: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return {
+    ...base(account, `${id}:delete`, now, seq),
+    kind: "board-delete",
+    method: "DELETE",
+    path: `${BOARDS_PATH}/${id}`,
+    body: {},
+    shows: { board: id, title },
+    after: [],
+  };
+}
+
 // boardCopy is a refused save's drawing as an Excalidraw file, so a board
 // deleted on another device can still be kept.
 export function boardCopy(item: OutboxItem): { name: string; blob: Blob } {

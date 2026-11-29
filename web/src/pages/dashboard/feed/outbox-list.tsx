@@ -30,8 +30,10 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
   if (item.kind === "board-save") return `Drawing on ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
+  if (item.kind === "board-delete") return `Deleted board: ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
   if (item.kind === "record-tag") return `A tag on a new ${kind}`;
   if (item.kind === "record-tag-change") return `A tag on an ${kind}`;
+  if (item.kind === "tag") return `New tag: #${shows?.tag?.name || (item.body as { name?: string }).name || ""}`;
   if (item.kind === "record-note" || item.kind === "record-sync") return "A new record's Feed note";
   if (item.kind === "note-edit") return `Edited note: ${shows?.note?.text || "(no text)"}`;
   if (item.kind === "note-archive") {

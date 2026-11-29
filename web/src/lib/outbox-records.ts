@@ -151,7 +151,8 @@ export function recordItems({
         kind: "record-tag",
         path: `${recordsPath(kind)}/${id}/tags`,
         body: { tag_id: tag },
-        after: [id],
+        // A tag made in this queue goes first.
+        after: [id, tag],
         shows: partShows,
       }),
     ),

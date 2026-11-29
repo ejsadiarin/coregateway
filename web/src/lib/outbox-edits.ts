@@ -19,6 +19,7 @@ export interface EditShows {
   note?: Note;
   record?: Expense | Income;
   kind?: LedgerKind;
+  tag?: { id: string; name: string; color?: string };
 }
 
 function item({
@@ -249,7 +250,8 @@ export function recordDeletedItem({
   });
 }
 
-// recordTagItem adds (tagId) or removes a tag on an existing record.
+// recordTagItem adds (tagId) or removes a tag on an existing record. waits
+// names a tag's own create, while that is still in the queue.
 export function recordTagItem({
   account,
   kind,
@@ -258,6 +260,7 @@ export function recordTagItem({
   add,
   now,
   seq,
+  waits = [],
 }: {
   account: string;
   kind: LedgerKind;
@@ -266,6 +269,7 @@ export function recordTagItem({
   add: boolean;
   now: Date;
   seq: number;
+  waits?: string[];
 }): OutboxItem {
   return item({
     account,
@@ -276,10 +280,47 @@ export function recordTagItem({
     path: `${recordsPath(kind)}/${recordId}/tags${add ? "" : `/${tagId}`}`,
     body: add ? { tag_id: tagId } : {},
     shows: { kind },
-    after: [recordId],
+    after: [recordId, ...waits],
     now,
     seq,
   });
+}
+
+// tagItem creates a tag with the web's id; the record links that use it
+// wait for it (coregateway#104).
+export function tagItem({
+  account,
+  id,
+  name,
+  color,
+  now,
+  seq,
+}: {
+  account: string;
+  id: string;
+  name: string;
+  color?: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  // Its id is the tag's, so a record's tag link can wait for it.
+  return {
+    ...item({
+      account,
+      id,
+      op: "tag",
+      kind: "tag",
+      method: "POST",
+      path: "/api/budget/tags",
+      body: { id, name, ...(color && { color }) },
+      shows: { tag: { id, name, ...(color && { color }) } },
+      after: [],
+      now,
+      seq,
+    }),
+    id,
+    key: outboxKey(account, id),
+  };
 }
 
 // recordNoteDeletedItem removes a deleted record's note, after the delete.

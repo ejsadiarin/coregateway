@@ -67,9 +67,11 @@ export type ItemKind =
   | "record-tag"
   | "record-note"
   | "record-sync"
+  | "tag"
   | "board"
   | "board-title"
-  | "board-save";
+  | "board-save"
+  | "board-delete";
 
 export const outboxKey = (account: string, id: string) => `${account}:${id}`;
 

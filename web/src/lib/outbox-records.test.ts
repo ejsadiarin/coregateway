@@ -65,8 +65,8 @@ describe("recordItems", () => {
     const items = recordItems({ ...base, today: "2026-11-29", tagIds: ["t1", "t2"] });
     const tags = items.filter((i) => i.kind === "record-tag");
     expect(tags.map((t) => [t.path, t.body, t.after])).toEqual([
-      ["/api/budget/expenses/e1/tags", { tag_id: "t1" }, ["e1"]],
-      ["/api/budget/expenses/e1/tags", { tag_id: "t2" }, ["e1"]],
+      ["/api/budget/expenses/e1/tags", { tag_id: "t1" }, ["e1", "t1"]],
+      ["/api/budget/expenses/e1/tags", { tag_id: "t2" }, ["e1", "t2"]],
     ]);
   });
 

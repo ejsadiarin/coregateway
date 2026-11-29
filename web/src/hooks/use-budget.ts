@@ -7,7 +7,6 @@ import {
   fetchIncomeCategories,
   isUnknownCategoryError,
   fetchTags,
-  createTag,
   updateTag,
   deleteTag,
   fetchExpenses,
@@ -29,7 +28,6 @@ import type {
   Category,
   Tag,
   Expense,
-  CreateTagRequest,
   UpdateTagRequest,
   CreateExpenseRequest,
   UpdateExpenseRequest,
@@ -141,21 +139,6 @@ export function useTags() {
     queryKey: budgetKeys.tagsList(),
     queryFn: fetchTags,
     staleTime: 300000
-  });
-}
-
-export function useCreateTag() {
-  const queryClient = useQueryClient();
-  const { isGuest } = useAuth();
-
-  return useMutation({
-    mutationFn: (data: CreateTagRequest) => {
-      if (isGuest) throw new GuestBlockedError();
-      return createTag(data);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
-    }
   });
 }
 

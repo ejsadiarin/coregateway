@@ -84,11 +84,11 @@ test("an expense added offline shows at once, and it and its note arrive once on
     await expect(row(page, description).getByRole("img", { name: "Waiting to send" })).toBeVisible();
     await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
 
-    // Its details say what happens next; nothing to edit yet.
+    // Its details say what happens next, and it can be edited in the queue.
     await row(page, description).click();
     const details = page.getByRole("dialog", { name: description });
     await expect(details.getByRole("status")).toContainText("Waiting to send");
-    await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await expect(details.getByRole("button", { name: "Edit" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     // Closing and opening the app keeps it.
@@ -145,11 +145,11 @@ test("an expense added offline from the Feed shows its note at once", async ({ p
     await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Budget" }).click();
     await expect(note).toHaveCount(1);
 
-    // Opening it shows the queued record's details, with no edit yet.
+    // Opening it shows the queued record's details, editable in the queue.
     await note.getByRole("button", { name: new RegExp(description) }).click();
     const details = page.getByRole("dialog", { name: description });
     await expect(details.getByRole("status")).toContainText("Waiting to send");
-    await expect(details.getByRole("button", { name: "Edit" })).toHaveCount(0);
+    await expect(details.getByRole("button", { name: "Edit" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     // Closing and opening the app keeps it.
@@ -168,6 +168,69 @@ test("an expense added offline from the Feed shows its note at once", async ({ p
   } finally {
     await goOnline(context);
     await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});
+
+// coregateway#104: a tag made in the sheet while offline gets the web's
+// id, and the record's tag link waits for it.
+test("a new tag made offline is created once online and links its record", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  const description = unique("tagged lunch");
+  const tagName = `tag${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+  let tagId: string | undefined;
+  try {
+    await goOffline(context, page);
+    await page.getByRole("button", { name: "Expense", exact: true }).filter({ visible: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New expense" });
+    await dialog.getByLabel("Amount").fill("12");
+    await dialog.getByLabel("What was it?").fill(description);
+    await dialog.getByRole("button", { name: "New tag" }).click();
+    await dialog.getByLabel("New tag").fill(tagName);
+    await dialog.getByLabel("New tag").press("Enter");
+    await expect(dialog.getByText(tagName, { exact: false })).toBeVisible();
+    await dialog.getByRole("button", { name: /^Add expense/ }).click();
+    await expect(dialog).toBeHidden();
+    // The ledger counts the record; its tag and tag link wait with it.
+    await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
+
+    await goOnline(context);
+    await page.reload();
+    await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+
+    await expect
+      .poll(
+        async () => {
+          const body = await (await page.request.get(`${api}/api/budget/tags`)).json();
+          const tags = (Array.isArray(body) ? body : body.data) as { id: string; name: string }[];
+          tagId = tags.find((t) => t.name === tagName)?.id;
+          return tagId;
+        },
+        { timeout: 20_000 },
+      )
+      .toBeTruthy();
+    await expect
+      .poll(() => expensesNamed(page, description), { timeout: 20_000 })
+      .toHaveLength(1);
+    const [record] = await expensesNamed(page, description);
+    await expect
+      .poll(
+        async () => {
+          const links = await (await page.request.get(`${api}/api/budget/tags/links`)).json();
+          return (links.expenses ?? []).some(
+            (l: { record_id: string; tag_id: string }) => l.record_id === record.id && l.tag_id === tagId,
+          );
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+  } finally {
+    await goOnline(context);
+    await cleanUp(page, description);
+    if (tagId) await page.request.delete(`${api}/api/budget/tags/${tagId}`);
   }
   dropOfflineNoise(consoleErrors);
 });

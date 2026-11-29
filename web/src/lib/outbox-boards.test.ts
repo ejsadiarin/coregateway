@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardCreateItem, boardOf, boardSaveItem, boardTitleItem, withQueuedBoards } from "@/lib/outbox-boards";
+import { boardCreateItem, boardDeleteItem, boardOf, boardSaveItem, boardTitleItem, withQueuedBoards } from "@/lib/outbox-boards";
 import { SNAPSHOT_VERSION } from "@/lib/snapshot-version";
 
 const now = new Date("2026-11-29T01:00:00.000Z");
@@ -20,6 +20,19 @@ describe("board items", () => {
       method: "POST",
       path: "/api/coredraw/boards",
       body: { id: "b1", title: "Plan", edited_at: at },
+      after: [],
+    });
+  });
+
+  it("deletes a board under its own key, with the title for the queue", () => {
+    expect(boardDeleteItem({ account: "u1", id: "b1", title: "Plan", now, seq: 4 })).toMatchObject({
+      key: "u1:b1:delete",
+      id: "b1:delete",
+      kind: "board-delete",
+      method: "DELETE",
+      path: "/api/coredraw/boards/b1",
+      body: {},
+      shows: { board: "b1", title: "Plan" },
       after: [],
     });
   });

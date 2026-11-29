@@ -6,7 +6,7 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { useAuth } from "@/contexts/auth-context";
 import { primary } from "@/lib/outbox";
 import { nextSeq } from "@/lib/outbox-notes";
-import { boardCopy, boardCreateItem, boardKey, boardOf, boardTitleItem, newBoard, withQueuedBoards } from "@/lib/outbox-boards";
+import { boardCopy, boardCreateItem, boardDeleteItem, boardKey, boardOf, boardTitleItem, newBoard, withQueuedBoards } from "@/lib/outbox-boards";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { formatDistanceToNow } from "date-fns";
 import { fetchBoards, createBoard, renameBoard, deleteBoard } from "@/lib/draw";
@@ -47,7 +47,14 @@ export default function BoardsPage() {
   const outbox = useOutbox();
   const { user } = useAuth();
   const queuedBoards = useMemo(
-    () => primary(outbox.items).filter((i) => i.kind === "board" || i.kind === "board-title" || i.kind === "board-save"),
+    () =>
+      primary(outbox.items).filter(
+        (i) =>
+          i.kind === "board" ||
+          i.kind === "board-title" ||
+          i.kind === "board-save" ||
+          i.kind === "board-delete",
+      ),
     [outbox.items],
   );
   const creating = useMemo(
@@ -149,7 +156,8 @@ export default function BoardsPage() {
   };
 
   // A board still waiting to be created goes with what waits for it; one
-  // coredraw has is deleted there.
+  // coredraw has is deleted through the queue, dropping a save or title
+  // still queued behind it (coregateway#104).
   const remove = (id: string) => {
     const create = outbox.items.find((i) => i.kind === "board" && i.id === id);
     if (create) {
@@ -157,7 +165,25 @@ export default function BoardsPage() {
       void outbox.discard(create.key);
       return;
     }
-    deleteMutation.mutate(id);
+    if (!outbox.enabled || !user) {
+      deleteMutation.mutate(id);
+      return;
+    }
+    const title = deleting?.title ?? "";
+    const behind = outbox.items.filter(
+      (i) => boardOf(i) === id && (i.kind === "board-title" || i.kind === "board-save"),
+    );
+    void (async () => {
+      for (const i of behind) await outbox.discard(i.key);
+      await outbox.enqueue(
+        boardDeleteItem({ account: user.id, id, title, now: new Date(), seq: nextSeq() }),
+      );
+      setDeleting(null);
+      queryClient.setQueryData<BoardSummary[]>(["boards"], (d) => d?.filter((b) => b.id !== id));
+      queryClient.removeQueries({ queryKey: boardKey(id) });
+    })().catch(
+      () => setActionError("Couldn't keep this delete on the device: storage is full or blocked."),
+    );
   };
 
   const saveCopy = (item: (typeof queuedBoards)[number]) => {

@@ -29,7 +29,9 @@ import {
   recordEditItem,
   recordNoteDeletedItem,
   recordTagItem,
+  tagItem,
 } from "@/lib/outbox-edits";
+import type { OutboxItem } from "@/lib/outbox";
 import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
@@ -243,16 +245,42 @@ export function useSaveEntry(kind: LedgerKind) {
         if (Object.keys(changes).length > 0) {
           items.push(recordEditItem({ account: user.id, kind, changes, record: shown, now, seq: nextSeq() }));
         }
-        // Tags changed with the edit wait for the record too; a new tag
-        // still needs a connection to be named.
+        // Tags changed with the edit wait for the record too; a tag made
+        // here gets the web's id and its link waits for it (coregateway#104).
+        const tagItems: OutboxItem[] = [];
+        const queuedTags = new Set<string>();
         const want: string[] = [];
-        for (const t of tags ?? []) want.push(t.id ?? (await createTag({ name: t.name })).id);
+        for (const t of tags ?? []) {
+          if (t.id) {
+            want.push(t.id);
+            continue;
+          }
+          const tagId = crypto.randomUUID();
+          want.push(tagId);
+          queuedTags.add(tagId);
+          tagItems.push(tagItem({ account: user.id, id: tagId, name: t.name, now, seq: nextSeq() }));
+          qc.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => (d ? [...d, { id: tagId, name: t.name }] : d));
+        }
         for (const t of want) {
-          if (!hadTags.includes(t)) items.push(recordTagItem({ account: user.id, kind, recordId: id, tagId: t, add: true, now, seq: nextSeq() }));
+          if (!hadTags.includes(t)) {
+            items.push(
+              recordTagItem({
+                account: user.id,
+                kind,
+                recordId: id,
+                tagId: t,
+                add: true,
+                now,
+                seq: nextSeq(),
+                waits: queuedTags.has(t) ? [t] : [],
+              }),
+            );
+          }
         }
         for (const t of hadTags) {
           if (!want.includes(t)) items.push(recordTagItem({ account: user.id, kind, recordId: id, tagId: t, add: false, now, seq: nextSeq() }));
         }
+        items.push(...tagItems);
         if (items.length > 0) await outbox.enqueueAll(items);
         if (Object.keys(changes).length > 0) {
           const entry = entryOf(kind, shown);
@@ -267,32 +295,37 @@ export function useSaveEntry(kind: LedgerKind) {
       // tags and its note after it (ADR-0009); demo guests go straight to
       // corefinance.
       if (!id && outbox.enabled && user) {
-        // A new tag needs corefinance to name it: it is made now, so a new
-        // tag can't be added offline.
+        // A tag made here gets the web's id, and the record's tag link
+        // waits for it (coregateway#104).
+        const now = new Date();
         const tagIds: string[] = [];
+        const tagItems: OutboxItem[] = [];
         for (const t of tags ?? []) {
-          if (t.id) tagIds.push(t.id);
-          else {
-            try {
-              tagIds.push((await createTag({ name: t.name })).id);
-            } catch {
-              throw new Error(`Couldn't make the tag “${t.name}”. A new tag needs a connection; pick an existing one or add it later.`);
-            }
+          if (t.id) {
+            tagIds.push(t.id);
+            continue;
           }
+          const tagId = crypto.randomUUID();
+          tagIds.push(tagId);
+          tagItems.push(tagItem({ account: user.id, id: tagId, name: t.name, now, seq: nextSeq() }));
+          qc.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => (d ? [...d, { id: tagId, name: t.name }] : d));
         }
         const recordId = crypto.randomUUID();
-        const items = recordItems({
-          account: user.id,
-          kind,
-          id: recordId,
-          request: b as RecordRequest,
-          now: new Date(),
-          seq: nextSeq,
-          zone,
-          tagIds,
-          noteId: fromFeed ? (noteId ?? crypto.randomUUID()) : undefined,
-          rates: loadRates()?.series,
-        });
+        const items = [
+          ...recordItems({
+            account: user.id,
+            kind,
+            id: recordId,
+            request: b as RecordRequest,
+            now,
+            seq: nextSeq,
+            zone,
+            tagIds,
+            noteId: fromFeed ? (noteId ?? crypto.randomUUID()) : undefined,
+            rates: loadRates()?.series,
+          }),
+          ...tagItems,
+        ];
         let kept = true;
         try {
           await outbox.enqueueAll(items);
@@ -365,6 +398,28 @@ export function useSaveEntry(kind: LedgerKind) {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: budgetKeys.tags() });
     },
+  });
+}
+
+// useSaveTag creates a tag, through the queue when the device can keep
+// one: the tag gets the web's id and any record link waits for it
+// (coregateway#104).
+export function useSaveTag() {
+  const qc = useQueryClient();
+  const { isGuest, user } = useAuth();
+  const outbox = useOutbox();
+  return useMutation({
+    mutationFn: async ({ name, color }: { name: string; color?: string }) => {
+      if (isGuest) throw new GuestBlockedError();
+      if (!outbox.enabled || !user) return createTag({ name, color });
+      const id = crypto.randomUUID();
+      const now = new Date();
+      const tag: Tag = { id, name, ...(color && { color }) };
+      await outbox.enqueue(tagItem({ account: user.id, id, name, color, now, seq: nextSeq() }));
+      qc.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => (d ? [...d, tag] : d));
+      return tag;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: budgetKeys.tags() }),
   });
 }
 

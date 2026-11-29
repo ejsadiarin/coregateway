@@ -8,7 +8,9 @@ import {
   noteTextItem,
   recordDeletedItem,
   recordEditItem,
+  tagItem,
 } from "@/lib/outbox-edits";
+import { recordItems } from "@/lib/outbox-records";
 import type { Expense } from "@/types/api";
 import type { Note } from "@/types/feed";
 
@@ -105,6 +107,33 @@ describe("record writes", () => {
       after: ["e1"],
     });
     expect(item.shows).toMatchObject({ kind: "expense", record: updated });
+  });
+});
+
+describe("tags", () => {
+  it("a tag create keeps the tag's id, so record links can wait for it", () => {
+    const tag = tagItem({ account: "u1", id: "t1", name: "Urgent", color: "#f00", now, seq: 1 });
+    expect(tag).toMatchObject({
+      id: "t1",
+      key: "u1:t1",
+      kind: "tag",
+      method: "POST",
+      path: "/api/budget/tags",
+      body: { id: "t1", name: "Urgent", color: "#f00" },
+      after: [],
+    });
+    const parts = recordItems({
+      account: "u1",
+      kind: "expense",
+      id: "e1",
+      request: { description: "Lunch", amount: 1, currency: "PHP", expense_date: "2026-11-29" },
+      now,
+      seq: () => 0,
+      tagIds: ["t1"],
+      today: "2026-11-29",
+    });
+    expect(parts.find((p) => p.kind === "record-tag")?.after).toEqual(["e1", "t1"]);
+    expect(partsOf([tag, ...parts], tag).map((p) => p.kind)).toEqual(["record-tag"]);
   });
 });
 

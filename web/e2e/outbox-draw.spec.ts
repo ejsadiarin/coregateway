@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, expect, login, newDrawBoard, test } from "./fixtures";
+import { API_URL as api, expect, holdToConfirm, login, newDrawBoard, test } from "./fixtures";
 
 // Draw through the Outbox queue (coregateway#99, coredraw ADR-0001): two
 // devices draw on one board with no connection. Each save waits on its
@@ -190,6 +190,33 @@ test("a drawing saved to a board deleted elsewhere is kept to save as a file", a
   await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
   dropNoise(consoleErrors);
 });
+
+// coregateway#104: deleting a board offline queues the delete; a board
+// deleted elsewhere first is just gone.
+test("a board deleted offline is deleted once online", async ({ page, context, consoleErrors }) => {
+  await login(page);
+  const title = await newDrawBoard(page, "deleted offline");
+  const id = page.url().split("/").pop()!;
+  await page.goto("/dashboard/draw");
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
+
+  await goOffline(context, page);
+  await page.getByRole("button", { name: `Delete ${title}` }).click();
+  const hold = page.getByRole("alertdialog").getByRole("button", { name: "Hold to delete" });
+  await holdToConfirm(page, hold);
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /1 waiting to send/ })).toBeVisible();
+
+  await goOnline(context);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(0);
+  expect((await page.request.get(`${api}/api/coredraw/boards/${id}`)).status()).toBe(404);
+  // The editor's own unmount notices settle after the boards page shows.
+  await page.waitForTimeout(500);
+  dropNoise(consoleErrors);
+});
+
 
 test("two tabs drawing offline on one board keep both drawings", async ({ page, context, consoleErrors }) => {
   test.setTimeout(60_000);

@@ -4,10 +4,10 @@ import {
   useExpenseCategories,
   useIncomeCategories,
   useTags,
-  useCreateTag,
   useUpdateTag,
   useDeleteTag,
 } from "@/hooks/use-budget";
+import { useSaveTag } from "@/hooks/use-ledger";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -62,7 +62,7 @@ export function BudgetSettings() {
   const { data: incomeCategories, isLoading: incomeCategoriesLoading } = useIncomeCategories();
   const { data: tags, isLoading: tagsLoading } = useTags();
 
-  const createTag = useCreateTag();
+  const createTag = useSaveTag();
   const updateTag = useUpdateTag();
   const deleteTag = useDeleteTag();
   const { showToast } = useToast();

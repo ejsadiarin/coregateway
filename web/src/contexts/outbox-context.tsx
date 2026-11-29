@@ -23,7 +23,7 @@ import { saveBoardMerging } from "@/lib/board-save";
 import type { Board } from "@/types/draw";
 import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
-import type { Expense, Income } from "@/types/api";
+import type { Expense, Income, Tag } from "@/types/api";
 import { waitingRecordNotes } from "@/lib/outbox-records";
 import type { EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
@@ -77,9 +77,25 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
     void queryClient.invalidateQueries({ queryKey: ["boards"] });
     return;
   }
+  if (item.kind === "board-delete") {
+    queryClient.removeQueries({ queryKey: boardKey(boardOf(item)) });
+    void queryClient.invalidateQueries({ queryKey: ["boards"] });
+    return;
+  }
   if (item.kind === "record-tag" || item.kind === "record-tag-change") {
     void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
     if (item.kind === "record-tag-change") void queryClient.invalidateQueries({ queryKey: feedKey });
+    return;
+  }
+  if (item.kind === "tag") {
+    if (answer && typeof answer === "object") {
+      const tag = answer as Tag;
+      queryClient.setQueryData<Tag[]>(budgetKeys.tagsList(), (d) => {
+        if (!d) return d;
+        return d.some((t) => t.id === tag.id) ? d.map((t) => (t.id === tag.id ? tag : t)) : [...d, tag];
+      });
+    }
+    void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
     return;
   }
   if (item.kind === "note-edit" || item.kind === "note-archive" || item.kind === "note-snapshot") {
