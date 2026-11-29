@@ -57,6 +57,56 @@ function png(seed: number): Buffer {
 }
 const image = (name: string, seed = 0) => ({ name, mimeType: "image/png", buffer: png(seed) });
 
+// noisyPng is a large, incompressible PNG, so its upload takes long enough
+// to watch.
+function noisyPng(name: string): { name: string; mimeType: string; buffer: Buffer } {
+  const width = 900;
+  const height = 700;
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed & 0xff;
+  };
+  const rows = Array.from({ length: height }, () => {
+    const row = Buffer.alloc(1 + width * 3);
+    for (let i = 1; i < row.length; i++) row[i] = rnd();
+    return row;
+  });
+  return {
+    name,
+    mimeType: "image/png",
+    buffer: Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      chunk("IHDR", header),
+      chunk("IDAT", deflateSync(Buffer.concat(rows))),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  };
+}
+
 async function attach(page: Page, files: ReturnType<typeof image>[]) {
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Attach images or videos" }).click();
@@ -195,6 +245,32 @@ test("a refused file marks its note couldn't send; Edit drops it and the rest se
   await page.reload();
   await expect(noteItem(page, caption)).toHaveCount(1);
   await expect(note.getByRole("list", { name: "Attachments" }).getByRole("listitem")).toHaveCount(1);
+
+  await erase(page, caption);
+  dropOfflineNoise(consoleErrors);
+});
+
+// coregateway#106: a note with photos shows how much of them has gone up
+// while it sends, and the line goes when the note is confirmed.
+test("a sending photo shows its upload progress, then it clears", async ({ page, context, consoleErrors }) => {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: 40 * 1024,
+  });
+
+  const caption = unique("big photo");
+  await attach(page, [noisyPng("big.png")]);
+  await composer(page).fill(caption);
+  await composer(page).press("Enter");
+  const note = noteItem(page, caption);
+  await expect(note.getByText(/Uploading .* \/ /)).toBeVisible({ timeout: 15_000 });
+  await expect(waitingCount(page)).toHaveCount(0, { timeout: 40_000 });
+  await expect(note.getByText("Uploading", { exact: false })).toHaveCount(0);
+  await expect(note.getByRole("button", { name: "Open image 1 of 1" }).locator("img")).toHaveAttribute("src", /^http/);
 
   await erase(page, caption);
   dropOfflineNoise(consoleErrors);

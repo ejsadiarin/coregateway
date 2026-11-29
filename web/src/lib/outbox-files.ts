@@ -60,8 +60,11 @@ interface Link {
 // error. save keeps an item's progress on the device.
 export interface FileIO {
   reserve(body: ReturnType<typeof reservationBody>): Promise<{ status?: number; body?: unknown }>;
-  put(link: Link, blob: Blob): Promise<number | undefined>;
+  // put uploads a blob; progress hears the bytes sent so far.
+  put(link: Link, blob: Blob, progress?: (sent: number) => void): Promise<number | undefined>;
   save(item: OutboxItem): Promise<void>;
+  // report tells the views how many bytes of the item have gone up.
+  report?(bytes: number): void;
 }
 
 export type FilesSent =
@@ -73,6 +76,8 @@ export type FilesSent =
 // when it is already up), or coreban has cleared it and it goes up again.
 export async function sendFiles(item: OutboxItem, io: FileIO): Promise<FilesSent> {
   let current = item;
+  // The bytes of the files already finished, so progress is the whole note's.
+  let before = 0;
   for (const f of item.files ?? []) {
     const fail = (status: number | undefined, body?: unknown): FilesSent => ({
       ok: false,
@@ -89,8 +94,11 @@ export async function sendFiles(item: OutboxItem, io: FileIO): Promise<FilesSent
       if (!res.upload) return fail(502);
       const links: [Link, Blob][] = [[res.upload, f.blob]];
       if (f.poster && res.poster_upload) links.push([res.poster_upload, f.poster]);
-      for (const [link, blob] of links) {
-        const status = await io.put(link, blob);
+      for (let i = 0; i < links.length; i++) {
+        const [link, blob] = links[i];
+        // Only the file itself counts toward the note's bytes; its poster
+        // is part of the same upload.
+        const status = await io.put(link, blob, i === 0 ? (sent) => io.report?.(before + sent) : undefined);
         // A signed link the bucket turned down (a clock off, a link gone
         // stale) is tried again with a fresh one, not refused for good.
         const outcome = outcomeOf(status);
@@ -101,8 +109,18 @@ export async function sendFiles(item: OutboxItem, io: FileIO): Promise<FilesSent
       current = { ...current, files: current.files?.map((x) => (x.id === f.id ? { ...x, uploaded: true } : x)) };
       await io.save(current);
     }
+    before += f.blob.size;
   }
   return { ok: true, item: current };
+}
+
+// uploadProgress is how much of a queued note's files has gone up: the
+// bytes reported for its current upload, or the files already uploaded.
+export function uploadProgress(item: OutboxItem, reported?: number): { done: number; total: number } {
+  const total = (item.files ?? []).reduce((n, f) => n + f.blob.size, 0);
+  const finished = (item.files ?? []).reduce((n, f) => n + (f.uploaded ? f.blob.size : 0), 0);
+  const done = Math.min(total, reported ?? finished);
+  return { done, total };
 }
 
 // refusedFile is a note whose file was refused: couldn't send, saying

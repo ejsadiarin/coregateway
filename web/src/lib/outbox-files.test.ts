@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type QueuedFile, refusedFile, reservationBody, sendFiles, withoutReasons } from "@/lib/outbox-files";
+import { type QueuedFile, refusedFile, reservationBody, sendFiles, uploadProgress, withoutReasons } from "@/lib/outbox-files";
 import { noteItem } from "@/lib/outbox-notes";
 import type { OutboxItem } from "@/lib/outbox";
 
@@ -137,6 +137,19 @@ describe("sendFiles", () => {
     const f = fake({ reserve: () => ({ status: undefined }) });
     const r = await sendFiles(withFiles([photo("a")]), f.io);
     expect(r).toMatchObject({ ok: false, status: undefined, file: "a" });
+  });
+});
+
+describe("uploadProgress", () => {
+  it("is the bytes of the files already up, or the note's current upload", () => {
+    const item = withFiles([photo("a"), photo("b")]);
+    expect(uploadProgress(item)).toEqual({ done: 0, total: 20 });
+    expect(uploadProgress(item, 5)).toEqual({ done: 5, total: 20 });
+    expect(uploadProgress(withFiles([photo("a", { uploaded: true }), photo("b")]))).toEqual({
+      done: 10,
+      total: 20,
+    });
+    expect(uploadProgress(item, 40)).toEqual({ done: 20, total: 20 });
   });
 });
 

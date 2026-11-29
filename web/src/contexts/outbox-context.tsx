@@ -246,7 +246,7 @@ const removeIfSame = (item: OutboxItem) =>
 
 // fileIO reserves and uploads a queued note's files, keeping its progress
 // in the queue unless the item was discarded meanwhile.
-const fileIO = (key: string): FileIO => ({
+const fileIO = (key: string, report?: (bytes: number) => void): FileIO => ({
   reserve: async (body) => {
     try {
       const res = await fetch(`${apiBaseUrl}${ATTACHMENTS_PATH}`, {
@@ -260,13 +260,21 @@ const fileIO = (key: string): FileIO => ({
       return {};
     }
   },
-  put: async (link, blob) => {
-    try {
-      return (await fetch(link.url, { method: link.method, headers: link.headers, body: blob })).status;
-    } catch {
-      return undefined;
-    }
-  },
+  put: (link, blob, progress) =>
+    new Promise((resolve) => {
+      // XHR, not fetch: its upload progress is what the note shows.
+      const xhr = new XMLHttpRequest();
+      xhr.open(link.method, link.url);
+      for (const [name, value] of Object.entries(link.headers)) xhr.setRequestHeader(name, value);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) progress?.(e.loaded);
+      };
+      xhr.onload = () => resolve(xhr.status);
+      xhr.onerror = () => resolve(undefined);
+      xhr.onabort = () => resolve(undefined);
+      xhr.send(blob);
+    }),
+  report,
   // One transaction, so a Discard can't land between the look and the
   // write and be undone.
   save: (item) =>
@@ -283,6 +291,7 @@ const fileIO = (key: string): FileIO => ({
 // the item was discarded while its files went up, so it isn't posted.
 async function deliver(
   item: OutboxItem,
+  report?: (bytes: number) => void,
 ): Promise<{
   status?: number;
   body: unknown;
@@ -297,7 +306,7 @@ async function deliver(
   }
   let current = item;
   if (item.files?.length) {
-    const r = await sendFiles(item, fileIO(item.key));
+    const r = await sendFiles(item, fileIO(item.key, report));
     if (!r.ok) return { status: r.status, body: r.body, item: r.item, file: r.file };
     current = r.item;
     if (!(await get(item.key, db).catch(() => undefined))) return { body: null, item: current, gone: true };
@@ -318,6 +327,8 @@ async function deliver(
 interface Outbox {
   // This account's items, in the order they were made.
   items: OutboxItem[];
+  // Bytes of each item with files that its upload has sent so far, by key.
+  uploaded: Record<string, number>;
   // Whether this account can queue: demo guests can't.
   enabled: boolean;
   enqueue(item: OutboxItem): Promise<void>;
@@ -343,13 +354,25 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const account = user && !isGuest ? user.id : undefined;
   const [items, setItems] = useState<OutboxItem[]>([]);
+  const [uploaded, setUploaded] = useState<Record<string, number>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const asked = useRef(false);
   const [confirming, setConfirming] = useState<((stay: boolean) => void) | null>(null);
 
   const reload = useCallback(async () => {
-    setItems(account ? await loadItems(account) : []);
+    const next = account ? await loadItems(account) : [];
+    setItems(next);
+    // A confirmed or discarded item takes its upload progress with it.
+    setUploaded((progress) => {
+      const keys = new Set(next.map((i) => i.key));
+      const kept = Object.entries(progress).filter(([key]) => keys.has(key));
+      return kept.length === Object.keys(progress).length ? progress : Object.fromEntries(kept);
+    });
   }, [account]);
+
+  const reportUpload = useCallback((key: string, bytes: number) => {
+    setUploaded((progress) => (progress[key] === bytes ? progress : { ...progress, [key]: bytes }));
+  }, []);
 
   const run = useCallback(async () => {
     if (!account) return;
@@ -368,7 +391,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-        const r = await deliver(next);
+        const r = await deliver(next, (bytes) => reportUpload(next.key, bytes));
         if (r.gone) {
           await reload();
           continue;
@@ -564,8 +587,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   }, [account, logout]);
 
   const value = useMemo<Outbox>(
-    () => ({ items, enabled: !!account, enqueue, enqueueAll, peek, settled, retry, discard, signOut }),
-    [items, account, enqueue, enqueueAll, peek, settled, retry, discard, signOut],
+    () => ({ items, uploaded, enabled: !!account, enqueue, enqueueAll, peek, settled, retry, discard, signOut }),
+    [items, uploaded, account, enqueue, enqueueAll, peek, settled, retry, discard, signOut],
   );
   // What the owner made, or, when only a record's parts wait, those.
   const count = primary(items).length || items.length;
@@ -599,6 +622,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
 
 const none: Outbox = {
   items: [],
+  uploaded: {},
   enabled: false,
   enqueue: async () => {},
   enqueueAll: async () => {},

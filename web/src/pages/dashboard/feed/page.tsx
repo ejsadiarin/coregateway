@@ -66,7 +66,7 @@ import type { Expense, Income } from "@/types/api";
 import { budgetKeys, useTags } from "@/hooks/use-budget";
 import type { FeedFilter, Note, NoteLink } from "@/types/feed";
 import { syncAllBudgetNotes } from "@/lib/budget-sync";
-import { formatPeso } from "@/lib/format";
+import { formatBytes, formatPeso } from "@/lib/format";
 import { useBudgetRecords, type CategoryName } from "./use-budget-records";
 import { useBudgetSearch } from "./use-budget-search";
 import { MAX_SEARCH_LENGTH, MAX_SEARCH_RECORDS, searchSavedNotes } from "@/lib/feed-search";
@@ -77,6 +77,7 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { primary, type OutboxItem } from "@/lib/outbox";
 import { nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
 import { waitingRecordNotes } from "@/lib/outbox-records";
+import { uploadProgress } from "@/lib/outbox-files";
 import {
   noteArchivedItem,
   noteDeletedItem,
@@ -428,6 +429,21 @@ function NoteTime({ note, className, waiting }: { note: Note; className?: string
   );
 }
 
+// UploadProgress is a queued note's photos and videos on their way up:
+// bytes sent of the whole note (coregateway#106). A refused note says so
+// in RefusedActions instead.
+function UploadProgress({ item }: { item: OutboxItem }) {
+  const { uploaded } = useOutbox();
+  if (!item.files?.length || item.state === "refused") return null;
+  const { done, total } = uploadProgress(item, uploaded[item.key]);
+  if (total === 0 || done >= total) return null;
+  return (
+    <p className="mt-1 font-mono text-[10px] uppercase tabular-nums tracking-[0.12em] text-muted-foreground">
+      Uploading {formatBytes(done)} / {formatBytes(total)}
+    </p>
+  );
+}
+
 function LiveNote({
   note,
   actions,
@@ -537,6 +553,7 @@ function LiveNote({
             waiting={queued?.state === "waiting"}
             className={cn("text-right", note.attachments?.length && "px-1.5")}
           />
+          {queued?.files?.length ? <UploadProgress item={queued} /> : null}
         </div>
       )}
       {captioned && (
