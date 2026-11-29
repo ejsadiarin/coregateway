@@ -1,7 +1,9 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Odometer } from '@/components/ui/odometer';
 import { useCurrentTotalMoney } from '@/hooks/use-budget';
+import { todayISODate } from '@/lib/budget-period';
 import { formatPeso } from '@/lib/format';
+import { WaitingLine } from './waiting-line';
 
 interface MoneyOnHandCardProps {
   className?: string;
@@ -60,6 +62,7 @@ export function MoneyOnHandCard({ className }: MoneyOnHandCardProps) {
             </div>
           </div>
         )}
+        <WaitingLine to={todayISODate()} className="mt-3" />
       </CardContent>
     </Card>
   );

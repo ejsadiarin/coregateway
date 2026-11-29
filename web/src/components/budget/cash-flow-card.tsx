@@ -5,6 +5,7 @@ import { useCashFlow } from '@/hooks/use-budget';
 import { budgetPeriodTitle } from '@/lib/budget-period';
 import { CASH_FLOW_COUNTS, CASH_FLOW_WINDOW_LABELS, cashFlowMax, isCurrentBucket } from '@/lib/cash-flow';
 import { formatPeso } from '@/lib/format';
+import { WaitingLine } from './waiting-line';
 import type { BudgetPeriod } from '@/types/api';
 
 interface CashFlowCardProps {
@@ -138,6 +139,11 @@ export function CashFlowCard({ period, className }: CashFlowCardProps) {
             )}
           </>
         )}
+        <WaitingLine
+          from={buckets[0]?.start_date}
+          to={buckets[buckets.length - 1]?.end_date}
+          className="mt-2"
+        />
       </CardContent>
     </Card>
   );

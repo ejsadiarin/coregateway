@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Odometer } from '@/components/ui/odometer';
 import { todayISODate } from '@/lib/budget-period';
 import { formatPeso } from '@/lib/format';
+import { WaitingLine } from './waiting-line';
 import type { PeriodBudgetResponse } from '@/types/api';
 
 interface PeriodBudgetCardProps {
@@ -116,6 +117,7 @@ export function PeriodBudgetCard({ data, isLoading, isPast, className }: PeriodB
             note={data.safe_to_spend_per_day === null ? 'past period' : 'for the days remaining'}
           />
         </div>
+        <WaitingLine from={data.start_date} to={data.end_date} className="mt-3" />
         <div className="mt-5 flex flex-wrap items-baseline justify-between gap-2 border-t border-border/60 pt-3">
           <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">Pace</p>
           <p className="text-sm text-muted-foreground font-mono tabular-nums">{pace}</p>

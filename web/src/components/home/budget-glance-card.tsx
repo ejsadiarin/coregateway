@@ -5,6 +5,7 @@ import { Odometer } from '@/components/ui/odometer';
 import { useCurrentTotalMoney, usePeriodBudget } from '@/hooks/use-budget';
 import { todayISODate } from '@/lib/budget-period';
 import { formatPeso } from '@/lib/format';
+import { WaitingLine } from '@/components/budget/waiting-line';
 
 export function BudgetGlanceCard({ className }: { className?: string }) {
   const today = todayISODate();
@@ -61,6 +62,7 @@ export function BudgetGlanceCard({ className }: { className?: string }) {
               </div>
             </div>
           )}
+          <WaitingLine to={today} className="mt-3" />
         </CardContent>
       </Card>
     </Link>
