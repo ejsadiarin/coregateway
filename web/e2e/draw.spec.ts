@@ -211,7 +211,9 @@ test("undo, redo and zoom stay in our own controls", async ({ page, consoleError
   const savedElements = async () => {
     const res = await page.request.get(`${API_URL}/api/coredraw/boards/${boardId}`);
     const saved = await res.json();
-    return (saved.snapshot?.elements ?? []) as { type: string }[];
+    // Deleted (and undone) elements stay as tombstones for merging
+    // (coredraw ADR-0001); what the board shows is the rest.
+    return ((saved.snapshot?.elements ?? []) as { type: string; isDeleted?: boolean }[]).filter((el) => !el.isDeleted);
   };
 
   const undo = page.getByRole("button", { name: "Undo", exact: true });

@@ -101,6 +101,7 @@ export default function DrawPage() {
       setScene(snapshotToScene(snapshot, version));
       setLoadEpoch((epoch) => epoch + 1);
     },
+    merge: (snapshot, version) => adapterRef.current?.mergeScene(snapshot, version),
   });
 
   const sync = useBoardSync(boardId, engineRef.current);
@@ -342,21 +343,23 @@ export default function DrawPage() {
     onPickTemplate: handlePickTemplate,
   };
 
-  const { saveState, conflict } = sync;
+  // Saves go through the Outbox queue (ADR-0009): offline they wait on
+  // this device, and a save another device overtook is merged, not lost.
+  const { saveState, failure } = sync;
   const saveLabel =
     saveState === "saving"
       ? "Saving…"
       : saveState === "failed"
-        ? "Save failed — will retry"
-        : saveState === "conflict"
-          ? `Not saved · rev ${meta.revision} is stale`
+        ? `Couldn't save: ${failure}`
+        : saveState === "waiting"
+          ? "Waiting to send · kept on this device"
           : `Saved · rev ${meta.revision}`;
   // Phones keep the same fixed slot but need a shorter visible string.
   const saveLabelShort =
     saveState === "failed"
-      ? "Save failed"
-      : saveState === "conflict"
-        ? "Not saved"
+      ? "Couldn't save"
+      : saveState === "waiting"
+        ? "Waiting to send"
         : saveLabel;
 
   return (
@@ -441,32 +444,6 @@ export default function DrawPage() {
             onZoomToFit={handleZoomToFit}
           />
 
-          {conflict !== null && (
-            <div className="absolute left-1/2 top-16 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md border border-amber-500/50 bg-background px-4 py-3 shadow-lg">
-              <p className="text-sm font-medium">This board changed on another device</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {conflict.serverRevision !== "unavailable"
-                  ? `Someone saved revision ${conflict.serverRevision} while you were editing (you have ${meta.revision}). Reloading replaces this canvas with the latest — anything you drew since will be lost.`
-                  : "Someone saved while you were editing. Reloading replaces this canvas with the latest — anything you drew since will be lost."}
-              </p>
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  onClick={reloadLatest}
-                  className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-transform hover:bg-primary/90 active:scale-[0.98]"
-                >
-                  Reload latest
-                </button>
-                <button
-                  type="button"
-                  onClick={() => sync.dismissConflict()}
-                  className="rounded-md border border-border px-3 py-1.5 text-xs font-medium transition-transform hover:bg-accent active:scale-[0.98]"
-                >
-                  Keep editing
-                </button>
-              </div>
-            </div>
-          )}
         </div>
         {!isPhone && (
           <AnimatePresence initial={false}>

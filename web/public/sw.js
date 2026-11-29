@@ -132,7 +132,8 @@ function staleWhileRevalidate(event) {
 // they were made, an item waiting for another still queued holds, and the
 // page's Web Lock keeps a tab and this worker from sending at once. A note
 // with photos or videos (files) is more than one request (reserve, upload,
-// post): this worker leaves it, and what waits for it, to the next tab.
+// post): this worker leaves it, and what waits for it, to the next tab,
+// as it does a board save (tab_only), which merges scenes on 409.
 const OUTBOX_DB = "core-outbox";
 const OUTBOX_STORE = "items";
 const OUTBOX_LOCK = "core-outbox";
@@ -169,7 +170,11 @@ async function sendOutbox() {
       const queued = new Set(all.map((i) => i.id));
       const next = all
         .filter(
-          (i) => i.state === "waiting" && !(i.files && i.files.length) && !i.after.some((id) => queued.has(id)),
+          (i) =>
+            i.state === "waiting" &&
+            !i.tab_only &&
+            !(i.files && i.files.length) &&
+            !i.after.some((id) => queued.has(id)),
         )
         .sort(outboxOrder)[0];
       if (!next) return;
@@ -188,7 +193,15 @@ async function sendOutbox() {
       if (res.status === 401) return;
       if (res.status === 408 || res.status === 429 || res.status >= 500) throw new Error("retry");
       if (res.ok) {
-        await outboxDo(db, "readwrite", (s) => s.delete(next.key));
+        // Only if it wasn't replaced by a newer one meanwhile (a board's title).
+        await outboxDo(db, "readwrite", (s) => {
+          const req = s.get(next.key);
+          req.onsuccess = () => {
+            const kept = req.result;
+            if (kept && kept.made_at === next.made_at && kept.seq === next.seq) s.delete(next.key);
+          };
+          return req;
+        });
       } else {
         const body = await res.json().catch(() => null);
         const reason =
@@ -199,7 +212,12 @@ async function sendOutbox() {
         // Discarded in a tab meanwhile: it stays gone.
         await outboxDo(db, "readwrite", (s) => {
           const req = s.get(next.key);
-          req.onsuccess = () => req.result && s.put({ ...rest, state: "refused", reason, status: res.status }, next.key);
+          req.onsuccess = () => {
+            const kept = req.result;
+            if (kept && kept.made_at === next.made_at && kept.seq === next.seq) {
+              s.put({ ...rest, state: "refused", reason, status: res.status }, next.key);
+            }
+          };
           return req;
         });
       }

@@ -15,10 +15,15 @@ export interface QueueActions {
   // Only a note can be edited in the queue.
   edit?(item: OutboxItem): void;
   discard(item: OutboxItem): void;
+  // A refused board save keeps its drawing to save as a file.
+  copy?(item: OutboxItem): void;
 }
 
 const preview = (item: OutboxItem) => {
   const kind = /\/incomes(\/|$)/.test(item.path) ? "income" : "expense";
+  if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
+  if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
+  if (item.kind === "board-save") return `Drawing on ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
   if (item.kind === "record-tag") return `A tag on a new ${kind}`;
   if (item.kind === "record-note" || item.kind === "record-sync") return "A new record's Feed note";
   if (item.kind === "record") {
@@ -46,6 +51,11 @@ export function RefusedActions({ item, actions }: { item: OutboxItem; actions: Q
         {actions.edit && item.kind === "note" && (
           <Button variant="ghost" className="min-h-11" onClick={() => actions.edit?.(item)}>
             Edit
+          </Button>
+        )}
+        {actions.copy && item.kind === "board-save" && (
+          <Button variant="ghost" className="min-h-11" onClick={() => actions.copy?.(item)}>
+            Save a copy
           </Button>
         )}
         <Button variant="ghost" className="min-h-11 text-destructive" onClick={() => actions.discard(item)}>

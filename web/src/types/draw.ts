@@ -15,4 +15,6 @@ export interface Board extends BoardSummary {
   snapshot: unknown;
   snapshot_version: number;
   doc: string;
+  // When the doc was last edited, on whichever device (coredraw ADR-0001).
+  doc_edited_at?: string;
 }

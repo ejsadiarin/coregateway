@@ -121,6 +121,10 @@ describe("refusalReason", () => {
     expect(refusalReason(413, null)).toMatch(/too large/i);
     expect(refusalReason(409, "nope")).toMatch(/refused/i);
   });
+
+  it("says a record gone is deleted on another device (ADR-0009)", () => {
+    expect(refusalReason(404, { error: "board not found" })).toBe("It was deleted on another device.");
+  });
 });
 
 describe("forAccount", () => {

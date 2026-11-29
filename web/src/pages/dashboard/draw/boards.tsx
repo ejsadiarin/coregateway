@@ -1,10 +1,16 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
+import { useOutbox } from "@/contexts/outbox-context";
+import { useAuth } from "@/contexts/auth-context";
+import { primary } from "@/lib/outbox";
+import { nextSeq } from "@/lib/outbox-notes";
+import { boardCopy, boardCreateItem, boardKey, boardOf, boardTitleItem, newBoard, withQueuedBoards } from "@/lib/outbox-boards";
+import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { formatDistanceToNow } from "date-fns";
 import { fetchBoards, createBoard, renameBoard, deleteBoard } from "@/lib/draw";
-import type { BoardSummary } from "@/types/draw";
+import type { Board, BoardSummary } from "@/types/draw";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -36,6 +42,23 @@ export default function BoardsPage() {
   const [actionError, setActionError] = useState("");
 
   const boardsQuery = useQuery({ queryKey: ["boards"], queryFn: fetchBoards });
+  // Creates, renames and saves go through the Outbox queue (ADR-0009):
+  // a board made here lists and opens at once, before coredraw has it.
+  const outbox = useOutbox();
+  const { user } = useAuth();
+  const queuedBoards = useMemo(
+    () => primary(outbox.items).filter((i) => i.kind === "board" || i.kind === "board-title" || i.kind === "board-save"),
+    [outbox.items],
+  );
+  const creating = useMemo(
+    () => new Set(outbox.items.filter((i) => i.kind === "board").map((i) => i.id)),
+    [outbox.items],
+  );
+  const boards = useMemo(
+    () =>
+      boardsQuery.data || creating.size > 0 ? withQueuedBoards(boardsQuery.data ?? [], outbox.items) : undefined,
+    [boardsQuery.data, outbox.items, creating.size],
+  );
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["boards"] });
 
@@ -72,7 +95,7 @@ export default function BoardsPage() {
     },
   });
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = newTitle.trim();
     if (createMutation.isPending) return;
@@ -81,7 +104,22 @@ export default function BoardsPage() {
       return;
     }
     setActionError("");
-    createMutation.mutate(title);
+    if (!outbox.enabled || !user) {
+      createMutation.mutate(title);
+      return;
+    }
+    const id = crypto.randomUUID();
+    const now = new Date();
+    // It opens from here until coredraw has it.
+    queryClient.setQueryData<Board>(boardKey(id), newBoard(id, title, now));
+    try {
+      await outbox.enqueue(boardCreateItem({ account: user.id, id, title, now, seq: nextSeq() }));
+    } catch {
+      setActionError("Couldn't keep this board on the device: storage is full or blocked.");
+      return;
+    }
+    setNewTitle("");
+    navigate(`/dashboard/draw/${id}`);
   };
 
   const startRename = (board: BoardSummary) => {
@@ -98,7 +136,38 @@ export default function BoardsPage() {
       return;
     }
     setActionError("");
-    renameMutation.mutate({ id, title });
+    if (!outbox.enabled || !user) {
+      renameMutation.mutate({ id, title });
+      return;
+    }
+    const item = boardTitleItem({ account: user.id, id, title, now: new Date(), seq: nextSeq(), queued: creating });
+    queryClient.setQueryData<Board>(boardKey(id), (b) => b && { ...b, title });
+    outbox.enqueue(item).then(
+      () => setRenamingId(null),
+      () => setActionError("Couldn't keep this title on the device: storage is full or blocked."),
+    );
+  };
+
+  // A board still waiting to be created goes with what waits for it; one
+  // coredraw has is deleted there.
+  const remove = (id: string) => {
+    const create = outbox.items.find((i) => i.kind === "board" && i.id === id);
+    if (create) {
+      setDeleting(null);
+      void outbox.discard(create.key);
+      return;
+    }
+    deleteMutation.mutate(id);
+  };
+
+  const saveCopy = (item: (typeof queuedBoards)[number]) => {
+    const { name, blob } = boardCopy(item);
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 10_000);
   };
 
   return (
@@ -123,9 +192,22 @@ export default function BoardsPage() {
 
       {actionError && <p className="mt-3 text-sm text-destructive">{actionError}</p>}
 
-      {boardsQuery.isLoading && <p className="mt-6 text-sm text-muted-foreground">Loading boards...</p>}
+      {queuedBoards.length > 0 && (
+        <div className="mt-3">
+          <OutboxCount
+            items={queuedBoards}
+            actions={{
+              retry: (i) => void outbox.retry(i.key),
+              discard: (i) => void outbox.discard(i.key),
+              copy: saveCopy,
+            }}
+          />
+        </div>
+      )}
 
-      {boardsQuery.error && (
+      {boardsQuery.isLoading && !boards && <p className="mt-6 text-sm text-muted-foreground">Loading boards...</p>}
+
+      {boardsQuery.error && !boards && (
         <div className="mt-6">
           <p className="text-sm text-destructive">Couldn't load boards.</p>
           <Button variant="outline" className="mt-2" onClick={() => boardsQuery.refetch()}>
@@ -134,13 +216,13 @@ export default function BoardsPage() {
         </div>
       )}
 
-      {boardsQuery.data && boardsQuery.data.length === 0 && (
+      {boards && boards.length === 0 && (
         <p className="mt-6 text-sm text-muted-foreground">
           No boards yet — name one above to start drawing.
         </p>
       )}
 
-      {boardsQuery.data && boardsQuery.data.length > 0 && (
+      {boards && boards.length > 0 && (
         <Table className="mt-4">
           <TableHeader>
             <TableRow>
@@ -150,7 +232,7 @@ export default function BoardsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {boardsQuery.data.map((board) => (
+            {boards.map((board) => (
               <TableRow key={board.id}>
                 <TableCell>
                   {renamingId === board.id ? (
@@ -173,12 +255,14 @@ export default function BoardsPage() {
                       </Button>
                     </span>
                   ) : (
-                    <Link
-                      to={`/dashboard/draw/${board.id}`}
-                      className="font-medium hover:underline"
-                    >
-                      {board.title}
-                    </Link>
+                    <span className="flex items-center gap-1.5">
+                      <Link to={`/dashboard/draw/${board.id}`} className="font-medium hover:underline">
+                        {board.title}
+                      </Link>
+                      {outbox.items.some((i) => boardOf(i) === board.id && (i.kind === "board" || i.kind === "board-title")) && (
+                        <Clock role="img" aria-label="Waiting to send" className="h-3.5 w-3.5 text-muted-foreground" />
+                      )}
+                    </span>
                   )}
                 </TableCell>
                 <TableCell className="text-sm text-muted-foreground">
@@ -220,7 +304,7 @@ export default function BoardsPage() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <HoldToConfirm
-              onConfirm={() => deleting && deleteMutation.mutate(deleting.id)}
+              onConfirm={() => deleting && remove(deleting.id)}
               pending={deleteMutation.isPending}
             >
               Hold to delete

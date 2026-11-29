@@ -398,11 +398,13 @@ describe("sceneToSnapshot / snapshotToScene", () => {
     expect("version" in snap).toBe(false);
   });
 
-  it("drops deleted elements", () => {
+  it("keeps deleted elements as tombstones, for a merge", () => {
     const [glyph, label] = buildIconInsertion(LAMBDA, 0, 0).elements;
     const snap = sceneToSnapshot([glyph, { ...label, isDeleted: true }], {});
-    expect(snap.elements).toHaveLength(1);
-    expect(snap.elements[0].type).toBe("image");
+    expect(snap.elements.map((e) => [e.type, e.isDeleted])).toEqual([
+      ["image", false],
+      ["text", true],
+    ]);
   });
 
   it("round-trips elements and re-hydrates icon files", () => {

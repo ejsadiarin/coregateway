@@ -16,7 +16,8 @@ export interface OutboxItem {
   account: string;
   // note: a Feed note or reply. record: a new expense or income, with its
   // parts: record-tag (a tag on it), record-note (the Feed note a capture
-  // posts for it) and record-sync (placing its note on its date).
+  // posts for it) and record-sync (placing its note on its date). board,
+  // board-title and board-save: a draw board's create, rename and save.
   kind: ItemKind;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   // Same-origin path, e.g. /api/coreban/notes.
@@ -28,6 +29,9 @@ export interface OutboxItem {
   // What the item shows as while it waits, beyond its request (a record's
   // peso estimate); never sent.
   shows?: unknown;
+  // Set when sending takes more than replaying the request (a board save
+  // merges on 409): only a tab sends it, never the service worker.
+  tab_only?: true;
   // Ids of the items this one waits for (a reply waits for its note).
   after: string[];
   // When the owner made it, and a tiebreak for writes made the same
@@ -46,7 +50,15 @@ export interface OutboxItem {
   retry_at?: number;
 }
 
-export type ItemKind = "note" | "record" | "record-tag" | "record-note" | "record-sync";
+export type ItemKind =
+  | "note"
+  | "record"
+  | "record-tag"
+  | "record-note"
+  | "record-sync"
+  | "board"
+  | "board-title"
+  | "board-save";
 
 export const outboxKey = (account: string, id: string) => `${account}:${id}`;
 
@@ -109,10 +121,11 @@ export function withFailure(
 // refusalReason is what a couldn't send item says, in the service's words
 // when it gave any.
 export function refusalReason(status: number, body: unknown): string {
+  // A write to a record that is gone (ADR-0009, decision 4).
+  if (status === 404) return "It was deleted on another device.";
   const error = typeof body === "object" && body !== null ? (body as { error?: unknown }).error : undefined;
   if (typeof error === "string" && error.trim()) return error;
   if (status === 413) return "Too large to send.";
-  if (status === 404) return "It was deleted on another device.";
   return `The service refused it (error ${status}).`;
 }
 
@@ -121,6 +134,10 @@ export const forAccount = (items: OutboxItem[], account: string) => items.filter
 // A part is written only for the item it waits for, and goes with it.
 const PARTS = new Set<ItemKind>(["record-tag", "record-note", "record-sync"]);
 
+// What goes when the item it waits for is discarded: a record's parts, and
+// a board's title and save while its create is queued.
+const FOLLOWERS = new Set<ItemKind>([...PARTS, "board-title", "board-save"]);
+
 // partsOf lists the parts that go with item (a record's tags, note and
 // sync), and theirs, so discarding a record leaves no note for nothing.
 // Other items that wait for it (a reply) stay.
@@ -128,7 +145,7 @@ export function partsOf(items: OutboxItem[], item: OutboxItem): OutboxItem[] {
   const out: OutboxItem[] = [];
   const walk = (id: string) => {
     for (const i of items) {
-      if (PARTS.has(i.kind) && i.after.includes(id) && !out.includes(i)) {
+      if (FOLLOWERS.has(i.kind) && i.after.includes(id) && !out.includes(i)) {
         out.push(i);
         walk(i.id);
       }
@@ -142,3 +159,9 @@ export function partsOf(items: OutboxItem[], item: OutboxItem): OutboxItem[] {
 // with them while they wait: what the queue counts and lists. A refused
 // part shows, so it can be retried or discarded.
 export const primary = (items: OutboxItem[]) => items.filter((i) => !PARTS.has(i.kind) || i.state === "refused");
+
+// sameItem tells whether stored is still the very item that was sent: a
+// board keeps one save under one key, and a newer one may have replaced
+// it while the older was on its way.
+export const sameItem = (stored: OutboxItem | undefined, sent: OutboxItem) =>
+  !!stored && stored.made_at === sent.made_at && stored.seq === sent.seq;

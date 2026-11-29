@@ -12,9 +12,13 @@ import {
   partsOf,
   primary,
   refusalReason,
+  sameItem,
   sendable,
   withFailure,
 } from "@/lib/outbox";
+import { announceBoardSaved, boardKey, boardOf } from "@/lib/outbox-boards";
+import { sendBoardSave, type BoardSaveBody } from "@/pages/dashboard/draw/scene-merge";
+import type { Board } from "@/types/draw";
 import { budgetKeys, invalidateMoneyReads } from "@/hooks/use-budget";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income } from "@/types/api";
@@ -62,8 +66,13 @@ const announce = () => channel?.postMessage("changed");
 // sent applies what a service confirmed to the views that show it, so it
 // doesn't blink out between leaving the queue and the next read: a note to
 // every Feed view that shows plain notes, a record to its budget list.
-function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merged?: BoardSaveBody) {
   if (item.kind === "record") return recordSent(queryClient, item, answer);
+  if (item.kind === "board-save") return boardSent(queryClient, item, answer, merged);
+  if (item.kind === "board" || item.kind === "board-title") {
+    void queryClient.invalidateQueries({ queryKey: ["boards"] });
+    return;
+  }
   if (item.kind === "record-tag") {
     void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
     return;
@@ -100,7 +109,66 @@ function recordSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   invalidateMoneyReads(queryClient);
 }
 
+// boardSent keeps the board's new revision (and, after a merge, the scene
+// coredraw now holds) for when it opens next, and tells an open editor.
+function boardSent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merged?: BoardSaveBody) {
+  const id = boardOf(item);
+  const revision = (answer as { revision?: number } | null)?.revision;
+  if (typeof revision !== "number") return;
+  const saved = merged ?? (item.body as BoardSaveBody);
+  queryClient.setQueryData<Board>(boardKey(id), (b) =>
+    b ? { ...b, revision, snapshot: saved.snapshot, snapshot_version: saved.snapshot_version, doc: saved.doc } : b,
+  );
+  void queryClient.invalidateQueries({ queryKey: ["boards"] });
+  announceBoardSaved({
+    id,
+    revision,
+    ...(merged && { merged: { snapshot: merged.snapshot, snapshot_version: merged.snapshot_version } }),
+  });
+}
+
 const json = { "Content-Type": "application/json" };
+
+// call makes one JSON request; status is undefined for a network error.
+async function call(method: string, path: string, body?: unknown): Promise<{ status?: number; body?: unknown }> {
+  try {
+    const res = await fetch(`${apiBaseUrl}${path}`, {
+      method,
+      headers: json,
+      credentials: "include",
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  } catch {
+    return {};
+  }
+}
+
+// saveBoard sends a board save, merging with what coredraw holds while it
+// refuses an old revision (coredraw ADR-0001). Excalidraw's reconcile is
+// loaded only now: a board save is only ever queued from its editor.
+async function saveBoard(item: OutboxItem) {
+  const { reconcileElements } = await import("@excalidraw/excalidraw");
+  return sendBoardSave(item.body as BoardSaveBody, {
+    put: (b) => call("PUT", item.path, b),
+    get: () => call("GET", item.path),
+    reconcile: (local, remote) =>
+      reconcileElements(
+        local as Parameters<typeof reconcileElements>[0],
+        remote as Parameters<typeof reconcileElements>[1],
+        {} as Parameters<typeof reconcileElements>[2],
+      ),
+  });
+}
+
+// removeIfSame deletes the stored item only if it is still the one sent,
+// in one transaction.
+const removeIfSame = (item: OutboxItem) =>
+  db("readwrite", (store) => {
+    const req = store.get(item.key);
+    req.onsuccess = () => sameItem(req.result, item) && store.delete(item.key);
+    return promisifyRequest(store.transaction);
+  });
 
 // fileIO reserves and uploads a queued note's files, keeping its progress
 // in the queue unless the item was discarded meanwhile.
@@ -141,7 +209,18 @@ const fileIO = (key: string): FileIO => ({
 // the item was discarded while its files went up, so it isn't posted.
 async function deliver(
   item: OutboxItem,
-): Promise<{ status?: number; body: unknown; item: OutboxItem; file?: string; gone?: true }> {
+): Promise<{
+  status?: number;
+  body: unknown;
+  item: OutboxItem;
+  file?: string;
+  gone?: true;
+  merged?: BoardSaveBody;
+}> {
+  if (item.kind === "board-save") {
+    const r = await saveBoard(item);
+    return { status: r.status, body: r.body ?? null, item, ...(r.merged && { merged: r.sent }) };
+  }
   let current = item;
   if (item.files?.length) {
     const r = await sendFiles(item, fileIO(item.key));
@@ -170,6 +249,8 @@ interface Outbox {
   enqueue(item: OutboxItem): Promise<void>;
   // enqueueAll keeps several items at once, or none of them.
   enqueueAll(items: OutboxItem[]): Promise<void>;
+  // peek reads one item as stored, whether or not this tab has loaded it.
+  peek(key: string): Promise<OutboxItem | undefined>;
   // settled waits up to ms for an item's first answer: "sent", the item
   // once refused or retried (its status says which), or "waiting" when
   // there is none yet (offline, or slow).
@@ -220,13 +301,14 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         }
         const outcome = outcomeOf(r.status);
         if (outcome === "signed-out") return;
-        // Discarded while it was on its way: nothing to mark.
-        const still = await get(next.key, db).catch(() => undefined);
+        // Discarded while it was on its way, or replaced by a newer one
+        // (a board's next save): nothing to mark.
+        const still = sameItem(await get(next.key, db).catch(() => undefined), next);
         if (outcome === "sent") {
-          sent(queryClient, next, r.body);
+          sent(queryClient, next, r.body, r.merged);
           // A delete that fails would send the same item again at once:
           // stop, and let the next wake try. The item's files go with it.
-          const gone = await del(next.key, db).then(
+          const gone = await removeIfSame(next).then(
             () => true,
             () => false,
           );
@@ -292,6 +374,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     const onMessage = () => {
       void queryClient.invalidateQueries({ queryKey: feedKey });
       void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ["boards"] });
       void reload().then(run);
     };
     channel?.addEventListener("message", onMessage);
@@ -330,6 +413,11 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     [run],
   );
   const enqueue = useCallback((item: OutboxItem) => enqueueAll([item]), [enqueueAll]);
+
+  const peek = useCallback(
+    (key: string) => get(key, db).catch(() => undefined) as Promise<OutboxItem | undefined>,
+    [],
+  );
 
   const settled = useCallback(async (key: string, ms: number) => {
     const until = Date.now() + ms;
@@ -395,8 +483,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   }, [account, logout]);
 
   const value = useMemo<Outbox>(
-    () => ({ items, enabled: !!account, enqueue, enqueueAll, settled, retry, discard, signOut }),
-    [items, account, enqueue, enqueueAll, settled, retry, discard, signOut],
+    () => ({ items, enabled: !!account, enqueue, enqueueAll, peek, settled, retry, discard, signOut }),
+    [items, account, enqueue, enqueueAll, peek, settled, retry, discard, signOut],
   );
   // What the owner made, or, when only a record's parts wait, those.
   const count = primary(items).length || items.length;
@@ -433,6 +521,7 @@ const none: Outbox = {
   enabled: false,
   enqueue: async () => {},
   enqueueAll: async () => {},
+  peek: async () => undefined,
   settled: async () => "waiting",
   retry: async () => {},
   discard: async () => {},

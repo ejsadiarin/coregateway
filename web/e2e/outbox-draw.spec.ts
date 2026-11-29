@@ -1,0 +1,192 @@
+import type { BrowserContext, Page } from "@playwright/test";
+
+import { API_URL as api, expect, login, newDrawBoard, test } from "./fixtures";
+
+// Draw through the Outbox queue (coregateway#99, coredraw ADR-0001): two
+// devices draw on one board with no connection. Each save waits on its
+// device; once back online, the save coredraw refuses for an old revision
+// is merged element by element with what the other device saved, so both
+// drawings are kept, and a deletion made offline stays deleted.
+
+type Element = { id: string; type: string; isDeleted?: boolean };
+
+async function goOffline(context: BrowserContext, page: Page) {
+  const web = new URL(page.url()).origin;
+  await context.route(
+    (url) => url.origin === web,
+    async (route) => route.fulfill({ response: await route.fetch() }),
+  );
+  await context.setOffline(true);
+}
+
+async function goOnline(context: BrowserContext) {
+  await context.setOffline(false);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+function dropNoise(errors: string[]) {
+  const known = [
+    /Can't call %s on a component that is not yet mounted/,
+    /Permissions policy violation: unload is not allowed/,
+    /scheduled from inside an update function/,
+    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket/,
+    /status of 409/,
+  ];
+  for (let i = errors.length - 1; i >= 0; i--) {
+    if (known.some((pattern) => pattern.test(errors[i]))) errors.splice(i, 1);
+  }
+}
+
+const status = (page: Page) => page.getByRole("status").filter({ hasText: /Saved|Saving|Waiting|Couldn't/ });
+
+// stroke draws one freehand stroke across the canvas at (fx, fy), as
+// fractions of its box.
+async function stroke(page: Page, fx: number, fy: number) {
+  const box = (await page.locator(".coredraw-canvas").boundingBox())!;
+  await page.getByTestId("draw-tool-rail").getByRole("button", { name: "Draw", exact: true }).click();
+  const x = box.x + box.width * fx;
+  const y = box.y + box.height * fy;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 120, y + 40, { steps: 15 });
+  await page.mouse.up();
+}
+
+async function saved(page: Page, id: string): Promise<{ revision: number; elements: Element[] }> {
+  const res = await page.request.get(`${api}/api/coredraw/boards/${id}`);
+  expect(res.ok()).toBe(true);
+  const board = await res.json();
+  return { revision: board.revision, elements: board.snapshot?.elements ?? [] };
+}
+
+test("two devices drawing offline on one board both keep their drawings", async ({ page, browser, consoleErrors }) => {
+  test.setTimeout(90_000);
+  const phone = page.context();
+  await login(page);
+  await newDrawBoard(page, "two devices");
+  const id = page.url().split("/").pop()!;
+
+  // A first stroke, saved online, that the phone will delete offline.
+  await stroke(page, 0.2, 0.2);
+  await expect
+    .poll(async () => (await saved(page, id)).elements.filter((e) => e.type === "freedraw").length, { timeout: 10_000 })
+    .toBe(1);
+  await expect(status(page)).toHaveText(/Saved · rev/);
+  const before = await saved(page, id);
+  const first = before.elements.find((e) => e.type === "freedraw" && !e.isDeleted)!;
+  expect(first).toBeDefined();
+
+  // The laptop opens the same board.
+  const laptop = await browser.newContext();
+  const other = await laptop.newPage();
+  await login(other);
+  await other.goto(`/dashboard/draw/${id}`);
+  await expect(other.locator(".coredraw-canvas")).toBeVisible();
+  await expect(status(other)).toHaveText(/Saved · rev/);
+
+  // Both go offline and draw.
+  await goOffline(phone, page);
+  await goOffline(laptop, other);
+
+  await page.getByTestId("draw-tool-rail").getByRole("button", { name: "Select", exact: true }).click();
+  const box = (await page.locator(".coredraw-canvas").boundingBox())!;
+  await page.mouse.click(box.x + 40, box.y + 40);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await stroke(page, 0.3, 0.6);
+  await expect(status(page)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+
+  await stroke(other, 0.6, 0.3);
+  await expect(status(other)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+
+  // The phone sends first: its save still matches the board's revision.
+  await goOnline(phone);
+  await expect(status(page)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+
+  // The laptop's save is now for an old revision: it is merged, not lost.
+  await goOnline(laptop);
+  await expect(status(other)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+
+  const after = await saved(page, id);
+  const live = after.elements.filter((e) => e.type === "freedraw" && !e.isDeleted);
+  expect(live).toHaveLength(2);
+  // The stroke deleted on the phone stays deleted, as a tombstone.
+  expect(after.elements.find((e) => e.id === first.id)?.isDeleted).toBe(true);
+  expect(after.revision).toBeGreaterThan(before.revision + 1);
+
+  // The laptop's open canvas took in the phone's stroke too: its next save
+  // keeps both.
+  await stroke(other, 0.7, 0.7);
+  await expect(status(other)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+  await expect
+    .poll(async () => (await saved(page, id)).elements.filter((e) => e.type === "freedraw" && !e.isDeleted).length, {
+      timeout: 10_000,
+    })
+    .toBe(3);
+
+  await laptop.close();
+  dropNoise(consoleErrors);
+});
+
+test("a board made offline opens at once and reaches coredraw once online", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  await login(page);
+  await page.goto("/dashboard/draw");
+  await expect(page.getByLabel("New board title")).toBeVisible();
+  await goOffline(context, page);
+
+  const title = `offline board ${Date.now().toString(36)}`;
+  await page.getByLabel("New board title").fill(title);
+  await page.getByRole("button", { name: "New board" }).click();
+  await page.waitForURL(/\/dashboard\/draw\/[0-9a-f-]+/);
+  const id = page.url().split("/").pop()!;
+  await expect(page.locator(".coredraw-canvas")).toBeVisible();
+  await stroke(page, 0.4, 0.4);
+  await expect(status(page)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+
+  await goOnline(context);
+  await expect(status(page)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+  const board = await saved(page, id);
+  expect(board.elements.filter((e) => e.type === "freedraw" && !e.isDeleted)).toHaveLength(1);
+  const res = await page.request.get(`${api}/api/coredraw/boards/${id}`);
+  expect((await res.json()).title).toBe(title);
+  dropNoise(consoleErrors);
+});
+
+test("a drawing saved to a board deleted elsewhere is kept to save as a file", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  await login(page);
+  const title = await newDrawBoard(page, "deleted elsewhere");
+  const id = page.url().split("/").pop()!;
+  await goOffline(context, page);
+  await stroke(page, 0.4, 0.4);
+  await expect(status(page)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+
+  // Another device deletes the board meanwhile (the test's own request
+  // stands in for it), then this one comes back online.
+  expect((await page.request.delete(`${api}/api/coredraw/boards/${id}`)).ok()).toBe(true);
+  await goOnline(context);
+  await expect(status(page)).toHaveText(/Couldn't save/, { timeout: 15_000 });
+  await expect(status(page)).toHaveAttribute("aria-label", /deleted on another device/);
+
+  // The boards page offers the drawing as a file.
+  await page.getByRole("link", { name: "Boards" }).click();
+  await page.getByRole("button", { name: /couldn't send/ }).click();
+  const item = page.getByRole("dialog").getByRole("alert").filter({ hasText: "deleted on another device" });
+  const saving = page.waitForEvent("download");
+  await item.getByRole("button", { name: "Save a copy" }).click();
+  const file = await saving;
+  expect(file.suggestedFilename()).toBe(`${title}.excalidraw`);
+  const scene = JSON.parse(await (await import("node:fs/promises")).readFile((await file.path())!, "utf8"));
+  expect(scene.type).toBe("excalidraw");
+  expect(scene.elements.filter((e: Element) => e.type === "freedraw")).toHaveLength(1);
+
+  await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
+  dropNoise(consoleErrors);
+});

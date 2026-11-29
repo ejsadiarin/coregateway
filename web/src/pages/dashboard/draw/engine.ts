@@ -579,12 +579,15 @@ function pickDurableAppState(appState: Partial<AppState>): DurableAppState {
   };
 }
 
+// sceneToSnapshot keeps deleted elements as Excalidraw's tombstones
+// (isDeleted): a save merged with another device's (coredraw ADR-0001)
+// needs them to tell a shape deleted here from one drawn there.
 export function sceneToSnapshot(
   elements: readonly ExcalidrawElement[],
   appState: Partial<AppState>,
 ): SceneSnapshot {
   return {
-    elements: elements.filter((el) => !el.isDeleted),
+    elements: [...elements],
     appState: pickDurableAppState(appState),
   };
 }
@@ -725,6 +728,9 @@ export function railToolForExcalidrawTool(toolType: string): RailToolId | null {
 export interface CanvasAdapter {
   // Current scene as a persistable snapshot, or null when nothing is mounted.
   toSnapshot(): SceneSnapshot | null;
+  // Take in a scene saved as a merge with another device's, element by
+  // element, keeping whatever was drawn here since.
+  mergeScene(snapshot: unknown, version: number): void;
   // Report the engine's change event. Returns true only when the content
   // actually changed (view-only churn and the first post-mount normalization
   // are ignored), signalling the page to arm a save.

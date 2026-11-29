@@ -14,6 +14,7 @@ import {
   exportToBlob,
   exportToSvg,
   hashElementsVersion,
+  reconcileElements,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
 import type { AppState, ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -24,6 +25,7 @@ import {
   buildIconInsertion,
   buildShapeElement,
   sceneToSnapshot,
+  snapshotToScene,
   railToolForExcalidrawTool,
   flattenFreehandPressure,
   applyFormalStyle,
@@ -267,8 +269,11 @@ function viewportCenter(api: ExcalidrawImperativeAPI): { x: number; y: number } 
   return { x: center.x, y: center.y };
 }
 
+// Every rewrite of the whole scene starts from the elements including the
+// deleted ones: they stay as tombstones for merging (coredraw ADR-0001),
+// and updateScene with only the live ones would drop them.
 function appendElements(api: ExcalidrawImperativeAPI, elements: ExcalidrawElement[]): void {
-  const existing = api.getSceneElements();
+  const existing = api.getSceneElementsIncludingDeleted();
   api.updateScene({
     elements: [...existing, ...elements],
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -353,7 +358,24 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
       // replacing the in-progress element would collapse it to a dot. The
       // pointer-up change schedules the save that includes the whole stroke.
       if (api.getAppState().newElement !== null) return null;
-      return sceneToSnapshot(flattenFreehandPressure(api.getSceneElements()).elements, api.getAppState());
+      // Deleted elements too: a merge needs them (coredraw ADR-0001).
+      return sceneToSnapshot(
+        flattenFreehandPressure(api.getSceneElementsIncludingDeleted()).elements,
+        api.getAppState(),
+      );
+    },
+    mergeScene: (snapshot, version) => {
+      const remote = snapshotToScene(snapshot, version);
+      if (remote.elements.length === 0) return;
+      api.addFiles(Object.values(remote.files));
+      api.updateScene({
+        elements: reconcileElements(
+          api.getSceneElementsIncludingDeleted(),
+          remote.elements as unknown as Parameters<typeof reconcileElements>[1],
+          api.getAppState(),
+        ),
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
     },
     noteSceneChange: () => {
       // Mid-stroke every pointer move emits a change. Do nothing scene-wide
@@ -368,12 +390,12 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
       // A real edit (or the first post-mount change): normalize simulated
       // pressure, then adopt the bumped version so the rewrite is not counted
       // as another edit.
-      const flattened = flattenFreehandPressure(elements);
+      const flattened = flattenFreehandPressure(api.getSceneElementsIncludingDeleted());
       if (flattened.changed) {
         flattening = true;
         api.updateScene({ elements: flattened.elements });
         flattening = false;
-        tracker.adopt(sceneChangeToken(hashElementsVersion(flattened.elements), api.getAppState()));
+        tracker.adopt(sceneChangeToken(hashElementsVersion(api.getSceneElements()), api.getAppState()));
       }
       return result === "changed";
     },
@@ -395,7 +417,7 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
     },
     applyStyle: (style: DrawStyle) => {
       const appState = api.getAppState();
-      const current = api.getSceneElements();
+      const current = api.getSceneElementsIncludingDeleted();
       const next = applyStyleToElements(current, appState.selectedElementIds ?? {}, style);
       const changed = next.some((el, index) => el !== current[index]);
       api.updateScene({
@@ -451,7 +473,7 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
       appendElements(api, styleNewElements([shape], currentStyleFrom(api.getAppState())));
     },
     normalizeBoard: () => {
-      const current = api.getSceneElements();
+      const current = api.getSceneElementsIncludingDeleted();
       const next = applyFormalStyle(current);
       const changed = next.some((el, index) => el !== current[index]);
       api.updateScene({

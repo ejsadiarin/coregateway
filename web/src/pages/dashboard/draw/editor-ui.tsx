@@ -1002,7 +1002,7 @@ export function TopBar({
   title: string;
   saveLabel: string;
   saveLabelShort: string;
-  saveState: "saved" | "saving" | "failed" | "conflict";
+  saveState: "saved" | "saving" | "waiting" | "failed";
   docOpen: boolean;
   onToggleDoc: () => void;
   paletteOpen: boolean;
@@ -1049,7 +1049,7 @@ export function TopBar({
         title={saveLabel}
         className={cn(
           "w-[8.5rem] shrink-0 truncate text-right text-muted-foreground max-md:w-[5.5rem] max-md:text-[10px]",
-          saveState === "conflict" && "text-amber-500",
+          saveState === "waiting" && "text-amber-500",
           saveState === "failed" && "text-destructive",
         )}
       >
