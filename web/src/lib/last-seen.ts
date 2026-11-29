@@ -55,11 +55,21 @@ export function familyOf(queryKey: readonly unknown[]): string {
     if (list >= 0) return JSON.stringify(queryKey.slice(0, list + 2));
     return JSON.stringify(queryKey.slice(0, 3));
   }
-  if (queryKey[0] === "kanban") return JSON.stringify(["kanban", String(queryKey[1])]);
+  if (queryKey[0] === "kanban") {
+    // Each board is a page of its own; the reminders share one family.
+    return JSON.stringify(queryKey[1] === "board" ? queryKey.slice(0, 3) : ["kanban", String(queryKey[1])]);
+  }
   return JSON.stringify(queryKey.slice(0, 3));
 }
 
-const bytesOf = (q: PersistedClient["clientState"]["queries"][number]) => {
+// The shape queriesToDrop needs from a query, cached or persisted.
+export interface StoredQuery {
+  queryKey: readonly unknown[];
+  queryHash: string;
+  state: { data: unknown; dataUpdatedAt: number };
+}
+
+const bytesOf = (q: StoredQuery) => {
   try {
     return new TextEncoder().encode(JSON.stringify(q.state.data) ?? "").length;
   } catch {
@@ -67,10 +77,38 @@ const bytesOf = (q: PersistedClient["clientState"]["queries"][number]) => {
   }
 };
 
-// trimForStorage bounds what an account keeps: each of the Feed's views to
-// its newest FEED_PAGES_KEPT pages, each query family to its newest
-// LAST_SEEN_PER_FAMILY keys, and the whole to LAST_SEEN_MAX_BYTES, dropping
-// the oldest reads first. What a page was last shown stays.
+// queriesToDrop names the queries past their family's ten and past the
+// account's size, by queryHash: the oldest reads go first, so what a page
+// was last shown stays. The same rule bounds the cache in memory and the
+// copy on the device.
+export function queriesToDrop(queries: StoredQuery[]): Set<string> {
+  const families = new Map<string, StoredQuery[]>();
+  for (const q of queries) {
+    const family = familyOf(q.queryKey);
+    families.set(family, [...(families.get(family) ?? []), q]);
+  }
+  const drop = new Set<string>();
+  for (const family of families.values()) {
+    if (family.length <= LAST_SEEN_PER_FAMILY) continue;
+    [...family]
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+      .slice(LAST_SEEN_PER_FAMILY)
+      .forEach((q) => drop.add(q.queryHash));
+  }
+
+  const kept = queries.filter((q) => !drop.has(q.queryHash));
+  let total = kept.reduce((n, q) => n + bytesOf(q), 0);
+  for (const q of [...kept].sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)) {
+    if (total <= LAST_SEEN_MAX_BYTES) break;
+    drop.add(q.queryHash);
+    total -= bytesOf(q);
+  }
+  return drop;
+}
+
+// trimForStorage bounds what an account keeps on the device: each of the
+// Feed's views to its newest FEED_PAGES_KEPT pages, then the families and
+// total as queriesToDrop says.
 export function trimForStorage(client: PersistedClient): PersistedClient {
   const queries = client.clientState.queries.map((q) => {
     const data = q.state.data;
@@ -81,33 +119,10 @@ export function trimForStorage(client: PersistedClient): PersistedClient {
     };
     return { ...q, state: { ...q.state, data: trimmed } };
   });
-
-  const families = new Map<string, typeof queries>();
-  for (const q of queries) {
-    const family = familyOf(q.queryKey);
-    families.set(family, [...(families.get(family) ?? []), q]);
-  }
-  const drop = new Set<object>();
-  for (const family of families.values()) {
-    if (family.length <= LAST_SEEN_PER_FAMILY) continue;
-    [...family]
-      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
-      .slice(LAST_SEEN_PER_FAMILY)
-      .forEach((q) => drop.add(q));
-  }
-
-  // Then the account's total: the oldest reads go until it fits.
-  const kept = queries.filter((q) => !drop.has(q));
-  let total = kept.reduce((n, q) => n + bytesOf(q), 0);
-  for (const q of [...kept].sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)) {
-    if (total <= LAST_SEEN_MAX_BYTES) break;
-    drop.add(q);
-    total -= bytesOf(q);
-  }
-
+  const drop = queriesToDrop(queries);
   return {
     ...client,
-    clientState: { ...client.clientState, queries: queries.filter((q) => !drop.has(q)) },
+    clientState: { ...client.clientState, queries: queries.filter((q) => !drop.has(q.queryHash)) },
   };
 }
 

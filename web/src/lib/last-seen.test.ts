@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import {
   FEED_PAGES_KEPT,
-  LAST_SEEN_MAX_BYTES,
   LAST_SEEN_PER_FAMILY,
   createLastSeenPersister,
   familyOf,
