@@ -183,11 +183,14 @@ export function BudgetDialog({
   state,
   onClose,
   onSaved,
+  onEdit,
 }: {
   state: BudgetDialogState | null;
   onClose: () => void;
   // noteId is the Feed note a new record got, for the Feed to show it landing.
   onSaved: (warning?: string, noteId?: string) => void;
+  // onEdit opens a queued record in its sheet, under the same id.
+  onEdit: (kind: "expense" | "income", record: Expense | Income) => void;
 }) {
   if (state?.mode === "waiting") {
     return (
@@ -195,7 +198,7 @@ export function BudgetDialog({
         entry={{ ...entryOf(state.kind, state.record), queued: state.queued }}
         tags={[]}
         onClose={onClose}
-        onEdit={() => {}}
+        onEdit={() => onEdit(state.kind, state.record)}
         onOpenRule={() => {}}
       />
     );

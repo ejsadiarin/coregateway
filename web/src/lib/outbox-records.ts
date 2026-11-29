@@ -187,20 +187,34 @@ export function recordItems({
 }
 
 // waitingEntries are the records of kind in the queue as the budget pages
-// show them, each marked waiting to send or couldn't send.
+// show them, each marked waiting to send or couldn't send. A record edited
+// while it waits shows its latest waiting edit, which sends after it
+// (coregateway#96).
 export function waitingEntries(items: OutboxItem[], kind: LedgerKind): Entry[] {
   return items.flatMap((item) => {
     const shows = item.shows as RecordShows | undefined;
     if (item.kind !== "record" || shows?.kind !== kind) return [];
     const body = item.body as RecordRequest;
-    const raw = {
-      ...body,
-      created_at: item.made_at,
-      updated_at: item.made_at,
-      occurred_at: shows.occurred_at ?? null,
-    } as unknown as Expense | Income;
+    const edit = items
+      .filter(
+        (i) =>
+          i.kind === "record-edit" &&
+          i.state === "waiting" &&
+          (i.shows as RecordShows | undefined)?.kind === kind &&
+          (i.shows as RecordShows | undefined)?.record?.id === body.id,
+      )
+      .sort((a, b) => (a.made_at < b.made_at ? 1 : a.made_at > b.made_at ? -1 : b.seq - a.seq))[0];
+    const shown = (edit?.shows as RecordShows | undefined)?.record;
+    const raw =
+      shown ??
+      ({
+        ...body,
+        created_at: item.made_at,
+        updated_at: item.made_at,
+        occurred_at: shows.occurred_at ?? null,
+      } as unknown as Expense | Income);
     const entry = entryOf(kind, raw);
-    const estimated = shows.amount_php !== undefined;
+    const estimated = !shown && shows.amount_php !== undefined;
     return [
       {
         ...entry,
@@ -258,7 +272,9 @@ export function waitingRecordNotes(items: OutboxItem[], served: Note[]): { note:
         link: { kind: shows.kind, deleted: false, record_id: recordId, [shows.kind]: shows.record } as Note["link"],
         archived_at: null,
         posted_at,
-        origin: noteItem ? "feed" : "budget",
+        // A capture's note id is kept on its parts, so it is still a Feed
+        // note after the note itself has sent.
+        origin: noteItem || shows.note_id ? "feed" : "budget",
         reply_to: null,
         created_at: group[0].made_at,
         updated_at: group[0].made_at,

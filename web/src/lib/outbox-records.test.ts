@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { partsOf, primary } from "@/lib/outbox";
 import { byMonth } from "@/lib/ledger";
 import { pesoEstimate, recordItems, waitingEntries, waitingRecordNotes, withWaiting, zonedMoment } from "@/lib/outbox-records";
+import { recordEditItem } from "@/lib/outbox-edits";
+import type { Expense } from "@/types/api";
 import type { Note } from "@/types/feed";
 import type { Entry } from "@/lib/ledger";
 import type { RateSeries } from "@/lib/exchange";
@@ -156,6 +158,21 @@ describe("pesoEstimate", () => {
 });
 
 describe("waitingEntries", () => {
+  it("shows the latest edit still waiting behind the create", () => {
+    const items = recordItems({ ...base, today: "2026-11-29" });
+    const edited = { ...request, id: "e1", description: "Dinner", amount: 300 } as unknown as Expense;
+    const edit = recordEditItem({
+      account: "u1",
+      kind: "expense",
+      changes: { description: "Dinner", amount: 300 },
+      record: edited,
+      now: new Date("2026-11-29T02:00:00.000Z"),
+      seq: 9,
+    });
+    const [entry] = waitingEntries([...items, edit], "expense");
+    expect(entry).toMatchObject({ description: "Dinner", amount: 300, queued: { state: "waiting" } });
+  });
+
   it("shows a waiting record as the entry it will be, marked", () => {
     const items = recordItems({ ...base, today: "2026-11-29" });
     const [e] = waitingEntries(items, "expense");
@@ -258,6 +275,7 @@ describe("waitingRecordNotes", () => {
     );
     const [w] = waitingRecordNotes(items, []);
     expect(w.note.id).toBe("n1");
+    expect(w.note.origin).toBe("feed");
     expect(w.item.kind).toBe("record-sync");
   });
 

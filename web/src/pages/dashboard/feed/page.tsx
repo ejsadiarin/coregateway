@@ -1741,6 +1741,13 @@ export default function FeedPage() {
           if (warning) setActionError(warning);
           pendingLanded.current = noteId ?? null;
         }}
+        onEdit={(kind, record) =>
+          setBudgetDialog(
+            kind === "expense"
+              ? { mode: "edit", kind: "expense", record: record as Expense }
+              : { mode: "edit", kind: "income", record: record as Income },
+          )
+        }
       />
 
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
