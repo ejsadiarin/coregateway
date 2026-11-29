@@ -94,6 +94,8 @@ export interface KanbanReminder {
   last_delivery: { at: string; late: boolean; error: string | null } | null;
   // The card the reminder is about, if any.
   card: { id: string; board_id: string; title: string } | null;
+  // Set while the reminder is in the Outbox queue (coregateway#98).
+  queued?: { state: "waiting" | "refused"; reason?: string };
   created_at: string;
   updated_at: string;
 }

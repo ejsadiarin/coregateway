@@ -29,6 +29,8 @@ import {
   withQueuedLabels,
   type KanbanShows,
 } from "./kanban-outbox";
+import { withQueuedReminders } from "./reminders-outbox";
+import { useRemindersQueue } from "./use-reminders-queue";
 import ReactMarkdown from "react-markdown";
 import { Archive, ArrowLeft, MoreHorizontal, Plus, Tag, Trash2 } from "lucide-react";
 import {
@@ -36,7 +38,6 @@ import {
   editKanbanCard,
   fetchKanbanArchivedCards,
   fetchKanbanReminders,
-  createKanbanReminder,
   editKanbanReminder,
   fetchKanbanLabels,
   KanbanBoardNotFoundError,
@@ -1551,6 +1552,8 @@ function LabelsDialog({
 // form, whose Save it doesn't wait for.
 function CardReminders({ card }: { card: KanbanCard }) {
   const queryClient = useQueryClient();
+  const outbox = useOutbox();
+  const queue = useRemindersQueue();
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const remindersQuery = useQuery({
@@ -1562,19 +1565,23 @@ function CardReminders({ card }: { card: KanbanCard }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
 
   const atDueMutation = useMutation({
-    mutationFn: () => createKanbanReminder({ message: "", schedule: { kind: "due" }, card_id: card.id }),
+    mutationFn: () => queue.create({ message: "", schedule: { kind: "due" }, card, due: card.due }),
     onMutate: () => setError(""),
     onSuccess: refresh,
     onError: (err) => setError(errorText(err, "Couldn't add the reminder")),
   });
   const detachMutation = useMutation({
-    mutationFn: (id: string) => editKanbanReminder(id, { card_id: null }),
+    mutationFn: async (id: string) => {
+      const reminder = reminders.find((r) => r.id === id);
+      if (reminder) return queue.edit(reminder, { card_id: null });
+      return editKanbanReminder(id, { card_id: null });
+    },
     onMutate: () => setError(""),
     onSuccess: refresh,
     onError: (err) => setError(errorText(err, "Couldn't detach the reminder")),
   });
   const year = new Date().getFullYear();
-  const reminders = remindersQuery.data ?? [];
+  const reminders = withQueuedReminders(remindersQuery.data, outbox.items, card.id) ?? [];
 
   return (
     <section aria-labelledby="kanban-card-reminders" className="grid gap-3 border-t border-border pt-4">
@@ -1621,7 +1628,7 @@ function CardReminders({ card }: { card: KanbanCard }) {
             setAdding(false);
             refresh();
           }}
-          save={(message, schedule) => createKanbanReminder({ message, schedule, card_id: card.id })}
+          save={(message, schedule) => queue.create({ message, schedule, card })}
         />
       ) : (
         <div className="flex flex-wrap gap-2">

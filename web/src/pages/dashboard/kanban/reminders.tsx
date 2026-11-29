@@ -5,9 +5,6 @@ import { ArrowLeft, BellOff, BellRing, ChevronRight, Plus } from "lucide-react";
 import {
   fetchKanbanReminders,
   fetchKanbanSettings,
-  createKanbanReminder,
-  editKanbanReminder,
-  deleteKanbanReminder,
   KanbanRequestError,
   remindersKey,
   type FeedNote,
@@ -15,7 +12,13 @@ import {
 import type { KanbanReminder, KanbanScheduleInput, KanbanWeekday } from "@/types/kanban";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useIsDesktop } from "@/hooks/use-is-desktop";
+import { useOutbox } from "@/contexts/outbox-context";
+import { primary } from "@/lib/outbox";
+import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
+import { useRemindersQueue } from "./use-reminders-queue";
+import { withQueuedReminders } from "./reminders-outbox";
 import {
+  describeSchedule,
   fieldsOf,
   groupReminders,
   todayIn,
@@ -26,6 +29,7 @@ import {
   type ScheduleField,
   type ScheduleFields,
 } from "@/lib/kanban-schedule";
+import { copyText } from "@/lib/feed";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,10 +94,12 @@ export default function KanbanRemindersPage() {
 
   const remindersQuery = useQuery({ queryKey: remindersKey, queryFn: () => fetchKanbanReminders() });
   const settingsQuery = useQuery({ queryKey: settingsKey, queryFn: fetchKanbanSettings });
+  const outbox = useOutbox();
+  const queue = useRemindersQueue();
   const refresh = () => queryClient.invalidateQueries({ queryKey: remindersKey });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteKanbanReminder(id),
+    mutationFn: (reminder: KanbanReminder) => queue.remove(reminder),
     onSuccess: () => {
       setDeleting(null);
       refresh();
@@ -107,7 +113,8 @@ export default function KanbanRemindersPage() {
   // Reminder times read in the timezone the gateway keeps (ADR-0005).
   const timezone = useUserTimezone().data?.timezone;
   const noTarget = settingsQuery.data !== undefined && settingsQuery.data.ntfy_topic === null;
-  const reminders = remindersQuery.data;
+  const reminders = withQueuedReminders(remindersQuery.data, outbox.items);
+  const queued = primary(outbox.items).filter((i) => i.kind.startsWith("kanban-reminder"));
   const zone = timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const now = new Date();
   const today = todayIn(now, zone);
@@ -179,9 +186,20 @@ export default function KanbanRemindersPage() {
         </p>
       )}
 
+      <OutboxCount
+        items={queued}
+        actions={{
+          retry: (item) => void outbox.retry(item.key),
+          discard: (item) => void outbox.discard(item.key),
+          copy: (item) => {
+            const reminder = (item.shows as { reminder?: KanbanReminder } | undefined)?.reminder;
+            if (reminder) void copyText([reminder.message, describeSchedule(reminder.schedule)].join("\n"));
+          },
+        }}
+      />
       {actionError && <p className="mt-3 text-sm text-destructive">{actionError}</p>}
 
-      {remindersQuery.isLoading && (
+      {remindersQuery.isLoading && !reminders && (
         <div className="mt-6 divide-y divide-border border-y border-border" aria-busy="true">
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex h-16 items-center">
@@ -191,7 +209,7 @@ export default function KanbanRemindersPage() {
         </div>
       )}
 
-      {remindersQuery.error && (
+      {remindersQuery.error && !reminders && (
         <div className="mt-6">
           <p className="text-sm text-destructive">Couldn't load reminders.</p>
           <Button variant="outline" className="mt-2 min-h-11" onClick={() => remindersQuery.refetch()}>
@@ -292,7 +310,7 @@ export default function KanbanRemindersPage() {
               disabled={deleteMutation.isPending}
               onClick={(e) => {
                 e.preventDefault();
-                if (deleting) deleteMutation.mutate(deleting.id);
+                if (deleting) deleteMutation.mutate(deleting);
               }}
             >
               Delete
@@ -320,6 +338,7 @@ export function ReminderDialog({
   onSaved: () => void;
 }) {
   const timezone = useUserTimezone().data?.timezone;
+  const queue = useRemindersQueue();
   const description =
     state?.mode === "edit"
       ? "Changes show on the Reminders page too."
@@ -342,7 +361,7 @@ export function ReminderDialog({
             submitLabel="Save"
             onCancel={onClose}
             onSaved={onSaved}
-            save={(message, schedule) => createKanbanReminder({ message, schedule, note: state.note })}
+            save={(message, schedule) => queue.create({ message, schedule, note: state.note })}
           />
         )}
         {state?.mode === "edit" && (
@@ -352,9 +371,7 @@ export function ReminderDialog({
             submitLabel="Save"
             onCancel={onClose}
             onSaved={onSaved}
-            save={(message, schedule) =>
-              editKanbanReminder(state.reminder.id, reminderEdit(state.reminder.schedule, message, schedule))
-            }
+            save={(message, schedule) => queue.edit(state.reminder, reminderEdit(state.reminder.schedule, message, schedule))}
           />
         )}
       </DialogContent>

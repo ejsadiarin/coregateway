@@ -27,7 +27,13 @@ const preview = (item: OutboxItem) => {
   const kind = /\/incomes(\/|$)/.test(item.path) ? "income" : "expense";
   const shows = item.shows as EditShows | undefined;
   const k = item.shows as
-    | { column?: { name?: string }; card?: { title?: string }; label?: { name?: string }; on?: boolean }
+    | {
+        column?: { name?: string };
+        card?: { title?: string };
+        label?: { name?: string };
+        reminder?: { message?: string };
+        on?: boolean;
+      }
     | undefined;
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
@@ -48,6 +54,9 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "kanban-label-edit") return `Label renamed to #${k?.label?.name || ""}`;
   if (item.kind === "kanban-label-delete") return "Deleted a label";
   if (item.kind === "kanban-card-label") return `${k?.on ? "Applied" : "Removed"} label #${k?.label?.name || ""}`;
+  if (item.kind === "kanban-reminder") return `New reminder: ${k?.reminder?.message || ""}`;
+  if (item.kind === "kanban-reminder-edit") return `Edited reminder: ${k?.reminder?.message || ""}`;
+  if (item.kind === "kanban-reminder-delete") return "Deleted a reminder";
   if (item.kind === "record-tag") return `A tag on a new ${kind}`;
   if (item.kind === "record-tag-change") return `A tag on an ${kind}`;
   if (item.kind === "tag") return `New tag: #${shows?.tag?.name || (item.body as { name?: string }).name || ""}`;
@@ -84,6 +93,8 @@ const copyable = (item: OutboxItem) =>
     "kanban-column",
     "kanban-card",
     "kanban-card-edit",
+    "kanban-reminder",
+    "kanban-reminder-edit",
   ].includes(item.kind);
 
 // RefusedActions is a couldn't send note's reason and what can be done.

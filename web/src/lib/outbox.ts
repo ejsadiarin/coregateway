@@ -83,6 +83,9 @@ export type ItemKind =
   | "kanban-label-edit"
   | "kanban-label-delete"
   | "kanban-card-label"
+  | "kanban-reminder"
+  | "kanban-reminder-edit"
+  | "kanban-reminder-delete"
   | "board"
   | "board-title"
   | "board-save"
@@ -203,6 +206,9 @@ const FOLLOWERS = new Set<ItemKind>([
   "kanban-label-edit",
   "kanban-label-delete",
   "kanban-card-label",
+  "kanban-reminder",
+  "kanban-reminder-edit",
+  "kanban-reminder-delete",
 ]);
 
 // partsOf lists the parts that go with item (a record's tags, note and

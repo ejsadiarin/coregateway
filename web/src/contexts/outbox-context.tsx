@@ -197,6 +197,10 @@ function noteRemoved(queryClient: QueryClient, id: string) {
 // views that show it, then lets a fresh read settle the order
 // (coregateway#97).
 function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  if (item.kind.startsWith("kanban-reminder")) {
+    void queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
+    return;
+  }
   const shows = item.shows as { board_id?: string; label_id?: string } | undefined;
   const boardId = shows?.board_id;
   if (!boardId) return;

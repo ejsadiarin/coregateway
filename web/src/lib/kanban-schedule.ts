@@ -99,10 +99,37 @@ const pausedReason: Record<NonNullable<KanbanReminder["paused"]>, ReminderStatus
   card_archived: { tone: "pending", text: "quiet while its card is archived" },
 };
 
+// queuedReminderNote is what a reminder still in the Outbox queue says:
+// that it is waiting, or that its time passed while it waited and coreban
+// will send it late within a day, or not at all after that (coregateway#98).
+export function queuedReminderNote(r: KanbanReminder, now = Date.now()): ReminderStatus | null {
+  if (!r.queued) return null;
+  if (r.queued.state === "refused") {
+    return { tone: "error", text: `Couldn't send: ${r.queued.reason || "the service refused it"}` };
+  }
+  if (!r.next_fire_at) return { tone: "pending", text: "Waiting to send." };
+  const at = Date.parse(r.next_fire_at);
+  if (at > now) return { tone: "pending", text: "Waiting to send." };
+  if (now - at <= 24 * 60 * 60 * 1000) {
+    return { tone: "warning", text: "Waiting to send; its time passed, so it will send late." };
+  }
+  return {
+    tone: "warning",
+    text:
+      r.schedule.kind === "once"
+        ? "Waiting to send; that time is over a day old, so it won't send."
+        : "Waiting to send; that time is over a day old, so it won't send. Its next time will.",
+  };
+}
+
 // reminderStatus is the one line a reminder's row shows about it: when it
 // fires next (and whether it can), or how its last send went.
 export function reminderStatus(r: KanbanReminder, currentYear: number): ReminderStatus {
   const wall = (iso: string) => formatWall(iso, currentYear);
+  const queued = queuedReminderNote(r);
+  if (queued) {
+    return r.next_fire_at ? { tone: queued.tone, text: `${queued.text} Next: ${wall(r.next_fire_at)}` } : queued;
+  }
   if (r.next_fire_at) {
     const at = wall(r.next_fire_at);
     if (r.paused) {
@@ -122,6 +149,8 @@ export function reminderStatus(r: KanbanReminder, currentYear: number): Reminder
 // went (a failed one even while more are to come). Nothing for a reminder
 // that will simply be sent.
 export function reminderNote(r: KanbanReminder): ReminderStatus | null {
+  const queued = queuedReminderNote(r);
+  if (queued) return queued;
   if (r.next_fire_at) return r.last_delivery?.error ? deliveryNote(r.last_delivery) : pausedNote(r);
   return r.last_delivery ? deliveryNote(r.last_delivery) : { tone: "done", text: "Nothing left to send" };
 }

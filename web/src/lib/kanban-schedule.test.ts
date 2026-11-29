@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, reminderEdit, reminderStatus, toInputValue, zoneLabel } from "@/lib/kanban-schedule";
+import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel } from "@/lib/kanban-schedule";
 import type { KanbanReminder, KanbanSchedule } from "@/types/kanban";
 
 // coreban renders reminder times in the owner's timezone, so the wall
@@ -76,6 +76,37 @@ describe("reminderStatus", () => {
     expect(
       reminderStatus(reminder({ last_delivery: { at, late: false, error: "ntfy answered 403 Forbidden" } }), 2026),
     ).toEqual({ tone: "error", text: "Couldn't send Tue 10 Nov, 7:00 AM: ntfy answered 403 Forbidden" });
+  });
+});
+
+describe("a reminder still waiting to send", () => {
+  const now = Date.parse("2026-11-29T12:00:00Z");
+  const reminder = (over: Partial<KanbanReminder> = {}): KanbanReminder => ({
+    id: "r1",
+    message: "Renew the cert",
+    schedule: { kind: "once", at: "2026-11-29T13:00:00Z" },
+    next_fire_at: "2026-11-29T13:00:00Z",
+    paused: null,
+    last_delivery: null,
+    card: null,
+    created_at: "2026-11-29T11:00:00Z",
+    updated_at: "2026-11-29T11:00:00Z",
+    queued: { state: "waiting" },
+    ...over,
+  });
+
+  it("says it waits, sends late within a day, and won't after that", () => {
+    expect(queuedReminderNote(reminder(), now)?.text).toBe("Waiting to send.");
+    const late = reminder({ next_fire_at: "2026-11-29T11:00:00Z" });
+    expect(queuedReminderNote(late, now)?.text).toMatch(/will send late/);
+    const stale = reminder({ next_fire_at: "2026-11-28T11:00:00Z" });
+    expect(queuedReminderNote(stale, now)?.text).toMatch(/won't send/);
+  });
+
+  it("says why a refused one couldn't send, and leaves a sent one alone", () => {
+    const refused = reminder({ queued: { state: "refused", reason: "card not found" } });
+    expect(queuedReminderNote(refused, now)).toMatchObject({ tone: "error", text: "Couldn't send: card not found" });
+    expect(queuedReminderNote(reminder({ queued: undefined }), now)).toBeNull();
   });
 });
 
