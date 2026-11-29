@@ -4,11 +4,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
-import { Edit, Trash2, Calendar, Repeat } from "lucide-react";
-import type { Expense, CreateExpenseRequest, UpdateExpenseRequest } from "@/types/api";
+import { Check, Edit, Trash2, Calendar, Repeat, Users } from "lucide-react";
+import type { Expense, ExpenseShare, CreateExpenseRequest, UpdateExpenseRequest } from "@/types/api";
 import { format } from "date-fns";
 import { safeFormat } from "@/lib/utils";
-import { formatSigned } from "@/lib/format";
+import { formatPeso, formatSigned } from "@/lib/format";
+import { shareTotals } from "@/lib/ledger";
+import { useSetSharePaid } from "@/hooks/use-ledger";
 import { EditExpenseDialog } from "./expense-edit-dialog";
 
 interface ExpenseDetailDialogProps {
@@ -31,8 +33,31 @@ export function ExpenseDetailDialog({
   isGuest = false,
 }: ExpenseDetailDialogProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const setSharePaid = useSetSharePaid();
 
   if (!expense) return null;
+
+  const shares = expense.shares ?? [];
+  const { paidBack, stillOwed, ownerCost } = shareTotals(Number(expense.amount), shares.map((s) => ({
+    id: s.id,
+    name: s.name,
+    amount: Number(s.amount),
+    paid: s.paid,
+    incomeId: s.income_id,
+  })));
+  const toggleShare = async (share: ExpenseShare) => {
+    if (isGuest) {
+      showToast?.("Guest user is read-only. Create an account to save changes", "warning");
+      return;
+    }
+    if (share.paid && !window.confirm(`Unmark ${share.name}'s share? This deletes the reimbursement income it made.`)) return;
+    try {
+      await setSharePaid.mutateAsync({ expenseId: expense.id, shareId: share.id, paid: !share.paid });
+      showToast?.(share.paid ? "Share marked unpaid" : "Share marked paid", "success");
+    } catch (e) {
+      showToast?.(`Couldn't change the share: ${(e as Error).message}`, "error");
+    }
+  };
 
   // A rule entry is one occurrence of a recurring rule; anything else is one-time.
   const isRecurring = Boolean(expense.source_rule_id);
@@ -93,6 +118,56 @@ export function ExpenseDetailDialog({
                 {formatSigned(expense.amount, "expense", expense.currency)}
               </p>
             </div>
+
+            {/* Shares: who owed what for a bill the owner fronted (#35). */}
+            {shares.length > 0 && (
+              <div className="rounded-lg border border-border p-3">
+                <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                  <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  Fronted for others
+                </p>
+                <ul className="space-y-1">
+                  {shares.map((s) => (
+                    <li key={s.id} className="flex items-center gap-2.5 border-b border-border/60 py-1.5 last:border-b-0">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={s.paid}
+                        aria-label={`${s.name}${s.paid ? " is paid" : " owes"}`}
+                        disabled={setSharePaid.isPending || isGuest}
+                        onClick={() => void toggleShare(s)}
+                        className={`grid h-5 w-5 shrink-0 place-items-center rounded border transition-colors disabled:opacity-50 ${
+                          s.paid
+                            ? "border-[var(--chart-2)] bg-[var(--chart-2)] text-background"
+                            : "border-muted-foreground/40 text-transparent hover:border-foreground/60"
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5" strokeWidth={3} aria-hidden />
+                      </button>
+                      <span className={`min-w-0 flex-1 truncate text-sm ${s.paid ? "text-muted-foreground line-through" : ""}`}>{s.name}</span>
+                      <span className="font-mono text-sm tabular-nums">{formatPeso(s.amount, expense.currency)}</span>
+                      <span className={`w-9 text-right text-xs ${s.paid ? "text-[var(--chart-2)]" : "text-muted-foreground"}`}>
+                        {s.paid ? "paid" : "owed"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 grid grid-cols-3 gap-2 border-t border-border pt-2 text-center">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Paid back</p>
+                    <p className="font-mono text-sm font-semibold text-[var(--chart-2)]">{formatPeso(paidBack, expense.currency)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Still owed</p>
+                    <p className="font-mono text-sm font-semibold">{formatPeso(stillOwed, expense.currency)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Your cost</p>
+                    <p className="font-mono text-sm font-semibold">{formatPeso(ownerCost, expense.currency)}</p>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Notes */}
             {expense.notes && (

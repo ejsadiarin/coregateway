@@ -39,6 +39,7 @@ import type {
   IncomeOccurrence,
   SkipIncomeRequest,
   SkipExpenseRequest,
+  SetSharePaidRequest,
   BackupsStatus
 } from '@/types/api';
 
@@ -94,7 +95,7 @@ export function isRateUnavailableError(error: unknown): boolean {
 // throwApiError carries corefinance's own explanation for a refusal the owner
 // can fix (400) or retry (502); other failures keep the caller's summary.
 export async function throwApiError(res: Response, fallback: string): Promise<never> {
-  const body = res.status === 400 || res.status === 502 ? await res.json().catch(() => null) : null;
+  const body = res.status === 400 || res.status === 409 || res.status === 502 ? await res.json().catch(() => null) : null;
   const detail = typeof body?.error === 'string' ? body.error : fallback;
   throw new ApiError(res.status, detail);
 }
@@ -494,8 +495,29 @@ export async function deleteExpense(id: string): Promise<void> {
     credentials: 'include'
   });
   if (!res.ok) {
-    throw new Error(`Error deleting expense: ${res.status}`);
+    return throwApiError(res, `Error deleting expense: ${res.status}`);
   }
+}
+
+// setExpenseSharePaid marks a share paid (creating its reimbursement income)
+// or unpaid (deleting it).
+export async function setExpenseSharePaid(
+  expenseId: string,
+  shareId: string,
+  data: SetSharePaidRequest
+): Promise<Expense> {
+  const res = await fetch(url + `/api/budget/expenses/${expenseId}/shares/${shareId}/paid`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    credentials: 'include',
+    body: JSON.stringify(data)
+  });
+  if (!res.ok) {
+    return throwApiError(res, `Error marking the share: ${res.status}`);
+  }
+  return res.json();
 }
 
 export interface ExpenseSearchParams {

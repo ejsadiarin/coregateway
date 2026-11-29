@@ -18,6 +18,25 @@ export interface Conversion {
   rateDate: string; // YYYY-MM-DD
 }
 
+// Share is part of an expense the owner fronted for someone else
+// (corefinance#35), in the expense's currency. A paid share is linked to the
+// reimbursement income that paid it.
+export interface Share {
+  id: string;
+  name: string;
+  amount: number;
+  paid: boolean;
+  incomeId?: string;
+}
+
+// ShareInput is a share as the entry sheet sends it back: an existing share
+// keeps its id, a new one may leave it out.
+export interface ShareInput {
+  id?: string;
+  name: string;
+  amount: number;
+}
+
 // Entry is an expense or an income as these pages show it.
 export interface Entry {
   id: string;
@@ -40,6 +59,12 @@ export interface Entry {
   status: "pending" | "posted" | "skipped";
   ruleId?: string;
   createdAt: string;
+  // An expense the owner fronted for others: who owes what, and the totals
+  // in the expense's currency (corefinance#35).
+  shares?: Share[];
+  paidBack?: number;
+  stillOwed?: number;
+  ownerCost?: number;
   // Set while the entry is in the Outbox queue (ADR-0009): waiting to
   // send, or couldn't send with corefinance's reason.
   queued?: { state: "waiting" | "refused"; key: string; reason?: string };
@@ -101,6 +126,8 @@ export function entryOf(kind: LedgerKind, r: Expense | Income): Entry {
     exchangeRate > 0
       ? { exchangeRate, amountPHP, rateDate }
       : undefined;
+  const shares = kind === "expense" ? sharesOf(r as Expense) : undefined;
+  const totals = shares === undefined ? {} : { shares, ...shareTotals(Number(r.amount), shares) };
   return {
     id: r.id,
     kind,
@@ -118,7 +145,29 @@ export function entryOf(kind: LedgerKind, r: Expense | Income): Entry {
     status: r.status || "posted",
     ruleId: r.source_rule_id || undefined,
     createdAt: r.created_at,
+    ...totals,
   };
+}
+
+// sharesOf reads an expense's shares from corefinance, or from a queued
+// create's request.
+function sharesOf(r: Expense): Share[] | undefined {
+  if (!r.shares) return undefined;
+  return r.shares.map((s) => ({
+    id: s.id,
+    name: s.name,
+    amount: Number(s.amount),
+    paid: !!s.paid,
+    incomeId: s.income_id || undefined,
+  }));
+}
+
+// shareTotals is the owner's side of a bill: paid back, still owed, and what
+// it cost them, in the expense's currency.
+export function shareTotals(amount: number, shares: Share[]): { paidBack: number; stillOwed: number; ownerCost: number } {
+  const paidBack = shares.filter((s) => s.paid).reduce((sum, s) => sum + s.amount, 0);
+  const stillOwed = shares.filter((s) => !s.paid).reduce((sum, s) => sum + s.amount, 0);
+  return { paidBack, stillOwed, ownerCost: amount - paidBack };
 }
 
 // RawRule is a rule as corefinance lists it.

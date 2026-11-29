@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { format, parseISO, subDays } from "date-fns";
-import { CalendarDays, Check, Clock, Plus, Repeat, Tags } from "lucide-react";
+import { CalendarDays, Check, Clock, Plus, Repeat, Tags, Users, X } from "lucide-react";
 import { BottomSheet, Field, Pill, Segmented } from "./bottom-sheet";
 import { useSheetClose } from "./use-sheet-close";
 import { categoryIcon, hueClasses } from "./chips";
@@ -40,6 +40,8 @@ import {
   type LedgerKind,
   type Priority,
   type Rule,
+  type Share,
+  type ShareInput,
 } from "@/lib/ledger";
 import { staleReport, type StaleReport } from "@/lib/rule-review";
 import { newId } from "@/lib/new-id";
@@ -54,6 +56,9 @@ const KIND_FILL = { expense: "var(--primary)", income: "var(--color-emerald-400)
 
 const yesterday = () => format(subDays(new Date(), 1), "yyyy-MM-dd");
 const longDate = (d: string) => format(parseISO(d), "EEE, MMM d");
+
+// ShareRow is a share being edited: a saved one keeps its paid state and id.
+type ShareRow = ShareInput & { paid?: boolean };
 
 // EntrySheet adds an entry or a rule, or edits one. A new entry can be an
 // expense or an income; turning Repeat on makes it a rule instead.
@@ -133,6 +138,10 @@ function EntryForm({
   const [cadence, setCadence] = useState<Cadence>(rule?.cadence ?? "monthly");
   const [endDate, setEndDate] = useState<string | undefined>(rule?.endDate);
   const [tags, setTags] = useState<TagPick[] | null>(null);
+  const [shares, setShares] = useState<ShareRow[]>(() =>
+    (entry?.shares ?? []).map((s: Share) => ({ id: s.id, name: s.name, amount: s.amount, paid: s.paid })),
+  );
+  const [reimburse, setReimburse] = useState((entry?.shares?.length ?? 0) > 0);
   const [error, setError] = useState("");
 
   const categoriesQuery = useKindCategories(kind);
@@ -156,8 +165,13 @@ function EntryForm({
 
   const isNew = target.mode === "new";
   const value = Number(amount.replace(/,/g, ""));
-  const valid = value > 0 && description.trim() !== "" && (!endDate || endDate >= date);
   const expense = kind === "expense";
+  const sharesTotal = shares.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+  const anyPaidShare = shares.some((s) => s.paid);
+  const sharesFit = !expense || !reimburse || sharesTotal <= value;
+  const sharesValid =
+    !reimburse || (shares.length > 0 && shares.every((s) => s.name.trim() !== "" && Number(s.amount) > 0));
+  const valid = value > 0 && description.trim() !== "" && (!endDate || endDate >= date) && sharesFit && sharesValid;
 
   const pickCategory = (id: string | undefined) => {
     setCategoryId(id);
@@ -169,6 +183,8 @@ function EntryForm({
     setKind(k);
     setCategoryId(undefined);
     setTags([]);
+    setShares([]);
+    setReimburse(false);
   };
 
   const submit = async () => {
@@ -212,6 +228,11 @@ function EntryForm({
             // otherwise.
             status: entry && entry.status === "skipped" ? "skipped" : undefined,
             ruleId: entry?.ruleId,
+            shares: expense
+              ? reimburse
+                ? shares.map((s) => ({ id: s.id, name: s.name.trim(), amount: Number(s.amount) || 0 }))
+                : []
+              : undefined,
           },
           tags: tags ?? undefined,
           hadTags,
@@ -531,6 +552,109 @@ function EntryForm({
         <div className="flex flex-col gap-5 max-lg:order-3">
         {/* Tags: they go on single entries, not rules. */}
         {!repeat && <TagField tags={shownTags} allTags={allTags} onChange={setTags} />}
+
+        {/* Shares: what someone else owes for this expense (corefinance#35). */}
+        {expense && !repeat && (
+          <Field label="To reimburse">
+            {!reimburse ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setReimburse(true);
+                  if (shares.length === 0) setShares([{ id: newId(), name: "", amount: 0 }]);
+                }}
+                className="flex min-h-[52px] w-full items-center justify-between rounded-2xl border border-foreground/10 bg-background px-3.5 text-left text-[15px] font-medium"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
+                  Someone owes me
+                </span>
+                <span className="flex items-center gap-2.5 text-sm text-muted-foreground">
+                  Fronted for others
+                  <Switch on={false} label="To reimburse" />
+                </span>
+              </button>
+            ) : (
+              <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/[0.07] p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-[15px] font-medium text-[#f4a084]">
+                    <Users className="h-4 w-4" aria-hidden />
+                    Shares
+                  </span>
+                  <Switch
+                    on
+                    label="To reimburse"
+                    onChange={() => {
+                      if (anyPaidShare) return;
+                      setReimburse(false);
+                      setShares([]);
+                    }}
+                  />
+                </div>
+                <p className="text-[13px] leading-relaxed text-foreground/85">
+                  Who owes you for this? Mark a share paid on the entry once they pay; it becomes a reimbursement income.
+                </p>
+                {shares.map((s, i) => (
+                  <div key={s.id ?? i} className="flex items-center gap-2">
+                    <input
+                      aria-label={`Who owes, share ${i + 1}`}
+                      value={s.name}
+                      disabled={s.paid}
+                      onChange={(e) => setShares(shares.map((row, j) => (j === i ? { ...row, name: e.target.value } : row)))}
+                      placeholder="Name"
+                      className="min-h-10 min-w-0 flex-1 rounded-xl border border-foreground/12 bg-background px-3 text-[15px] outline-none placeholder:text-foreground/30 focus:border-primary/60 disabled:opacity-60"
+                    />
+                    <input
+                      aria-label={`Amount owed, share ${i + 1}`}
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={s.amount || ""}
+                      disabled={s.paid}
+                      onChange={(e) => setShares(shares.map((row, j) => (j === i ? { ...row, amount: parseFloat(e.target.value) || 0 } : row)))}
+                      placeholder="0.00"
+                      className="min-h-10 w-28 rounded-xl border border-foreground/12 bg-background px-3 text-right font-mono text-[15px] outline-none focus:border-primary/60 disabled:opacity-60"
+                    />
+                    {s.paid ? (
+                      <span className="shrink-0 rounded-full bg-emerald-400/15 px-2 py-1 text-[11px] font-semibold text-emerald-300">paid</span>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label={`Remove share ${i + 1}`}
+                        onClick={() => setShares(shares.filter((_, j) => j !== i))}
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+                      >
+                        <X className="h-4 w-4" aria-hidden />
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setShares([...shares, { id: newId(), name: "", amount: 0 }])}
+                  className="flex min-h-9 items-center gap-1.5 self-start rounded-full border border-dashed border-foreground/25 px-3 text-[13px] font-medium text-muted-foreground hover:text-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                  Add someone
+                </button>
+                <div className="flex items-baseline justify-between border-t border-foreground/10 pt-2.5 text-sm">
+                  <span className="text-muted-foreground">Your cost</span>
+                  <span className="font-mono font-semibold">{money(value - sharesTotal, currency)}</span>
+                </div>
+                {!sharesFit && (
+                  <p role="alert" className="text-xs text-destructive">
+                    Shares add up to more than the expense.
+                  </p>
+                )}
+                {anyPaidShare && (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    A paid share can't be changed here. Unmark it on the entry first.
+                  </p>
+                )}
+              </div>
+            )}
+          </Field>
+        )}
 
         {/* Repeat */}
         {((isNew && !feed) || rule) &&

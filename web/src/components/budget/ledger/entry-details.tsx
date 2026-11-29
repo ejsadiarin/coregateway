@@ -2,14 +2,14 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { clockLabel } from "@/lib/format";
 import { format, parseISO } from "date-fns";
-import { ChevronRight, Repeat } from "lucide-react";
+import { Check, ChevronRight, Repeat, Users } from "lucide-react";
 import { BottomSheet } from "./bottom-sheet";
 import { useSheetClose } from "./use-sheet-close";
 import { CategoryBadge, CategoryChip, NeedChip, StatusChip, TagChip } from "./chips";
 import { useToast } from "@/components/ui/toast";
 import { GuestBlockedError } from "@/hooks/use-budget";
-import { useDeleteEntry, useToggleSkip } from "@/hooks/use-ledger";
-import { cadenceLabel, clockOf, signed, today, type Entry, type Rule } from "@/lib/ledger";
+import { useDeleteEntry, useSetSharePaid, useToggleSkip } from "@/hooks/use-ledger";
+import { cadenceLabel, clockOf, money, shareTotals, signed, today, type Entry, type Rule, type Share } from "@/lib/ledger";
 import { conversionLabel } from "@/lib/conversion";
 import { formatPeso } from "@/lib/format";
 import { useOutbox } from "@/contexts/outbox-context";
@@ -48,6 +48,23 @@ export function EntryDetails({
   const conversion = conversionLabel(entry);
   const toggleSkip = async () => {
     if (await skip.toggle(entry)) showToast(skipped ? "It counts again" : "Skipped this date", "success");
+  };
+
+  const shares = entry.kind === "expense" ? (entry.shares ?? []) : [];
+  const { paidBack, stillOwed, ownerCost } = shareTotals(entry.amount, shares);
+  const setSharePaid = useSetSharePaid();
+  const [unmark, setUnmark] = useState<Share | null>(null);
+  const mark = async (share: Share, paid: boolean) => {
+    try {
+      await setSharePaid.mutateAsync({ expenseId: entry.id, shareId: share.id, paid });
+      setUnmark(null);
+      showToast(
+        paid ? `${share.name}'s ${money(share.amount, entry.currency)} is marked paid` : `${share.name}'s share is owed again`,
+        "success",
+      );
+    } catch (e) {
+      showToast(`Couldn't change the share: ${(e as Error).message}`, "error");
+    }
   };
 
   const del = async () => {
@@ -106,6 +123,81 @@ export function EntryDetails({
       </div>
 
       {entry.notes && <p className="rounded-2xl bg-background px-3.5 py-3 text-[15px] leading-relaxed text-foreground/90">{entry.notes}</p>}
+
+      {shares.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-foreground/10 bg-popover p-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2 text-[15px] font-semibold">
+              <Users className="h-4 w-4 text-muted-foreground" aria-hidden />
+              Shares
+            </span>
+            <span className="font-mono text-[13px] text-muted-foreground">your cost {money(ownerCost, entry.currency)}</span>
+          </div>
+          <ul className="flex flex-col">
+            {shares.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 border-b border-foreground/[0.06] py-2 last:border-b-0">
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={s.paid}
+                  aria-label={`${s.name}${s.paid ? " is paid" : " owes"}`}
+                  disabled={setSharePaid.isPending || !!queued}
+                  onClick={() => (s.paid ? setUnmark(s) : void mark(s, true))}
+                  className={cn(
+                    "grid h-6 w-6 shrink-0 place-items-center rounded-md border transition-colors disabled:opacity-50",
+                    s.paid ? "border-emerald-400 bg-emerald-400 text-emerald-950" : "border-foreground/25 text-transparent hover:border-foreground/50",
+                  )}
+                >
+                  <Check className="h-4 w-4" strokeWidth={3} aria-hidden />
+                </button>
+                <span className={cn("min-w-0 flex-1 truncate text-[15px]", s.paid && "text-muted-foreground line-through")}>{s.name}</span>
+                <span className={cn("font-mono text-[14px] tabular-nums", s.paid && "text-muted-foreground")}>
+                  {money(s.amount, entry.currency)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="grid grid-cols-3 gap-2 border-t border-foreground/10 pt-2.5 text-center">
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Paid back</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-emerald-300">{money(paidBack, entry.currency)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Still owed</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold">{money(stillOwed, entry.currency)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Your cost</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold">{money(ownerCost, entry.currency)}</p>
+            </div>
+          </div>
+          {queued && (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Waiting to send: the shares can be marked paid once the expense reaches your budget.
+            </p>
+          )}
+          {unmark && (
+            <div className="flex flex-col gap-2 rounded-xl border border-destructive/35 bg-destructive/10 p-3">
+              <p className="text-sm leading-relaxed">
+                Unmark {unmark.name}'s {money(unmark.amount, entry.currency)}? This deletes the reimbursement income it made.
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setUnmark(null)} className="min-h-10 rounded-xl border border-foreground/15 text-sm font-medium">
+                  Keep it
+                </button>
+                <button
+                  type="button"
+                  disabled={setSharePaid.isPending}
+                  onClick={() => void mark(unmark, false)}
+                  className="min-h-10 rounded-xl bg-destructive text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {setSharePaid.isPending ? "Unmarking…" : "Unmark"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {rule && (
         <button

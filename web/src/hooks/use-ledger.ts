@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, deleteExpense, deleteIncome, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError } from "@/lib/api";
+import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, deleteExpense, deleteIncome, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError, setExpenseSharePaid } from "@/lib/api";
 import { readAll, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import { feedKey, isFeedData, removeRecordNotes, type FeedData } from "@/lib/feed";
 import { forgetBudgetRecord, rememberBudgetRecord } from "@/lib/feed-records";
-import { clockOf, entryOf, ruleOf, skipStatus, today, withHues, type Cadence, type Entry, type LedgerKind, type Priority, type Rule } from "@/lib/ledger";
+import { clockOf, entryOf, ruleOf, skipStatus, today, withHues, type Cadence, type Entry, type LedgerKind, type Priority, type Rule, type ShareInput } from "@/lib/ledger";
 import { ruleReviewKey } from "@/hooks/use-rule-review";
 import { editToPickCategory } from "@/lib/category-error";
 import { addTag, createRule, fetchRules, fetchTagLinks, removeTag, updateRule, type RuleInput } from "@/lib/ledger-api";
@@ -133,6 +133,8 @@ export interface EntryInput {
   marker?: string;
   status?: Entry["status"];
   ruleId?: string;
+  // shares is an expense's parts fronted for others (corefinance#35).
+  shares?: ShareInput[];
 }
 
 // TagPick is a tag picked in the sheet: an existing one, or a new name.
@@ -153,8 +155,9 @@ export function entryRequest(kind: LedgerKind, e: EntryInput) {
     source_rule_id: e.ruleId,
   };
   const at = e.time ? { time: e.time } : {};
+  const shares = e.shares !== undefined ? { shares: e.shares } : {};
   return kind === "expense"
-    ? { ...shared, ...at, expense_date: e.date, is_debt: false }
+    ? { ...shared, ...at, ...shares, expense_date: e.date, is_debt: false }
     : { ...shared, ...at, date: e.date };
 }
 
@@ -553,8 +556,29 @@ export function entryInput(e: Entry, change: Partial<EntryInput> = {}, timeZone?
     marker: e.marker,
     status: e.status,
     ruleId: e.ruleId,
+    shares: e.shares?.map((s) => ({ id: s.id, name: s.name, amount: s.amount })),
     ...change,
   };
+}
+
+// useSetSharePaid marks a share paid, creating its reimbursement income, or
+// unpaid, deleting it (corefinance#35). The expense and income lists and
+// every money read change.
+export function useSetSharePaid() {
+  const qc = useQueryClient();
+  const { isGuest } = useAuth();
+  return useMutation({
+    mutationFn: ({ expenseId, shareId, paid, date }: { expenseId: string; shareId: string; paid: boolean; date?: string }) => {
+      if (isGuest) throw new GuestBlockedError();
+      return setExpenseSharePaid(expenseId, shareId, { paid, ...(date && { date }) });
+    },
+    onSuccess: (_view, { expenseId }) => {
+      qc.invalidateQueries({ queryKey: recordsKey("expense") });
+      qc.invalidateQueries({ queryKey: recordsKey("income") });
+      qc.invalidateQueries({ queryKey: budgetKeys.expenseDetail(expenseId) });
+      invalidateMoneyReads(qc);
+    },
+  });
 }
 
 // useToggleSkip skips a rule entry for its date alone, or undoes that

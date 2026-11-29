@@ -73,6 +73,22 @@ export interface Tag {
     color?: string;
 }
 
+// A share of an expense the owner fronted for someone else (corefinance#35).
+export interface ExpenseShare {
+    id: string;
+    name: string;
+    amount: string | number;
+    paid: boolean;
+    income_id?: string;
+}
+
+export interface ExpenseShareInput {
+    // An existing share keeps its id; a new one may leave it out.
+    id?: string;
+    name: string;
+    amount: number;
+}
+
 export interface Expense {
     id: string;
     description: string;
@@ -93,6 +109,12 @@ export interface Expense {
     source_rule_id?: string;
     created_at: string;
     updated_at: string;
+    // Shares the owner fronted (corefinance#35); paid ones are linked to a
+    // reimbursement income. The totals are in the expense's currency.
+    shares?: ExpenseShare[];
+    paid_back?: string | number;
+    still_owed?: string | number;
+    owner_cost?: string | number;
 }
 
 export interface CreateTagRequest {
@@ -118,6 +140,9 @@ export interface CreateExpenseRequest {
     status: "pending" | "posted" | "skipped";
     is_debt: boolean;
     source_rule_id?: string;
+    // The shares the owner fronted (corefinance#35), in the expense's
+    // currency.
+    shares?: ExpenseShareInput[];
 }
 
 export interface UpdateExpenseRequest {
@@ -133,6 +158,14 @@ export interface UpdateExpenseRequest {
     status?: "pending" | "posted" | "skipped";
     is_debt?: boolean;
     source_rule_id?: string;
+    // The full new list; an empty list removes the unpaid shares.
+    shares?: ExpenseShareInput[];
+}
+
+export interface SetSharePaidRequest {
+    paid: boolean;
+    // The reimbursement income's date, YYYY-MM-DD; absent means today.
+    date?: string;
 }
 
 export interface ExpenseFilters {

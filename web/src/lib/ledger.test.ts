@@ -27,6 +27,7 @@ import {
   type Entry,
   type Rule,
 } from "./ledger";
+import { entryRequest } from "@/hooks/use-ledger";
 
 const entry = (over: Partial<Entry>): Entry => ({
   id: Math.random().toString(36).slice(2),
@@ -175,6 +176,62 @@ describe("entryOf", () => {
       updated_at: "2026-11-01T10:00:00Z",
     });
     expect(e.conversion).toBeUndefined();
+  });
+
+  it("maps shares and the owner's cost of a fronted bill", () => {
+    const e = entryOf("expense", {
+      id: "e1",
+      description: "dinner",
+      amount: 3000,
+      currency: "PHP",
+      expense_date: "2026-11-10",
+      priority: "want",
+      status: "posted",
+      is_debt: false,
+      created_at: "2026-11-10T10:00:00Z",
+      updated_at: "2026-11-10T10:00:00Z",
+      shares: [
+        { id: "s1", name: "Sam", amount: "2000", paid: true, income_id: "i1" },
+        { id: "s2", name: "Alex", amount: "500", paid: false },
+      ],
+      paid_back: "2000",
+      still_owed: "500",
+      owner_cost: "1000",
+    });
+    expect(e.shares).toEqual([
+      { id: "s1", name: "Sam", amount: 2000, paid: true, incomeId: "i1" },
+      { id: "s2", name: "Alex", amount: 500, paid: false, incomeId: undefined },
+    ]);
+    expect(e.paidBack).toBe(2000);
+    expect(e.stillOwed).toBe(500);
+    expect(e.ownerCost).toBe(1000);
+  });
+});
+
+describe("entryRequest", () => {
+  it("sends the shares with an expense and not with an income", () => {
+    const shares = [{ id: "s1", name: "Sam", amount: 2000 }];
+    const expense = entryRequest("expense", {
+      description: "dinner",
+      amount: 3000,
+      currency: "PHP",
+      date: "2026-11-10",
+      priority: "want",
+      notes: "",
+      shares,
+    });
+    expect("shares" in expense ? expense.shares : undefined).toEqual(shares);
+
+    const income = entryRequest("income", {
+      description: "pay",
+      amount: 3000,
+      currency: "PHP",
+      date: "2026-11-10",
+      priority: "want",
+      notes: "",
+      shares,
+    });
+    expect("shares" in income).toBe(false);
   });
 });
 
