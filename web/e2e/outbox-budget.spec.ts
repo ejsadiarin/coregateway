@@ -245,12 +245,14 @@ test("a couldn't send expense can be edited and sent again", async ({ page, cont
     await addExpense(page, description, 275);
     expect(await expensesNamed(page, description)).toHaveLength(0);
 
-    await goOnline(context);
+    // The refusal is in place before the connection comes back: the queue
+    // sends the moment it does.
     await page.route("**/api/budget/expenses", (route) =>
       route.request().method() === "POST"
         ? route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "amount too large" }) })
         : route.fallback(),
     );
+    await goOnline(context);
     await expect(waitingCount(page)).toHaveText(/1 couldn't send/, { timeout: 20_000 });
 
     await row(page, description).click();
