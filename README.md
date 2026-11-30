@@ -42,7 +42,7 @@ waits for the web to answer. Then open:
 | Postgres | `postgresql://neondb_owner:owner@localhost:25432/coredb` |
 | S3 (versitygw) | http://localhost:27070, bucket `coreban-attachments` |
 
-Nothing here reads `.env` or reaches Neon, R2 or ntfy. Reminders are saved
+Nothing here reads `.env` or reaches the production database, R2 or ntfy. Reminders are saved
 but not sent, since there is no ntfy server. Every port binds to
 `127.0.0.1`, and each can be changed with `LOCAL_*_PORT` (see the top of
 `compose.local.yml`).
@@ -90,7 +90,7 @@ the stack starts without them.
 
 | # | What | Needed for | How |
 |---|---|---|---|
-| 1 | Neon Postgres: database `coredb`, one schema and one role per repo | Everything | [Setting up Neon](#setting-up-neon) below |
+| 1 | Postgres 17: database `coredb`, one schema and one role per repo (the `postgres` service in `compose.yml`) | Everything | [Setting up the database](#setting-up-the-database) below |
 | 2 | An Ed25519 signing key for the gateway | Every request to a downstream | [`docs/deploy/gateway-signing-key.md`](docs/deploy/gateway-signing-key.md); rotation: [`docs/runbooks/jwt-key-rotation.md`](docs/runbooks/jwt-key-rotation.md) |
 | 3 | A `.env` (or a Secret) per repo | Everything | [The `.env` files](#the-env-files) below |
 | 4 | Cloudflare R2 bucket, API token and CORS rule | Images and videos in the Feed (optional) | [`docs/deploy/coreban-attachments.md`](docs/deploy/coreban-attachments.md) |
@@ -101,18 +101,27 @@ the stack starts without them.
 Tools on the machine you deploy from: Go 1.26+, `psql`, `openssl`, and
 `goose` (`go install github.com/pressly/goose/v3/cmd/goose@latest`).
 
-### Setting up Neon
+<a id="setting-up-neon"></a>
 
-Do this once per environment. Nothing migrates when a service starts.
+### Setting up the database
 
-1. **Create the project.** In Neon, create a project and a database named
-   `coredb`. Note two connection hosts: the **direct** one, and the
-   **pooled** one (its name contains `-pooler`). The owner role is
-   `neondb_owner`.
+The database runs in the stack itself: the `postgres` service in
+`compose.yml`, Postgres 17 on port 5433, until 2026-11-30 on Neon
+([ADR-0010](docs/adr/0010-shared-database-runs-on-the-homelab.md)). To bring
+it back from a backup, follow
+[`docs/deploy/coredb-local-postgres.md`](docs/deploy/coredb-local-postgres.md)
+section 5 instead of the steps below. These are for a brand-new, empty
+database. Do this once per environment. Nothing migrates when a service starts.
+
+1. **Create the cluster** (`coredb-local-postgres.md` section 5, step 1).
+   The owner role is `neondb_owner`, a name kept from Neon, and the database
+   is `coredb`. Add `127.0.0.1 coredb` to `/etc/hosts` so the URLs below
+   also work from the host (section 2 there).
 2. **Write each repo's `.env`** from its `.env.example`
-   ([which values](#the-env-files)). `MIGRATION_URL` uses the direct host and
-   `neondb_owner`. `DATABASE_URL` uses the pooled host and the repo's own
-   role, whose password you choose in step 5.
+   ([which values](#the-env-files)). `MIGRATION_URL` is
+   `postgresql://neondb_owner:<pw>@coredb:5433/coredb?options=-c%20search_path%3D<schema>&sslmode=disable`.
+   `DATABASE_URL` is the same host with the repo's own role, whose password
+   you choose in step 5, and only `?sslmode=disable`.
 3. **Create the four schemas**, from this repo:
 
    ```bash
@@ -127,8 +136,8 @@ Do this once per environment. Nothing migrates when a service starts.
    make migrate-up
    ```
 
-5. **Create the gateway's role.** Neon refuses weak passwords, so generate
-   one and put it into `internal/db/bootstrap.sql` as you run it:
+5. **Create the gateway's role.** Generate a strong password and put it
+   into `internal/db/bootstrap.sql` as you run it:
 
    ```bash
    PW=$(openssl rand -base64 24 | tr -d '/+=')

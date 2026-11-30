@@ -13,3 +13,7 @@ What follows from that:
 **Considered options**: paying for Neon (removes the limit, not the waste); keeping history in a table but writing less often (still wakes the database every round); readiness probes that ping the database (the simplest honest signal, but wakes Neon on every probe); Postgres LISTEN/NOTIFY to wake the worker on rule saves (needs a held direct connection, which may itself keep the compute awake).
 
 **Consequences**: the dashboard can't say how reliable a service has been, only how it is now and whether real requests failed in the last 10 minutes. After a restart every service is unknown until the first round. Remaining background wake-ups are the hourly session cleanup, the nightly backup and the worker; anything new that runs on a timer must justify its own wake-ups against this budget.
+
+## Amendment (2026-11-30): the database left Neon
+
+Real use alone spent November's allowance, and the shared database moved to a Postgres container on the homelab ([ADR-0010](./0010-shared-database-runs-on-the-homelab.md)). There is no compute budget any more, but the rules above stay. They cost nothing, and they keep the database idle when nobody uses the app. Loosening one (bringing back uptime history, say) is now a plain design choice, with no budget to justify it against.

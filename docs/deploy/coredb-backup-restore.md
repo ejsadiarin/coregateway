@@ -14,10 +14,14 @@ restore from one by hand. **The app never restores.**
 - [6. Restore one service's schema](#6-restore-one-services-schema)
 - [7. Verify](#7-verify)
 
-The restores below were tested against the local compose stack
-(`scripts/local.sh up coregateway-api`) on 2026-11-26. Its Postgres listens
-on `127.0.0.1:25432` only, so there add `--network host` to `pg17` (section
-3) and use `-h 127.0.0.1 -p 25432 -U neondb_owner` with password `owner`.
+Since 2026-11-30 the database is the compose stack's own Postgres 17 on the
+homelab, at `127.0.0.1:5433` ([`coredb-local-postgres.md`](./coredb-local-postgres.md)).
+The commands below target it. For a whole restore with a built-in check,
+use `scripts/coredb-restore.sh` (that runbook's sections 4 and 5).
+
+The restores below were also tested against the dev compose stack
+(`scripts/local.sh up coregateway-api`) on 2026-11-26. There use port `25432`
+and password `owner`.
 
 ---
 
@@ -84,8 +88,8 @@ server's. Read it from the listing's `Dumped by pg_dump version` line and use
 that major's Postgres image instead of whatever the laptop has:
 
 ```sh
-pg17() { docker run --rm -i -v "$PWD":/restore -w /restore \
-  -e PGPASSWORD -e PGSSLMODE postgres:17-alpine "$@"; }
+pg17() { docker run --rm -i --network host -v "$PWD":/restore -w /restore \
+  -e PGPASSWORD -e PGPORT -e PGSSLMODE postgres:17-alpine "$@"; }
 pg17 pg_restore --list coredb-nightly-20261126T180000Z-pg17.dump | head
 ```
 
@@ -95,11 +99,12 @@ holding the command is not split into words.
 
 ## 4. Before any restore
 
-1. **Restore into a copy first when you can.** On Neon, create a branch, or
-   an empty database in the same project, and restore there. Roles are
-   project-wide, so the runtime roles a backup grants to already exist.
-   Into a database outside the project, run each repo's `bootstrap.sql` first
-   (roles are not in a backup), or add `--no-owner --no-privileges`.
+1. **Restore into a copy first when you can:** an empty database in the
+   same cluster, such as `coredb_drill`. Roles are cluster-wide, so the
+   runtime roles a backup grants to already exist. In a new cluster, create
+   them first (roles are not in a backup;
+   [`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5), or
+   add `--no-owner --no-privileges`.
 2. **Restoring over the live database:** stop everything that writes to it,
    or a restore races live writes.
    - Compose: `docker compose stop coregateway-api corefinance-api coredraw-api coreban-api corefinance-cron-worker`
@@ -118,25 +123,39 @@ holding the command is not split into words.
 
    ```sh
    export PGPASSWORD='<owner password>'
-   export PGSSLMODE=require   # Neon; leave unset for the local stack
-   OWNER_HOST=<direct host>   # no -pooler
+   export PGPORT=5433         # the compose Postgres; 25432 for the dev stack
+   OWNER_HOST=127.0.0.1
+   # Neon instead: PGSSLMODE=require, PGPORT=5432, OWNER_HOST=<direct host>
    ```
 
 ## 5. Restore everything
 
-Into an empty database (a branch, or a fresh database):
+A backup taken on Neon carries two entries for Neon's own `cloud_admin` and
+`neon_superuser` roles (default privileges in `public`). Outside Neon those
+roles do not exist and `--exit-on-error` stops on them, so leave them out:
+
+```sh
+F=coredb-nightly-20261126T180000Z-pg17.dump
+pg17 pg_restore --list "$F" | grep -v ' cloud_admin$' > all.list
+```
+
+Into an empty database (a fresh one, or a drill copy):
 
 ```sh
 pg17 pg_restore -h "$OWNER_HOST" -U neondb_owner -d <empty database> \
-  --exit-on-error coredb-nightly-20261126T180000Z-pg17.dump
+  --exit-on-error -L all.list "$F"
 ```
 
 Over the live database, replacing every object in the backup:
 
 ```sh
 pg17 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
-  --exit-on-error --clean --if-exists coredb-nightly-20261126T180000Z-pg17.dump
+  --exit-on-error --clean --if-exists -L all.list "$F"
 ```
+
+`scripts/coredb-restore.sh <file> <database> [--replace]` does the empty-database
+form (with `--replace`, it drops and recreates the database first), then
+checks every table's row count against the dump.
 
 Then start the services again.
 

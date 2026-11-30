@@ -10,6 +10,43 @@ secrets:
     file: ./jwt_ed25519.pem
 
 services:
+  # The shared database (ADR-0010): every service's schema in one database,
+  # `coredb`, owned by neondb_owner (the name the dumps and bootstrap SQL use).
+  # The gateway's first migration creates the pg_uuidv7 extension, hence this
+  # image (Postgres 17, the gateway's pg_dump major).
+  #
+  # It listens on 5433, not 5432 (the host's own Postgres has that), both in
+  # the container and on the host, and answers to `coredb` on the compose
+  # network. With `127.0.0.1 coredb` in the host's /etc/hosts, the same
+  # postgresql://...@coredb:5433/coredb URLs in the .env files work from the
+  # containers and from `make migrate-*` on the host.
+  #
+  # The cluster is created once (docs/deploy/coredb-local-postgres.md), so no
+  # password lives here: with data already in the folder, the image skips
+  # initdb and ignores POSTGRES_*.
+  postgres:
+    image: ghcr.io/fboulnois/pg_uuidv7:1.6.0
+    restart: unless-stopped
+    command: ["postgres", "-p", "5433"]
+    environment:
+      POSTGRES_USER: neondb_owner
+      POSTGRES_DB: coredb
+    ports:
+      - "127.0.0.1:5433:5433"
+    volumes:
+      - ${HOME}/services/coregateway/postgres:/var/lib/postgresql/data
+    networks:
+      default:
+        aliases:
+          - coredb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -p 5433 -U neondb_owner -d coredb"]
+      interval: 60s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+
   web:
     build:
       context: ./web
@@ -83,6 +120,9 @@ services:
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
       - net.ipv6.conf.default.disable_ipv6=1
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/.well-known/jwks.json"]
       # Only startup needs this to be quick (downstreams wait on it), so poll
@@ -171,6 +211,9 @@ services:
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
       - net.ipv6.conf.default.disable_ipv6=1
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 networks:
   # Traefik's network, created by the homelab Traefik stack.
