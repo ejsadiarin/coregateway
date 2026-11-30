@@ -151,7 +151,7 @@ export function entryOf(kind: LedgerKind, r: Expense | Income): Entry {
 
 // sharesOf reads an expense's shares from corefinance, or from a queued
 // create's request.
-function sharesOf(r: Expense): Share[] | undefined {
+export function sharesOf(r: Expense): Share[] | undefined {
   if (!r.shares) return undefined;
   return r.shares.map((s) => ({
     id: s.id,

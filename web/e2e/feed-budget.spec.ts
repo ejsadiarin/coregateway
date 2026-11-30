@@ -232,3 +232,47 @@ test("a reply to an expense's note quotes the expense, live", async ({ page }) =
     await page.request.delete(`${api}/api/budget/expenses/${id}`);
   }
 });
+
+// corefinance#35: an expense fronted for others shows its shares on its
+// Feed card. Ticking one marks it paid: its reimbursement income gets a
+// note of its own, and the card reads as the owner's cost.
+test("an expense's shares tick off from its Feed card", async ({ page }) => {
+  const description = unique("shared dinner");
+  const created = await page.request.post(`${api}/api/budget/expenses`, {
+    data: {
+      amount: 1475,
+      currency: "PHP",
+      description,
+      expense_date: new Date().toISOString().slice(0, 10),
+      priority: "want",
+      status: "posted",
+      shares: [
+        { name: "hannah", amount: 295 },
+        { name: "maxy", amount: 295 },
+      ],
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const { id } = await created.json();
+  try {
+    await page.reload();
+    // The expense's card, not its reimbursement's note, which names it too.
+    const card = noteItem(page, description).filter({ has: page.getByRole("checkbox") });
+    await expect(card.getByRole("checkbox", { name: /maxy owes/ })).toBeVisible();
+    await expect(card).toContainText("₱1,475.00");
+
+    await card.getByRole("checkbox", { name: /maxy owes/ }).click();
+    await expect(card.getByRole("checkbox", { name: /maxy has paid/ })).toBeChecked();
+    // The bill less maxy's share, with the bill struck beside it.
+    await expect(card).toContainText("₱1,180.00");
+    await expect(noteItem(page, `maxy: reimbursement for ${description}`)).toBeVisible();
+
+    // Unticking asks first, then takes the reimbursement and its note away.
+    await card.getByRole("checkbox", { name: /maxy has paid/ }).click();
+    await card.getByRole("button", { name: "Unmark" }).click();
+    await expect(card.getByRole("checkbox", { name: /maxy owes/ })).toBeVisible();
+    await expect(noteItem(page, `maxy: reimbursement for ${description}`)).toHaveCount(0);
+  } finally {
+    await page.request.delete(`${api}/api/budget/expenses/${id}`);
+  }
+});

@@ -52,7 +52,7 @@ export function ExpenseDetailDialog({
     }
     if (share.paid && !window.confirm(`Unmark ${share.name}'s share? This deletes the reimbursement income it made.`)) return;
     try {
-      await setSharePaid.mutateAsync({ expenseId: expense.id, shareId: share.id, paid: !share.paid });
+      await setSharePaid.mutateAsync({ expenseId: expense.id, shareId: share.id, paid: !share.paid, incomeId: share.income_id });
       showToast?.(share.paid ? "Share marked unpaid" : "Share marked paid", "success");
     } catch (e) {
       showToast?.(`Couldn't change the share: ${(e as Error).message}`, "error");

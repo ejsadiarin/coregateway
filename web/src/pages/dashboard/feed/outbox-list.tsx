@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Clock } from "lucide-react";
+import { AlertTriangle, Clock, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { OutboxItem } from "@/lib/outbox";
@@ -190,9 +190,16 @@ export function OutboxCount({ items, actions }: { items: OutboxItem[]; actions: 
                   />
                 ) : (
                   item.attempts > 0 && (
-                    <p className="text-right text-xs text-muted-foreground">
-                      Tried {item.attempts} {item.attempts === 1 ? "time" : "times"}; trying again soon.
-                    </p>
+                    <div className="flex items-center justify-end gap-2">
+                      <p className="text-right text-xs text-muted-foreground">
+                        Tried {item.attempts} {item.attempts === 1 ? "time" : "times"}; trying again soon.
+                      </p>
+                      {/* Sends it now instead of waiting out the backoff. */}
+                      <Button variant="ghost" className="min-h-11 shrink-0" onClick={() => actions.retry(item)}>
+                        <RotateCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                        Retry now
+                      </Button>
+                    </div>
                   )
                 )}
               </li>

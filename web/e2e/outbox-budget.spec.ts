@@ -347,3 +347,32 @@ test("no exchange rate yet (502) retries instead of refusing", async ({ page, co
   }
   dropOfflineNoise(consoleErrors);
 });
+
+test("Retry now sends a waiting item without waiting out its backoff", async ({ page, consoleErrors }) => {
+  let failing = true;
+  let attempts = 0;
+  await page.route("**/api/budget/expenses", (route) => {
+    if (route.request().method() === "POST" && failing) {
+      attempts++;
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "down" }) });
+    }
+    return route.fallback();
+  });
+  const description = unique("retry now");
+  try {
+    await addExpense(page, description, 42);
+    // Three failures put the next automatic try about 8s away.
+    await expect.poll(() => attempts, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+    failing = false;
+    await waitingCount(page).click();
+    const dialog = page.getByRole("dialog", { name: "Waiting to send" });
+    await expect(dialog.getByText(/Tried \d+ times; trying again soon\./)).toBeVisible();
+    await dialog.getByRole("button", { name: "Retry now" }).click();
+    // Sent at once, well before the next automatic try.
+    await expect.poll(async () => (await expensesNamed(page, description)).length, { timeout: 2_500 }).toBe(1);
+    await expect(dialog.getByText(description)).toHaveCount(0);
+  } finally {
+    await cleanUp(page, description);
+  }
+  dropOfflineNoise(consoleErrors);
+});

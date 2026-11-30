@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
-import { canSkip, entryOf } from "@/lib/ledger";
+import { canSkip, entryOf, sharesOf, shareTotals } from "@/lib/ledger";
+import { SharesChecklist } from "@/components/budget/ledger/shares-checklist";
 import { budgetChips } from "@/lib/feed-rail";
 import { CategoryChip, RuleChip, StatusChip, TagChip } from "@/components/budget/ledger/chips";
 import { FeedRail } from "./feed-rail";
@@ -198,6 +199,10 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
   const Icon = linkIcons[link.kind];
   const status = r.status ?? "posted";
   const muted = status !== "posted";
+  // A fronted bill reads as what it cost the owner: the bill less the
+  // shares paid back, with the bill beside it once any are (corefinance#35).
+  const shares = !income && "expense_date" in r ? (sharesOf(r) ?? []) : [];
+  const { paidBack, ownerCost } = shareTotals(Number(r.amount), shares);
   return (
     <span className={cn("block min-w-0 text-left", muted && "opacity-60")}>
       <span className="flex min-w-0 items-start gap-2 text-sm leading-relaxed">
@@ -210,8 +215,13 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
             muted && "line-through",
           )}
         >
+          {paidBack > 0 && (
+            <span className="block text-right text-[11px] text-muted-foreground line-through">
+              {formatPeso(r.amount, r.currency)}
+            </span>
+          )}
           {income ? "+" : "−"}
-          {formatPeso(r.amount, r.currency)}
+          {formatPeso(paidBack > 0 ? ownerCost : r.amount, r.currency)}
         </span>
       </span>
       {(chips.category || chips.rule || chips.tags.length > 0 || chips.status) && (
@@ -504,18 +514,27 @@ function LiveNote({
   );
   // A linked note's bubble is a button; a quote, itself a button, sits
   // above it rather than inside.
-  const recordLines = link && (
+  const recordLine =
+    link &&
+    (isBudgetLink(link) ? (
+      <BudgetLine link={link} categoryName={categoryName} />
+    ) : (
+      <LinkLine link={link} categoryName={categoryName} />
+    ));
+  const recordTime = link && (note.origin !== "budget" || queued) && (
+    <NoteTime note={note} waiting={queued?.state === "waiting"} className="text-right" />
+  );
+  const recordLines = (
     <>
-      {isBudgetLink(link) ? (
-        <BudgetLine link={link} categoryName={categoryName} />
-      ) : (
-        <LinkLine link={link} categoryName={categoryName} />
-      )}
-      {(note.origin !== "budget" || queued) && (
-        <NoteTime note={note} waiting={queued?.state === "waiting"} className="text-right" />
-      )}
+      {recordLine}
+      {recordTime}
     </>
   );
+  // An expense fronted for others shows its shares under it, to tick off as
+  // people pay (corefinance#35). A checkbox can't sit in the bubble's
+  // button, so that bubble is a box holding both.
+  const shared = link?.kind === "expense" && !link.deleted && link.expense ? link.expense : undefined;
+  const shares = (shared && sharesOf(shared)) ?? [];
   return (
     <div className="group flex items-start justify-end gap-1">
       {link ? (
@@ -529,6 +548,22 @@ function LiveNote({
             {quote}
             <LinkLine link={link} categoryName={categoryName} />
             <NoteTime note={note} className="text-right" />
+          </div>
+        ) : shared && shares.length > 0 ? (
+          <div className={cn(bubble, "grid gap-2 hover:border-primary/40")}>
+            {quote}
+            <button type="button" onClick={actions.openRecord} className="block w-full text-left">
+              {recordLine}
+            </button>
+            <SharesChecklist
+              compact
+              expenseId={shared.id}
+              amount={Number(shared.amount)}
+              currency={shared.currency}
+              shares={shares}
+              waiting={!!queued}
+            />
+            {recordTime}
           </div>
         ) : quote ? (
           <div className={cn(bubble, "hover:border-primary/40")}>

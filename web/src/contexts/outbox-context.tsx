@@ -673,10 +673,13 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       const item = (await get(key, db).catch(() => undefined)) as OutboxItem | undefined;
       if (!item) return;
       const { reason: _, retry_at: __, ...rest } = item;
-      const again: OutboxItem = { ...rest, state: "waiting", attempts: 0 };
+      // A refused item starts over. One waiting out its backoff is sent now
+      // and keeps its count, so another failure waits longer, not shorter.
+      const refused = item.state === "refused";
+      const again: OutboxItem = { ...rest, state: "waiting", attempts: refused ? 0 : item.attempts };
       // Its files go up again: a note refused because one never arrived
       // whole can then succeed.
-      if (rest.files) again.files = withoutReasons(rest.files).map(({ uploaded: _, ...f }) => f);
+      if (refused && rest.files) again.files = withoutReasons(rest.files).map(({ uploaded: _, ...f }) => f);
       await set(key, again, db).catch(() => {});
       await reload();
       announce();

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, deleteExpense, deleteIncome, fetchExpenseCategories, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError, setExpenseSharePaid } from "@/lib/api";
-import { readAll, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
+import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, deleteExpense, deleteIncome, fetchExpenseCategories, fetchIncome, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError, setExpenseSharePaid } from "@/lib/api";
+import { deleteBudgetNote, readAll, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import { feedKey, isFeedData, removeRecordNotes, type FeedData } from "@/lib/feed";
 import { forgetBudgetRecord, rememberBudgetRecord } from "@/lib/feed-records";
 import { clockOf, entryOf, ruleOf, skipStatus, today, withHues, type Cadence, type Entry, type LedgerKind, type Priority, type Rule, type ShareInput } from "@/lib/ledger";
@@ -568,15 +568,29 @@ export function useSetSharePaid() {
   const qc = useQueryClient();
   const { isGuest } = useAuth();
   return useMutation({
-    mutationFn: ({ expenseId, shareId, paid, date }: { expenseId: string; shareId: string; paid: boolean; date?: string }) => {
+    // incomeId is the paid share's reimbursement, when unmarking it.
+    mutationFn: ({ expenseId, shareId, paid, date }: { expenseId: string; shareId: string; paid: boolean; date?: string; incomeId?: string }) => {
       if (isGuest) throw new GuestBlockedError();
       return setExpenseSharePaid(expenseId, shareId, { paid, ...(date && { date }) });
     },
-    onSuccess: (_view, { expenseId }) => {
+    onSuccess: (view, { expenseId, shareId, paid, incomeId }) => {
       qc.invalidateQueries({ queryKey: recordsKey("expense") });
       qc.invalidateQueries({ queryKey: recordsKey("income") });
       qc.invalidateQueries({ queryKey: budgetKeys.expenseDetail(expenseId) });
       invalidateMoneyReads(qc);
+      // The reimbursement is a budget record, so it has a Feed note
+      // (coreban ADR-0005): placed now when it is made, dropped with it when
+      // the share is unmarked. A failure only delays it to the Feed's next
+      // sync.
+      const made = view.shares?.find((s) => s.id === shareId)?.income_id;
+      const note = paid
+        ? made
+          ? fetchIncome(made).then((income) => syncBudgetNotes([syncRecordOf("income", income)]))
+          : Promise.resolve()
+        : incomeId
+          ? deleteBudgetNote("income", incomeId)
+          : Promise.resolve();
+      void note.catch(() => {}).finally(() => qc.invalidateQueries({ queryKey: feedKey }));
     },
   });
 }
