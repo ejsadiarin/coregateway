@@ -6,8 +6,7 @@
 # natively against them with fixed test credentials. Every run starts from
 # an empty database. Stop it with scripts/e2e-down.sh.
 #
-#   Postgres  127.0.0.1:55432   (ghcr.io/fboulnois/pg_uuidv7: the gateway's
-#                                first migration creates that extension)
+#   Postgres  127.0.0.1:55432   (stock Postgres 18, as in compose.yml)
 #   ntfy      127.0.0.1:18090   deny-all; coreban writes coreban-* only,
 #                                user "owner" reads coreban-e2e
 #   gateway   127.0.0.1:18080   COREBAN_URL -> :16972
@@ -84,7 +83,7 @@ docker rm -f "$PG" "$NTFY" "$S3" >/dev/null 2>&1 || true
 docker run -d --name "$S3" -p 127.0.0.1:19070:7070 ${E2E_HOST:+-p "$HOST:19070:7070"} \
   versity/versitygw:v1.0.17 --access "$S3_KEY" --secret "$S3_SECRET" --region us-east-1 posix /tmp >/dev/null
 docker run -d --name "$PG" -e POSTGRES_USER=neondb_owner -e POSTGRES_PASSWORD=owner \
-  -e POSTGRES_DB=coredb -p 127.0.0.1:55432:5432 ghcr.io/fboulnois/pg_uuidv7:1.6.0 >/dev/null
+  -e POSTGRES_DB=coredb -p 127.0.0.1:55432:5432 postgres:18-alpine >/dev/null
 cat > "$E2E/ntfy.yml" <<YAML
 base-url: http://$HOST:18090
 listen-http: ":80"
@@ -104,13 +103,10 @@ sed 's/REPLACE_ME/gwpw/' "$ROOT/internal/db/bootstrap.sql" | psql -q
 sed 's/REPLACE_ME/cbpw/' "$ROOT/services/coreban/internal/db/bootstrap.sql" | psql -q
 MIGRATION_URL="$OWNER_URL&options=-c%20search_path%3Dcoreban" DATABASE_URL=unused JWT_JWKS_URL=unused \
   "$E2E/bin/coreban" migrate >/dev/null
-# corefinance's baseline calls uuid_generate_v7(), which the gateway's
-# migrations installed in the coregateway schema; column defaults keep the
-# function itself, so only the migration needs it on its search_path. Its own
-# version table keeps goose from reading the gateway's through that path.
+# corefinance keeps its own goose version table, next to the gateway's.
 psql -qc 'CREATE SCHEMA IF NOT EXISTS corefinance'
 goose -table corefinance.goose_db_version -dir "$ROOT/services/corefinance/internal/db/migrations" postgres \
-  "$OWNER_URL&options=-c%20search_path%3Dcorefinance,coregateway" up >/dev/null
+  "$OWNER_URL&options=-c%20search_path%3Dcorefinance" up >/dev/null
 sed 's/REPLACE_ME/cfpw/' "$ROOT/services/corefinance/internal/db/bootstrap.sql" | psql -q
 # Draw's board storage: its own schema and DML-only runtime role.
 psql -qc 'CREATE SCHEMA IF NOT EXISTS coredraw'

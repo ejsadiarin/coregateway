@@ -17,6 +17,7 @@ nightly backup did not change.
 - [5. Rebuild from nothing](#5-rebuild-from-nothing)
 - [6. Going back to Neon](#6-going-back-to-neon)
 - [7. The cutover, 2026-11-30](#7-the-cutover-2026-11-30)
+- [8. Postgres 18 without extensions, 2026-11-30](#8-postgres-18-without-extensions-2026-11-30)
 
 ---
 
@@ -25,8 +26,9 @@ nightly backup did not change.
 | | |
 |---|---|
 | Service | `postgres` in `compose.yml` |
-| Image | `ghcr.io/fboulnois/pg_uuidv7:1.6.0`: Postgres 17 with the `pg_uuidv7` extension the gateway's first migration creates |
-| Data | `~/services/coregateway/postgres` (owned by UID 999, the image's `postgres`) |
+| Image | `postgres:18`, stock: no extension is needed (section 8) |
+| Data | `~/services/coregateway/pgdata`, mounted at `/var/lib/postgresql`; the cluster is in `18/docker` under it (owned by UID 999, the image's `postgres`) |
+| Old data | `~/services/coregateway/postgres`: the Postgres 17 cluster from before section 8, no longer mounted |
 | Port | `5433`, in the container and on `127.0.0.1` (the host's own Debian Postgres 15 keeps `5432`) |
 | Name | `coredb` on the compose network (an alias of the service) |
 | Owner | `neondb_owner`, a superuser, kept from Neon so the dumps and every repo's `bootstrap.sql` work unchanged |
@@ -107,6 +109,21 @@ coregateway: coregateway_role grants ok
 On 2026-11-30, the nightly `coredb-nightly-20261129T180000Z-pg17.dump` and
 the manual `coredb-manual-20261130T055252Z-pg17.dump` both passed this drill.
 
+A backup from before corefinance's migration 00022 (any `pg17` file from
+Neon or from before section 8) creates the `pg_uuidv7` extension, which
+stock Postgres 18 does not have, so it stops on the `EXTENSION` entry. Restore
+such a file into the extension's image instead, then migrate it forward:
+
+```sh
+docker run -d --name old17 -e POSTGRES_USER=neondb_owner -e POSTGRES_PASSWORD=old \
+  -e POSTGRES_DB=coredb -p 127.0.0.1:55433:5432 ghcr.io/fboulnois/pg_uuidv7:1.6.0
+# roles as in section 5 step 2, pg_restore as in coredb-backup-restore.md
+# section 5 (PGPORT=55433), then from services/corefinance (00023 needs 18):
+#   goose -dir internal/db/migrations postgres 'postgresql://neondb_owner:old@127.0.0.1:55433/coredb?options=-c%20search_path%3Dcorefinance&sslmode=disable' up-to 22
+# pg_dump it again with Postgres 18's client, restore that, and run
+# corefinance's `make migrate-up` against the 18 database for 00023.
+```
+
 The script leaves out two entries every Neon dump has: default privileges in
 `public` from Neon's `cloud_admin` role to `neon_superuser`. Neither role
 exists outside Neon and nothing of ours uses them, and `--exit-on-error`
@@ -122,11 +139,11 @@ and the passwords from the `.env` files.
    `initdb`, creates `neondb_owner` and `coredb`, and stops:
 
    ```sh
-   mkdir -p ~/services/coregateway/postgres
+   mkdir -p ~/services/coregateway/pgdata
    OWNER_PW=$(sed -n 's/^MIGRATION_URL=//p' .env | sed -E 's#^[^:]+://[^:]+:([^@]+)@.*#\1#')
    docker run -d --name coredb-init -e POSTGRES_USER=neondb_owner -e POSTGRES_DB=coredb \
      -e POSTGRES_PASSWORD="$OWNER_PW" \
-     -v ~/services/coregateway/postgres:/var/lib/postgresql/data ghcr.io/fboulnois/pg_uuidv7:1.6.0
+     -v ~/services/coregateway/pgdata:/var/lib/postgresql postgres:18
    docker logs -f coredb-init    # wait for "init process complete", then Ctrl-C
    docker rm -f coredb-init; unset OWNER_PW
    docker compose up -d postgres
@@ -156,7 +173,7 @@ and the passwords from the `.env` files.
 
    ```sh
    docker compose stop web coregateway-api corefinance-api coredraw-api coreban-api corefinance-cron-worker
-   scripts/coredb-restore.sh /path/to/coredb-nightly-...-pg17.dump coredb --replace
+   scripts/coredb-restore.sh /path/to/coredb-nightly-...-pg18.dump coredb --replace
    docker compose up -d
    ```
 
@@ -188,7 +205,9 @@ everything up to the cutover, and nothing has written to it since.
    ```
 
 Step 2 is the one that matters. Skip it and you lose every write made since
-the cutover.
+the cutover. Since section 8 the backups come from `pg_dump` 18, whose output
+is only promised to restore into Postgres 18 or newer, so restore into a
+Neon project on Postgres 18, not the old 17 one.
 
 ## 7. The cutover, 2026-11-30
 
@@ -209,3 +228,55 @@ suspended until the next month (ADR-0007). The move went like this:
 6. `docker compose up -d`, then a manual backup of the local database,
    restored into `coredb_drill` and checked, so the nightly path is proven
    end to end.
+
+## 8. Postgres 18 without extensions, 2026-11-30
+
+The same day, the database moved from the `pg_uuidv7` image's Postgres 17 to
+stock `postgres:18`. Immich's database is 18 in the cluster too, and with no
+extension the same database runs on the official image here and on
+CloudNativePG's standard image in k3s (`homelab-k3s.md` section 20).
+
+The extension's `uuid_generate_v7()` was used only for seven corefinance id
+defaults. corefinance's migration 00022 replaced it, on 17, with a plain SQL
+function of the same name and output, and dropped the extension; 00023, on
+18, moved the defaults to Postgres 18's built-in `uuidv7()` and dropped that
+function. 00023 refuses to run on anything older than 18. The gateway's
+first migration no longer creates the extension. The gateway image moved to Alpine 3.23 for
+`postgresql18-client`, since `pg_dump` must be at least the server's major.
+
+The upgrade, run as one script:
+
+1. corefinance's 00022 on Postgres 17 (`goose ... up-to 22`), then checked
+   that the extension was gone.
+2. Rebuilt and restarted only the gateway, now with `pg_dump` 18.
+3. Stopped the writers. The gateway took a final backup of Postgres 17,
+   kept in `~/services/coregateway/pg17-final/`.
+4. Stopped the gateway and Postgres 17. Created the Postgres 18 cluster in
+   `pgdata` and the four runtime roles (section 5, steps 1 and 2, with the
+   passwords already in the `.env` files), then restored and checked the
+   backup with `scripts/coredb-restore.sh`.
+5. corefinance's 00023 on Postgres 18, then checked that all seven id
+   defaults were `uuidv7()`.
+6. Started the stack. Took a backup from Postgres 18 and restored it into
+   `coredb_drill`, checked, then dropped.
+
+The script stopped once after creating the cluster, on a bug of its own
+(`grep -q` in a pipe under `set -o pipefail` reports failure on a match),
+and was resumed from there with the backup from step 3.
+
+**Verified** on 2026-12-01 against a copy of the Postgres 17 data folder:
+all 29 tables have the same rows, compared by a hash of every row; the
+differences were the 00023 entry in `corefinance.goose_db_version`,
+`last_used_at` on the admin key the script used, and `updated_at` on the
+three built-in services, which the gateway sets at start. Constraints (105,
+plus Postgres 18's new catalog rows for its 177 NOT NULL columns), the 80
+index definitions, grants and sequences match; the only schema change is
+the seven `uuidv7()` defaults. `amcheck` found no errors in any of the 80
+btree indexes, and data checksums (on by default in 18) report no failures.
+
+**Rollback:** in `compose.yml`, point `postgres` back at
+`ghcr.io/fboulnois/pg_uuidv7:1.6.0` with
+`~/services/coregateway/postgres:/var/lib/postgresql/data`, and run
+`docker compose up -d`. That is the data as of step 3, with 00022
+already applied (00023 is not), so it works with the code as it is. Writes made on 18 are
+not in it: carry them over with a backup restored into it, as in section 6.

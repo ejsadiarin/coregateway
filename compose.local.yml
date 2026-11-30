@@ -33,7 +33,10 @@ secrets:
     file: ./.local/jwt.pem
 
 volumes:
-  pgdata:
+  # Postgres 18 keeps its data under /var/lib/postgresql/18/docker. A new
+  # volume name, so an old Postgres 17 `pgdata` volume is left alone (remove
+  # it with `docker volume rm coregateway-local_pgdata`).
+  pgdata18:
   backups:
   s3data:
   gocache:
@@ -41,8 +44,8 @@ volumes:
 services:
   # ---------------------------------------------------------------- infra --
   postgres:
-    # The gateway's first migration creates the pg_uuidv7 extension.
-    image: ghcr.io/fboulnois/pg_uuidv7:1.6.0
+    # Stock Postgres, the same major as compose.yml (ADR-0010).
+    image: postgres:18
     restart: unless-stopped
     environment:
       # neondb_owner: the bootstrap SQL in every repo grants as this role.
@@ -52,7 +55,7 @@ services:
     ports:
       - "127.0.0.1:${LOCAL_PG_PORT:-25432}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U neondb_owner -d coredb"]
       interval: 2s

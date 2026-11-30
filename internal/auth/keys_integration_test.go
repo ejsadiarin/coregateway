@@ -18,8 +18,7 @@ import (
 )
 
 // setupKeyDB spins a throwaway postgres, applies the gateway migrations'
-// Up sections (minus the pg_uuidv7 extension, unavailable in the test
-// image), and returns sqlc queries plus the raw pool for assertions.
+// Up sections, and returns sqlc queries plus the raw pool for assertions.
 func setupKeyDB(t *testing.T) (*db.Queries, *pgxpool.Pool) {
 	t.Helper()
 	if testing.Short() {
@@ -28,7 +27,7 @@ func setupKeyDB(t *testing.T) (*db.Queries, *pgxpool.Pool) {
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
-		"postgres:16-alpine",
+		"postgres:18-alpine",
 		postgres.WithDatabase("coregateway_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test"),
@@ -72,9 +71,6 @@ func setupKeyDB(t *testing.T) (*db.Queries, *pgxpool.Pool) {
 		if idx := strings.Index(up, "-- +goose Down"); idx >= 0 {
 			up = up[:idx]
 		}
-		// pg_uuidv7 is unavailable in the test image; pgcrypto's
-		// gen_random_uuid covers the UUID defaults used here.
-		up = strings.ReplaceAll(up, "CREATE EXTENSION IF NOT EXISTS pg_uuidv7;", "")
 		up = strings.ReplaceAll(up, "CREATE SCHEMA IF NOT EXISTS coregateway;", "")
 		if _, err := pool.Exec(ctx, up); err != nil {
 			t.Fatalf("apply %s: %v", file, err)

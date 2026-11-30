@@ -14,7 +14,8 @@
 #
 # Connects as neondb_owner to 127.0.0.1:5433 (compose.yml `postgres`). The
 # password comes from PGPASSWORD, or else from MIGRATION_URL in ./.env. It
-# runs pg_restore 17 in a container, so the host's own client never matters.
+# runs pg_restore 18 in a container (at least the gateway's pg_dump, which
+# wrote the file), so the host's own client never matters.
 # Roles are not in a backup: the target cluster needs neondb_owner and the four
 # <service>_role roles already (they are cluster-wide, so a drill database in
 # the same cluster has them).
@@ -35,17 +36,17 @@ fi
 export PGPASSWORD
 
 dir=$(cd "$(dirname "$dump")" && pwd) file=$(basename "$dump")
-pg17() { docker run --rm -i --network host -v "$dir":/restore -w /restore \
-  -e PGPASSWORD postgres:17-alpine "$@"; }
-psql_owner() { pg17 psql -h 127.0.0.1 -p 5433 -U neondb_owner -v ON_ERROR_STOP=1 -X "$@"; }
+pg18() { docker run --rm -i --network host -v "$dir":/restore -w /restore \
+  -e PGPASSWORD postgres:18-alpine "$@"; }
+psql_owner() { pg18 psql -h 127.0.0.1 -p 5433 -U neondb_owner -v ON_ERROR_STOP=1 -X "$@"; }
 
 echo "== $file"
-pg17 pg_restore --list "$file" | grep -E '^;     (Dumped|Archive created)'
+pg18 pg_restore --list "$file" | grep -E '^;     (Dumped|Archive created)'
 
 # Neon grants default privileges in `public` from its own cloud_admin role to
 # neon_superuser. Neither exists outside Neon and nothing of ours uses them.
 list=$(mktemp) && trap 'rm -f "$list"' EXIT
-pg17 pg_restore --list "$file" | grep -v ' cloud_admin$' > "$list"
+pg18 pg_restore --list "$file" | grep -v ' cloud_admin$' > "$list"
 
 exists=$(psql_owner -d coredb -Atc "select 1 from pg_database where datname = '$db'")
 if [ -n "$exists" ]; then
@@ -57,11 +58,11 @@ psql_owner -d postgres -qc "create database $db"
 
 echo "== restoring into $db"
 docker run --rm -i --network host -v "$dir":/restore -v "$list":/toc.list:ro -w /restore \
-  -e PGPASSWORD postgres:17-alpine \
+  -e PGPASSWORD postgres:18-alpine \
   pg_restore -h 127.0.0.1 -p 5433 -U neondb_owner -d "$db" --exit-on-error -L /toc.list "$file"
 
 echo "== checking"
-want=$(pg17 pg_restore -f - --data-only "$file" |
+want=$(pg18 pg_restore -f - --data-only "$file" |
   awk '/^COPY /{t=$2;n=0;next} /^\\\.$/{print t, n; t=""; next} t!=""{n++}' | sort)
 got=$(psql_owner -d "$db" -At -F' ' <<'SQL' | sort
 select format('select %L || '' '' || count(*) from %I.%I;',

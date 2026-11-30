@@ -40,7 +40,7 @@ func setupBuiltinDB(t *testing.T) (*sqlc.Queries, *pgxpool.Pool) {
 	ctx := context.Background()
 
 	pgContainer, err := postgres.Run(ctx,
-		"postgres:16-alpine",
+		"postgres:18-alpine",
 		postgres.WithDatabase("coregateway_test"),
 		postgres.WithUsername("test"),
 		postgres.WithPassword("test"),
@@ -84,7 +84,6 @@ func setupBuiltinDB(t *testing.T) (*sqlc.Queries, *pgxpool.Pool) {
 		if idx := strings.Index(up, "-- +goose Down"); idx >= 0 {
 			up = up[:idx]
 		}
-		up = strings.ReplaceAll(up, "CREATE EXTENSION IF NOT EXISTS pg_uuidv7;", "")
 		up = strings.ReplaceAll(up, "CREATE SCHEMA IF NOT EXISTS coregateway;", "")
 		if _, err := pool.Exec(ctx, up); err != nil {
 			t.Fatalf("apply %s: %v", file, err)

@@ -26,12 +26,10 @@ log "coreban"
 goose -dir /src/services/coreban/internal/db/migrations postgres "$(scoped coreban)" up
 bootstrap /src/services/coreban/internal/db/bootstrap.sql cbpw
 
-# corefinance's baseline calls uuid_generate_v7(), which the gateway's first
-# migration installed in the coregateway schema, so it needs that schema on
-# its path. Its own version table keeps goose off the gateway's.
+# corefinance keeps its own goose version table, next to the gateway's.
 log "corefinance"
 goose -table corefinance.goose_db_version -dir /src/services/corefinance/internal/db/migrations \
-  postgres "$(scoped corefinance,coregateway)" up
+  postgres "$(scoped corefinance)" up
 bootstrap /src/services/corefinance/internal/db/bootstrap.sql cfpw
 
 # coredraw ships no bootstrap.sql; this is the same shape as the others.

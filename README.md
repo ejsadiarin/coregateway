@@ -90,7 +90,7 @@ the stack starts without them.
 
 | # | What | Needed for | How |
 |---|---|---|---|
-| 1 | Postgres 17: database `coredb`, one schema and one role per repo (the `postgres` service in `compose.yml`) | Everything | [Setting up the database](#setting-up-the-database) below |
+| 1 | Postgres 18: database `coredb`, one schema and one role per repo (the `postgres` service in `compose.yml`) | Everything | [Setting up the database](#setting-up-the-database) below |
 | 2 | An Ed25519 signing key for the gateway | Every request to a downstream | [`docs/deploy/gateway-signing-key.md`](docs/deploy/gateway-signing-key.md); rotation: [`docs/runbooks/jwt-key-rotation.md`](docs/runbooks/jwt-key-rotation.md) |
 | 3 | A `.env` (or a Secret) per repo | Everything | [The `.env` files](#the-env-files) below |
 | 4 | Cloudflare R2 bucket, API token and CORS rule | Images and videos in the Feed (optional) | [`docs/deploy/coreban-attachments.md`](docs/deploy/coreban-attachments.md) |
@@ -106,7 +106,7 @@ Tools on the machine you deploy from: Go 1.26+, `psql`, `openssl`, and
 ### Setting up the database
 
 The database runs in the stack itself: the `postgres` service in
-`compose.yml`, Postgres 17 on port 5433, until 2026-11-30 on Neon
+`compose.yml`, stock Postgres 18 on port 5433, until 2026-11-30 on Neon
 ([ADR-0010](docs/adr/0010-shared-database-runs-on-the-homelab.md)). To bring
 it back from a backup, follow
 [`docs/deploy/coredb-local-postgres.md`](docs/deploy/coredb-local-postgres.md)
@@ -149,10 +149,6 @@ database. Do this once per environment. Nothing migrates when a service starts.
    `.env` (read its `MIGRATION_URL` the same way first): `services/corefinance`,
    then `services/coreban`. For coredraw,
    its `db-setup` target does both steps and writes the password into its `.env`.
-   On a brand-new database, give corefinance's first migration the gateway's
-   schema too: end its `MIGRATION_URL` with
-   `options=-c%20search_path%3Dcorefinance%2Ccoregateway`, and change it back
-   to `search_path%3Dcorefinance` afterwards.
 7. **Check.** `make migrate-status` in each repo lists every migration as
    applied.
 

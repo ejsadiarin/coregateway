@@ -14,7 +14,7 @@ restore from one by hand. **The app never restores.**
 - [6. Restore one service's schema](#6-restore-one-services-schema)
 - [7. Verify](#7-verify)
 
-Since 2026-11-30 the database is the compose stack's own Postgres 17 on the
+Since 2026-11-30 the database is the compose stack's own Postgres 18 on the
 homelab, at `127.0.0.1:5433` ([`coredb-local-postgres.md`](./coredb-local-postgres.md)).
 The commands below target it. For a whole restore with a built-in check,
 use `scripts/coredb-restore.sh` (that runbook's sections 4 and 5).
@@ -45,7 +45,8 @@ The folder also holds `.lock` while a backup runs and `last-failure.json`
 after a failed one. Neither is a backup.
 
 The name's `pg<major>` is the **server's** major version when the backup was
-taken. The files themselves are written by the gateway image's `pg_dump` 17.
+taken. The files themselves are written by the gateway image's `pg_dump` 18
+(17 before 2026-11-30).
 
 ## 2. Copy a backup off
 
@@ -82,19 +83,19 @@ restore the `coregateway-backups` volume first, then copy from it.
 ## 3. Pick a pg_restore
 
 `pg_restore` must be at least as new as the `pg_dump` that wrote the file.
-That is the gateway image's client (`postgresql17-client` in
+That is the gateway image's client (`postgresql18-client` in
 `Dockerfile.coregateway-api`), not the `pg<major>` in the name, which is the
 server's. Read it from the listing's `Dumped by pg_dump version` line and use
 that major's Postgres image instead of whatever the laptop has:
 
 ```sh
-pg17() { docker run --rm -i --network host -v "$PWD":/restore -w /restore \
-  -e PGPASSWORD -e PGPORT -e PGSSLMODE postgres:17-alpine "$@"; }
-pg17 pg_restore --list coredb-nightly-20261126T180000Z-pg17.dump | head
+pg18() { docker run --rm -i --network host -v "$PWD":/restore -w /restore \
+  -e PGPASSWORD -e PGPORT -e PGSSLMODE postgres:18-alpine "$@"; }
+pg18 pg_restore --list coredb-nightly-20261126T180000Z-pg17.dump | head
 ```
 
 The listing's header shows `Dumped from database version` (the server) and
-`Dumped by pg_dump version`. Under zsh, keep `pg17` a function: a variable
+`Dumped by pg_dump version`. Under zsh, keep `pg18` a function: a variable
 holding the command is not split into words.
 
 ## 4. Before any restore
@@ -136,20 +137,20 @@ roles do not exist and `--exit-on-error` stops on them, so leave them out:
 
 ```sh
 F=coredb-nightly-20261126T180000Z-pg17.dump
-pg17 pg_restore --list "$F" | grep -v ' cloud_admin$' > all.list
+pg18 pg_restore --list "$F" | grep -v ' cloud_admin$' > all.list
 ```
 
 Into an empty database (a fresh one, or a drill copy):
 
 ```sh
-pg17 pg_restore -h "$OWNER_HOST" -U neondb_owner -d <empty database> \
+pg18 pg_restore -h "$OWNER_HOST" -U neondb_owner -d <empty database> \
   --exit-on-error -L all.list "$F"
 ```
 
 Over the live database, replacing every object in the backup:
 
 ```sh
-pg17 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
+pg18 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
   --exit-on-error --clean --if-exists -L all.list "$F"
 ```
 
@@ -171,29 +172,30 @@ schema, its tables, data, sequences and every grant together:
 
 ```sh
 F=coredb-nightly-20261126T180000Z-pg17.dump
-pg17 pg_restore --list "$F" | grep -E ' corefinance( |$)' > corefinance.list
+pg18 pg_restore --list "$F" | grep -E ' corefinance( |$)' > corefinance.list
 grep -E 'SCHEMA|ACL' corefinance.list | head    # schema and grants are in it
 ```
 
 Schema gone (dropped, or a fresh database that already has the others):
 
 ```sh
-pg17 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
+pg18 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
   --exit-on-error -L corefinance.list "$F"
 ```
 
 Schema still there, rolled back to the backup:
 
 ```sh
-pg17 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
+pg18 pg_restore -h "$OWNER_HOST" -U neondb_owner -d coredb \
   --exit-on-error --clean --if-exists -L corefinance.list "$F"
 ```
 
 Swap `corefinance` for `coregateway`, `coredraw` or `coreban` as needed.
-Stop only the services that write to that schema. The schemas use the
-`uuid_generate_v7()` function from the `pg_uuidv7` extension installed in
-`coregateway`, so a single-schema restore needs `coregateway` to exist in the
-target database.
+Stop only the services that write to that schema. Each schema is
+self-contained: corefinance's `uuid_generate_v7()` lives in `corefinance`
+since its migration 00022. Backups from before that carry the `pg_uuidv7`
+extension instead; see [`coredb-local-postgres.md`](./coredb-local-postgres.md)
+section 4 for restoring one.
 
 Restoring `coregateway` alone also rolls back users, sessions and API keys:
 sessions created since the backup stop working and everyone signs in again.
@@ -201,10 +203,10 @@ sessions created since the backup stop working and everyone signs in again.
 ## 7. Verify
 
 ```sh
-pg17 psql -h "$OWNER_HOST" -U neondb_owner -d coredb -Atc \
+pg18 psql -h "$OWNER_HOST" -U neondb_owner -d coredb -Atc \
   "select table_schema, count(*) from information_schema.tables
    where table_schema like 'core%' group by 1 order by 1"
-pg17 psql -h "$OWNER_HOST" -U neondb_owner -d coredb -Atc \
+pg18 psql -h "$OWNER_HOST" -U neondb_owner -d coredb -Atc \
   "select has_table_privilege('corefinance_role', 'corefinance.expenses', 'INSERT')"
 ```
 

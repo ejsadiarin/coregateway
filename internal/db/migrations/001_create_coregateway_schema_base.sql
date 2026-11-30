@@ -1,7 +1,9 @@
 -- +goose Up
 -- +goose StatementBegin
 
-CREATE EXTENSION IF NOT EXISTS pg_uuidv7;
+-- This created the pg_uuidv7 extension until 2026-11-30. Only corefinance
+-- used it, and corefinance's migration 00022 replaced it with a plain
+-- function, so a fresh install needs no extension (ADR-0010).
 
 -- NOTE: This is created at CI/CD stage (or Docker entrypoint.sh or Makefile for local testing and local dbs)
 CREATE SCHEMA IF NOT EXISTS coregateway;

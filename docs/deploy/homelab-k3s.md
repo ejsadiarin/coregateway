@@ -2536,15 +2536,13 @@ runtime roles and restore the newest gateway backup, as in
 [`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5, and swap
 every `DATABASE_URL` and `MIGRATION_URL`. Back it up with the Barman Cloud
 plugin like Immich ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)),
-to `…/cnpg/coredb`. Two things differ from Immich:
-
-- **Postgres 17, not 18.** The gateway's `pg_dump` is 17
-  (`postgresql17-client` in `Dockerfile.coregateway-api`) and cannot dump a
-  newer server. Move both together.
-- **`pg_uuidv7`.** The gateway's first migration creates that extension, and
-  CNPG's standard images do not have it. Build an image on the CNPG one with
-  the extension added (as `ghcr.io/fboulnois/pg_uuidv7` does for the official
-  image), the same way Immich's image adds VectorChord.
+to `…/cnpg/coredb`. It needs no extension, so CNPG's standard Postgres 18
+image works as it is, unlike Immich's, which adds VectorChord
+([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md) amendment).
+It must be 18 or newer (corefinance's ids come from the built-in
+`uuidv7()`), and at or below the gateway's `pg_dump` (`postgresql18-client`
+in `Dockerfile.coregateway-api`), which cannot back up a newer server: raise
+the two together.
 
 The Neon pooler notes in `.env.example` do not apply; add a CNPG `Pooler` if
 you ever want one.
