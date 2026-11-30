@@ -735,7 +735,9 @@ export async function deleteIncome(id: string): Promise<void> {
     credentials: 'include'
   });
   if (!res.ok) {
-    throw new Error(`Error deleting income: ${res.status}`);
+    // A reimbursement that pays an expense's share is refused with a reason
+    // (corefinance#35).
+    return throwApiError(res, `Error deleting income: ${res.status}`);
   }
 }
 
