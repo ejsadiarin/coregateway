@@ -288,6 +288,8 @@ describe("applyFormalStyle", () => {
     expect(rect.strokeWidth).toBe(2);
     expect(free.roughness).toBe(0);
     expect(free.strokeWidth).toBe(FREEDRAW_STROKE_WIDTH);
+    // The pen is deliberately finer than shape strokes for stylus work.
+    expect(free.strokeWidth).toBeLessThan(rect.strokeWidth);
     expect(free.strokeStyle).toBe("solid");
     expect(free.strokeColor).toBe("#1e1e1e");
     expect(free.opacity).toBe(100);

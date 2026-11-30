@@ -347,6 +347,9 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
   // board revision. The first change adopts a baseline, absorbing Excalidraw's
   // rewrite of freshly-loaded elements so merely opening a board does not save.
   const tracker = new SceneEditTracker();
+  // Draw mode has its own sub-pixel pen width. Remember the width the shape
+  // tools had so a detour through the pen does not thin their next stroke.
+  let shapeWidth = DEFAULT_DRAW_STYLE.strokeWidth;
   // `updateScene` can emit a synchronous change; this guard keeps the
   // pressure-flattening rewrite from re-entering itself.
   let flattening = false;
@@ -401,11 +404,18 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
     },
     activeRailTool: () => railToolForExcalidrawTool(api.getAppState().activeTool?.type ?? ""),
     setTool: (tool: CanvasTool) => {
+      const { currentItemStrokeWidth } = api.getAppState();
+      if (currentItemStrokeWidth !== FREEDRAW_STROKE_WIDTH) {
+        shapeWidth = currentItemStrokeWidth;
+      }
       api.setActiveTool({ type: TOOL_MAP[tool] });
-      // Draw mode defaults to the thin pen; other tools keep whatever width the
-      // style bar last set.
+      // Draw mode defaults to the thin pen; other tools keep the shape width,
+      // so a detour through the pen (or Escape out of it) does not thin their
+      // next stroke.
       if (tool === "draw") {
         api.updateScene({ appState: { currentItemStrokeWidth: FREEDRAW_STROKE_WIDTH } });
+      } else if (currentItemStrokeWidth === FREEDRAW_STROKE_WIDTH) {
+        api.updateScene({ appState: { currentItemStrokeWidth: shapeWidth } });
       }
     },
     insertTemplate: (templateId: string) => {

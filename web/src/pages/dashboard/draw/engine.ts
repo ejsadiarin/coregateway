@@ -57,9 +57,11 @@ const FREEDRAW_PRESSURE = 0.5;
 
 // Excalidraw expands freedraw `strokeWidth` by ~4.25x when it builds the pen
 // outline, so the same value reads much heavier in draw mode than on a shape.
-// Keep shapes at 2px and give the pen its own thin default.
+// Keep shapes at 2px and give the pen its own thin default. The picker only
+// offers 1/2/4, but an element's width is a plain number and the freehand
+// renderer accepts fractions; 0.5 is a pen-like line on a phone and stylus.
 const SHAPE_STROKE_WIDTH = 2;
-export const FREEDRAW_STROKE_WIDTH = 1;
+export const FREEDRAW_STROKE_WIDTH = 0.5;
 
 // Defaults for anything the user draws with Excalidraw's own tools. Roughness 0
 // is Excalidraw's "architect" style: crisp, straight strokes instead of the
