@@ -709,7 +709,7 @@ const FILL_COLORS = [
   { name: "Amber", value: "#fef3c7" },
 ];
 
-const STROKE_WIDTHS = [1, 2, 4];
+const STROKE_WIDTHS = [0.5, 1, 2, 4];
 const STROKE_STYLES: { value: DrawStyle["strokeStyle"]; label: string }[] = [
   { value: "solid", label: "Solid" },
   { value: "dashed", label: "Dashed" },
@@ -832,6 +832,8 @@ function WidthOptions({
 }) {
   return (
     <>
+      {/* A 0.5px bar can vanish at 1x, so floor the preview at 1px; the
+          tooltip and pressed state carry the exact value. */}
       {STROKE_WIDTHS.map((width) => (
         <button
           key={width}
@@ -847,7 +849,7 @@ function WidthOptions({
               : "border-transparent text-muted-foreground hover:bg-muted/60",
           )}
         >
-          <span className="block w-3.5 rounded-full bg-current" style={{ height: width }} />
+          <span className="block w-3.5 rounded-full bg-current" style={{ height: Math.max(width, 1) }} />
         </button>
       ))}
     </>
