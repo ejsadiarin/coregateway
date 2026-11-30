@@ -93,7 +93,7 @@ wins.
    │          /    → web                               immich, ntfy, hubble, …   │
    │               │                                                             │
    │   coregateway-api ──internal token──► corefinance / coredraw / coreban      │
-   │               └────────────── Neon Postgres (external) ─────────────────────│
+   │               └────────────── CNPG `coredb` (or Neon, external) ────────────│
    └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,7 +114,7 @@ is not on the tailnet cannot reach `*.lab`.
 | Public traffic | Gateway `public` for `*.ejsadiarin.com` behind one wildcard DNS record and one Cloudflare Tunnel. Cloudflare's edge certificate covers every name; no router port-forward |
 | Remote access | Same as local access: be on the tailnet. No subnet router |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
-| Databases | Neon for `coredb`; CloudNativePG in-cluster for Immich |
+| Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 20); Neon stays the fallback |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), existing restic repo for Immich media. No Velero |
 | Outside the cluster | AdGuard Home and Vaultwarden stay on Compose |
 
@@ -1612,15 +1612,17 @@ metadata:
   name: coregateway-api
   namespace: coregateway
 stringData:
-  DATABASE_URL: postgresql://coregateway_role:…@<pooler-host>/coredb?sslmode=require
-  # Owner role, direct host: used only by pg_dump for in-app backups
+  # CNPG `coredb` cluster: its read-write Service, no pooler needed.
+  # On Neon instead: <pooler-host> here and <direct-host> below, sslmode=require.
+  DATABASE_URL: postgresql://coregateway_role:…@coredb-rw.coregateway.svc.cluster.local:5432/coredb
+  # Owner role: used only by pg_dump for in-app backups
   # (ADR-0006). Leave it out and backups are off; the gateway still runs.
-  MIGRATION_URL: postgresql://neondb_owner:<pw>@<direct-host>/coredb?sslmode=require
+  MIGRATION_URL: postgresql://neondb_owner:<pw>@coredb-rw.coregateway.svc.cluster.local:5432/coredb
   ADMIN_EMAIL: …
   ADMIN_PASSWORD: …
 ```
 
-`DATABASE_URL` is the pooled, DML-only role the gateway queries with.
+`DATABASE_URL` is the DML-only role the gateway queries with (pooled, on Neon).
 `MIGRATION_URL` is the database owner. It goes into the gateway's Secret
 only so the gateway can run `pg_dump` for backups
 ([ADR-0006](../adr/0006-gateway-runs-database-backups.md)): the gateway never
@@ -1829,8 +1831,8 @@ readinessProbe:
 ```
 
 Probe `/health`, never a route that queries the database (corefinance's
-`/ready`): a probe every few seconds would keep Neon from scaling to zero
-(ADR-0007).
+`/ready`): a probe every few seconds would query the database for nothing
+(ADR-0007; on Neon it also kept the compute from scaling to zero).
 
 A downstream fails to boot if the JWKS URL is unreachable, so on a cold start
 its pods restart until the gateway is ready. That is expected and settles in
@@ -1943,8 +1945,21 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
            - ports: [{port: "8080", protocol: TCP}]
    ```
 
-3. Database egress to Neon, by name rather than by address, on every pod that
-   has an egress policy:
+3. Database egress on every pod that has an egress policy. To the CNPG
+   `coredb` cluster, by its pods' labels (`cnpg.io/cluster` is set by the
+   operator):
+
+   ```yaml
+   egress:
+     - toEndpoints:
+         - matchLabels:
+             k8s:io.kubernetes.pod.namespace: coregateway
+             cnpg.io/cluster: coredb
+       toPorts:
+         - ports: [{port: "5432", protocol: TCP}]
+   ```
+
+   Or to Neon, by name rather than by address:
 
    ```yaml
    egress:
@@ -2219,7 +2234,7 @@ watch the cluster from outside it.
 | Immich database | CloudNativePG + Barman Cloud plugin | `…/cnpg/immich` | Continuous WAL, daily base |
 | Immich media | Existing restic job on `core-2` (`,backup-homelab`) | Existing restic bucket | By hand today; nightly once the timer from [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 is installed |
 | coreban attachments | None yet: R2 holds the only copy | R2 `coreban-attachments` | [`coreban-attachments.md`](./coreban-attachments.md) section 10 |
-| `coredb` | Neon's own history; the gateway's own `pg_dump`, last three kept ([`coredb-backup-restore.md`](./coredb-backup-restore.md)) | Neon; PVC `coregateway-backups`, so also in Longhorn's B2 backup | Nightly 02:00 Asia/Manila, and **Back up now** |
+| `coredb` | CloudNativePG + Barman Cloud plugin, as for Immich (on Neon: Neon's own history); plus the gateway's own `pg_dump`, last three kept ([`coredb-backup-restore.md`](./coredb-backup-restore.md)) | `…/cnpg/coredb`; PVC `coregateway-backups`, so also in Longhorn's B2 backup | Continuous WAL, daily base; `pg_dump` nightly 02:00 Asia/Manila, and **Back up now** |
 | Keys that unlock everything | Vaultwarden and paper | Off-cluster | On change |
 
 **Kept outside the cluster, or nothing above can be restored:**
@@ -2272,10 +2287,14 @@ change. Total loss of both nodes:
    `apps`, or an empty database is created instead.
 5. Rejoin `core-2`, restore the Immich library with restic if its disk was
    lost (same runbook, section 6.4), check the static volumes bind.
-6. `coredb` lives on Neon, outside the cluster, so a cluster loss leaves it
-   alone. If Neon itself is lost, restore the `coregateway-backups` volume
-   (step 3), copy the newest file off and restore it into a new Neon project
-   ([`coredb-backup-restore.md`](./coredb-backup-restore.md) sections 2–5).
+6. `coredb` in CNPG: recover it like the Immich database (step 4), from
+   `…/cnpg/coredb`. Without that, restore the `coregateway-backups` volume
+   (step 3), copy the newest file off and restore it into an empty `coredb`
+   cluster: roles first, then `pg_restore`
+   ([`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5,
+   [`coredb-backup-restore.md`](./coredb-backup-restore.md) sections 2–5).
+   On Neon, `coredb` lives outside the cluster and a cluster loss leaves it
+   alone; if Neon itself is lost, restore the same file into a new project.
 
 A drill that is only read is not a drill. The cheap version: restore one
 Longhorn volume to a new name and read a file from it, monthly.
@@ -2508,10 +2527,27 @@ and route to the proxy instead of the app.
 **Logs.** Add Loki or VictoriaLogs with a node log collector when
 `kubectl logs` stops being enough.
 
-**Moving `coredb` off Neon.** CloudNativePG is already installed. Recreate the
-per-service roles and schemas from each repo's `internal/db/bootstrap.sql`,
-restore a `pg_dump`, and swap `DATABASE_URL`. The pooler-related notes in
-`.env.example` stop applying; add a CNPG `Pooler` if you still want one.
+**Moving `coredb` into CloudNativePG.** It left Neon on 2026-11-30 for the
+Compose stack's `postgres` ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md));
+CNPG is where it goes when the services move into the cluster. CloudNativePG
+is already installed. Create a `Cluster` named `coredb` in `coregateway`
+with an owner `neondb_owner` and database `coredb`, then create the four
+runtime roles and restore the newest gateway backup, as in
+[`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5, and swap
+every `DATABASE_URL` and `MIGRATION_URL`. Back it up with the Barman Cloud
+plugin like Immich ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)),
+to `…/cnpg/coredb`. Two things differ from Immich:
+
+- **Postgres 17, not 18.** The gateway's `pg_dump` is 17
+  (`postgresql17-client` in `Dockerfile.coregateway-api`) and cannot dump a
+  newer server. Move both together.
+- **`pg_uuidv7`.** The gateway's first migration creates that extension, and
+  CNPG's standard images do not have it. Build an image on the CNPG one with
+  the extension added (as `ghcr.io/fboulnois/pg_uuidv7` does for the official
+  image), the same way Immich's image adds VectorChord.
+
+The Neon pooler notes in `.env.example` do not apply; add a CNPG `Pooler` if
+you ever want one.
 
 **Migration Jobs.** Replace the manual step in 15.6 with a Job per service
 that Flux runs before the Deployment. coreban already has a `migrate`
