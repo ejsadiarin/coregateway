@@ -307,7 +307,11 @@ export function tagItem({
   seq: number;
 }): OutboxItem {
   // Its id is the tag's, so a record's tag link can wait for it.
+  // corefinance answers a name the owner already has with that tag; only a
+  // tab re-points the links waiting on it, so the service worker leaves the
+  // create, and so what waits on it, alone.
   return {
+    tab_only: true,
     key: outboxKey(account, id),
     id,
     account,
@@ -424,3 +428,20 @@ export function changedFields(
   }
   return out;
 }
+
+// repointTagWrites points the record links waiting on a tag made offline at
+// the tag corefinance answered instead: the owner's tag of that name, made
+// first on another device. The links no longer wait for the create.
+export function repointTagWrites(items: OutboxItem[], oldId: string, newId: string): OutboxItem[] {
+  return items
+    .filter((i) => (i.kind === "record-tag" || i.kind === "record-tag-change") && namesTag(i, oldId))
+    .map((i) => ({
+      ...i,
+      path: i.path.replace(`/tags/${oldId}`, `/tags/${newId}`),
+      body: (i.body as { tag_id?: string } | undefined)?.tag_id === oldId ? { ...(i.body as object), tag_id: newId } : i.body,
+      after: i.after.filter((a) => a !== oldId),
+    }));
+}
+
+const namesTag = (i: OutboxItem, id: string) =>
+  (i.body as { tag_id?: string } | undefined)?.tag_id === id || i.path.endsWith(`/tags/${id}`);

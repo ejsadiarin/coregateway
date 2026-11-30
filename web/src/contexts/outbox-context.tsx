@@ -30,7 +30,7 @@ import type { Expense, Income, Tag } from "@/types/api";
 import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
 import { waitingRecordNotes } from "@/lib/outbox-records";
-import type { EditShows } from "@/lib/outbox-edits";
+import { repointTagWrites, type EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
 import {
@@ -353,6 +353,16 @@ async function repointKanbanLabel(account: string, item: OutboxItem, answer: unk
   if (changed.length > 0) await setMany(changed.map((i) => [i.key, i]), db).catch(() => {});
 }
 
+// repointTag points the record links waiting on a tag made offline at the
+// tag corefinance answered: the owner's tag of that name, when another
+// device made it first.
+async function repointTag(account: string, item: OutboxItem, answer: unknown) {
+  const tag = answer as { id?: string } | null;
+  if (!tag?.id || tag.id === item.id) return;
+  const changed = repointTagWrites(await loadItems(account), item.id, tag.id);
+  if (changed.length > 0) await setMany(changed.map((i) => [i.key, i]), db).catch(() => {});
+}
+
 // removeIfSame deletes the stored item only if it is still the one sent,
 // in one transaction.
 const removeIfSame = (item: OutboxItem) =>
@@ -537,6 +547,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         }
         if (outcome === "sent") {
           if (next.kind === "kanban-label") await repointKanbanLabel(account, next, r.body);
+          if (next.kind === "tag") await repointTag(account, next, r.body);
           sent(queryClient, next, r.body, r.merged);
           // A delete that fails would send the same item again at once:
           // stop, and let the next wake try. The item's files go with it.

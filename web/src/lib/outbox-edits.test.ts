@@ -11,6 +11,8 @@ import {
   queueNewTags,
   withQueuedTags,
   tagItem,
+  recordTagItem,
+  repointTagWrites,
 } from "@/lib/outbox-edits";
 import { recordItems } from "@/lib/outbox-records";
 import type { Expense } from "@/types/api";
@@ -215,5 +217,23 @@ describe("withQueuedTags", () => {
   it("lists a tag once corefinance has it, and leaves out refused ones", () => {
     expect(withQueuedTags([{ id: "t9", name: "Travel" }], [queued])).toHaveLength(1);
     expect(withQueuedTags([], [{ ...queued, state: "refused" }])).toEqual([]);
+  });
+});
+
+describe("repointTagWrites", () => {
+  // Another device made #inom first: corefinance answers its tag, and the
+  // links waiting on this device's create move onto it.
+  it("moves the links waiting on a tag create onto the tag corefinance answered", () => {
+    const create = tagItem({ account: "u1", id: "mine", name: "inom", now, seq: 1 });
+    expect(create.tab_only).toBe(true);
+    const add = recordTagItem({ account: "u1", kind: "expense", recordId: "e1", tagId: "mine", add: true, now, seq: 2, waits: ["mine"] });
+    const remove = recordTagItem({ account: "u1", kind: "income", recordId: "i1", tagId: "mine", add: false, now, seq: 3 });
+    const other = recordTagItem({ account: "u1", kind: "expense", recordId: "e2", tagId: "trip", add: true, now, seq: 4 });
+
+    const moved = repointTagWrites([create, add, remove, other], "mine", "theirs");
+    expect(moved.map((i) => i.key)).toEqual([add.key, remove.key]);
+    expect(moved[0].body).toEqual({ tag_id: "theirs" });
+    expect(moved[0].after).toEqual(["e1"]);
+    expect(moved[1].path).toBe("/api/budget/incomes/i1/tags/theirs");
   });
 });

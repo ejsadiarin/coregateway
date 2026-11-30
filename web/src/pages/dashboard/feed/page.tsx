@@ -211,7 +211,8 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
         <span
           className={cn(
             "ml-auto shrink-0 pl-3 font-mono tabular-nums",
-            income ? "text-emerald-600 dark:text-emerald-400" : "text-foreground",
+            // Money in green, money out a soft red, so either reads at a glance.
+            income ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-300",
             muted && "line-through",
           )}
         >
