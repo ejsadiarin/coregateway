@@ -71,7 +71,7 @@ test("two devices drawing offline on one board both keep their drawings", async 
   await expect
     .poll(async () => (await saved(page, id)).elements.filter((e) => e.type === "freedraw").length, { timeout: 10_000 })
     .toBe(1);
-  await expect(status(page)).toHaveText(/Saved · rev/);
+  await expect(status(page)).toHaveText("Saved");
   const before = await saved(page, id);
   const first = before.elements.find((e) => e.type === "freedraw" && !e.isDeleted)!;
   expect(first).toBeDefined();
@@ -82,7 +82,7 @@ test("two devices drawing offline on one board both keep their drawings", async 
   await login(other);
   await other.goto(`/dashboard/draw/${id}`);
   await expect(other.locator(".coredraw-canvas")).toBeVisible();
-  await expect(status(other)).toHaveText(/Saved · rev/);
+  await expect(status(other)).toHaveText("Saved");
 
   // Both go offline and draw.
   await goOffline(phone, page);
@@ -101,11 +101,11 @@ test("two devices drawing offline on one board both keep their drawings", async 
 
   // The phone sends first: its save still matches the board's revision.
   await goOnline(phone);
-  await expect(status(page)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+  await expect(status(page)).toHaveText("Saved", { timeout: 15_000 });
 
   // The laptop's save is now for an old revision: it is merged, not lost.
   await goOnline(laptop);
-  await expect(status(other)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+  await expect(status(other)).toHaveText("Saved", { timeout: 15_000 });
 
   const after = await saved(page, id);
   const live = after.elements.filter((e) => e.type === "freedraw" && !e.isDeleted);
@@ -117,7 +117,7 @@ test("two devices drawing offline on one board both keep their drawings", async 
   // The laptop's open canvas took in the phone's stroke too: its next save
   // keeps both.
   await stroke(other, 0.7, 0.7);
-  await expect(status(other)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+  await expect(status(other)).toHaveText("Saved", { timeout: 15_000 });
   await expect
     .poll(async () => (await saved(page, id)).elements.filter((e) => e.type === "freedraw" && !e.isDeleted).length, {
       timeout: 10_000,
@@ -148,7 +148,7 @@ test("a board made offline opens at once and reaches coredraw once online", asyn
   await expect(status(page)).toHaveText(/Waiting to send/, { timeout: 10_000 });
 
   await goOnline(context);
-  await expect(status(page)).toHaveText(/Saved · rev/, { timeout: 15_000 });
+  await expect(status(page)).toHaveText("Saved", { timeout: 15_000 });
   const board = await saved(page, id);
   expect(board.elements.filter((e) => e.type === "freedraw" && !e.isDeleted)).toHaveLength(1);
   const res = await page.request.get(`${api}/api/coredraw/boards/${id}`);

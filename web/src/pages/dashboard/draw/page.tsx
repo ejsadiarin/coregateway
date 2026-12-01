@@ -36,6 +36,7 @@ import { useToast } from "@/components/ui/toast";
 import { useIsPhone } from "@/hooks/use-is-phone";
 import { canvasTheme, useTheme } from "@/lib/theme";
 import { useBoardSync, type SyncEngine } from "@/pages/dashboard/draw/sync";
+import { saveStatus } from "@/pages/dashboard/draw/save-status";
 
 function sameStyle(a: DrawStyle, b: DrawStyle): boolean {
   return (
@@ -278,9 +279,24 @@ export default function DrawPage() {
     void adapterRef.current?.exportImage(format, { title: titleRef.current, selection });
   }, []);
 
+  // Tidy styles says what it changed and offers it back (#110).
   const handleNormalize = useCallback(() => {
-    adapterRef.current?.normalizeBoard();
-  }, []);
+    const adapter = adapterRef.current;
+    if (!adapter) return;
+    const changed = adapter.normalizeBoard();
+    if (changed === 0) {
+      showToast("Every element already has the tidy style.");
+      return;
+    }
+    queueHistorySync();
+    showToast(`Restyled ${changed} ${changed === 1 ? "element" : "elements"}`, "info", {
+      label: "Undo",
+      onClick: () => {
+        adapterRef.current?.undo();
+        queueHistorySync();
+      },
+    });
+  }, [showToast, queueHistorySync]);
 
   const syncZoom = useCallback(() => {
     const next = adapterRef.current?.currentZoom();
@@ -398,21 +414,7 @@ export default function DrawPage() {
   // Saves go through the Outbox queue (ADR-0009): offline they wait on
   // this device, and a save another device overtook is merged, not lost.
   const { saveState, failure } = sync;
-  const saveLabel =
-    saveState === "saving"
-      ? "Saving…"
-      : saveState === "failed"
-        ? `Couldn't save: ${failure}`
-        : saveState === "waiting"
-          ? "Waiting to send · kept on this device"
-          : `Saved · rev ${meta.revision}`;
-  // Phones keep the same fixed slot but need a shorter visible string.
-  const saveLabelShort =
-    saveState === "failed"
-      ? "Couldn't save"
-      : saveState === "waiting"
-        ? "Waiting to send"
-        : saveLabel;
+  const status = saveStatus(saveState, failure, meta.revision);
 
   return (
     <div
@@ -422,8 +424,9 @@ export default function DrawPage() {
       <TopBar
         title={meta.title}
         onRename={handleRename}
-        saveLabel={saveLabel}
-        saveLabelShort={saveLabelShort}
+        saveLabel={status.label}
+        saveLabelShort={status.short}
+        saveTooltip={status.tooltip}
         saveState={saveState}
         docOpen={docOpen}
         onToggleDoc={() => {

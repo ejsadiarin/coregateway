@@ -104,3 +104,11 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Excalidraw's hint line speaks of keys ("Press Enter…", "Hold Ctrl…") a
+   touch screen doesn't have (#110). Desktops keep it. */
+@media (pointer: coarse) {
+  .coredraw-canvas .HintViewer {
+    display: none !important;
+  }
+}

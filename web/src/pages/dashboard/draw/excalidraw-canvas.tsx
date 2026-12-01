@@ -486,11 +486,12 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
     normalizeBoard: () => {
       const current = api.getSceneElementsIncludingDeleted();
       const next = applyFormalStyle(current);
-      const changed = next.some((el, index) => el !== current[index]);
+      const changed = next.filter((el, index) => el !== current[index] && !el.isDeleted).length;
       api.updateScene({
         elements: next,
-        captureUpdate: changed ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
+        captureUpdate: changed > 0 ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
       });
+      return changed;
     },
     hasSelection: () => Object.keys(api.getAppState().selectedElementIds ?? {}).length > 0,
     exportImage: async (format: "png" | "svg", { title, selection }) => {

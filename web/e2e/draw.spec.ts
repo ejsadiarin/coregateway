@@ -86,13 +86,13 @@ test.describe("draw phone shell", () => {
     await expect(page.getByPlaceholder("Search icons…")).toBeVisible();
     await page.getByRole("button", { name: "Close panel" }).click();
 
-    // Clean, PNG and SVG moved into the overflow menu.
+    // Tidy styles, PNG and SVG moved into the overflow menu.
     await page.getByRole("button", { name: "More actions" }).click();
-    await expect(page.getByRole("menuitem", { name: /Clean/ })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /Tidy styles/ })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /PNG/ })).toBeVisible();
     await expect(page.getByRole("menuitem", { name: /SVG/ })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("menuitem", { name: /Clean/ })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: /Tidy styles/ })).toHaveCount(0);
 
     // The page itself does not scroll or rubber-band around the canvas, and
     // double-tap zoom is disabled everywhere outside the canvas.
@@ -326,17 +326,19 @@ test("canvas follows the app theme, exports stay light and the top bar is stable
 
   // The save status has a fixed slot, so the bar does not shift while saving.
   const status = page.getByRole("status").filter({ hasText: /Saved|Saving/ });
-  await expect(status).toHaveText(/Saved · rev/);
-  const cleanBox = await page.getByRole("button", { name: "Clean", exact: true }).boundingBox();
+  // It reads Saved; the revision is kept for the tooltip (#110).
+  await expect(status).toHaveText("Saved");
+  await expect(status).toHaveAttribute("title", /^Saved · revision \d+$/);
+  const cleanBox = await page.getByRole("button", { name: "Tidy styles", exact: true }).boundingBox();
   const statusBox = await status.boundingBox();
   await draw();
   await expect(status).toHaveText(/Saving|Saved/);
   expect((await status.boundingBox())?.width).toBe(statusBox?.width);
   expect((await status.boundingBox())?.x).toBe(statusBox?.x);
-  expect((await page.getByRole("button", { name: "Clean", exact: true }).boundingBox())?.x).toBe(
+  expect((await page.getByRole("button", { name: "Tidy styles", exact: true }).boundingBox())?.x).toBe(
     cleanBox?.x,
   );
-  await expect(status).toHaveText(/Saved · rev \d+/);
+  await expect(status).toHaveText("Saved");
 
   // The canvas follows the runtime theme, including while a board is open.
   await page.getByRole("button", { name: "Color scheme" }).click();
@@ -672,7 +674,7 @@ test.describe("draw tablet and desktop shell", () => {
     await expect(page.getByTestId("draw-mobile-toolbar")).toBeHidden();
     await expect(page.getByRole("link", { name: "Boards" })).toBeVisible();
     // The desktop top bar keeps its direct actions instead of the overflow.
-    for (const name of ["Clean", "PNG", "SVG"]) {
+    for (const name of ["Tidy styles", "Export"]) {
       await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
     }
     await expect(page.getByRole("button", { name: "Hide notes", exact: true })).toBeVisible();
@@ -783,4 +785,53 @@ test("exports the selection alone, named after the board", async ({ page, consol
   expect(part.name).toBe(`${name} (selection).svg`);
   expect(part.width).toBeLessThan(whole.width / 2);
   dropExcalidrawNoise(consoleErrors);
+});
+
+// Tidy styles says what it changed and offers it back (#110).
+test("Tidy styles restyles the board and Undo puts it back", async ({ page, consoleErrors }) => {
+  await login(page);
+  await newDrawBoard(page, "tidy");
+  const box = (await page.locator(".coredraw-canvas").boundingBox())!;
+  for (const x of [40, 300]) {
+    await page.keyboard.press("r");
+    await page.mouse.move(box.x + x, box.y + 80);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + 100, box.y + 160, { steps: 6 });
+    await page.mouse.up();
+  }
+  // Faded, so tidying has something to change.
+  await page.keyboard.press("Control+a");
+  await page.getByRole("button", { name: "60% opacity" }).click();
+  const tidy = () => page.getByRole("button", { name: "Tidy styles", exact: true }).click();
+
+  await tidy();
+  await expect(page.getByText("Restyled 2 elements", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+  await expect(page.getByText("Restyled 2 elements", { exact: true })).toHaveCount(0);
+
+  // Undo put the fade back, so tidying changes both again; a second tidy
+  // finds nothing left to change.
+  await tidy();
+  await expect(page.getByText("Restyled 2 elements", { exact: true })).toBeVisible();
+  await tidy();
+  await expect(page.getByText("Every element already has the tidy style.", { exact: true })).toBeVisible();
+  dropExcalidrawNoise(consoleErrors);
+});
+
+// Excalidraw's keyboard hint stays off a touch screen (#110).
+test.describe("draw hint on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the canvas shows no keyboard hint", async ({ page, consoleErrors }) => {
+    await login(page);
+    await newDrawBoard(page, "no hint");
+    const box = (await page.locator(".coredraw-canvas").boundingBox())!;
+    await page.getByTestId("draw-mobile-toolbar").getByRole("button", { name: "Shapes", exact: true }).click();
+    await page.mouse.move(box.x + 60, box.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 200, box.y + 220, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.locator(".coredraw-canvas .HintViewer")).toBeHidden();
+    dropExcalidrawNoise(consoleErrors);
+  });
 });

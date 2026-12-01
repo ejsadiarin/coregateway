@@ -1179,6 +1179,7 @@ export function TopBar({
   onRename,
   saveLabel,
   saveLabelShort,
+  saveTooltip,
   saveState,
   docOpen,
   onToggleDoc,
@@ -1196,6 +1197,7 @@ export function TopBar({
   onRename: (title: string) => void;
   saveLabel: string;
   saveLabelShort: string;
+  saveTooltip: string;
   saveState: "saved" | "saving" | "waiting" | "failed";
   docOpen: boolean;
   onToggleDoc: () => void;
@@ -1241,7 +1243,7 @@ export function TopBar({
         role="status"
         aria-live="polite"
         aria-label={saveLabel}
-        title={saveLabel}
+        title={saveTooltip}
         className={cn(
           "w-[8.5rem] shrink-0 truncate text-right text-muted-foreground max-md:w-[5.5rem] max-md:text-[10px]",
           saveState === "waiting" && "text-amber-500",
@@ -1272,10 +1274,10 @@ export function TopBar({
         <button
           type="button"
           onClick={onNormalize}
-          title="Apply the clean architect style to every element on this board"
+          title="Give every element on this board the tidy style: clean lines, solid strokes"
           className={actionClass}
         >
-          <Sparkles className="h-3.5 w-3.5" /> Clean
+          <Sparkles className="h-3.5 w-3.5" /> Tidy styles
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -1312,7 +1314,7 @@ export function TopBar({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52 touch-manipulation">
           <DropdownMenuItem onSelect={onNormalize} className="h-11 gap-2">
-            <Sparkles className="h-4 w-4" /> Clean
+            <Sparkles className="h-4 w-4" /> Tidy styles
           </DropdownMenuItem>
           <ExportItems onExport={onExport} hasSelection={hasSelection} tall />
           <DropdownMenuSeparator />

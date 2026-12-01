@@ -7,10 +7,17 @@ interface Toast {
   id: string;
   message: string;
   type: "info" | "warning" | "error" | "success";
+  action?: ToastAction;
+}
+
+// An action a toast offers, such as Undo; taking it dismisses the toast.
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
 }
 
 interface ToastContextType {
-  showToast: (message: string, type?: Toast["type"]) => void;
+  showToast: (message: string, type?: Toast["type"], action?: ToastAction) => void;
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
@@ -26,9 +33,9 @@ export function useToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
-  const showToast = useCallback((message: string, type: Toast["type"] = "info") => {
+  const showToast = useCallback((message: string, type: Toast["type"] = "info", action?: ToastAction) => {
     const id = Math.random().toString(36).substring(7);
-    setToasts((prev) => [...prev, { id, message, type }]);
+    setToasts((prev) => [...prev, { id, message, type, action }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
@@ -66,6 +73,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             >
               <Info className="w-5 h-5 shrink-0" />
               <p className="text-sm font-medium">{toast.message}</p>
+              {toast.action && (
+                <button
+                  onClick={() => {
+                    toast.action?.onClick();
+                    removeToast(toast.id);
+                  }}
+                  className="ml-1 rounded px-2 py-1 text-sm font-semibold underline-offset-2 hover:underline"
+                >
+                  {toast.action.label}
+                </button>
+              )}
               <button
                 onClick={() => removeToast(toast.id)}
                 className="ml-2 hover:opacity-70 transition-opacity"

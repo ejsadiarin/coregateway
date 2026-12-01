@@ -777,7 +777,8 @@ export interface CanvasAdapter {
   // Re-style every element on the board to the formal preset (roughness 0,
   // solid ink strokes; freedraw is thinner than shapes). User-initiated only —
   // it overwrites deliberate styling.
-  normalizeBoard(): void;
+  // Returns how many elements it changed.
+  normalizeBoard(): number;
   // Whether anything is selected, for offering a selection-only export.
   hasSelection(): boolean;
   // Downloads the board, or only the selection, named after the board.
