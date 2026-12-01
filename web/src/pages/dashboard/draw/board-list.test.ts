@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shortAgo } from "@/pages/dashboard/draw/board-list";
+import { listBoards, shortAgo } from "@/pages/dashboard/draw/board-list";
 
 const now = new Date("2026-12-01T12:00:00Z");
 const ago = (ms: number) => new Date(now.getTime() - ms);
@@ -23,5 +23,29 @@ describe("shortAgo", () => {
 
   it("reads a time from the future (a clock ahead) as now", () => {
     expect(shortAgo(new Date(now.getTime() + 5 * MIN), now)).toBe("now");
+  });
+});
+
+describe("listBoards", () => {
+  const boards = [
+    { id: "1", title: "Weekend trip", updated_at: "2026-11-30T10:00:00Z" },
+    { id: "2", title: "API gateway", updated_at: "2026-12-01T09:00:00Z" },
+    { id: "3", title: "Gateway notes", updated_at: "2026-11-01T09:00:00Z" },
+  ];
+  const ids = (list: { id: string }[]) => list.map((b) => b.id);
+
+  it("sorts by last edited, newest first, by default", () => {
+    expect(ids(listBoards(boards, { query: "", sort: "edited" }))).toEqual(["2", "1", "3"]);
+  });
+
+  it("sorts by title A to Z, ignoring case", () => {
+    expect(ids(listBoards(boards, { query: "", sort: "title" }))).toEqual(["2", "3", "1"]);
+  });
+
+  it("filters by every word of the search, ignoring case and order", () => {
+    expect(ids(listBoards(boards, { query: "GATEWAY", sort: "edited" }))).toEqual(["2", "3"]);
+    expect(ids(listBoards(boards, { query: "notes gate", sort: "edited" }))).toEqual(["3"]);
+    expect(ids(listBoards(boards, { query: "  ", sort: "edited" }))).toEqual(["2", "1", "3"]);
+    expect(listBoards(boards, { query: "nothing", sort: "edited" })).toEqual([]);
   });
 });

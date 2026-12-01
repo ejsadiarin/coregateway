@@ -19,3 +19,21 @@ export function shortAgo(when: Date, now: Date = new Date()): string {
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
   });
 }
+
+export type BoardSort = "edited" | "title";
+
+// listBoards is what the Boards page shows (#113): the boards whose title
+// holds every word searched for, newest first or by title.
+export function listBoards<B extends { title: string; updated_at: string }>(
+  boards: readonly B[],
+  { query, sort }: { query: string; sort: BoardSort },
+): B[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = boards.filter((b) => {
+    const title = b.title.toLowerCase();
+    return words.every((w) => title.includes(w));
+  });
+  return sort === "title"
+    ? found.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }))
+    : found.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+}

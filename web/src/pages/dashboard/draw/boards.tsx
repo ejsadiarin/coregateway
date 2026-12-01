@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Clock, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Clock, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useAuth } from "@/contexts/auth-context";
 import { primary } from "@/lib/outbox";
@@ -18,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { shortAgo } from "@/pages/dashboard/draw/board-list";
+import { listBoards, shortAgo, type BoardSort } from "@/pages/dashboard/draw/board-list";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -32,6 +33,15 @@ import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
 import { newId } from "@/lib/new-id";
 
 const UNTITLED = "Untitled board";
+const SORT_KEY = "coredraw:boards-sort";
+
+function readSort(): BoardSort {
+  try {
+    return localStorage.getItem(SORT_KEY) === "title" ? "title" : "edited";
+  } catch {
+    return "edited";
+  }
+}
 
 export default function BoardsPage() {
   const navigate = useNavigate();
@@ -41,6 +51,17 @@ export default function BoardsPage() {
   const [renameTitle, setRenameTitle] = useState("");
   const [deleting, setDeleting] = useState<BoardSummary | null>(null);
   const [actionError, setActionError] = useState("");
+  // Search and sort (#113), over the boards on this device, queued ones too.
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<BoardSort>(readSort);
+  const pickSort = (next: BoardSort) => {
+    setSort(next);
+    try {
+      localStorage.setItem(SORT_KEY, next);
+    } catch {
+      // Storage blocked: kept for this visit.
+    }
+  };
 
   const boardsQuery = useQuery({ queryKey: ["boards"], queryFn: fetchBoards });
   // Creates, renames and saves go through the Outbox queue (ADR-0009):
@@ -68,6 +89,10 @@ export default function BoardsPage() {
     [boardsQuery.data, outbox.items, creating.size],
   );
 
+  const shown = useMemo(
+    () => (boards && boards.length > 0 ? listBoards(boards, { query, sort }) : undefined),
+    [boards, query, sort],
+  );
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["boards"] });
 
   const fail = (fallback: string) => (err: unknown) =>
@@ -249,8 +274,56 @@ export default function BoardsPage() {
       )}
 
       {boards && boards.length > 0 && (
-        <ul className="mt-4 grid gap-2" aria-label="Boards">
-          {boards.map((board) => {
+        <div className="mt-4 flex items-center gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery("");
+              }}
+              aria-label="Search boards"
+              placeholder="Search boards"
+              className="h-10 pl-9"
+            />
+          </div>
+          <div role="group" aria-label="Sort boards" className="flex shrink-0 rounded-full border border-foreground/[0.08] bg-popover p-[3px]">
+            {(
+              [
+                ["edited", "Recent"],
+                ["title", "A–Z"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={sort === value}
+                title={value === "edited" ? "Last edited first" : "By title"}
+                onClick={() => pickSort(value)}
+                className={cn(
+                  "min-h-8 rounded-full px-3 text-[13px] transition-colors",
+                  sort === value ? "bg-foreground font-semibold text-background" : "font-medium text-foreground/70 hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {shown && shown.length === 0 && (
+        <p className="mt-6 text-sm text-muted-foreground">
+          No boards match “{query.trim()}”.{" "}
+          <button type="button" className="font-medium text-foreground underline-offset-2 hover:underline" onClick={() => setQuery("")}>
+            Clear search
+          </button>
+        </p>
+      )}
+      {shown && shown.length > 0 && (
+        <ul className="mt-3 grid gap-2" aria-label="Boards">
+          {shown.map((board) => {
             const waiting = outbox.items.some(
               (i) => boardOf(i) === board.id && (i.kind === "board" || i.kind === "board-title"),
             );

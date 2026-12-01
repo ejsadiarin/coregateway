@@ -327,3 +327,43 @@ test("a board starts untitled and is named in the editor, offline too", async ({
   await expect.poll(() => coredrawTitle(offlineId), { timeout: 20_000 }).toBe("Untitled board");
   dropNoise(consoleErrors);
 });
+
+// Boards can be searched and sorted, offline too (#113).
+test("boards are searched and sorted, offline too", async ({ page, context, consoleErrors }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  const tag = Date.now().toString(36);
+  const zed = await newDrawBoard(page, `Zed ${tag}`);
+  const alpha = await newDrawBoard(page, `Alpha ${tag}`);
+  await page.goto("/dashboard/draw");
+  const list = page.getByRole("list", { name: "Boards" });
+  const titles = () => list.getByRole("link").allTextContents();
+  const search = page.getByLabel("Search boards");
+
+  await search.fill(tag);
+  await expect.poll(titles).toEqual([alpha, zed]);
+  await page.getByRole("group", { name: "Sort boards" }).getByRole("button", { name: "A–Z" }).click();
+  await expect.poll(titles).toEqual([alpha, zed]);
+  await search.fill(`zed ${tag}`);
+  await expect.poll(titles).toEqual([zed]);
+
+  // The sort is remembered; search covers a board made offline.
+  await goOffline(context, page);
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Sort boards" }).getByRole("button", { name: "A–Z" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("New board title").fill(`Middle ${tag}`);
+  await page.getByRole("button", { name: "New board" }).click();
+  await page.waitForURL(/\/dashboard\/draw\/[0-9a-f-]+/);
+  await page.getByRole("link", { name: "Boards" }).click();
+  await page.getByLabel("Search boards").fill(tag);
+  await expect.poll(titles).toEqual([alpha, `Middle ${tag}`, zed]);
+  await page.getByLabel("Search boards").fill(`nothing ${tag}`);
+  await expect(page.getByText(/No boards match/)).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByLabel("Search boards")).toHaveValue("");
+  await goOnline(context);
+  dropNoise(consoleErrors);
+});
