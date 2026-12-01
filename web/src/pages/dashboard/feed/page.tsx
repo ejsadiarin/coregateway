@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
 import { canSkip, entryOf, sharesOf, shareTotals } from "@/lib/ledger";
 import { SharesChecklist } from "@/components/budget/ledger/shares-checklist";
@@ -96,6 +96,7 @@ import { QuoteBlock, ReplyBar, SwipeToReply } from "./reply";
 import { ATTACH_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
 import { takeSharedFiles } from "@/lib/shared-files";
 import { cn } from "@/lib/utils";
+import { SelectionPill } from "@/components/ui/selection-pill";
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
 import { Button } from "@/components/ui/button";
@@ -745,6 +746,7 @@ export default function FeedPage() {
   const [filter, setFilter] = useState<FeedFilter>("all");
   // Archived notes are hidden unless asked for (coreban ADR-0006).
   const [showArchived, setShowArchived] = useState(false);
+  const filterGroup = useId();
 
   // The search box, when open, and what is typed in it. The Feed follows a
   // moment after typing stops; with nothing typed it is the whole Feed.
@@ -1442,9 +1444,12 @@ export default function FeedPage() {
     <div className="flex min-w-0 flex-[2] flex-col">
       {/* The list scrolls under a line, like the one above the composer,
           so a note never looks sliced into the filter chips. */}
-      <div className="border-b border-border px-4 pt-4 pb-3 md:px-6 md:pt-6">
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">Feed</h1>
+      <div className="border-b border-border px-4 pt-3 pb-3 md:px-6 md:pt-6">
+        <div className="flex items-center gap-2">
+          <h1 className="mr-auto text-2xl font-semibold leading-none tracking-tighter md:text-4xl">Feed</h1>
+          {/* What hasn't sent yet sits up here, in sight without crowding
+              the composer (ADR-0009). */}
+          <OutboxCount items={queuedAll} actions={queueActions} variant="pill" />
           <Button
             ref={searchButton}
             type="button"
@@ -1492,37 +1497,50 @@ export default function FeedPage() {
             )}
           </form>
         )}
-        <div role="group" aria-label="Show" className="mt-3 flex gap-2">
-          {(
-            [
-              ["all", "All"],
-              ["notes", "Notes"],
-              ["budget", "Budget"],
-            ] as const
-          ).map(([value, label]) => (
-            <Button
-              key={value}
-              type="button"
-              size="sm"
-              variant={filter === value ? "default" : "outline"}
-              aria-pressed={filter === value}
-              className="min-h-9 rounded-full px-4"
-              onClick={() => pickFilter(value)}
-            >
-              {label}
-            </Button>
-          ))}
-          <Button
+        <div role="group" aria-label="Show" className="mt-3 flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 rounded-full border border-foreground/[0.08] bg-popover p-[3px] md:max-w-sm">
+            {(
+              [
+                ["all", "All"],
+                ["notes", "Notes"],
+                ["budget", "Budget"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={filter === value}
+                className={cn(
+                  "relative isolate min-h-8 flex-1 whitespace-nowrap rounded-full px-3 text-[13px] transition-colors",
+                  filter === value
+                    ? "font-semibold text-background"
+                    : "font-medium text-foreground/70 hover:text-foreground",
+                )}
+                onClick={() => pickFilter(value)}
+              >
+                {filter === value && <SelectionPill group={filterGroup} className="rounded-full bg-foreground" />}
+                {label}
+              </button>
+            ))}
+          </div>
+          {/* Archived narrows nothing; it adds archived notes back, so it
+              stands apart from the three views. */}
+          <button
             type="button"
-            size="sm"
-            variant={showArchived ? "default" : "ghost"}
             aria-pressed={showArchived}
-            className="ml-auto min-h-9 rounded-full px-3"
+            aria-label="Archived"
+            title={showArchived ? "Hide archived notes" : "Show archived notes"}
+            className={cn(
+              "inline-flex h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors max-sm:w-[38px] max-sm:justify-center max-sm:px-0",
+              showArchived
+                ? "border-foreground bg-foreground text-background"
+                : "border-foreground/[0.08] bg-popover text-foreground/70 hover:text-foreground",
+            )}
             onClick={toggleArchived}
           >
             <Archive className="h-4 w-4" aria-hidden />
-            Archived
-          </Button>
+            <span className="max-sm:hidden">Archived</span>
+          </button>
         </div>
       </div>
 
@@ -1693,7 +1711,6 @@ export default function FeedPage() {
             FX
           </Button>
         </div>
-        <OutboxCount items={queuedAll} actions={queueActions} />
         {replyNote && (
           <ReplyBar
             note={replyNote}

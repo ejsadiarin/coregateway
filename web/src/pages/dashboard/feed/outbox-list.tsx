@@ -7,6 +7,7 @@ import { noteBody } from "@/lib/outbox-notes";
 import type { EditShows } from "@/lib/outbox-edits";
 import { noteClock } from "@/lib/feed";
 import { money } from "@/lib/ledger";
+import { cn } from "@/lib/utils";
 
 // What the Outbox queue holds (ADR-0009): a count that opens the list of
 // what hasn't sent yet, by the Feed's composer and on the budget pages.
@@ -127,7 +128,17 @@ export function RefusedActions({ item, actions }: { item: OutboxItem; actions: Q
   );
 }
 
-export function OutboxCount({ items, actions }: { items: OutboxItem[]; actions: QueueActions }) {
+// variant "pill" is the compact status chip a page header carries (the
+// Feed's); "line" is the plain row the budget, kanban and draw pages show.
+export function OutboxCount({
+  items,
+  actions,
+  variant = "line",
+}: {
+  items: OutboxItem[];
+  actions: QueueActions;
+  variant?: "line" | "pill";
+}) {
   const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
   const refused = items.filter((i) => i.state === "refused").length;
@@ -137,19 +148,57 @@ export function OutboxCount({ items, actions }: { items: OutboxItem[]; actions: 
     .join(" · ");
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        className="min-h-11 justify-start gap-1.5 px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground"
-        onClick={() => setOpen(true)}
-      >
-        {refused > 0 ? (
-          <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden />
-        ) : (
-          <Clock className="h-3.5 w-3.5" aria-hidden />
-        )}
-        {label}
-      </Button>
+      {variant === "pill" ? (
+        // The tap target stays 44px tall; the chip inside reads as status.
+        <button
+          type="button"
+          className="group -my-2 flex min-h-11 shrink-0 items-center rounded-full px-1 outline-none"
+          aria-label={label}
+          onClick={() => setOpen(true)}
+        >
+          <span
+            className={cn(
+              "inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-medium tabular-nums transition-colors group-focus-visible:ring-2 group-focus-visible:ring-ring",
+              refused > 0
+                ? "border-destructive/30 bg-destructive/10 text-destructive group-hover:bg-destructive/15"
+                : "border-foreground/[0.08] bg-popover text-foreground/80 group-hover:text-foreground",
+            )}
+          >
+            {refused > 0 ? (
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden />
+            ) : (
+              // A beat while it waits; still under reduced motion.
+              <span className="relative flex h-2 w-2" aria-hidden>
+                <span className="absolute inset-0 animate-ping rounded-full bg-primary/60 motion-reduce:hidden" />
+                <span className="relative h-2 w-2 rounded-full bg-primary" />
+              </span>
+            )}
+            {refused > 0 ? (
+              <span>
+                {refused} couldn't send{waiting > 0 && <span className="hidden sm:inline"> · {waiting} waiting</span>}
+              </span>
+            ) : (
+              <span>
+                {waiting} waiting<span className="hidden sm:inline"> to send</span>
+              </span>
+            )}
+          </span>
+        </button>
+      ) : (
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 justify-start gap-1.5 px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground"
+          onClick={() => setOpen(true)}
+        >
+          {refused > 0 ? (
+            <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-hidden />
+          ) : (
+            <Clock className="h-3.5 w-3.5" aria-hidden />
+          )}
+          {label}
+        </Button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
