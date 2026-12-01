@@ -243,3 +243,44 @@ test("two tabs drawing offline on one board keep both drawings", async ({ page, 
   await tab.close();
   dropNoise(consoleErrors);
 });
+
+// A board is renamed from its title in the editor (#108), through the queue
+// like a rename from the Boards list.
+test("a board renamed from the editor keeps its title, offline too", async ({ page, context, consoleErrors }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  await newDrawBoard(page, "editor rename");
+  const id = page.url().split("/").pop()!;
+  const title = (page: Page) => page.getByRole("button", { name: /^Rename board: / });
+  const titleOnCoredraw = async () => (await (await page.request.get(`${api}/api/coredraw/boards/${id}`)).json()).title;
+
+  await title(page).click();
+  await page.getByLabel("Board title").fill("Renamed online");
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toHaveAccessibleName("Rename board: Renamed online");
+  await expect.poll(titleOnCoredraw, { timeout: 10_000 }).toBe("Renamed online");
+  await page.reload();
+  await expect(title(page)).toHaveAccessibleName("Rename board: Renamed online");
+
+  // Esc and an empty title both keep the old one.
+  await title(page).click();
+  await page.getByLabel("Board title").fill("Not this");
+  await page.keyboard.press("Escape");
+  await expect(title(page)).toHaveAccessibleName("Rename board: Renamed online");
+  await title(page).click();
+  await page.getByLabel("Board title").fill("   ");
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toHaveAccessibleName("Rename board: Renamed online");
+
+  // Offline it shows at once and reaches coredraw once back.
+  await goOffline(context, page);
+  await title(page).click();
+  await page.getByLabel("Board title").fill("Renamed offline");
+  await page.keyboard.press("Enter");
+  await expect(title(page)).toHaveAccessibleName("Rename board: Renamed offline");
+  // The breadcrumb follows.
+  await expect(page.locator("header nav")).toContainText("RENAMED OFFLINE");
+  await goOnline(context);
+  await expect.poll(titleOnCoredraw, { timeout: 20_000 }).toBe("Renamed offline");
+  dropNoise(consoleErrors);
+});

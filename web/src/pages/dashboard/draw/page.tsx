@@ -32,6 +32,7 @@ import {
   type PaletteTab,
 } from "@/pages/dashboard/draw/editor-ui";
 import { usePageTitle } from "@/components/layout/page-title";
+import { useToast } from "@/components/ui/toast";
 import { useIsPhone } from "@/hooks/use-is-phone";
 import { canvasTheme, useTheme } from "@/lib/theme";
 import { useBoardSync, type SyncEngine } from "@/pages/dashboard/draw/sync";
@@ -137,7 +138,14 @@ export default function DrawPage() {
   });
 
   const sync = useBoardSync(boardId, engineRef.current);
-  const { meta, updateDoc, scheduleSave, reloadLatest } = sync;
+  const { meta, updateDoc, scheduleSave, reloadLatest, rename } = sync;
+  const { showToast } = useToast();
+  const handleRename = useCallback(
+    (title: string) => {
+      rename(title).catch(() => showToast("Couldn't rename this board.", "error"));
+    },
+    [rename, showToast],
+  );
   usePageTitle(meta?.title);
 
   // Only arm a save when the scene actually differs from the last known state
@@ -403,6 +411,7 @@ export default function DrawPage() {
     >
       <TopBar
         title={meta.title}
+        onRename={handleRename}
         saveLabel={saveLabel}
         saveLabelShort={saveLabelShort}
         saveState={saveState}

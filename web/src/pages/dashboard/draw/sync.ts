@@ -11,10 +11,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsRestoring, useQueryClient } from "@tanstack/react-query";
-import { fetchBoard, snapshotVersion } from "@/lib/draw";
+import { fetchBoard, renameBoard, snapshotVersion } from "@/lib/draw";
 import { saveBoardMerging } from "@/lib/board-save";
-import type { Board } from "@/types/draw";
-import { BOARDS_PATH, boardKey, boardSaveItem, onBoardSaved } from "@/lib/outbox-boards";
+import type { Board, BoardSummary } from "@/types/draw";
+import { BOARDS_PATH, boardKey, boardSaveItem, boardTitleItem, onBoardSaved } from "@/lib/outbox-boards";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useAuth } from "@/contexts/auth-context";
 import { useOnline } from "@/hooks/use-online";
@@ -69,6 +69,10 @@ export interface BoardSync {
   scheduleSave(): void;
   // Fold a doc edit into the board meta and arm the same debounced save.
   updateDoc(doc: string): void;
+  // Renames the board: shown at once, sent through the Outbox queue like a
+  // rename from the Boards list. Rejects, putting the old title back, when
+  // the device can't keep it.
+  rename(title: string): Promise<void>;
   reloadLatest(): void;
 }
 
@@ -299,6 +303,44 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
     [scheduleSave],
   );
 
+  const rename = useCallback(
+    async (title: string) => {
+      const current = metaRef.current;
+      if (!current || title === current.title) return;
+      const show = (t: string) => {
+        setMeta((m) => m && { ...m, title: t });
+        queryClient.setQueryData<Board>(boardKey(current.id), (b) => b && { ...b, title: t });
+        queryClient.setQueryData<BoardSummary[]>(["boards"], (d) =>
+          d?.map((b) => (b.id === current.id ? { ...b, title: t } : b)),
+        );
+      };
+      show(title);
+      const box = outboxRef.current;
+      try {
+        if (!box.enabled || !account) {
+          await renameBoard(current.id, title);
+          return;
+        }
+        // A create still queued is waited for.
+        const create = await box.peek(outboxKey(account, current.id));
+        await box.enqueue(
+          boardTitleItem({
+            account,
+            id: current.id,
+            title,
+            now: new Date(),
+            seq: nextSeq(),
+            queued: new Set(create ? [current.id] : []),
+          }),
+        );
+      } catch (err) {
+        if (alive.current) show(current.title);
+        throw err;
+      }
+    },
+    [queryClient, account],
+  );
+
   const reloadLatest = useCallback(() => {
     if (boardId) void load(boardId);
   }, [boardId, load]);
@@ -325,6 +367,7 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
     failure: stored || waiting?.reason || (direct === "failed" ? "Couldn't save this board." : ""),
     scheduleSave,
     updateDoc,
+    rename,
     reloadLatest,
   };
 }

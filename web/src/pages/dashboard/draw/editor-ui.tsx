@@ -1088,8 +1088,61 @@ export function StyleSheet({
 // Top bar
 // ---------------------------------------------------------------------------
 
+// BoardTitle is the board's name in the top bar, renamed in place (#108):
+// a tap edits it, Enter or leaving saves, Esc cancels. An empty title is
+// refused and the old one kept.
+function BoardTitle({ title, onRename }: { title: string; onRename: (title: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const done = useRef(false);
+  const start = () => {
+    done.current = false;
+    setDraft(title);
+  };
+  const finish = (save: boolean) => {
+    if (done.current || draft === null) return;
+    done.current = true;
+    const next = draft.trim();
+    setDraft(null);
+    if (save && next && next !== title) onRename(next);
+  };
+  if (draft !== null) {
+    return (
+      <input
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => finish(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") finish(true);
+          if (e.key === "Escape") {
+            // Esc leaves the title, not the editor.
+            e.stopPropagation();
+            finish(false);
+          }
+        }}
+        onFocus={(e) => e.currentTarget.select()}
+        autoFocus
+        aria-label="Board title"
+        enterKeyHint="done"
+        className="h-8 min-w-0 max-w-[16rem] rounded border border-ring bg-background px-1.5 font-medium outline-none max-md:h-11 max-md:flex-1 max-md:max-w-none max-md:text-base"
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={start}
+      title="Rename board"
+      aria-label={`Rename board: ${title}`}
+      className="min-w-0 max-w-[16rem] truncate rounded px-1.5 py-1 text-left font-medium transition-colors hover:bg-accent max-md:flex min-h-8 max-md:min-h-11 max-md:max-w-none max-md:flex-1 max-md:items-center"
+    >
+      <span className="truncate">{title}</span>
+    </button>
+  );
+}
+
 export function TopBar({
   title,
+  onRename,
   saveLabel,
   saveLabelShort,
   saveState,
@@ -1105,6 +1158,7 @@ export function TopBar({
   onRedo,
 }: {
   title: string;
+  onRename: (title: string) => void;
   saveLabel: string;
   saveLabelShort: string;
   saveState: "saved" | "saving" | "waiting" | "failed";
@@ -1146,7 +1200,7 @@ export function TopBar({
       >
         <Boxes className="h-3.5 w-3.5" /> Insert
       </button>
-      <span className="min-w-0 max-w-[16rem] truncate font-medium max-md:flex-1">{title}</span>
+      <BoardTitle title={title} onRename={onRename} />
       <span
         role="status"
         aria-live="polite"
