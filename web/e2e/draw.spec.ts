@@ -684,3 +684,62 @@ test.describe("draw tablet and desktop shell", () => {
     dropExcalidrawNoise(consoleErrors);
   });
 });
+
+// Shapes are dragged out from the toolbar on a phone, not only dropped from
+// the Insert panel (#120).
+test.describe("draw shapes on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the Shapes button arms a drag tool and remembers the last shape", async ({ page, consoleErrors }) => {
+    await login(page);
+    const saved: { type: string; width: number }[][] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "PUT" || !/\/api\/coredraw\/boards\//.test(request.url())) return;
+      const body = request.postDataJSON() as { snapshot: { elements: { type: string; width: number; isDeleted?: boolean }[] } };
+      saved.push(body.snapshot.elements.filter((e) => !e.isDeleted));
+    });
+    await newDrawBoard(page, "phone shapes");
+    const toolbar = page.getByTestId("draw-mobile-toolbar");
+    const shapes = toolbar.getByRole("button", { name: "Shapes", exact: true });
+    const canvas = page.locator(".coredraw-canvas");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("canvas has no box");
+
+    // The ninth tool still fits the phone without a swipe.
+    const shapesBox = await shapes.boundingBox();
+    expect(shapesBox?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect((shapesBox?.x ?? 0) + (shapesBox?.width ?? 0)).toBeLessThanOrEqual(390);
+
+    async function drag(x: number, y: number, w: number, h: number) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + w, y + h, { steps: 10 });
+      await page.mouse.up();
+    }
+
+    // One tap arms the rectangle; a drag draws it at the dragged size.
+    await shapes.click();
+    await expect(shapes).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await drag(box.x + 40, box.y + 80, 150, 90);
+    await expect.poll(() => saved.at(-1)?.map((e) => e.type), { timeout: 5000 }).toEqual(["rectangle"]);
+    expect(saved.at(-1)?.[0].width).toBeGreaterThan(100);
+
+    // Drawing hands back to Select; a tap re-arms the rectangle, and a tap
+    // while armed opens the picker. The ellipse is then remembered.
+    await expect(shapes).toHaveAttribute("aria-pressed", "false");
+    await shapes.click();
+    await expect(shapes).toHaveAttribute("aria-pressed", "true");
+    await shapes.click();
+    await page.getByRole("menuitem", { name: /Ellipse/ }).click();
+    await expect(shapes).toHaveAttribute("aria-pressed", "true");
+    await drag(box.x + 60, box.y + 260, 120, 120);
+    await expect
+      .poll(() => saved.at(-1)?.map((e) => e.type).sort(), { timeout: 5000 })
+      .toEqual(["ellipse", "rectangle"]);
+
+    await page.reload();
+    await expect(shapes).toHaveAttribute("title", /Ellipse/);
+    dropExcalidrawNoise(consoleErrors);
+  });
+});

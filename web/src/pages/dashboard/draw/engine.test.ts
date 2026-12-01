@@ -27,6 +27,7 @@ import {
   TOOL_MAP,
   toolForShortcut,
   railToolForCanvasTool,
+  railToolForExcalidrawTool,
   type ShapeKind,
 } from "@/pages/dashboard/draw/engine";
 import { iconLabel } from "@/pages/dashboard/draw/icon-catalog";
@@ -497,9 +498,20 @@ describe("railToolForCanvasTool", () => {
     expect(railToolForCanvasTool("draw")).toBe("draw");
   });
 
-  it("returns null for palette-only tools", () => {
-    expect(railToolForCanvasTool("rectangle")).toBeNull();
-    expect(railToolForCanvasTool("ellipse")).toBeNull();
+  it("returns the shape tool for shapes dragged out from the toolbar", () => {
+    expect(railToolForCanvasTool("rectangle")).toBe("rectangle");
+    expect(railToolForCanvasTool("ellipse")).toBe("ellipse");
+    expect(railToolForCanvasTool("diamond")).toBe("diamond");
+  });
+});
+
+describe("railToolForExcalidrawTool", () => {
+  it("lights up the shape tool Excalidraw reports", () => {
+    expect(railToolForExcalidrawTool("rectangle")).toBe("rectangle");
+    expect(railToolForExcalidrawTool("ellipse")).toBe("ellipse");
+    expect(railToolForExcalidrawTool("diamond")).toBe("diamond");
+    expect(railToolForExcalidrawTool("freedraw")).toBe("draw");
+    expect(railToolForExcalidrawTool("laser")).toBeNull();
   });
 });
 

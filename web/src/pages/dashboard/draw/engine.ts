@@ -646,7 +646,7 @@ export function snapshotToScene(raw: unknown, boardVersion: number): LoadedScene
 // ---------------------------------------------------------------------------
 
 // The rail's tool ids. Excalidraw 0.18 has no lasso tool, so the rail offers
-// exactly these.
+// these, plus the shapes its Shapes button drags out.
 export type RailToolId =
   | "select"
   | "hand"
@@ -655,7 +655,12 @@ export type RailToolId =
   | "text"
   | "arrow"
   | "line"
-  | "frame";
+  | "frame"
+  | ShapeToolId;
+
+// The shapes the Shapes button arms as a drag tool (#120).
+export type ShapeToolId = "rectangle" | "ellipse" | "diamond";
+export const SHAPE_TOOL_IDS: ShapeToolId[] = ["rectangle", "ellipse", "diamond"];
 
 const RAIL_TOOL_IDS: RailToolId[] = [
   "select",
@@ -666,14 +671,15 @@ const RAIL_TOOL_IDS: RailToolId[] = [
   "arrow",
   "line",
   "frame",
+  ...SHAPE_TOOL_IDS,
 ];
 
-// Tools placed from the palette rather than the rail; eraser.io also binds them
-// to bare keys, so they ride the same shortcut map.
-export type PaletteToolId = "rectangle" | "ellipse";
+export function isShapeTool(tool: RailToolId | null): tool is ShapeToolId {
+  return tool !== null && (SHAPE_TOOL_IDS as string[]).includes(tool);
+}
 
 // Every tool a shortcut or the rail can select.
-export type CanvasTool = RailToolId | PaletteToolId;
+export type CanvasTool = RailToolId;
 
 export const TOOL_MAP: Record<CanvasTool, ToolType> = {
   select: "selection",
@@ -686,6 +692,7 @@ export const TOOL_MAP: Record<CanvasTool, ToolType> = {
   frame: "frame",
   rectangle: "rectangle",
   ellipse: "ellipse",
+  diamond: "diamond",
 };
 
 // eraser.io-style single-key tool shortcuts. Most coincide with Excalidraw's
@@ -708,8 +715,8 @@ export function toolForShortcut(key: string): CanvasTool | null {
   return TOOL_SHORTCUTS[key.toLowerCase()] ?? null;
 }
 
-// The rail tool a canvas tool corresponds to, or null for palette-only tools
-// (rectangle, ellipse) — the rail highlights nothing for those.
+// The rail tool a canvas tool corresponds to, or null for one the rail
+// doesn't offer.
 export function railToolForCanvasTool(tool: CanvasTool): RailToolId | null {
   return (RAIL_TOOL_IDS as string[]).includes(tool) ? (tool as RailToolId) : null;
 }

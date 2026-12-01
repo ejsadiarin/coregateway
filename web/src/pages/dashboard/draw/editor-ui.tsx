@@ -5,11 +5,14 @@
 // callbacks, and never imports the drawing engine. The page wires those
 // callbacks to the canvas adapter.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Boxes,
+  Check,
   ChevronLeft,
+  Circle,
+  Diamond,
   Download,
   Layers,
   Maximize2,
@@ -19,6 +22,7 @@ import {
   Search,
   Shapes,
   Sparkles,
+  Square,
   Undo2,
   X,
   ZoomIn,
@@ -35,7 +39,14 @@ import { cn } from "@/lib/utils";
 import { ICON_FAMILIES, ICON_ENTRIES, iconSprite, type IconEntry } from "@/pages/dashboard/draw/icon-catalog";
 import { RAIL_TOOLS, SHAPE_ITEMS, type ShapeItem } from "@/pages/dashboard/draw/palette-catalog";
 import { DIAGRAM_TEMPLATES } from "@/pages/dashboard/draw/templates";
-import type { DrawStyle, RailToolId, ShapeKind } from "@/pages/dashboard/draw/engine";
+import {
+  isShapeTool,
+  SHAPE_TOOL_IDS,
+  type DrawStyle,
+  type RailToolId,
+  type ShapeKind,
+  type ShapeToolId,
+} from "@/pages/dashboard/draw/engine";
 
 export type PaletteTab = "icons" | "shapes";
 
@@ -104,8 +115,89 @@ function ToolButton({
   );
 }
 
+const SHAPE_TOOLS: Record<ShapeToolId, { title: string; hint?: string; icon: typeof Square }> = {
+  rectangle: { title: "Rectangle", hint: "r", icon: Square },
+  ellipse: { title: "Ellipse", hint: "o", icon: Circle },
+  diamond: { title: "Diamond", icon: Diamond },
+};
+
+// The Shapes button arms a shape as a drag tool (#120). A tap arms the last
+// shape picked, so a second box is one tap; a tap while a shape is armed
+// opens the picker to switch to another.
+function ShapeToolButton({
+  activeTool,
+  lastShape,
+  onSelectTool,
+  size = "rail",
+}: {
+  activeTool: RailToolId | null;
+  lastShape: ShapeToolId;
+  onSelectTool: (id: RailToolId) => void;
+  size?: "rail" | "toolbar";
+}) {
+  const armed = isShapeTool(activeTool);
+  const shown = SHAPE_TOOLS[armed ? activeTool : lastShape];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          title={armed ? "Shapes: pick another" : `Shapes: ${shown.title}${shown.hint ? ` (${shown.hint})` : ""}`}
+          aria-label="Shapes"
+          aria-pressed={armed}
+          // The picker opens only while a shape is armed; otherwise the tap
+          // arms the last shape.
+          onPointerDown={(e) => {
+            if (!armed) e.preventDefault();
+          }}
+          onKeyDown={(e) => {
+            // Stops the menu opening; arming twice (here and on a click
+            // the key may still raise) is harmless.
+            if (armed || (e.key !== "Enter" && e.key !== " ")) return;
+            e.preventDefault();
+            onSelectTool(lastShape);
+          }}
+          onClick={() => {
+            if (!armed) onSelectTool(lastShape);
+          }}
+          className={cn(
+            "relative flex items-center justify-center rounded-md transition-colors active:scale-[0.98]",
+            size === "toolbar" ? "h-11 w-11 shrink-0 touch-manipulation" : "h-9 w-9",
+            armed ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+        >
+          <shown.icon className={size === "toolbar" ? "h-5 w-5" : "h-[18px] w-[18px]"} />
+          {/* A corner mark: this button holds more than one tool. */}
+          <span
+            aria-hidden
+            className="absolute bottom-1 right-1 h-0 w-0 border-b-[4px] border-l-[4px] border-b-current border-l-transparent opacity-60"
+          />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side={size === "toolbar" ? "top" : "right"} align="start" className="w-44">
+        {SHAPE_TOOL_IDS.map((id) => {
+          const t = SHAPE_TOOLS[id];
+          return (
+            <DropdownMenuItem
+              key={id}
+              onSelect={() => onSelectTool(id)}
+              className={cn("gap-2", size === "toolbar" && "h-11")}
+            >
+              <t.icon className="h-4 w-4" />
+              {t.title}
+              {t.hint && <span className="ml-auto font-mono text-[10px] uppercase text-muted-foreground">{t.hint}</span>}
+              {activeTool === id && <Check className={cn("h-3.5 w-3.5", !t.hint && "ml-auto")} />}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function ToolRail({
   activeTool,
+  lastShape,
   onSelectTool,
   paletteOpen,
   paletteTab,
@@ -115,6 +207,7 @@ export function ToolRail({
   onTogglePenMode,
 }: {
   activeTool: RailToolId | null;
+  lastShape: ShapeToolId;
   onSelectTool: (id: RailToolId) => void;
   paletteOpen: boolean;
   paletteTab: PaletteTab;
@@ -129,15 +222,19 @@ export function ToolRail({
       className="hidden w-12 shrink-0 flex-col items-center gap-1 border-r border-border bg-background py-2 md:flex"
     >
       {RAIL_TOOLS.map((t) => (
-        <ToolButton
-          key={t.id}
-          title={t.title}
-          hint={t.hint}
-          active={activeTool === t.id}
-          onClick={() => onSelectTool(t.id)}
-        >
-          <t.icon className="h-[18px] w-[18px]" />
-        </ToolButton>
+        <Fragment key={t.id}>
+          <ToolButton
+            title={t.title}
+            hint={t.hint}
+            active={activeTool === t.id}
+            onClick={() => onSelectTool(t.id)}
+          >
+            <t.icon className="h-[18px] w-[18px]" />
+          </ToolButton>
+          {t.id === "text" && (
+            <ShapeToolButton activeTool={activeTool} lastShape={lastShape} onSelectTool={onSelectTool} />
+          )}
+        </Fragment>
       ))}
 
       {penDetected && (
@@ -149,14 +246,14 @@ export function ToolRail({
       <div className="my-1 h-px w-6 bg-border" />
 
       <ToolButton
-        title="Shapes"
+        title="Insert shapes"
         active={paletteOpen && paletteTab === "shapes"}
         onClick={() => onOpenPalette("shapes")}
       >
         <Shapes className="h-[18px] w-[18px]" />
       </ToolButton>
       <ToolButton
-        title="Icons"
+        title="Insert icons"
         active={paletteOpen && paletteTab === "icons"}
         onClick={() => onOpenPalette("icons")}
       >
@@ -186,6 +283,7 @@ export interface HistoryZoomControlsProps extends ZoomControlsProps {
 
 export function MobileToolbar({
   activeTool,
+  lastShape,
   onSelectTool,
   paletteOpen,
   onTogglePalette,
@@ -202,6 +300,7 @@ export function MobileToolbar({
   onZoomToFit,
 }: {
   activeTool: RailToolId | null;
+  lastShape: ShapeToolId;
   onSelectTool: (id: RailToolId) => void;
   paletteOpen: boolean;
   onTogglePalette: () => void;
@@ -219,16 +318,20 @@ export function MobileToolbar({
       className="flex shrink-0 touch-manipulation flex-wrap items-center justify-center gap-0.5 border-t border-border bg-background px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] pl-[max(0.25rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] md:hidden"
     >
       {RAIL_TOOLS.map((t) => (
-        <ToolButton
-          key={t.id}
-          size="toolbar"
-          title={t.title}
-          hint={t.hint}
-          active={activeTool === t.id}
-          onClick={() => onSelectTool(t.id)}
-        >
-          <t.icon className="h-5 w-5" />
-        </ToolButton>
+        <Fragment key={t.id}>
+          <ToolButton
+            size="toolbar"
+            title={t.title}
+            hint={t.hint}
+            active={activeTool === t.id}
+            onClick={() => onSelectTool(t.id)}
+          >
+            <t.icon className="h-5 w-5" />
+          </ToolButton>
+          {t.id === "text" && (
+            <ShapeToolButton size="toolbar" activeTool={activeTool} lastShape={lastShape} onSelectTool={onSelectTool} />
+          )}
+        </Fragment>
       ))}
       {penDetected && (
         <ToolButton

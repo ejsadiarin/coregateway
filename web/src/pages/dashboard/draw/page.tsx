@@ -15,6 +15,8 @@ import {
   type LoadedScene,
   type RailToolId,
   type ShapeKind,
+  type ShapeToolId,
+  isShapeTool,
 } from "@/pages/dashboard/draw/engine";
 import { DocPane } from "@/pages/dashboard/draw/docpane";
 import { DrawSheet } from "@/pages/dashboard/draw/draw-sheet";
@@ -45,6 +47,18 @@ function sameStyle(a: DrawStyle, b: DrawStyle): boolean {
   );
 }
 
+const LAST_SHAPE_KEY = "coredraw:last-shape";
+
+function readLastShape(): ShapeToolId {
+  try {
+    const v = localStorage.getItem(LAST_SHAPE_KEY);
+    if (v && isShapeTool(v as RailToolId)) return v as ShapeToolId;
+  } catch {
+    // Storage blocked: start from the rectangle.
+  }
+  return "rectangle";
+}
+
 export default function DrawPage() {
   const { boardId } = useParams<{ boardId?: string }>();
   // The insert palette starts closed; `/` is the fast path to icon search.
@@ -73,6 +87,17 @@ export default function DrawPage() {
   }, []);
   const [activeTool, setActiveTool] = useState<RailToolId | null>("select");
   const activeToolRef = useRef<RailToolId | null>("select");
+  // The shape the Shapes button arms on its next tap: the last one used,
+  // remembered on this device.
+  const [lastShape, setLastShape] = useState<ShapeToolId>(readLastShape);
+  const rememberShape = useCallback((shape: ShapeToolId) => {
+    setLastShape(shape);
+    try {
+      localStorage.setItem(LAST_SHAPE_KEY, shape);
+    } catch {
+      // Storage blocked: it's remembered for this visit only.
+    }
+  }, []);
   const [style, setStyle] = useState<DrawStyle>(DEFAULT_DRAW_STYLE);
   const styleRef = useRef<DrawStyle>(DEFAULT_DRAW_STYLE);
   const [scene, setScene] = useState<LoadedScene | null>(null);
@@ -142,6 +167,7 @@ export default function DrawPage() {
     if (tool !== activeToolRef.current) {
       activeToolRef.current = tool;
       setActiveTool(tool);
+      if (isShapeTool(tool)) rememberShape(tool);
     }
     const next = adapter.currentStyle();
     if (!sameStyle(next, styleRef.current)) {
@@ -162,7 +188,7 @@ export default function DrawPage() {
       queueHistorySync();
       scheduleSave();
     }
-  }, [scheduleSave, queueHistorySync]);
+  }, [scheduleSave, queueHistorySync, rememberShape]);
 
   // The canvas may mount after the network load resolves; keep its adapter so
   // the page can drive the canvas through it.
@@ -185,12 +211,13 @@ export default function DrawPage() {
     const railTool = railToolForCanvasTool(id);
     activeToolRef.current = railTool;
     setActiveTool(railTool);
+    if (isShapeTool(railTool)) rememberShape(railTool);
     if (adapter) {
       const next = adapter.currentStyle();
       styleRef.current = next;
       setStyle(next);
     }
-  }, []);
+  }, [rememberShape]);
 
   const handleStyleChange = useCallback((patch: Partial<DrawStyle>) => {
     const next = { ...styleRef.current, ...patch };
@@ -401,6 +428,7 @@ export default function DrawPage() {
       <div className="flex min-h-0 flex-1">
         <ToolRail
           activeTool={activeTool}
+          lastShape={lastShape}
           onSelectTool={handleSelectTool}
           paletteOpen={paletteOpen}
           paletteTab={paletteTab}
@@ -471,6 +499,7 @@ export default function DrawPage() {
       </div>
       <MobileToolbar
         activeTool={activeTool}
+        lastShape={lastShape}
         onSelectTool={handleSelectTool}
         paletteOpen={paletteOpen}
         onTogglePalette={() => {
