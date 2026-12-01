@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { ExcalidrawCanvas } from "@/pages/dashboard/draw/excalidraw-canvas";
 import { combineScenes } from "@/pages/dashboard/draw/combine";
 import {
@@ -63,6 +63,16 @@ function readLastShape(): ShapeToolId {
 
 export default function DrawPage() {
   const { boardId } = useParams<{ boardId?: string }>();
+  // A board just made without a title opens ready to name (#111).
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [editTitleOnOpen] = useState(() => (location.state as { nameIt?: boolean } | null)?.nameIt === true);
+  // Once read, so a reload doesn't open the title again.
+  useEffect(() => {
+    if (editTitleOnOpen) navigate(location.pathname, { replace: true, state: null });
+    // Only on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The insert palette starts closed; `/` is the fast path to icon search.
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteTab, setPaletteTab] = useState<PaletteTab>("icons");
@@ -432,6 +442,7 @@ export default function DrawPage() {
       <TopBar
         title={meta.title}
         onRename={handleRename}
+        editTitleOnOpen={editTitleOnOpen}
         saveLabel={status.label}
         saveLabelShort={status.short}
         saveTooltip={status.tooltip}

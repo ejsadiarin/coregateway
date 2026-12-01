@@ -33,6 +33,8 @@ import {
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
 import { newId } from "@/lib/new-id";
 
+const UNTITLED = "Untitled board";
+
 export default function BoardsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -74,10 +76,10 @@ export default function BoardsPage() {
     setActionError(err instanceof Error ? err.message : fallback);
 
   const createMutation = useMutation({
-    mutationFn: createBoard,
-    onSuccess: (board) => {
+    mutationFn: ({ title }: { title: string; nameIt: boolean }) => createBoard(title),
+    onSuccess: (board, { nameIt }) => {
       refresh();
-      navigate(`/dashboard/draw/${board.id}`);
+      navigate(`/dashboard/draw/${board.id}`, { state: { nameIt } });
     },
     onError: fail("Couldn't create this board"),
   });
@@ -105,15 +107,14 @@ export default function BoardsPage() {
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const title = newTitle.trim();
+    // No title needed: it opens as Untitled board, ready to name (#111).
+    const typed = newTitle.trim();
+    const title = typed || UNTITLED;
+    const nameIt = !typed;
     if (createMutation.isPending) return;
-    if (!title) {
-      setActionError("Give the board a title first.");
-      return;
-    }
     setActionError("");
     if (!outbox.enabled || !user) {
-      createMutation.mutate(title);
+      createMutation.mutate({ title, nameIt });
       return;
     }
     const id = newId();
@@ -127,7 +128,7 @@ export default function BoardsPage() {
       return;
     }
     setNewTitle("");
-    navigate(`/dashboard/draw/${id}`);
+    navigate(`/dashboard/draw/${id}`, { state: { nameIt } });
   };
 
   const startRename = (board: BoardSummary) => {
@@ -208,7 +209,7 @@ export default function BoardsPage() {
         <Input
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
-          placeholder="New board title..."
+          placeholder="Name it, or start untitled"
           aria-label="New board title"
         />
         <Button type="submit" disabled={createMutation.isPending}>
@@ -245,7 +246,7 @@ export default function BoardsPage() {
 
       {boards && boards.length === 0 && (
         <p className="mt-6 text-sm text-muted-foreground">
-          No boards yet — name one above to start drawing.
+          No boards yet. Start one above.
         </p>
       )}
 

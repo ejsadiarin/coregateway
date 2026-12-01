@@ -288,3 +288,41 @@ test("a board renamed from the editor keeps its title, offline too", async ({ pa
   await expect.poll(titleOnCoredraw, { timeout: 20_000 }).toBe("Renamed offline");
   dropNoise(consoleErrors);
 });
+
+// A board starts without a title and is named in the editor (#111).
+test("a board starts untitled and is named in the editor, offline too", async ({ page, context, consoleErrors }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  const coredrawTitle = async (id: string) =>
+    (await (await page.request.get(`${api}/api/coredraw/boards/${id}`)).json()).title;
+
+  await page.goto("/dashboard/draw");
+  await page.getByRole("button", { name: "New board" }).click();
+  await page.waitForURL(/\/dashboard\/draw\/[0-9a-f-]+/);
+  const input = page.getByLabel("Board title");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Untitled board");
+  const named = `Named ${Date.now().toString(36)}`;
+  await input.fill(named);
+  await page.keyboard.press("Enter");
+  const id = page.url().split("/").pop()!;
+  await expect.poll(() => coredrawTitle(id), { timeout: 10_000 }).toBe(named);
+  // A reload doesn't open the title again.
+  await page.reload();
+  await expect(page.getByRole("button", { name: `Rename board: ${named}` })).toBeVisible();
+  await expect(page.getByLabel("Board title")).toHaveCount(0);
+
+  // Offline, left untitled, it reaches coredraw as Untitled board.
+  await page.goto("/dashboard/draw");
+  await expect(page.getByLabel("New board title")).toBeVisible();
+  await goOffline(context, page);
+  await page.getByRole("button", { name: "New board" }).click();
+  await page.waitForURL(/\/dashboard\/draw\/[0-9a-f-]+/);
+  await expect(page.getByLabel("Board title")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Rename board: Untitled board" })).toBeVisible();
+  const offlineId = page.url().split("/").pop()!;
+  await goOnline(context);
+  await expect.poll(() => coredrawTitle(offlineId), { timeout: 20_000 }).toBe("Untitled board");
+  dropNoise(consoleErrors);
+});

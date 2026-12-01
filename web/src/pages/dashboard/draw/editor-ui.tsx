@@ -1091,8 +1091,17 @@ export function StyleSheet({
 // BoardTitle is the board's name in the top bar, renamed in place (#108):
 // a tap edits it, Enter or leaving saves, Esc cancels. An empty title is
 // refused and the old one kept.
-function BoardTitle({ title, onRename }: { title: string; onRename: (title: string) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
+// A board just made untitled opens with its title in edit (#111).
+function BoardTitle({
+  title,
+  onRename,
+  editOnOpen,
+}: {
+  title: string;
+  onRename: (title: string) => void;
+  editOnOpen?: boolean;
+}) {
+  const [draft, setDraft] = useState<string | null>(editOnOpen ? title : null);
   const done = useRef(false);
   const start = () => {
     done.current = false;
@@ -1178,6 +1187,7 @@ function ExportItems({
 export function TopBar({
   title,
   onRename,
+  editTitleOnOpen,
   saveLabel,
   saveLabelShort,
   saveTooltip,
@@ -1196,6 +1206,7 @@ export function TopBar({
 }: {
   title: string;
   onRename: (title: string) => void;
+  editTitleOnOpen?: boolean;
   saveLabel: string;
   saveLabelShort: string;
   saveTooltip: string;
@@ -1239,7 +1250,7 @@ export function TopBar({
       >
         <Boxes className="h-3.5 w-3.5" /> Insert
       </button>
-      <BoardTitle title={title} onRename={onRename} />
+      <BoardTitle title={title} onRename={onRename} editOnOpen={editTitleOnOpen} />
       <span
         role="status"
         aria-live="polite"
