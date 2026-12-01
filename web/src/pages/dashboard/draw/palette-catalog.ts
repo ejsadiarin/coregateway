@@ -57,3 +57,19 @@ export const SHAPE_ITEMS: ShapeItem[] = [
   { id: "shape-text", title: "Text", kind: "text", icon: Type, keywords: ["shape", "text", "label"] },
   { id: "shape-frame", title: "Frame", kind: "frame", icon: Frame, keywords: ["shape", "frame", "group"] },
 ];
+
+// What was last inserted from the Insert panel on this device (#118),
+// newest first, so it can be picked again from a Recent row.
+export type RecentInsert = { kind: "icon"; id: string } | { kind: "shape"; id: ShapeKind };
+
+const RECENT_MAX = 8;
+
+export function pushRecent(list: readonly RecentInsert[], item: RecentInsert): RecentInsert[] {
+  return [item, ...list.filter((r) => r.kind !== item.kind || r.id !== item.id)].slice(0, RECENT_MAX);
+}
+
+// otherLast sorts an icon family's catch-all "Other" group after its named
+// ones, keeping their order (#118).
+export function otherLast(categories: readonly string[]): string[] {
+  return [...categories.filter((c) => c !== "Other"), ...categories.filter((c) => c === "Other")];
+}

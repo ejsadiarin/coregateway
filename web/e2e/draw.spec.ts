@@ -83,6 +83,7 @@ test.describe("draw phone shell", () => {
     await expect(bar).toBeHidden();
 
     await page.getByRole("button", { name: "Insert", exact: true }).click();
+    await page.getByRole("button", { name: "Icons", exact: true }).click();
     await expect(page.getByPlaceholder("Search icons…")).toBeVisible();
     await page.getByRole("button", { name: "Close panel" }).click();
 
@@ -427,6 +428,8 @@ test.describe("draw phone sheets", () => {
 
     // Palette sheet: search, insert, and close so the element is visible.
     await page.getByRole("button", { name: "Insert", exact: true }).click();
+    // The panel opens on Shapes (#118); icons are a tab away.
+    await page.getByRole("button", { name: "Icons", exact: true }).click();
     const search = page.getByPlaceholder("Search icons…");
     await expect(search).toBeVisible();
     // A tap opens without raising the keyboard; sheets overlay the canvas
@@ -996,5 +999,40 @@ test("the style bar shows while drawing or with a selection, folded otherwise", 
   await page.getByRole("button", { name: "Fold style" }).click();
   await expect(bar).toHaveCount(0);
   expect(await canvasBox()).toEqual(at);
+  dropExcalidrawNoise(consoleErrors);
+});
+
+// The Insert panel puts recent items and shapes first (#118).
+test("the Insert panel opens on shapes and keeps a Recent row", async ({ page, consoleErrors }) => {
+  await login(page);
+  await newDrawBoard(page, "insert panel");
+  await page.evaluate(() => localStorage.removeItem("coredraw:recent-inserts"));
+  await page.reload();
+  const panel = page.locator("aside").filter({ has: page.getByRole("button", { name: "Close panel" }) });
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Rectangle", exact: true })).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Recent" })).toHaveCount(0);
+
+  // Inserting an ellipse and then an icon puts both in Recent, newest first.
+  await panel.getByRole("button", { name: "Ellipse", exact: true }).click();
+  await panel.getByRole("button", { name: "Icons", exact: true }).click();
+  await panel.getByPlaceholder("Search icons…").fill("lambda");
+  await panel.getByRole("button", { name: "Lambda", exact: true }).first().click();
+  await panel.getByPlaceholder("Search icons…").fill("");
+  const recent = panel.getByRole("region", { name: "Recent" });
+  await expect(recent.getByRole("button")).toHaveCount(2);
+  await expect(recent.getByRole("button").first()).toHaveAccessibleName("Lambda");
+
+  // Remembered across a reload.
+  await page.reload();
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Recent" }).getByRole("button")).toHaveCount(2);
+
+  // In the AWS set, the Other group comes after the named ones.
+  await page.getByRole("button", { name: "Icons", exact: true }).click();
+  const aws = page.locator("aside section").filter({ has: page.getByRole("heading", { name: "AWS", exact: true }) });
+  const groups = await aws.locator(":scope > div > div:first-child").allTextContents();
+  expect(groups.at(-1)).toBe("Other");
+  expect(groups.length).toBeGreaterThan(1);
   dropExcalidrawNoise(consoleErrors);
 });

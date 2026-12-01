@@ -38,6 +38,7 @@ import { useIsPhone } from "@/hooks/use-is-phone";
 import { canvasTheme, useTheme } from "@/lib/theme";
 import { useBoardSync, type SyncEngine } from "@/pages/dashboard/draw/sync";
 import { saveStatus } from "@/pages/dashboard/draw/save-status";
+import { pushRecent, type RecentInsert } from "@/pages/dashboard/draw/palette-catalog";
 
 function sameStyle(a: DrawStyle, b: DrawStyle): boolean {
   return (
@@ -51,6 +52,16 @@ function sameStyle(a: DrawStyle, b: DrawStyle): boolean {
 }
 
 const LAST_SHAPE_KEY = "coredraw:last-shape";
+const RECENT_KEY = "coredraw:recent-inserts";
+
+function readRecent(): RecentInsert[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(list) ? list.filter((r) => (r?.kind === "icon" || r?.kind === "shape") && typeof r.id === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 // The tools whose new elements take the style bar.
 const STYLED_TOOLS = new Set<RailToolId>(["draw", "text", "arrow", "line", "rectangle", "ellipse", "diamond"]);
@@ -79,7 +90,20 @@ export default function DrawPage() {
   }, []);
   // The insert palette starts closed; `/` is the fast path to icon search.
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [paletteTab, setPaletteTab] = useState<PaletteTab>("icons");
+  // Shapes come first; `/` still opens straight onto icon search (#118).
+  const [paletteTab, setPaletteTab] = useState<PaletteTab>("shapes");
+  const [recent, setRecent] = useState<RecentInsert[]>(readRecent);
+  const remember = useCallback((item: RecentInsert) => {
+    setRecent((list) => {
+      const next = pushRecent(list, item);
+      try {
+        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        // Storage blocked: kept for this visit.
+      }
+      return next;
+    });
+  }, []);
   // Bumped when `/` is pressed so the palette's search refocuses even when the
   // panel is already open. A phone tap opens the palette without focusing.
   const [paletteFocusNonce, setPaletteFocusNonce] = useState(0);
@@ -277,17 +301,19 @@ export default function DrawPage() {
   const handlePickIcon = useCallback(
     (iconId: string) => {
       adapterRef.current?.insertIcon(iconId);
+      remember({ kind: "icon", id: iconId });
       closePhonePalette();
     },
-    [closePhonePalette],
+    [closePhonePalette, remember],
   );
 
   const handlePickShape = useCallback(
     (kind: ShapeKind) => {
       adapterRef.current?.insertShape(kind);
+      remember({ kind: "shape", id: kind });
       closePhonePalette();
     },
-    [closePhonePalette],
+    [closePhonePalette, remember],
   );
 
   const handlePickTemplate = useCallback(
@@ -456,6 +482,7 @@ export default function DrawPage() {
     onPickIcon: handlePickIcon,
     onPickShape: handlePickShape,
     onPickTemplate: handlePickTemplate,
+    recent,
   };
 
   // Saves go through the Outbox queue (ADR-0009): offline they wait on

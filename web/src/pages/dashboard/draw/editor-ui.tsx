@@ -40,7 +40,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { ICON_FAMILIES, ICON_ENTRIES, iconSprite, type IconEntry } from "@/pages/dashboard/draw/icon-catalog";
-import { RAIL_TOOLS, SHAPE_ITEMS, type ShapeItem } from "@/pages/dashboard/draw/palette-catalog";
+import {
+  otherLast,
+  RAIL_TOOLS,
+  SHAPE_ITEMS,
+  type RecentInsert,
+  type ShapeItem,
+} from "@/pages/dashboard/draw/palette-catalog";
 import { DIAGRAM_TEMPLATES } from "@/pages/dashboard/draw/templates";
 import {
   isShapeTool,
@@ -450,6 +456,7 @@ function IconTile({
     <button
       type="button"
       title={`${entry.title} (${entry.familyLabel} · ${entry.category})`}
+      aria-label={entry.title}
       data-palette-index={index}
       onClick={onPick}
       onMouseEnter={onHover}
@@ -463,7 +470,7 @@ function IconTile({
       </span>
       <span
         className={cn(
-          "w-full truncate text-[9px] leading-tight text-muted-foreground group-hover:text-foreground",
+          "line-clamp-2 w-full text-[9px] leading-tight text-muted-foreground group-hover:text-foreground",
           active && "text-foreground",
         )}
       >
@@ -484,7 +491,7 @@ function ShapeTile({ item, onPick }: { item: ShapeItem; onPick: () => void }) {
       <span className="flex h-7 w-7 items-center justify-center">
         <item.icon className="h-4 w-4 text-foreground/80 group-hover:text-foreground" />
       </span>
-      <span className="w-full truncate text-[9px] leading-tight text-muted-foreground group-hover:text-foreground">
+      <span className="line-clamp-2 w-full text-[9px] leading-tight text-muted-foreground group-hover:text-foreground">
         {item.title}
       </span>
     </button>
@@ -508,6 +515,7 @@ export function IconPalette({
   onPickIcon,
   onPickShape,
   onPickTemplate,
+  recent = [],
   sheet = false,
   focusOnOpen = true,
 }: {
@@ -521,12 +529,17 @@ export function IconPalette({
   onPickIcon: (iconId: string) => void;
   onPickShape: (kind: ShapeKind) => void;
   onPickTemplate: (templateId: string) => void;
+  // What was inserted last on this device, newest first (#118).
+  recent?: RecentInsert[];
   // Inside a phone bottom sheet, fill the sheet instead of the side column.
   sheet?: boolean;
   // A phone tap should not raise the soft keyboard over the icon grid; only a
   // keyboard `/` open asks for search focus.
   focusOnOpen?: boolean;
 }) {
+  // Three across in the desktop column so names wrap between words, not
+  // inside them; a phone sheet is wide enough for four.
+  const tileGrid = cn("grid gap-0.5", sheet ? "grid-cols-4" : "grid-cols-3");
   const [query, setQuery] = useState("");
   const [family, setFamily] = useState<string>("all");
   // Index into `results` for the keyboard highlight; -1 means nothing is
@@ -579,6 +592,10 @@ export function IconPalette({
       const cats = byFamily.get(entry.family)!;
       if (!cats.has(entry.category)) cats.set(entry.category, []);
       cats.get(entry.category)!.push(entry);
+    }
+    // A family's catch-all Other group goes after its named ones (#118).
+    for (const [id, cats] of byFamily) {
+      byFamily.set(id, new Map(otherLast([...cats.keys()]).map((c) => [c, cats.get(c)!])));
     }
     return byFamily;
   }, [results]);
@@ -642,16 +659,6 @@ export function IconPalette({
       <div className="flex shrink-0 items-center gap-0.5 border-b border-border px-1.5 py-1.5">
         <button
           type="button"
-          onClick={() => onTabChange("icons")}
-          className={cn(
-            "flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-transform active:scale-[0.98]",
-            tab === "icons" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60",
-          )}
-        >
-          <Layers className="h-3 w-3" /> Icons
-        </button>
-        <button
-          type="button"
           onClick={() => onTabChange("shapes")}
           className={cn(
             "flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-transform active:scale-[0.98]",
@@ -662,6 +669,16 @@ export function IconPalette({
         </button>
         <button
           type="button"
+          onClick={() => onTabChange("icons")}
+          className={cn(
+            "flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-transform active:scale-[0.98]",
+            tab === "icons" ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60",
+          )}
+        >
+          <Layers className="h-3 w-3" /> Icons
+        </button>
+        <button
+          type="button"
           aria-label="Close panel"
           onClick={onClose}
           className="ml-auto rounded p-1 text-muted-foreground transition-transform hover:bg-accent hover:text-foreground active:scale-[0.98]"
@@ -669,6 +686,33 @@ export function IconPalette({
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {recent.length > 0 && !(tab === "icons" && tokens.length > 0) && (
+        <section aria-label="Recent" className="shrink-0 border-b border-border p-1.5">
+          <h3 className="px-1 pb-1 text-[9px] font-semibold uppercase tracking-[0.15em] text-muted-foreground/70">
+            Recent
+          </h3>
+          <div className={tileGrid}>
+            {recent.map((r) => {
+              if (r.kind === "shape") {
+                const item = SHAPE_ITEMS.find((i) => i.kind === r.id);
+                return item ? <ShapeTile key={`s:${r.id}`} item={item} onPick={() => onPickShape(item.kind)} /> : null;
+              }
+              const entry = ICON_ENTRIES.find((e) => e.id === r.id);
+              return entry ? (
+                <IconTile
+                  key={`i:${r.id}`}
+                  entry={entry}
+                  index={-1}
+                  active={false}
+                  onHover={() => {}}
+                  onPick={() => onPickIcon(entry.id)}
+                />
+              ) : null;
+            })}
+          </div>
+        </section>
+      )}
 
       {tab === "icons" ? (
         <>
@@ -721,7 +765,7 @@ export function IconPalette({
                     {[...cats.entries()].map(([category, entries]) => (
                       <div key={category}>
                         <SectionHeading>{category}</SectionHeading>
-                        <div className="grid grid-cols-4 gap-0.5">
+                        <div className={tileGrid}>
                           {entries.map((entry) => {
                             const index = indexById.get(entry.id) ?? -1;
                             return (
@@ -747,6 +791,14 @@ export function IconPalette({
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <h3 className="px-1 pb-1 text-[9px] font-semibold uppercase tracking-[0.15em] text-muted-foreground/70">
+            Shapes
+          </h3>
+          <div className={tileGrid}>
+            {SHAPE_ITEMS.map((item) => (
+              <ShapeTile key={item.id} item={item} onPick={() => onPickShape(item.kind)} />
+            ))}
+          </div>
+          <h3 className="px-1 pb-1 pt-3 text-[9px] font-semibold uppercase tracking-[0.15em] text-muted-foreground/70">
             Templates
           </h3>
           <div className="flex flex-col gap-1">
@@ -778,14 +830,6 @@ export function IconPalette({
             ))}
           </div>
 
-          <h3 className="px-1 pb-1 pt-3 text-[9px] font-semibold uppercase tracking-[0.15em] text-muted-foreground/70">
-            Shapes
-          </h3>
-          <div className="grid grid-cols-4 gap-0.5">
-            {SHAPE_ITEMS.map((item) => (
-              <ShapeTile key={item.id} item={item} onPick={() => onPickShape(item.kind)} />
-            ))}
-          </div>
         </div>
       )}
     </aside>
