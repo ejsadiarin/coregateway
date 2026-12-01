@@ -14,7 +14,7 @@ import { expect, login, newBoard, test } from "./fixtures";
 const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const feed = (page: Page) => page.getByRole("log", { name: "Feed" });
 const noteItem = (page: Page, text: string) => feed(page).getByRole("listitem").filter({ hasText: text });
-const offlineMark = (page: Page) => page.getByRole("status").filter({ hasText: "Last-seen data on this device" });
+const offlineMark = (page: Page) => page.getByRole("button", { name: "Offline: last-seen data on this device" });
 
 async function goOffline(context: BrowserContext, page: Page) {
   const web = new URL(page.url()).origin;

@@ -27,6 +27,7 @@ import { navItems } from "./sidebar-nav-items";
 import { THEMES, useTheme } from "@/lib/theme";
 import { revealTheme } from "@/lib/theme-reveal";
 import { useCurrentPageTitle } from "./page-title";
+import { OfflineMark } from "./offline-mark";
 import { RemindersBell } from "./reminders-bell";
 
 // isId says a path segment is a record id (a board's UUID), not a word.
@@ -119,6 +120,7 @@ export function ContentHeader() {
 
       {/* right: actions */}
       <div className="flex items-center gap-2 shrink-0">
+        <OfflineMark />
         {isGuest && (
           <Badge
             variant="outline"
