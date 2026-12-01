@@ -779,6 +779,10 @@ export interface CanvasAdapter {
   // it overwrites deliberate styling.
   // Returns how many elements it changed.
   normalizeBoard(): number;
+  // A number that moves with every edit to the scene and not with view
+  // changes (pan, zoom, selection), so an action can tell whether the board
+  // was edited after it.
+  sceneVersion(): number;
   // Whether anything is selected, for offering a selection-only export.
   hasSelection(): boolean;
   // Downloads the board, or only the selection, named after the board.
@@ -799,8 +803,7 @@ export function exportFileName(title: string, ext: "png" | "svg", selection = fa
       .replace(/[/\\:*?"<>|\x00-\x1f]+/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .replace(/[. ]+$/, "")
       .slice(0, 100)
-      .trim() || "board";
+      .replace(/[. ]+$/, "") || "board";
   return `${base}${selection ? " (selection)" : ""}.${ext}`;
 }

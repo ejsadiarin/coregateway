@@ -107,6 +107,7 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
   // without touching the engine (already disposed by then — children clean up
   // before parent effects).
   const pendingRef = useRef<unknown | null>(null);
+  const renameSeq = useRef(0);
 
   metaRef.current = meta;
   engineRef.current = engine;
@@ -126,9 +127,13 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
       try {
         // Read from the device, not this tab's copy of the queue, which may
         // not have loaded yet.
-        const [create, waiting] = account
-          ? await Promise.all([box.peek(outboxKey(account, id)), box.peek(outboxKey(account, `${id}:save`))])
-          : [undefined, undefined];
+        const [create, waiting, retitle] = account
+          ? await Promise.all([
+              box.peek(outboxKey(account, id)),
+              box.peek(outboxKey(account, `${id}:save`)),
+              box.peek(outboxKey(account, `${id}:title`)),
+            ])
+          : [undefined, undefined, undefined];
         let board: Board;
         try {
           board = await fetchBoard(id);
@@ -150,9 +155,11 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
         docEditedAt.current = body?.edited_at ?? board.doc_edited_at ?? NEVER;
         // Opened on a queued save, it keeps that save's revision: its next
         // save must merge with what coredraw got since, not overwrite it.
+        // A rename still in the queue is newer than coredraw's title.
+        const queuedTitle = (retitle?.body as { title?: string } | undefined)?.title;
         setMeta({
           id: board.id,
-          title: board.title,
+          title: queuedTitle || board.title,
           doc: body?.doc ?? board.doc,
           revision: body?.revision ?? board.revision,
         });
@@ -307,6 +314,9 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
     async (title: string) => {
       const current = metaRef.current;
       if (!current || title === current.title) return;
+      // Only the latest rename may put a title back: an older one failing
+      // late must not undo a newer one.
+      const mine = ++renameSeq.current;
       const show = (t: string) => {
         setMeta((m) => m && { ...m, title: t });
         queryClient.setQueryData<Board>(boardKey(current.id), (b) => b && { ...b, title: t });
@@ -334,7 +344,7 @@ export function useBoardSync(boardId: string | undefined, engine: SyncEngine): B
           }),
         );
       } catch (err) {
-        if (alive.current) show(current.title);
+        if (alive.current && renameSeq.current === mine) show(current.title);
         throw err;
       }
     },

@@ -1112,7 +1112,8 @@ function BoardTitle({ title, onRename }: { title: string; onRename: (title: stri
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => finish(true)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") finish(true);
+          // The Enter that confirms an IME composition isn't a save.
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) finish(true);
           if (e.key === "Escape") {
             // Esc leaves the title, not the editor.
             e.stopPropagation();

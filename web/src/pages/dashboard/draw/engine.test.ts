@@ -545,6 +545,10 @@ describe("exportFileName", () => {
     expect(exportFileName("Trip", "png", true)).toBe("Trip (selection).png");
   });
 
+  it("leaves no trailing dot where a long title is cut", () => {
+    expect(exportFileName(`${"a".repeat(98)}..b`, "png")).toBe(`${"a".repeat(98)}.png`);
+  });
+
   it("keeps a long title to a filename's length", () => {
     const name = exportFileName("x".repeat(300), "png");
     expect(name.length).toBeLessThanOrEqual(120);

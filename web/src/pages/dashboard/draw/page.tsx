@@ -289,10 +289,18 @@ export default function DrawPage() {
       return;
     }
     queueHistorySync();
+    // Undo takes back the restyle only while it is still the last edit;
+    // after another edit it would undo that one instead.
+    const tidied = adapter.sceneVersion();
     showToast(`Restyled ${changed} ${changed === 1 ? "element" : "elements"}`, "info", {
       label: "Undo",
       onClick: () => {
-        adapterRef.current?.undo();
+        const current = adapterRef.current;
+        if (!current || current.sceneVersion() !== tidied) {
+          showToast("The board changed since: use Undo in the editor instead.");
+          return;
+        }
+        current.undo();
         queueHistorySync();
       },
     });

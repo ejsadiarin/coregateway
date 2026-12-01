@@ -815,6 +815,28 @@ test("Tidy styles restyles the board and Undo puts it back", async ({ page, cons
   await expect(page.getByText("Restyled 2 elements", { exact: true })).toBeVisible();
   await tidy();
   await expect(page.getByText("Every element already has the tidy style.", { exact: true })).toBeVisible();
+
+  // After another edit, the toast's Undo leaves both alone: it would undo
+  // the new edit, not the restyle.
+  const saves: number[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "PUT" && /\/api\/coredraw\/boards\//.test(r.url())) {
+      const body = r.postDataJSON() as { snapshot: { elements: { isDeleted?: boolean; opacity: number }[] } };
+      saves.push(body.snapshot.elements.filter((e) => !e.isDeleted).length);
+    }
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+  await expect(page.getByText("Restyled 2 elements", { exact: true })).toHaveCount(0);
+  await tidy();
+  await expect(page.getByText("Restyled 2 elements", { exact: true })).toBeVisible();
+  await page.keyboard.press("r");
+  await page.mouse.move(box.x + 40, box.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 140, box.y + 380, { steps: 6 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "Undo", exact: true }).last().click();
+  await expect(page.getByText(/^The board changed since/)).toBeVisible();
+  await expect.poll(() => saves.at(-1), { timeout: 5000 }).toBe(3);
   dropExcalidrawNoise(consoleErrors);
 });
 

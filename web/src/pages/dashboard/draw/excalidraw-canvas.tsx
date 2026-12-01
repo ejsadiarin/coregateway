@@ -493,6 +493,7 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
       });
       return changed;
     },
+    sceneVersion: () => api.getSceneElementsIncludingDeleted().reduce((sum, el) => sum + el.version, 0),
     hasSelection: () => Object.keys(api.getAppState().selectedElementIds ?? {}).length > 0,
     exportImage: async (format: "png" | "svg", { title, selection }) => {
       const all = api.getSceneElements();
