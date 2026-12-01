@@ -28,6 +28,7 @@ import {
   toolForShortcut,
   railToolForCanvasTool,
   railToolForExcalidrawTool,
+  exportFileName,
   type ShapeKind,
 } from "@/pages/dashboard/draw/engine";
 import { iconLabel } from "@/pages/dashboard/draw/icon-catalog";
@@ -522,5 +523,31 @@ describe("iconLabel", () => {
 
   it("does not repeat a family already in the name", () => {
     expect(iconLabel("logos:aws")).toBe("AWS Cloud");
+  });
+});
+
+describe("exportFileName", () => {
+  it("names the file after the board", () => {
+    expect(exportFileName("System architecture", "png")).toBe("System architecture.png");
+  });
+
+  it("drops characters a filename can't hold and trims what's left", () => {
+    expect(exportFileName('  a/b\\c:d*e?"f<g>h|i  ', "svg")).toBe("a b c d e f g h i.svg");
+    expect(exportFileName("Q3 plan...", "png")).toBe("Q3 plan.png");
+  });
+
+  it("falls back to board when nothing is left", () => {
+    expect(exportFileName("///", "png")).toBe("board.png");
+    expect(exportFileName("", "svg")).toBe("board.svg");
+  });
+
+  it("names a selection export as such", () => {
+    expect(exportFileName("Trip", "png", true)).toBe("Trip (selection).png");
+  });
+
+  it("keeps a long title to a filename's length", () => {
+    const name = exportFileName("x".repeat(300), "png");
+    expect(name.length).toBeLessThanOrEqual(120);
+    expect(name.endsWith(".png")).toBe(true);
   });
 });

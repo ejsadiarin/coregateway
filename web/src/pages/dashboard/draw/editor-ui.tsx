@@ -1140,6 +1140,40 @@ function BoardTitle({ title, onRename }: { title: string; onRename: (title: stri
   );
 }
 
+// The export choices: the whole board, and with something selected, the
+// selection alone (#109).
+function ExportItems({
+  onExport,
+  hasSelection,
+  tall,
+}: {
+  onExport: (format: "png" | "svg", selection: boolean) => void;
+  hasSelection: boolean;
+  tall?: boolean;
+}) {
+  const item = cn("gap-2", tall && "h-11");
+  return (
+    <>
+      <DropdownMenuItem onSelect={() => onExport("png", false)} className={item}>
+        <Download className="h-4 w-4" /> Export PNG
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => onExport("svg", false)} className={item}>
+        <Download className="h-4 w-4" /> Export SVG
+      </DropdownMenuItem>
+      {hasSelection && (
+        <>
+          <DropdownMenuItem onSelect={() => onExport("png", true)} className={item}>
+            <Download className="h-4 w-4" /> Export selection as PNG
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onExport("svg", true)} className={item}>
+            <Download className="h-4 w-4" /> Export selection as SVG
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
 export function TopBar({
   title,
   onRename,
@@ -1151,6 +1185,7 @@ export function TopBar({
   paletteOpen,
   onTogglePalette,
   onExport,
+  hasSelection,
   onNormalize,
   canUndo,
   canRedo,
@@ -1166,7 +1201,8 @@ export function TopBar({
   onToggleDoc: () => void;
   paletteOpen: boolean;
   onTogglePalette: () => void;
-  onExport: (format: "png" | "svg") => void;
+  onExport: (format: "png" | "svg", selection: boolean) => void;
+  hasSelection: boolean;
   onNormalize: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -1241,12 +1277,16 @@ export function TopBar({
         >
           <Sparkles className="h-3.5 w-3.5" /> Clean
         </button>
-        <button type="button" onClick={() => onExport("png")} title="Export PNG" className={actionClass}>
-          <Download className="h-3.5 w-3.5" /> PNG
-        </button>
-        <button type="button" onClick={() => onExport("svg")} title="Export SVG" className={actionClass}>
-          <Download className="h-3.5 w-3.5" /> SVG
-        </button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" title="Export an image" className={actionClass}>
+              <Download className="h-3.5 w-3.5" /> Export
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <ExportItems onExport={onExport} hasSelection={hasSelection} />
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button
           type="button"
           onClick={onToggleDoc}
@@ -1274,12 +1314,7 @@ export function TopBar({
           <DropdownMenuItem onSelect={onNormalize} className="h-11 gap-2">
             <Sparkles className="h-4 w-4" /> Clean
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onExport("png")} className="h-11 gap-2">
-            <Download className="h-4 w-4" /> Export PNG
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onExport("svg")} className="h-11 gap-2">
-            <Download className="h-4 w-4" /> Export SVG
-          </DropdownMenuItem>
+          <ExportItems onExport={onExport} hasSelection={hasSelection} tall />
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onToggleDoc} className="h-11 gap-2">
             {docOpen ? "Hide notes" : "Show notes"}

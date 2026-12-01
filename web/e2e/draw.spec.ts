@@ -349,10 +349,13 @@ test("canvas follows the app theme, exports stay light and the top bar is stable
   expect(await canvasFilter()).toContain("invert");
 
   // Exporting from the dark canvas keeps the light board background.
+  await page.getByRole("button", { name: "Export", exact: true }).click();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "SVG", exact: true }).click(),
+    page.getByRole("menuitem", { name: "Export SVG", exact: true }).click(),
   ]);
+  // Named after the board (#109).
+  expect(download.suggestedFilename()).toMatch(/^theme polish \w+\.svg$/);
   const file = await download.path();
   if (!file) throw new Error("no downloaded svg");
   const svg = await readFile(file, "utf8");
@@ -742,4 +745,42 @@ test.describe("draw shapes on a phone", () => {
     await expect(shapes).toHaveAttribute("title", /Ellipse/);
     dropExcalidrawNoise(consoleErrors);
   });
+});
+
+// Exports are named after the board, and a selection exports alone (#109).
+test("exports the selection alone, named after the board", async ({ page, consoleErrors }) => {
+  await login(page);
+  const name = await newDrawBoard(page, "export pick");
+  const box = (await page.locator(".coredraw-canvas").boundingBox())!;
+  const rect = async (x: number, y: number) => {
+    await page.keyboard.press("r");
+    await page.mouse.move(box.x + x, box.y + y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + x + 80, box.y + y + 60, { steps: 6 });
+    await page.mouse.up();
+  };
+  await rect(40, 60);
+  await rect(400, 300);
+  const exportSvg = async (item: string) => {
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: item, exact: true }).click()]);
+    const svg = await readFile((await download.path())!, "utf8");
+    return { name: download.suggestedFilename(), width: Number(/<svg[^>]*\swidth="([\d.]+)"/.exec(svg)?.[1]) };
+  };
+
+  // Nothing selected: only the whole board is offered.
+  await page.keyboard.press("Escape");
+  await page.mouse.click(box.x + 300, box.y + 20);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: /selection/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  const whole = await exportSvg("Export SVG");
+  expect(whole.name).toBe(`${name}.svg`);
+
+  // The second rectangle selected: the selection exports on its own, smaller.
+  await page.mouse.click(box.x + 400, box.y + 330);
+  const part = await exportSvg("Export selection as SVG");
+  expect(part.name).toBe(`${name} (selection).svg`);
+  expect(part.width).toBeLessThan(whole.width / 2);
+  dropExcalidrawNoise(consoleErrors);
 });

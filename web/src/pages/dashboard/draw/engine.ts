@@ -778,5 +778,28 @@ export interface CanvasAdapter {
   // solid ink strokes; freedraw is thinner than shapes). User-initiated only —
   // it overwrites deliberate styling.
   normalizeBoard(): void;
-  exportImage(format: "png" | "svg"): Promise<void>;
+  // Whether anything is selected, for offering a selection-only export.
+  hasSelection(): boolean;
+  // Downloads the board, or only the selection, named after the board.
+  exportImage(format: "png" | "svg", options: { title: string; selection: boolean }): Promise<void>;
+}
+
+// ---------------------------------------------------------------------------
+// Export names.
+// ---------------------------------------------------------------------------
+
+// exportFileName names an exported image after its board (#109): characters
+// a filename can't hold become spaces, trailing dots go, and an empty result
+// falls back to "board".
+export function exportFileName(title: string, ext: "png" | "svg", selection = false): string {
+  const base =
+    title
+      // eslint-disable-next-line no-control-regex
+      .replace(/[/\\:*?"<>|\x00-\x1f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/[. ]+$/, "")
+      .slice(0, 100)
+      .trim() || "board";
+  return `${base}${selection ? " (selection)" : ""}.${ext}`;
 }

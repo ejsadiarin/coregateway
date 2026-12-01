@@ -110,6 +110,9 @@ export default function DrawPage() {
   const [history, setHistory] = useState({ undo: false, redo: false });
   const historyRef = useRef(history);
   const [pen, setPen] = useState({ detected: false, active: false });
+  // Whether anything is selected, so export can offer the selection alone.
+  const [hasSelection, setHasSelection] = useState(false);
+  const hasSelectionRef = useRef(false);
   const penRef = useRef(pen);
   // The paper theme is the only light workspace; the canvas follows it live.
   const [themeId] = useTheme();
@@ -192,6 +195,11 @@ export default function DrawPage() {
       penRef.current = nextPen;
       setPen(nextPen);
     }
+    const selected = adapter.hasSelection();
+    if (selected !== hasSelectionRef.current) {
+      hasSelectionRef.current = selected;
+      setHasSelection(selected);
+    }
     if (adapter.noteSceneChange()) {
       queueHistorySync();
       scheduleSave();
@@ -264,8 +272,10 @@ export default function DrawPage() {
     [closePhonePalette],
   );
 
-  const handleExport = useCallback((format: "png" | "svg") => {
-    void adapterRef.current?.exportImage(format);
+  const titleRef = useRef("");
+  titleRef.current = meta?.title ?? "";
+  const handleExport = useCallback((format: "png" | "svg", selection: boolean) => {
+    void adapterRef.current?.exportImage(format, { title: titleRef.current, selection });
   }, []);
 
   const handleNormalize = useCallback(() => {
@@ -426,6 +436,7 @@ export default function DrawPage() {
           setPaletteOpen((open) => !open);
         }}
         onExport={handleExport}
+        hasSelection={hasSelection}
         onNormalize={handleNormalize}
         canUndo={history.undo}
         canRedo={history.redo}

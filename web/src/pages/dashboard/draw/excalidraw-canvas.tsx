@@ -27,6 +27,7 @@ import {
   sceneToSnapshot,
   snapshotToScene,
   railToolForExcalidrawTool,
+  exportFileName,
   flattenFreehandPressure,
   applyFormalStyle,
   SceneEditTracker,
@@ -491,8 +492,20 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
         captureUpdate: changed ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
       });
     },
-    exportImage: async (format: "png" | "svg") => {
-      const elements = api.getSceneElements();
+    hasSelection: () => Object.keys(api.getAppState().selectedElementIds ?? {}).length > 0,
+    exportImage: async (format: "png" | "svg", { title, selection }) => {
+      const all = api.getSceneElements();
+      // A selection takes its bound labels and a selected frame's contents
+      // with it, as Excalidraw's own selection export does.
+      const picked = new Set(Object.keys(api.getAppState().selectedElementIds ?? {}));
+      const elements = selection
+        ? all.filter(
+            (el) =>
+              picked.has(el.id) ||
+              (el.type === "text" && el.containerId !== null && picked.has(el.containerId)) ||
+              (el.frameId !== null && picked.has(el.frameId)),
+          )
+        : all;
       const files = api.getFiles();
       // The app theme must not leak into the file: export the board's own
       // background in light mode, as before the canvas followed the theme.
@@ -501,12 +514,13 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
         exportBackground: true,
         exportWithDarkMode: false,
       };
+      const name = exportFileName(title, format, selection);
       if (format === "png") {
         const blob = await exportToBlob({ elements, appState, files, mimeType: "image/png" });
-        download(blob, "board.png");
+        download(blob, name);
       } else {
         const svg = await exportToSvg({ elements, appState, files });
-        download(new Blob([svg.outerHTML], { type: "image/svg+xml" }), "board.svg");
+        download(new Blob([svg.outerHTML], { type: "image/svg+xml" }), name);
       }
     },
   };
