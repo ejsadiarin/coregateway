@@ -353,11 +353,9 @@ export function MobileToolbar({
         </ToolButton>
       )}
       <ToolButton size="toolbar" title="Style" active={styleOpen} onClick={onOpenStyle}>
-        <span
-          aria-hidden
-          className="draw-ink block h-5 w-5 rounded-full border border-foreground/30"
-          style={{ background: styleColor }}
-        />
+        <span aria-hidden className="block h-5 w-5 overflow-hidden rounded-full border border-foreground/30">
+          <span className="draw-ink block h-full w-full" style={{ background: styleColor }} />
+        </span>
       </ToolButton>
       <ToolButton size="toolbar" title="Insert" active={paletteOpen} onClick={onTogglePalette}>
         <Boxes className="h-5 w-5" />
@@ -912,18 +910,23 @@ function Swatch({
     >
       <span
         className={cn(
-          "block h-4 w-4 rounded-full border transition-transform md:h-full md:w-full",
+          "block h-4 w-4 overflow-hidden rounded-full border transition-transform md:h-full md:w-full",
           // A firm edge: on a dark canvas the pale fills draw nearly as
           // dark as the panel, and must still read as chips.
           active ? "border-foreground ring-2 ring-foreground/40" : "border-foreground/30 hover:scale-110",
-          !transparent && "draw-ink",
         )}
-        style={{
-          background: transparent
-            ? "repeating-linear-gradient(45deg, transparent 0 3px, var(--muted-foreground) 3px 4px)"
-            : value,
-        }}
-      />
+      >
+        {/* Only the colour goes through the canvas filter; the edge and
+            the chosen ring stay the panel's own. */}
+        <span
+          className={cn("block h-full w-full", !transparent && "draw-ink")}
+          style={{
+            background: transparent
+              ? "repeating-linear-gradient(45deg, transparent 0 3px, var(--muted-foreground) 3px 4px)"
+              : value,
+          }}
+        />
+      </span>
     </button>
   );
 }
@@ -1096,6 +1099,13 @@ export function StyleBar({
   applies: boolean;
 }) {
   const [opened, setOpened] = useState(false);
+  // Opened by hand, it folds again the next time it shows by itself, so a
+  // selection that comes and goes leaves it folded.
+  const [appliedBefore, setAppliedBefore] = useState(applies);
+  if (applies !== appliedBefore) {
+    setAppliedBefore(applies);
+    if (applies) setOpened(false);
+  }
   if (!applies && !opened) {
     return (
       <button
@@ -1105,11 +1115,9 @@ export function StyleBar({
         onClick={() => setOpened(true)}
         className="absolute left-2 top-2 z-10 flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:text-foreground"
       >
-        <span
-          aria-hidden
-          className="draw-ink block h-4 w-4 rounded-full border border-foreground/30"
-          style={{ background: style.strokeColor }}
-        />
+        <span aria-hidden className="block h-4 w-4 overflow-hidden rounded-full border border-foreground/30">
+          <span className="draw-ink block h-full w-full" style={{ background: style.strokeColor }} />
+        </span>
         Style
       </button>
     );

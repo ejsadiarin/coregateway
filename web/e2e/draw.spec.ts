@@ -254,7 +254,7 @@ test("undo, redo and zoom stay in our own controls", async ({ page, consoleError
   // Excalidraw's keyboard shortcuts still work alongside our buttons when the
   // canvas has focus.
   await page.getByTestId("draw-tool-rail").getByRole("button", { name: "Select", exact: true }).click();
-  await page.mouse.click(box.x + 40, box.y + 40);
+  await page.mouse.click(box.x + 240, box.y + 40);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await savedElements()).some((el) => el.type === "freedraw")).toBe(false);
   await page.keyboard.press("Control+Shift+z");
@@ -479,7 +479,7 @@ test.describe("draw phone sheets", () => {
     await page.keyboard.press("Escape");
     await expect(blueStroke).toHaveCount(0);
     await expect
-      .poll(() => styleButton.locator("span").evaluate((el) => getComputedStyle(el).backgroundColor))
+      .poll(() => styleButton.locator("span span").evaluate((el) => getComputedStyle(el).backgroundColor))
       .toBe("rgb(37, 99, 235)");
 
     await page.getByRole("button", { name: "Draw", exact: true }).click();
@@ -887,6 +887,14 @@ test.describe("draw boards on a phone", () => {
     const after = page.getByRole("list", { name: "Boards" }).getByRole("listitem").filter({ hasText: renamed });
     await expect(after).toBeVisible();
 
+    // Delete from the menu, then Cancel: the page still answers taps.
+    await page.getByRole("button", { name: `Actions for ${renamed}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await page.getByLabel("Search boards").click();
+    await expect(page.getByLabel("Search boards")).toBeFocused();
+
     // A tap anywhere on the card opens it.
     const box = (await after.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height - 8);
@@ -926,6 +934,17 @@ test("focus mode hides the app around the editor and is remembered", async ({ pa
   await expect(notes).toHaveValue("a\\b");
   await expect(sidebar).toBeHidden();
   await page.locator(".coredraw-canvas").click({ position: { x: 300, y: 40 } });
+  await page.keyboard.press("\\");
+  await expect(sidebar).toBeVisible();
+
+  // An Esc that closes a menu is the menu's: focus mode stays.
+  await page.keyboard.press("\\");
+  await expect(sidebar).toBeHidden();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Export PNG" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitem", { name: "Export PNG" })).toHaveCount(0);
+  await expect(sidebar).toBeHidden();
   await page.keyboard.press("\\");
   await expect(sidebar).toBeVisible();
 
@@ -1053,8 +1072,11 @@ test.describe("draw style sheet on a phone", () => {
     await expect(width.getByRole("button", { name: "0.5px stroke" })).toContainText("0.5");
 
     // Dark canvas: a fill swatch goes through the canvas's own inversion.
-    const white = page.getByRole("group", { name: "Fill" }).getByRole("button", { name: "White" }).locator("span");
+    const white = page.getByRole("group", { name: "Fill" }).getByRole("button", { name: "White" }).locator("span span");
     expect(await white.evaluate((el) => getComputedStyle(el).filter)).toContain("invert");
+    // The chip's edge stays outside the filter.
+    const chip = page.getByRole("group", { name: "Fill" }).getByRole("button", { name: "White" }).locator("> span");
+    expect(await chip.evaluate((el) => getComputedStyle(el).filter)).toBe("none");
     // The stored colour is unchanged.
     expect(await white.evaluate((el) => (el as HTMLElement).style.background)).toBe("rgb(255, 255, 255)");
     dropExcalidrawNoise(consoleErrors);

@@ -81,10 +81,16 @@ export default function DrawPage() {
   // A board just made without a title opens ready to name (#111).
   const location = useLocation();
   const navigate = useNavigate();
-  const [editTitleOnOpen] = useState(() => (location.state as { nameIt?: boolean } | null)?.nameIt === true);
+  const [editTitleOnOpen, setEditTitleOnOpen] = useState(
+    () => (location.state as { nameIt?: boolean } | null)?.nameIt === true,
+  );
   // Once read, so a reload doesn't open the title again.
   useEffect(() => {
-    if (editTitleOnOpen) navigate(location.pathname, { replace: true, state: null });
+    if (editTitleOnOpen)
+      navigate(
+        { pathname: location.pathname, search: location.search, hash: location.hash },
+        { replace: true, state: null },
+      );
     // Only on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -194,6 +200,11 @@ export default function DrawPage() {
     [rename, showToast],
   );
   usePageTitle(meta?.title);
+  // The title opens in edit once, as the board first shows: a later reload
+  // of the board (Retry, Reload latest) doesn't open it again.
+  useEffect(() => {
+    if (meta && editTitleOnOpen) setEditTitleOnOpen(false);
+  }, [meta, editTitleOnOpen]);
   const notesDecidedFor = useRef<string | null>(null);
   useEffect(() => {
     if (!meta || notesDecidedFor.current === meta.id) return;
@@ -421,8 +432,11 @@ export default function DrawPage() {
         return;
       }
       if (e.key === "Escape" && focusRef.current && !isPhone) {
+        // An Esc closing a menu or dialog is that menu's, not focus mode's.
+        if (e.defaultPrevented || el?.closest('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
         const adapter = adapterRef.current;
-        if (!adapter?.hasSelection() && activeToolRef.current === "select") setDrawFocus(false);
+        const tool = activeToolRef.current;
+        if (!adapter?.hasSelection() && !(tool && STYLED_TOOLS.has(tool))) setDrawFocus(false);
         return;
       }
 

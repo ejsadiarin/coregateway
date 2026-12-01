@@ -27,6 +27,15 @@ export function setDrawFocus(next: boolean): void {
   for (const l of listeners) l();
 }
 
+// Another tab turning it on or off is followed here too.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (e.key !== KEY) return;
+    focused = e.newValue === "1";
+    for (const l of listeners) l();
+  });
+}
+
 export function useDrawFocus(): boolean {
   return useSyncExternalStore(
     (onChange) => {

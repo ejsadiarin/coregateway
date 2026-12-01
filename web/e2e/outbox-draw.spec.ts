@@ -90,7 +90,7 @@ test("two devices drawing offline on one board both keep their drawings", async 
 
   await page.getByTestId("draw-tool-rail").getByRole("button", { name: "Select", exact: true }).click();
   const box = (await page.locator(".coredraw-canvas").boundingBox())!;
-  await page.mouse.click(box.x + 40, box.y + 40);
+  await page.mouse.click(box.x + 240, box.y + 40);
   await page.keyboard.press("Control+a");
   await page.keyboard.press("Delete");
   await stroke(page, 0.3, 0.6);
@@ -347,13 +347,16 @@ test("boards are searched and sorted, offline too", async ({ page, context, cons
   await search.fill(`zed ${tag}`);
   await expect.poll(titles).toEqual([zed]);
 
-  // The sort is remembered; search covers a board made offline.
-  await goOffline(context, page);
+  // The sort is remembered; search covers a board made offline. (Going
+  // offline after the reload: a reload offline opens on whatever list the
+  // device last wrote, which may predate the newest board.)
   await page.reload();
   await expect(page.getByRole("group", { name: "Sort boards" }).getByRole("button", { name: "A–Z" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
+  await expect(page.getByRole("list", { name: "Boards" })).toBeVisible();
+  await goOffline(context, page);
   await page.getByLabel("New board title").fill(`Middle ${tag}`);
   await page.getByRole("button", { name: "New board" }).click();
   await page.waitForURL(/\/dashboard\/draw\/[0-9a-f-]+/);

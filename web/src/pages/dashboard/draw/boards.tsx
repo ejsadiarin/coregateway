@@ -374,7 +374,9 @@ export default function BoardsPage() {
                         </time>
                       </p>
                     </div>
-                    <DropdownMenu>
+                    {/* Not modal: Delete opens a dialog as the menu closes, and a
+                        modal menu can leave the page unclickable behind it. */}
+                    <DropdownMenu modal={false}>
                       <DropdownMenuTrigger asChild>
                         <Button
                           size="icon"
