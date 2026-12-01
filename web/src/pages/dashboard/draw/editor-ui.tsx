@@ -355,7 +355,7 @@ export function MobileToolbar({
       <ToolButton size="toolbar" title="Style" active={styleOpen} onClick={onOpenStyle}>
         <span
           aria-hidden
-          className="block h-5 w-5 rounded-full border border-foreground/30"
+          className="draw-ink block h-5 w-5 rounded-full border border-foreground/30"
           style={{ background: styleColor }}
         />
       </ToolButton>
@@ -860,6 +860,7 @@ const FILL_COLORS = [
 ];
 
 const STROKE_WIDTHS = [0.5, 1, 2, 4];
+const WIDTH_PREVIEW = [1, 2, 3, 5];
 const STROKE_STYLES: { value: DrawStyle["strokeStyle"]; label: string }[] = [
   { value: "solid", label: "Solid" },
   { value: "dashed", label: "Dashed" },
@@ -912,7 +913,10 @@ function Swatch({
       <span
         className={cn(
           "block h-4 w-4 rounded-full border transition-transform md:h-full md:w-full",
-          active ? "border-foreground ring-2 ring-foreground/40" : "border-border hover:scale-110",
+          // A firm edge: on a dark canvas the pale fills draw nearly as
+          // dark as the panel, and must still read as chips.
+          active ? "border-foreground ring-2 ring-foreground/40" : "border-foreground/30 hover:scale-110",
+          !transparent && "draw-ink",
         )}
         style={{
           background: transparent
@@ -976,15 +980,19 @@ function FillSwatches({
 function WidthOptions({
   style,
   onChange,
+  labelled = false,
 }: {
   style: DrawStyle;
   onChange: (patch: Partial<DrawStyle>) => void;
+  // The phone sheet has room to print each width under its line.
+  labelled?: boolean;
 }) {
   return (
     <>
-      {/* A 0.5px bar can vanish at 1x, so floor the preview at 1px; the
-          tooltip and pressed state carry the exact value. */}
-      {STROKE_WIDTHS.map((width) => (
+      {/* The previews step up by one each so neighbours never look alike
+          (0.5px and 1px both drew as 1px, #119); the label and tooltip carry
+          the real width. */}
+      {STROKE_WIDTHS.map((width, i) => (
         <button
           key={width}
           type="button"
@@ -999,7 +1007,10 @@ function WidthOptions({
               : "border-transparent text-muted-foreground hover:bg-muted/60",
           )}
         >
-          <span className="block w-3.5 rounded-full bg-current" style={{ height: Math.max(width, 1) }} />
+          <span className="flex flex-col items-center gap-1">
+            <span className="block w-3.5 rounded-full bg-current" style={{ height: WIDTH_PREVIEW[i] }} />
+            {labelled && <span className="text-[9px] leading-none tabular-nums">{width}</span>}
+          </span>
         </button>
       ))}
     </>
@@ -1096,7 +1107,7 @@ export function StyleBar({
       >
         <span
           aria-hidden
-          className="block h-4 w-4 rounded-full border border-foreground/30"
+          className="draw-ink block h-4 w-4 rounded-full border border-foreground/30"
           style={{ background: style.strokeColor }}
         />
         Style
@@ -1158,7 +1169,7 @@ export function StyleSheet({
         <FillSwatches style={style} onChange={onChange} />
       </StyleGroup>
       <StyleGroup stacked label="Width">
-        <WidthOptions style={style} onChange={onChange} />
+        <WidthOptions style={style} onChange={onChange} labelled />
       </StyleGroup>
       <StyleGroup stacked label="Dash">
         <DashOptions style={style} onChange={onChange} />

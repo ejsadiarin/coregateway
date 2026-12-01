@@ -1036,3 +1036,27 @@ test("the Insert panel opens on shapes and keeps a Recent row", async ({ page, c
   expect(groups.length).toBeGreaterThan(1);
   dropExcalidrawNoise(consoleErrors);
 });
+
+// Style controls read clearly on a phone and a dark canvas (#119).
+test.describe("draw style sheet on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("widths look different and swatches show colours as the canvas draws them", async ({ page, consoleErrors }) => {
+    await login(page);
+    await newDrawBoard(page, "style sheet");
+    await page.getByRole("button", { name: "Style", exact: true }).click();
+    const width = page.getByRole("group", { name: "Width" });
+    const preview = async (name: string) =>
+      (await width.getByRole("button", { name, exact: true }).locator("span > span").first().boundingBox())!.height;
+    const heights = [await preview("0.5px stroke"), await preview("1px stroke"), await preview("2px stroke"), await preview("4px stroke")];
+    for (let i = 1; i < heights.length; i++) expect(heights[i]).toBeGreaterThan(heights[i - 1]);
+    await expect(width.getByRole("button", { name: "0.5px stroke" })).toContainText("0.5");
+
+    // Dark canvas: a fill swatch goes through the canvas's own inversion.
+    const white = page.getByRole("group", { name: "Fill" }).getByRole("button", { name: "White" }).locator("span");
+    expect(await white.evaluate((el) => getComputedStyle(el).filter)).toContain("invert");
+    // The stored colour is unchanged.
+    expect(await white.evaluate((el) => (el as HTMLElement).style.background)).toBe("rgb(255, 255, 255)");
+    dropExcalidrawNoise(consoleErrors);
+  });
+});
