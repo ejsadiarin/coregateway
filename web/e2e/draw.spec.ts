@@ -773,7 +773,7 @@ test("exports the selection alone, named after the board", async ({ page, consol
 
   // Nothing selected: only the whole board is offered.
   await page.keyboard.press("Escape");
-  await page.mouse.click(box.x + 300, box.y + 20);
+  await page.mouse.click(box.x + box.width - 120, box.y + 120);
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: /selection/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -956,5 +956,45 @@ test("the notes pane opens only when the board has notes", async ({ page, consol
   await page.reload();
   await expect(page.getByPlaceholder(/Board notes in markdown/)).toHaveValue("Ports: 8080 for the gateway");
   await expect(page.getByRole("button", { name: "Notes", exact: true })).toHaveAttribute("aria-pressed", "true");
+  dropExcalidrawNoise(consoleErrors);
+});
+
+// The style bar shows only while it applies, and never moves the canvas (#117).
+test("the style bar shows while drawing or with a selection, folded otherwise", async ({ page, consoleErrors }) => {
+  await login(page);
+  await newDrawBoard(page, "style bar");
+  const bar = page.getByTestId("draw-style-bar");
+  const swatch = page.getByRole("button", { name: "Style", exact: true });
+  const canvasBox = async () => page.locator(".coredraw-canvas").boundingBox();
+  const at = await canvasBox();
+
+  // At rest: folded to a swatch.
+  await expect(bar).toHaveCount(0);
+  await expect(swatch).toBeVisible();
+
+  // A drawing tool shows it; Select folds it again.
+  await page.keyboard.press("d");
+  await expect(bar).toBeVisible();
+  expect(await canvasBox()).toEqual(at);
+  await page.keyboard.press("v");
+  await expect(bar).toHaveCount(0);
+
+  // A selection shows it.
+  await page.keyboard.press("r");
+  const box = at!;
+  await page.mouse.move(box.x + 200, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 300, box.y + 280, { steps: 5 });
+  await page.mouse.up();
+  await expect(bar).toBeVisible();
+  await page.mouse.click(box.x + 600, box.y + 400);
+  await expect(bar).toHaveCount(0);
+
+  // The swatch opens it by hand; Fold puts it away.
+  await swatch.click();
+  await expect(bar).toBeVisible();
+  await page.getByRole("button", { name: "Fold style" }).click();
+  await expect(bar).toHaveCount(0);
+  expect(await canvasBox()).toEqual(at);
   dropExcalidrawNoise(consoleErrors);
 });

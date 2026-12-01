@@ -1027,15 +1027,54 @@ function OpacityOptions({
   );
 }
 
+// The desktop style bar floats over the top of the canvas, so showing or
+// folding it never moves the drawing (#117). It shows while it applies, a
+// drawing tool or a selection; otherwise it folds to one swatch that opens
+// it.
 export function StyleBar({
   style,
   onChange,
+  applies,
 }: {
   style: DrawStyle;
   onChange: (patch: Partial<DrawStyle>) => void;
+  applies: boolean;
 }) {
+  const [opened, setOpened] = useState(false);
+  if (!applies && !opened) {
+    return (
+      <button
+        type="button"
+        aria-label="Style"
+        title="Stroke, fill and opacity"
+        onClick={() => setOpened(true)}
+        className="absolute left-2 top-2 z-10 flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background/95 px-2 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur-sm transition-colors hover:text-foreground"
+      >
+        <span
+          aria-hidden
+          className="block h-4 w-4 rounded-full border border-foreground/30"
+          style={{ background: style.strokeColor }}
+        />
+        Style
+      </button>
+    );
+  }
   return (
-    <div className="flex shrink-0 touch-manipulation items-center gap-2 overflow-x-auto border-b border-border bg-background px-2 py-1">
+    <div
+      data-testid="draw-style-bar"
+      className="absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] touch-manipulation items-center gap-2 overflow-x-auto rounded-lg border border-border bg-background/95 px-2 py-1 shadow-sm backdrop-blur-sm"
+    >
+      {!applies && (
+        <button
+          type="button"
+          aria-label="Fold style"
+          title="Fold"
+          onClick={() => setOpened(false)}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      )}
       <StyleGroup label="Stroke">
         <StrokeSwatches style={style} onChange={onChange} />
       </StyleGroup>

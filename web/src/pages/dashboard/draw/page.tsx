@@ -52,6 +52,9 @@ function sameStyle(a: DrawStyle, b: DrawStyle): boolean {
 
 const LAST_SHAPE_KEY = "coredraw:last-shape";
 
+// The tools whose new elements take the style bar.
+const STYLED_TOOLS = new Set<RailToolId>(["draw", "text", "arrow", "line", "rectangle", "ellipse", "diamond"]);
+
 function readLastShape(): ShapeToolId {
   try {
     const v = localStorage.getItem(LAST_SHAPE_KEY);
@@ -493,7 +496,6 @@ export default function DrawPage() {
         onUndo={handleUndo}
         onRedo={handleRedo}
       />
-      {!isPhone && <StyleBar style={style} onChange={handleStyleChange} />}
 
       <div className="flex min-h-0 flex-1">
         <ToolRail
@@ -536,6 +538,14 @@ export default function DrawPage() {
             onChange={onCanvasChange}
             theme={drawTheme}
           />
+
+          {!isPhone && (
+            <StyleBar
+              style={style}
+              onChange={handleStyleChange}
+              applies={hasSelection || (activeTool !== null && STYLED_TOOLS.has(activeTool))}
+            />
+          )}
 
           <HistoryZoomControls
             canUndo={history.undo}
