@@ -891,3 +891,45 @@ test.describe("draw boards on a phone", () => {
     dropExcalidrawNoise(consoleErrors);
   });
 });
+
+// Focus mode gives the canvas the window on a desktop (#115).
+test("focus mode hides the app around the editor and is remembered", async ({ page, consoleErrors }) => {
+  await login(page);
+  await newDrawBoard(page, "focus");
+  const sidebar = page.getByText("CORE SYSTEM");
+  const breadcrumb = page.locator("header nav");
+  const focus = page.getByRole("button", { name: "Focus mode" });
+  await expect(sidebar).toBeVisible();
+
+  await focus.click();
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
+  await expect(sidebar).toBeHidden();
+  await expect(breadcrumb).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Focus mode" })).toHaveAttribute("aria-pressed", "true");
+  await expect(sidebar).toBeHidden();
+
+  // Esc leaves it; `\` toggles it, but not while typing.
+  await page.locator(".coredraw-canvas").click({ position: { x: 300, y: 40 } });
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeVisible();
+  await page.keyboard.press("\\");
+  await expect(sidebar).toBeHidden();
+  const notes = page.getByPlaceholder(/Board notes in markdown/);
+  await notes.click();
+  await page.keyboard.type("a\\b");
+  await expect(notes).toHaveValue("a\\b");
+  await expect(sidebar).toBeHidden();
+  await page.locator(".coredraw-canvas").click({ position: { x: 300, y: 40 } });
+  await page.keyboard.press("\\");
+  await expect(sidebar).toBeVisible();
+
+  // Off the editor, the app is whole even while focus mode is on.
+  await page.keyboard.press("\\");
+  await page.getByRole("link", { name: "Boards" }).click();
+  await expect(sidebar).toBeVisible();
+  await page.goBack();
+  await expect(sidebar).toBeHidden();
+  await page.getByRole("button", { name: "Focus mode" }).click();
+  dropExcalidrawNoise(consoleErrors);
+});

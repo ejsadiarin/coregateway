@@ -9,6 +9,7 @@ import { PageTitleProvider } from "./page-title";
 import { cn } from "@/lib/utils";
 import { tabEnterFrom } from "@/lib/motion";
 import { bottomTabOf, primaryItems } from "./bottom-nav-items";
+import { useDrawFocus } from "@/lib/draw-focus";
 
 const tabs = primaryItems.map((i) => i.path);
 
@@ -18,6 +19,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   // replaces the dashboard header and bottom nav. Tablets and desktops keep
   // the normal shell.
   const isDrawEditor = useMatch("/dashboard/draw/:boardId") !== null;
+  // Focus mode hides the desktop chrome around the editor (#115).
+  const focus = useDrawFocus() && isDrawEditor;
   // Only the docked bar takes room at the bottom; the orb floats.
   const hasBottomBar = useMobileNavMode() === "bar";
 
@@ -32,11 +35,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
       {/* desktop sidebar */}
-      <Sidebar />
+      {!focus && <Sidebar />}
 
       {/* main content area */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-        <div className={cn(isDrawEditor && "hidden md:block")}>
+        <div className={cn(isDrawEditor && "hidden md:block", focus && "md:hidden")}>
           <ContentHeader />
         </div>
 
@@ -62,7 +65,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </main>
 
         {/* subtle footer — desktop only */}
-        <div className="hidden md:flex border-t border-border/30 px-4 py-2 text-[10px] text-muted-foreground/40 items-center gap-2 shrink-0">
+        <div className={cn("hidden border-t border-border/30 px-4 py-2 text-[10px] text-muted-foreground/40 items-center gap-2 shrink-0", !focus && "md:flex")}>
           <div className="h-1.5 w-1.5 rounded-full bg-accent/60 animate-pulse" />
           <span className="tracking-wider">CORE v1.0.0 // MATRIX ACTIVE</span>
         </div>

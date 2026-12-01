@@ -15,7 +15,9 @@ import {
   Diamond,
   Download,
   Layers,
+  Maximize,
   Maximize2,
+  Minimize2,
   MoreHorizontal,
   PenTool,
   Redo2,
@@ -1198,6 +1200,8 @@ export function TopBar({
   onTogglePalette,
   onExport,
   hasSelection,
+  focus,
+  onToggleFocus,
   onNormalize,
   canUndo,
   canRedo,
@@ -1217,6 +1221,8 @@ export function TopBar({
   onTogglePalette: () => void;
   onExport: (format: "png" | "svg", selection: boolean) => void;
   hasSelection: boolean;
+  focus: boolean;
+  onToggleFocus: () => void;
   onNormalize: () => void;
   canUndo: boolean;
   canRedo: boolean;
@@ -1301,6 +1307,17 @@ export function TopBar({
             <ExportItems onExport={onExport} hasSelection={hasSelection} />
           </DropdownMenuContent>
         </DropdownMenu>
+        <button
+          type="button"
+          onClick={onToggleFocus}
+          aria-pressed={focus}
+          aria-label="Focus mode"
+          title={focus ? "Show the app around the editor (\\ or Esc)" : "Give the canvas the window (\\)"}
+          className={cn(actionClass, focus && "bg-primary/10 text-primary")}
+        >
+          {focus ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize className="h-3.5 w-3.5" />}
+          Focus
+        </button>
         <button
           type="button"
           onClick={onToggleDoc}

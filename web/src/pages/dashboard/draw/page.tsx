@@ -33,6 +33,7 @@ import {
 } from "@/pages/dashboard/draw/editor-ui";
 import { usePageTitle } from "@/components/layout/page-title";
 import { useToast } from "@/components/ui/toast";
+import { setDrawFocus, useDrawFocus } from "@/lib/draw-focus";
 import { useIsPhone } from "@/hooks/use-is-phone";
 import { canvasTheme, useTheme } from "@/lib/theme";
 import { useBoardSync, type SyncEngine } from "@/pages/dashboard/draw/sync";
@@ -129,6 +130,9 @@ export default function DrawPage() {
   const [themeId] = useTheme();
   const drawTheme = canvasTheme(themeId);
   const reduceMotion = useReducedMotion();
+  const focus = useDrawFocus();
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
 
   const adapterRef = useRef<CanvasAdapter | null>(null);
 
@@ -371,6 +375,20 @@ export default function DrawPage() {
       const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
 
+      // Focus mode (#115): `\` toggles it; Esc leaves it once nothing on
+      // the canvas would take the Esc (a selection, a drawing tool).
+      if (e.key === "\\" && !isPhone) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDrawFocus(!focusRef.current);
+        return;
+      }
+      if (e.key === "Escape" && focusRef.current && !isPhone) {
+        const adapter = adapterRef.current;
+        if (!adapter?.hasSelection() && activeToolRef.current === "select") setDrawFocus(false);
+        return;
+      }
+
       if (e.key === "/") {
         e.preventDefault();
         e.stopPropagation();
@@ -458,6 +476,8 @@ export default function DrawPage() {
           setPaletteOpen((open) => !open);
         }}
         onExport={handleExport}
+        focus={focus}
+        onToggleFocus={() => setDrawFocus(!focus)}
         hasSelection={hasSelection}
         onNormalize={handleNormalize}
         canUndo={history.undo}
