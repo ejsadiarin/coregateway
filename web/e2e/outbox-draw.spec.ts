@@ -211,7 +211,11 @@ test("a board deleted offline is deleted once online", async ({ page, context, c
   await page.reload();
   await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
   await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(0);
-  expect((await page.request.get(`${api}/api/coredraw/boards/${id}`)).status()).toBe(404);
+  // The count reads 0 while the reloaded page is still reading the queue
+  // from the device, so wait for coredraw itself.
+  await expect
+    .poll(async () => (await page.request.get(`${api}/api/coredraw/boards/${id}`)).status(), { timeout: 20_000 })
+    .toBe(404);
   // The editor's own unmount notices settle after the boards page shows.
   await page.waitForTimeout(500);
   dropNoise(consoleErrors);
