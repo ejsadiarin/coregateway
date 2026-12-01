@@ -1,26 +1,24 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
+import { Clock, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useAuth } from "@/contexts/auth-context";
 import { primary } from "@/lib/outbox";
 import { nextSeq } from "@/lib/outbox-notes";
 import { boardCopy, boardCreateItem, boardDeleteItem, boardKey, boardOf, boardTitleItem, newBoard, withQueuedBoards } from "@/lib/outbox-boards";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
-import { formatDistanceToNow } from "date-fns";
 import { fetchBoards, createBoard, renameBoard, deleteBoard } from "@/lib/draw";
 import type { Board, BoardSummary } from "@/types/draw";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { shortAgo } from "@/pages/dashboard/draw/board-list";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -251,73 +249,84 @@ export default function BoardsPage() {
       )}
 
       {boards && boards.length > 0 && (
-        <Table className="mt-4">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Title</TableHead>
-              <TableHead>Updated</TableHead>
-              <TableHead className="w-24 text-right">Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {boards.map((board) => (
-              <TableRow key={board.id}>
-                <TableCell>
-                  {renamingId === board.id ? (
-                    <span className="flex gap-2">
-                      <Input
-                        value={renameTitle}
-                        onChange={(e) => setRenameTitle(e.target.value)}
-                        aria-label="Board title"
-                        autoFocus
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") handleRename(board.id);
-                          if (e.key === "Escape") setRenamingId(null);
-                        }}
-                      />
-                      <Button size="sm" onClick={() => handleRename(board.id)}>
-                        Save
-                      </Button>
-                      <Button size="sm" variant="ghost" onClick={() => setRenamingId(null)}>
-                        Cancel
-                      </Button>
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-1.5">
-                      <Link to={`/dashboard/draw/${board.id}`} className="font-medium hover:underline">
+        <ul className="mt-4 grid gap-2" aria-label="Boards">
+          {boards.map((board) => {
+            const waiting = outbox.items.some(
+              (i) => boardOf(i) === board.id && (i.kind === "board" || i.kind === "board-title"),
+            );
+            return (
+              <li
+                key={board.id}
+                className="group relative flex min-h-16 items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-foreground/20 hover:bg-accent/40"
+              >
+                {renamingId === board.id ? (
+                  <form
+                    className="flex min-w-0 flex-1 items-center gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleRename(board.id);
+                    }}
+                  >
+                    <Input
+                      value={renameTitle}
+                      onChange={(e) => setRenameTitle(e.target.value)}
+                      aria-label="Board title"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setRenamingId(null);
+                      }}
+                      className="h-10 min-w-0 flex-1"
+                    />
+                    <Button type="submit" size="sm" className="min-h-10">
+                      Save
+                    </Button>
+                    <Button type="button" size="sm" variant="ghost" className="min-h-10" onClick={() => setRenamingId(null)}>
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  <>
+                    <div className="min-w-0 flex-1">
+                      {/* The whole card opens the board; the menu sits above it. */}
+                      <Link
+                        to={`/dashboard/draw/${board.id}`}
+                        className="line-clamp-2 break-words font-medium after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                      >
                         {board.title}
                       </Link>
-                      {outbox.items.some((i) => boardOf(i) === board.id && (i.kind === "board" || i.kind === "board-title")) && (
-                        <Clock role="img" aria-label="Waiting to send" className="h-3.5 w-3.5 text-muted-foreground" />
-                      )}
-                    </span>
-                  )}
-                </TableCell>
-                <TableCell className="text-sm text-muted-foreground">
-                  {formatDistanceToNow(new Date(board.updated_at), { addSuffix: true })}
-                </TableCell>
-                <TableCell className="text-right">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Rename ${board.title}`}
-                    onClick={() => startRename(board)}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Delete ${board.title}`}
-                    onClick={() => setDeleting(board)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                      <p className="mt-0.5 flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+                        {waiting && <Clock role="img" aria-label="Waiting to send" className="h-3.5 w-3.5" />}
+                        <time dateTime={board.updated_at} title={new Date(board.updated_at).toLocaleString()}>
+                          {shortAgo(new Date(board.updated_at))}
+                        </time>
+                      </p>
+                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Actions for ${board.title}`}
+                          className="relative z-10 h-11 w-11 shrink-0 text-muted-foreground"
+                        >
+                          <MoreHorizontal className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-40">
+                        <DropdownMenuItem className="h-10 gap-2" onSelect={() => startRename(board)}>
+                          <Pencil className="h-4 w-4" /> Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="h-10 gap-2 text-destructive" onSelect={() => setDeleting(board)}>
+                          <Trash2 className="h-4 w-4" /> Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>

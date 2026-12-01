@@ -857,3 +857,37 @@ test.describe("draw hint on a phone", () => {
     dropExcalidrawNoise(consoleErrors);
   });
 });
+
+// The Boards page lists cards that read well on a phone (#112).
+test.describe("draw boards on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("cards open the board and keep Rename and Delete in a menu", async ({ page, consoleErrors }) => {
+    await login(page);
+    const name = await newDrawBoard(page, "a card with a title long enough to wrap onto a second line");
+    await page.goto("/dashboard/draw");
+    const card = page.getByRole("list", { name: "Boards" }).getByRole("listitem").filter({ hasText: name });
+    await expect(card).toBeVisible();
+    await expect(card.locator("time")).toHaveText(/^(now|\d+m ago)$/);
+    // One line for the time; nothing scrolls sideways.
+    const time = (await card.locator("time").boundingBox())!;
+    expect(time.height).toBeLessThan(24);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+    // Rename from the menu.
+    await card.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    const renamed = `${name} renamed`;
+    await page.getByLabel("Board title", { exact: true }).fill(renamed);
+    await page.keyboard.press("Enter");
+    const after = page.getByRole("list", { name: "Boards" }).getByRole("listitem").filter({ hasText: renamed });
+    await expect(after).toBeVisible();
+
+    // A tap anywhere on the card opens it.
+    const box = (await after.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 8);
+    await page.waitForURL(/\/dashboard\/draw\/[0-9a-f-]+/);
+    await expect(page.getByRole("button", { name: `Rename board: ${renamed}` })).toBeVisible();
+    dropExcalidrawNoise(consoleErrors);
+  });
+});

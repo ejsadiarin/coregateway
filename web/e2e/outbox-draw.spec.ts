@@ -201,7 +201,8 @@ test("a board deleted offline is deleted once online", async ({ page, context, c
   await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
 
   await goOffline(context, page);
-  await page.getByRole("button", { name: `Delete ${title}` }).click();
+  await page.getByRole("button", { name: `Actions for ${title}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
   const hold = page.getByRole("alertdialog").getByRole("button", { name: "Hold to delete" });
   await holdToConfirm(page, hold);
   await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(0);
