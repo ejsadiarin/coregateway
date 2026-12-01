@@ -3,6 +3,7 @@ import type { PersistedClient } from "@tanstack/react-query-persist-client";
 import {
   FEED_PAGES_KEPT,
   LAST_SEEN_PER_FAMILY,
+  PREVIEWS_KEPT,
   createLastSeenPersister,
   familyOf,
   keepsLastSeen,
@@ -101,6 +102,17 @@ describe("trimForStorage bounds each family and the whole account", () => {
     );
     const trimmed = trimForStorage(client(...pages));
     expect(trimmed.clientState.queries.map((q) => q.queryKey[4])).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  });
+
+  it("keeps the newest Draw previews across boards, each board's own data apart", () => {
+    const previews = Array.from({ length: PREVIEWS_KEPT + 4 }, (_, i) =>
+      query(["draw", "board", `b${i}`, "preview", 1], "data:image/png;base64,x", i + 1),
+    );
+    const board = query(["draw", "board", "b0"], { id: "b0" }, 0);
+    const kept = trimForStorage(client(board, ...previews)).clientState.queries.map((q) => q.queryKey);
+    expect(kept).toContainEqual(["draw", "board", "b0"]);
+    expect(kept.filter((k) => k[3] === "preview")).toHaveLength(PREVIEWS_KEPT);
+    expect(kept).not.toContainEqual(["draw", "board", "b0", "preview", 1]);
   });
 
   it("keeps the newest Feed months", () => {

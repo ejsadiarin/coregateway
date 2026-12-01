@@ -74,6 +74,24 @@ export async function fetchBoard(id: string): Promise<Board> {
   return res.json();
 }
 
+// fetchBoardPreview reads a board's preview (coredraw ADR-0002) as a data
+// URL, so it can be kept on the device with the board list; null when the
+// board has none.
+export async function fetchBoardPreview(id: string): Promise<string | null> {
+  const res = await fetch(`${apiBaseUrl}/api/coredraw/boards/${id}/preview`, {
+    credentials: "include",
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Error fetching preview: ${res.status}`);
+  const blob = await res.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function saveBoard(id: string, input: SaveBoardInput): Promise<Board> {
   const res = await fetch(`${apiBaseUrl}/api/coredraw/boards/${id}`, {
     method: "PUT",

@@ -15,6 +15,11 @@ export const BOARDS_PATH = "/api/coredraw/boards";
 // offline (ADR-0009).
 export const boardKey = (id: string) => ["draw", "board", id];
 
+// A board's preview, kept by the revision that brought it (coredraw
+// ADR-0002); under boardKey, so it goes with the board.
+export const previewsKey = (id: string) => [...boardKey(id), "preview"];
+export const previewKey = (id: string, revision: number) => [...previewsKey(id), revision];
+
 const base = (account: string, id: string, now: Date, seq: number) => ({
   key: outboxKey(account, id),
   id,

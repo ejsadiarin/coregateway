@@ -5,6 +5,9 @@ export interface BoardSummary {
   revision: number;
   created_at: string;
   updated_at: string;
+  // The revision whose save brought the board's preview, read at
+  // /boards/{id}/preview; null or absent when it has none (coredraw ADR-0002).
+  preview_revision?: number | null;
 }
 
 // Board mirrors the coredraw GET /api/coredraw/boards/:id response:

@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { listBoards, shortAgo, type BoardSort } from "@/pages/dashboard/draw/board-list";
+import { BoardPreview } from "@/pages/dashboard/draw/board-preview";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -330,8 +331,9 @@ export default function BoardsPage() {
             return (
               <li
                 key={board.id}
-                className="group relative flex min-h-16 items-center gap-2 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:border-foreground/20 hover:bg-accent/40"
+                className="group relative flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card py-2.5 pl-2.5 pr-2 transition-colors hover:border-foreground/20 hover:bg-accent/40"
               >
+                <BoardPreview id={board.id} revision={board.preview_revision} />
                 {renamingId === board.id ? (
                   <form
                     className="flex min-w-0 flex-1 items-center gap-2"

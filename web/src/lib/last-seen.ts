@@ -18,6 +18,12 @@ export const FEED_PAGES_KEPT = 3;
 // last ten months of Feed days, and so on. The newest read of each key stays.
 export const LAST_SEEN_PER_FAMILY = 10;
 
+// How many Draw board previews are kept, newest first: the cards a device
+// last showed (coredraw ADR-0002). They share one family across boards, so
+// they can't crowd out the pages' own data.
+export const PREVIEWS_KEPT = 24;
+const PREVIEWS = JSON.stringify(["draw", "previews"]);
+
 // The most an account's last-seen data may take, in bytes of its data. Past
 // it, the oldest reads go first.
 export const LAST_SEEN_MAX_BYTES = 5 * 1024 * 1024;
@@ -48,6 +54,7 @@ export function keepsLastSeen(queryKey: readonly unknown[]): boolean {
 // Feed view keeps its pages as one query (trimForStorage), so its family is
 // just the view; Feed days keep one key per month.
 export function familyOf(queryKey: readonly unknown[]): string {
+  if (queryKey[0] === "draw" && queryKey[1] === "board" && queryKey[3] === "preview") return PREVIEWS;
   if (startsWith(queryKey, feedKey)) return JSON.stringify([...feedKey, String(queryKey[feedKey.length])]);
   if (queryKey[0] === "budget") {
     const list = queryKey.indexOf("list");
@@ -77,7 +84,8 @@ const bytesOf = (q: StoredQuery) => {
   }
 };
 
-// queriesToDrop names the queries past their family's ten and past the
+// queriesToDrop names the queries past their family's ten (the previews'
+// PREVIEWS_KEPT) and past the
 // account's size, by queryHash: the oldest reads go first, so what a page
 // was last shown stays. The same rule bounds the cache in memory and the
 // copy on the device.
@@ -88,11 +96,12 @@ export function queriesToDrop(queries: StoredQuery[]): Set<string> {
     families.set(family, [...(families.get(family) ?? []), q]);
   }
   const drop = new Set<string>();
-  for (const family of families.values()) {
-    if (family.length <= LAST_SEEN_PER_FAMILY) continue;
+  for (const [name, family] of families) {
+    const keep = name === PREVIEWS ? PREVIEWS_KEPT : LAST_SEEN_PER_FAMILY;
+    if (family.length <= keep) continue;
     [...family]
       .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
-      .slice(LAST_SEEN_PER_FAMILY)
+      .slice(keep)
       .forEach((q) => drop.add(q.queryHash));
   }
 

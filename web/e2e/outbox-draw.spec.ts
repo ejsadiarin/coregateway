@@ -370,3 +370,52 @@ test("boards are searched and sorted, offline too", async ({ page, context, cons
   await goOnline(context);
   dropNoise(consoleErrors);
 });
+
+test("board cards show a preview of the drawing, saved offline too", async ({ page, context, consoleErrors }) => {
+  test.setTimeout(60_000);
+  await login(page);
+  const tag = Date.now().toString(36);
+  const empty = await newDrawBoard(page, `Blank ${tag}`);
+  const drawn = await newDrawBoard(page, `Sketch ${tag}`);
+  const id = page.url().split("/").pop()!;
+  await expect(page.locator(".coredraw-canvas")).toBeVisible();
+
+  // Drawn offline: the save waits, and its preview goes with it.
+  await goOffline(context, page);
+  await stroke(page, 0.4, 0.4);
+  await expect(status(page)).toHaveText(/Waiting to send/, { timeout: 10_000 });
+  await goOnline(context);
+  await expect(status(page)).toHaveText("Saved", { timeout: 15_000 });
+  const board = await (await page.request.get(`${api}/api/coredraw/boards/${id}`)).json();
+  expect(board.preview_revision).toBe(board.revision);
+  const image = await page.request.get(`${api}/api/coredraw/boards/${id}/preview`);
+  expect(image.headers()["content-type"]).toBe("image/png");
+
+  await page.getByRole("link", { name: "Boards" }).click();
+  await page.getByLabel("Search boards").fill(tag);
+  const card = (title: string) =>
+    page.getByRole("list", { name: "Boards" }).getByRole("listitem").filter({ hasText: title });
+  const thumb = card(drawn).locator("[data-preview]");
+  await expect(thumb).toHaveAttribute("data-preview", "image");
+  await expect(thumb.locator("img")).toHaveJSProperty("complete", true);
+  expect(await thumb.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(card(empty).locator("[data-preview]")).toHaveAttribute("data-preview", "empty");
+
+  // Drawn in light, shown through the canvas's ink on a dark theme.
+  const ink = () => thumb.locator(".draw-ink").evaluate((el) => getComputedStyle(el).filter);
+  await page.getByRole("button", { name: "Color scheme" }).click();
+  await page.getByRole("menuitem", { name: /Warm Paper/ }).click();
+  await expect.poll(ink).toBe("none");
+  await page.getByRole("button", { name: "Color scheme" }).click();
+  await page.getByRole("menuitem", { name: /Ember Craft/ }).click();
+  await expect.poll(ink).toContain("invert");
+
+  // Kept on the device: it shows offline after a reload.
+  await page.waitForTimeout(1500);
+  await goOffline(context, page);
+  await page.reload();
+  await page.getByLabel("Search boards").fill(tag);
+  await expect(card(drawn).locator("[data-preview]")).toHaveAttribute("data-preview", "image");
+  await goOnline(context);
+  dropNoise(consoleErrors);
+});

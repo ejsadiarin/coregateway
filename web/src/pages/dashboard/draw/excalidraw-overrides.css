@@ -112,11 +112,3 @@
     display: none !important;
   }
 }
-
-/* On a dark theme the canvas draws every colour through Excalidraw's
-   inverting filter, so a pale fill lands as a muted tint. Swatches show a
-   colour as the canvas will draw it, not as the bright stored value (#119);
-   Warm Paper is the one light canvas. */
-html:not([data-theme="paper"]) .draw-ink {
-  filter: invert(93%) hue-rotate(180deg);
-}
