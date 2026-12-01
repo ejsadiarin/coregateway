@@ -19,6 +19,7 @@ import {
   Maximize2,
   Minimize2,
   MoreHorizontal,
+  NotebookText,
   PenTool,
   Redo2,
   Search,
@@ -1322,12 +1323,10 @@ export function TopBar({
           type="button"
           onClick={onToggleDoc}
           aria-pressed={docOpen}
-          className={cn(
-            "rounded px-2 py-1 font-medium transition-colors active:scale-[0.98]",
-            docOpen ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
-          )}
+          title={docOpen ? "Hide notes" : "Show notes"}
+          className={cn(actionClass, docOpen && "bg-accent text-foreground")}
         >
-          {docOpen ? "Hide notes" : "Notes"}
+          <NotebookText className="h-3.5 w-3.5" /> Notes
         </button>
       </div>
 

@@ -677,7 +677,8 @@ test.describe("draw tablet and desktop shell", () => {
     for (const name of ["Tidy styles", "Export"]) {
       await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
     }
-    await expect(page.getByRole("button", { name: "Hide notes", exact: true })).toBeVisible();
+    // A board with no notes opens with the pane closed (#116).
+    await expect(page.getByRole("button", { name: "Notes", exact: true })).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(0);
     for (const name of ["Undo", "Redo", "Zoom out", "Zoom in", "Zoom to fit"]) {
       await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
@@ -915,6 +916,7 @@ test("focus mode hides the app around the editor and is remembered", async ({ pa
   await expect(sidebar).toBeVisible();
   await page.keyboard.press("\\");
   await expect(sidebar).toBeHidden();
+  await page.getByRole("button", { name: "Notes", exact: true }).click();
   const notes = page.getByPlaceholder(/Board notes in markdown/);
   await notes.click();
   await page.keyboard.type("a\\b");
@@ -931,5 +933,28 @@ test("focus mode hides the app around the editor and is remembered", async ({ pa
   await page.goBack();
   await expect(sidebar).toBeHidden();
   await page.getByRole("button", { name: "Focus mode" }).click();
+  dropExcalidrawNoise(consoleErrors);
+});
+
+// The notes pane opens on a desktop only for a board that has notes (#116).
+test("the notes pane opens only when the board has notes", async ({ page, consoleErrors }) => {
+  await login(page);
+  await newDrawBoard(page, "notes pane");
+  const notes = page.getByPlaceholder(/Board notes in markdown/);
+  const toggle = page.getByRole("button", { name: "Notes", exact: true });
+  await expect(notes).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await notes.fill("Ports: 8080 for the gateway");
+  const id = page.url().split("/").pop()!;
+  await expect
+    .poll(async () => (await (await page.request.get(`${API_URL}/api/coredraw/boards/${id}`)).json()).doc, { timeout: 10_000 })
+    .toBe("Ports: 8080 for the gateway");
+
+  await page.reload();
+  await expect(page.getByPlaceholder(/Board notes in markdown/)).toHaveValue("Ports: 8080 for the gateway");
+  await expect(page.getByRole("button", { name: "Notes", exact: true })).toHaveAttribute("aria-pressed", "true");
   dropExcalidrawNoise(consoleErrors);
 });

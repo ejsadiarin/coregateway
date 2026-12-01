@@ -84,7 +84,9 @@ export default function DrawPage() {
   // Phones open with the notes pane closed so the canvas gets the screen, and
   // close it again if the viewport shrinks to phone width while it is open.
   const isPhone = useIsPhone();
-  const [docOpen, setDocOpen] = useState(() => !isPhone);
+  // Desktops open the notes pane only for a board that has notes (#116);
+  // decided once the board loads.
+  const [docOpen, setDocOpen] = useState(false);
   const [styleOpen, setStyleOpen] = useState(false);
   useEffect(() => {
     if (!isPhone) return;
@@ -165,6 +167,12 @@ export default function DrawPage() {
     [rename, showToast],
   );
   usePageTitle(meta?.title);
+  const notesDecidedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!meta || notesDecidedFor.current === meta.id) return;
+    notesDecidedFor.current = meta.id;
+    if (!isPhone) setDocOpen(meta.doc.trim() !== "");
+  }, [meta, isPhone]);
 
   // Only arm a save when the scene actually differs from the last known state
   // (the adapter owns that judgement; it also refreshes the rail highlight).
