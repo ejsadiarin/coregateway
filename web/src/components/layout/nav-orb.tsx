@@ -140,6 +140,7 @@ export function Orb({
   return (
     <motion.div
       role="button"
+      data-nav-orb
       aria-label={open ? "Close navigation" : "Open navigation"}
       aria-expanded={open}
       onPointerDown={onPointerDown}

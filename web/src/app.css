@@ -486,3 +486,10 @@
 html:not([data-theme="paper"]) .draw-ink {
   filter: invert(93%) hue-rotate(180deg);
 }
+
+/* The phone's navigation orb floats above the page (z-60), and so above
+   every sheet and dialog (z-50). While one is open the orb steps aside
+   rather than cover its form, and returns when it closes. */
+body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]) [data-nav-orb] {
+  display: none;
+}
