@@ -764,6 +764,15 @@ function TimePill({ value, onChange }: { value: string; onChange: (t: string) =>
         aria-label="Time of day"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onClick={(e) => {
+          // A desktop browser opens the picker only from its own clock icon,
+          // which the hidden input leaves out of reach, so open it here.
+          try {
+            e.currentTarget.showPicker?.();
+          } catch {
+            /* the browser opens it itself */
+          }
+        }}
         className="absolute inset-0 cursor-pointer opacity-0"
       />
     </span>
