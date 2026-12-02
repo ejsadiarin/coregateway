@@ -29,6 +29,7 @@ import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income, Tag } from "@/types/api";
 import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
+import { thisWeekKey } from "@/lib/kanban-weeks";
 import { waitingRecordNotes } from "@/lib/outbox-records";
 import { repointTagWrites, type EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
@@ -210,6 +211,8 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   const boardId = shows?.board_id;
   if (!boardId) return;
   const boardQ = ["kanban", "board", boardId];
+  // This week shows every weekly board: any board write can change it.
+  void queryClient.invalidateQueries({ queryKey: thisWeekKey });
   const a = answer as Partial<KanbanBoard & KanbanColumn & KanbanCard & KanbanLabel> | null;
   const board = (f: (b: KanbanBoard) => KanbanBoard) =>
     queryClient.setQueryData<KanbanBoard>(boardQ, (b) => (b ? f(b) : b));
@@ -256,7 +259,6 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   if (item.kind === "kanban-week-edit") {
     // The week, its review, and This week read the goal and retro again.
     void queryClient.invalidateQueries({ queryKey: boardQ });
-    void queryClient.invalidateQueries({ queryKey: ["kanban", "this-week"] });
     return;
   }
   if (item.kind === "kanban-board-cadence") {

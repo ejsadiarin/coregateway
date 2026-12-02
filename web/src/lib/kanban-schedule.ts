@@ -302,3 +302,18 @@ export function reminderEdit(current: KanbanSchedule, message: string, schedule:
   const changed = !("schedule" in before) || JSON.stringify(before.schedule) !== JSON.stringify(schedule);
   return { message, ...(changed && { schedule }) };
 }
+
+// cardDueLabel is how a card shows its due on a board: overdue once it has
+// passed in timeZone (unknown: not yet), never for a completed card, whose
+// work is finished.
+export function cardDueLabel(
+  card: { due: KanbanDue | null; status: string },
+  now: Date,
+  timeZone: string | undefined,
+): { text: string; overdue: boolean } | null {
+  if (!card.due) return null;
+  return {
+    text: `Due ${formatDue(card.due, now.getFullYear())}`,
+    overdue: card.status !== "done" && timeZone !== undefined && isOverdue(card.due, now, timeZone),
+  };
+}

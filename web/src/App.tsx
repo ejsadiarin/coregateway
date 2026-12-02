@@ -19,6 +19,7 @@ import BackupsPage from "@/pages/dashboard/admin/backups";
 import KanbanBoardsPage from "@/pages/dashboard/kanban/boards";
 import KanbanBoardPage from "@/pages/dashboard/kanban/board";
 import KanbanRemindersPage from "@/pages/dashboard/kanban/reminders";
+import KanbanThisWeekPage from "@/pages/dashboard/kanban/this-week";
 import FeedPage from "@/pages/dashboard/feed/page";
 import ExchangePage from "@/pages/dashboard/exchange";
 import SharePage from "@/pages/share/page";
@@ -95,6 +96,7 @@ export default function App() {
         <Route path="kanban/settings" element={<Navigate to="/dashboard/settings#reminders" replace />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="kanban/reminders" element={<KanbanRemindersPage />} />
+        <Route path="kanban/this-week" element={<KanbanThisWeekPage />} />
         <Route path="kanban/:boardId" element={<KanbanBoardPage />} />
         <Route
           path="draw"

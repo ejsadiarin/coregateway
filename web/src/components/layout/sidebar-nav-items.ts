@@ -15,6 +15,7 @@ import {
   ArrowLeftRight,
   Bell,
   type LucideIcon,
+  CalendarDays,
 } from "lucide-react";
 
 export type NavSection = "overview" | "finance" | "system" | "admin";
@@ -76,6 +77,13 @@ export const navItems: NavItem[] = [
     icon: SquareKanban,
     path: "/dashboard/kanban",
     section: "overview",
+  },
+  {
+    label: "This week",
+    icon: CalendarDays,
+    path: "/dashboard/kanban/this-week",
+    section: "overview",
+    parent: "/dashboard/kanban",
   },
   {
     label: "Reminders",

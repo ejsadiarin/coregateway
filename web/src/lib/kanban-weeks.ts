@@ -37,6 +37,10 @@ export interface KanbanThisWeek {
   boards: (KanbanBoard & { goal: string | null })[];
 }
 
+// thisWeekKey is the This week page's query key; every kanban write sent
+// refreshes it.
+export const thisWeekKey = ["kanban", "this-week"] as const;
+
 // A week goal and retro note's longest, in characters, as coreban caps them.
 export const MAX_GOAL = 500;
 export const MAX_RETRO = 20000;
