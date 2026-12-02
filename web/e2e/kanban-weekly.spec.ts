@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, addCard, column, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+import { API_URL as api, addCard, column, deleteBoard, expect, login, newBoard, test, switchToWeekly } from "./fixtures";
 
 const waitingCount = (page: Page) => page.getByRole("button", { name: /waiting to send|couldn't send/ });
 
@@ -29,7 +29,7 @@ test("a weekly board plans a backlog card into next week", async ({ page }) => {
   const main = page.getByRole("main");
   await addCard(page, "Already here");
 
-  await main.getByRole("button", { name: "Weekly" }).click();
+  await switchToWeekly(page);
   await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "true");
   const weeks = main.getByRole("navigation", { name: "Weeks" });
   await expect(weeks).toContainText("This week");
@@ -94,7 +94,7 @@ test("planning a card works offline", async ({ page, context, consoleErrors }) =
   const name = await newBoard(page, "Weekly offline");
   const boardId = page.url().split("/").pop()!;
   const main = page.getByRole("main");
-  await main.getByRole("button", { name: "Weekly" }).click();
+  await switchToWeekly(page);
   await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
   await addCard(page, "Plan me later");
   await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
@@ -140,7 +140,7 @@ test("planning a card works offline", async ({ page, context, consoleErrors }) =
 test("a backlog card due this week is flagged and pulled in", async ({ page }) => {
   const name = await newBoard(page, "Due strip");
   const main = page.getByRole("main");
-  await main.getByRole("button", { name: "Weekly" }).click();
+  await switchToWeekly(page);
   await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
 
   await main.getByRole("button", { name: /^Backlog/ }).click();
@@ -173,7 +173,7 @@ test("a backlog card due this week is flagged and pulled in", async ({ page }) =
 test("a week's goal, review and retro note", async ({ page }) => {
   const name = await newBoard(page, "Review");
   const main = page.getByRole("main");
-  await main.getByRole("button", { name: "Weekly" }).click();
+  await switchToWeekly(page);
   await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
 
   await main.getByRole("button", { name: "Set a goal" }).click();
@@ -213,7 +213,7 @@ test("a week goal saves offline", async ({ page, context }) => {
   const name = await newBoard(page, "Goal offline");
   const boardId = page.url().split("/").pop()!;
   const main = page.getByRole("main");
-  await main.getByRole("button", { name: "Weekly" }).click();
+  await switchToWeekly(page);
   await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
   await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
 
@@ -238,5 +238,86 @@ test("a week goal saves offline", async ({ page, context }) => {
     )
     .toBe("Rest");
 
+  await deleteBoard(page, name);
+});
+
+// Switching a board to weekly offers its plan and review reminders, once;
+// switching back and forth adds none twice.
+test("switching to weekly offers plan and review reminders", async ({ page }) => {
+  const name = await newBoard(page, "Nudges");
+  const main = page.getByRole("main");
+  const offer = page.getByRole("dialog", { name: "Add weekly reminders?" });
+  const weeklyButton = main.getByRole("button", { name: "Weekly" });
+  const reminders = async () => {
+    const res = await page.request.get(`${api}/api/coreban/reminders`);
+    return ((await res.json()) as { id: string; message: string }[]).filter((r) => r.message.endsWith(`: ${name}`));
+  };
+
+  try {
+    // Declining adds nothing.
+    await weeklyButton.click();
+    await offer.getByRole("button", { name: "Not now" }).click();
+    await expect(offer).toBeHidden();
+    expect(await reminders()).toEqual([]);
+
+    // Back to continuous offers nothing; weekly again offers both.
+    await weeklyButton.click();
+    await expect(weeklyButton).toHaveAttribute("aria-pressed", "false");
+    await expect(offer).toBeHidden();
+    await weeklyButton.click();
+    await expect(offer.getByRole("list", { name: "Reminders to add" })).toContainText(`Plan your week: ${name}`);
+    await expect(offer).toContainText(`Review your week: ${name}`);
+    await offer.getByRole("button", { name: "Add reminders" }).click();
+    await expect(offer).toBeHidden();
+    await expect.poll(async () => (await reminders()).map((r) => r.message).sort(), { timeout: 20_000 }).toEqual([
+      `Plan your week: ${name}`,
+      `Review your week: ${name}`,
+    ]);
+
+    // They are ordinary reminders, in the list like any other.
+    await page.goto("/dashboard/kanban/reminders");
+    await expect(page.getByRole("main")).toContainText(`Plan your week: ${name}`);
+    await page.goBack();
+
+    // Switching again offers nothing: both are there.
+    await weeklyButton.click();
+    await expect(weeklyButton).toHaveAttribute("aria-pressed", "false");
+    await weeklyButton.click();
+    await expect(weeklyButton).toHaveAttribute("aria-pressed", "true");
+    await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
+    await expect(offer).toBeHidden();
+    expect(await reminders()).toHaveLength(2);
+  } finally {
+    // The e2e account's reminder cap is low: leave none behind.
+    for (const r of await reminders()) await page.request.delete(`${api}/api/coreban/reminders/${r.id}`);
+  }
+  await deleteBoard(page, name);
+});
+
+test("the weekly reminders can be added offline", async ({ page, context, consoleErrors }) => {
+  const name = await newBoard(page, "Nudges offline");
+  const reminders = async () => {
+    const res = await page.request.get(`${api}/api/coreban/reminders`);
+    return ((await res.json()) as { id: string; message: string }[]).filter((r) => r.message.endsWith(`: ${name}`));
+  };
+  try {
+    await goOffline(context, page);
+    await page.getByRole("main").getByRole("button", { name: "Weekly" }).click();
+    const offer = page.getByRole("dialog", { name: "Add weekly reminders?" });
+    await offer.getByRole("button", { name: "Add reminders" }).click();
+    await expect(offer).toBeHidden();
+  } finally {
+    await goOnline(context);
+  }
+  try {
+    await expect.poll(async () => (await reminders()).length, { timeout: 30_000 }).toBe(2);
+  } finally {
+    for (const r of await reminders()) await page.request.delete(`${api}/api/coreban/reminders/${r.id}`);
+  }
+  for (let i = consoleErrors.length - 1; i >= 0; i--) {
+    if (/ERR_INTERNET_DISCONNECTED|Failed to fetch|websocket|address space|status of 50\d/.test(consoleErrors[i])) {
+      consoleErrors.splice(i, 1);
+    }
+  }
   await deleteBoard(page, name);
 });

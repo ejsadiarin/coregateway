@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, addCard, deleteBoard, drag, expect, login, newBoard, test } from "./fixtures";
+import { API_URL as api, addCard, deleteBoard, drag, expect, login, newBoard, test, switchToWeekly } from "./fixtures";
 
 // This week: every weekly board's current week, under each board's own
 // columns and goal; cards move here as on their board (coreban ADR-0008).
@@ -22,7 +22,7 @@ async function goOnline(context: BrowserContext) {
 async function weeklyBoard(page: Page, prefix: string) {
   const name = await newBoard(page, prefix);
   const id = page.url().split("/").pop()!;
-  await page.getByRole("main").getByRole("button", { name: "Weekly" }).click();
+  await switchToWeekly(page);
   await expect(page.getByRole("main").getByRole("navigation", { name: "Weeks" })).toBeVisible();
   return { name, id };
 }

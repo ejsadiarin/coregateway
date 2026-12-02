@@ -1,6 +1,6 @@
 import { apiBaseUrl } from "@/lib/api";
 import { KanbanBoardNotFoundError, KanbanRequestError } from "@/lib/kanban";
-import type { KanbanBoard, KanbanCard } from "@/types/kanban";
+import type { KanbanBoard, KanbanCard, KanbanScheduleInput } from "@/types/kanban";
 
 // A weekly board's weeks (coreban ADR-0008): each week's goal and retro
 // note, its Week review, and This week across every weekly board.
@@ -83,4 +83,25 @@ export async function editKanbanWeek(boardId: string, week: string, edit: Kanban
     body: JSON.stringify(edit),
   });
   return answer<KanbanWeek>(res, "saving the week");
+}
+
+// A weekly board's nudges are ordinary recurring reminders (coreban
+// ADR-0008): plan the week on Monday morning, review it on Sunday evening.
+export type WeekReminder = {
+  message: string;
+  schedule: Extract<KanbanScheduleInput, { kind: "weekly" }>;
+};
+
+export function weekReminders(boardName: string): WeekReminder[] {
+  return [
+    { message: `Plan your week: ${boardName}`, schedule: { kind: "weekly", time: "09:00", weekdays: ["MO"] } },
+    { message: `Review your week: ${boardName}`, schedule: { kind: "weekly", time: "18:00", weekdays: ["SU"] } },
+  ];
+}
+
+// missingWeekReminders is the board's week reminders the owner doesn't
+// already have, by message, so switching back and forth adds none twice.
+export function missingWeekReminders(boardName: string, existing: { message: string }[]): WeekReminder[] {
+  const have = new Set(existing.map((r) => r.message.trim()));
+  return weekReminders(boardName).filter((r) => !have.has(r.message));
 }

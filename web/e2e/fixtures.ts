@@ -121,3 +121,11 @@ export async function drag(page: Page, card: Locator, to: { x: number; y: number
   await page.mouse.move(to.x, to.y, { steps: 25 });
   await page.mouse.up();
 }
+
+// switchToWeekly turns on a board's Weekly cadence and declines the plan
+// and review reminders it offers (coregateway#126).
+export async function switchToWeekly(page: Page) {
+  await page.getByRole("main").getByRole("button", { name: "Weekly" }).click();
+  await page.getByRole("dialog", { name: "Add weekly reminders?" }).getByRole("button", { name: "Not now" }).click();
+  await expect(page.getByRole("main").getByRole("navigation", { name: "Weeks" })).toBeVisible();
+}

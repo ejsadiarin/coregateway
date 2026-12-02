@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { columnOption, newCardColumn, statusLabel } from "@/lib/kanban-columns";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { BacklogDialog, WeekBar } from "./weekly";
 import { DueStrip } from "./week-flags";
 import { BoardColumns, type DueLabel, type Move } from "./columns";
 import { ReviewDialog, WeekGoal } from "./week-review";
+import { WeekRemindersOffer } from "./week-reminders";
 import { dueThisWeek, isPastWeek, mondayOf, weekLabel, weekOptions } from "@/lib/weeks";
 import {
   withQueuedArchived,
@@ -112,6 +113,10 @@ export default function KanbanBoardPage() {
   // ?backlog opens the Backlog, as This week links to it.
   const [backlogOpen, setBacklogOpen] = useState(() => searchParams.has("backlog"));
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Right after the board switches to weekly: offer its plan and review
+  // reminders.
+  const [offerReminders, setOfferReminders] = useState(false);
+  const closeOffer = useCallback(() => setOfferReminders(false), []);
   // The new-card dialog: open with the column it starts in, if one was picked.
   const [newCard, setNewCard] = useState<{ columnId?: string } | null>(null);
   const boardQuery = useQuery({
@@ -165,6 +170,7 @@ export default function KanbanBoardPage() {
       setActionError("");
       if (to === "continuous" && weekParam) showWeek(currentWeek);
     },
+    onSuccess: (_, to) => setOfferReminders(to === "weekly"),
     onError: (err) => setActionError(errorText(err, "Couldn't change how this board runs")),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId] });
@@ -402,6 +408,8 @@ export default function KanbanBoardPage() {
           )
         }
       />
+
+      {board && <WeekRemindersOffer boardName={board.name} open={offerReminders} onClose={closeOffer} />}
 
       <LabelsDialog
         boardId={boardId}
