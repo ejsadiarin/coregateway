@@ -17,6 +17,7 @@ import {
   kanbanLabelCreateItem,
   kanbanLabelDeleteItem,
   kanbanLabelEditItem,
+  kanbanWeekEditItem,
   newKanbanBoard,
   repointLabelWrites,
   withQueuedArchived,
@@ -24,6 +25,7 @@ import {
   withQueuedBoard,
   withQueuedBoards,
   withQueuedLabels,
+  withQueuedWeek,
 } from "./kanban-outbox";
 
 const now = new Date("2026-11-29T09:00:00.000Z");
@@ -333,5 +335,27 @@ describe("a weekly board", () => {
     expect((create.body as { week?: string | null }).week).toBeNull();
     expect(withQueuedBacklog([], [create], "b1")!.map((k) => k.id)).toEqual(["k3"]);
     expect(style(withQueuedBoard(weekly, [create], "b1")!)[0]).toEqual(["c1", ["k1"]]);
+  });
+});
+
+describe("a week's goal and retro note", () => {
+  const W = "2026-11-30";
+
+  it("queue as a PATCH of the week, with the device's time", () => {
+    const item = build((s) => kanbanWeekEditItem({ account: "u1", boardId: "b1", week: W, edit: { goal: "Ship v1" }, now, seq: s }));
+    expect(item.method).toBe("PATCH");
+    expect(item.path).toBe(`/api/coreban/boards/b1/weeks/${W}`);
+    expect(item.body).toEqual({ goal: "Ship v1", edited_at: at });
+    expect(item.after).toEqual(["b1"]);
+  });
+
+  it("show at once on the week they are for, latest last, blank clearing", () => {
+    const goal = build((s) => kanbanWeekEditItem({ account: "u1", boardId: "b1", week: W, edit: { goal: " Ship v1 " }, now, seq: s }));
+    const retro = build((s) => kanbanWeekEditItem({ account: "u1", boardId: "b1", week: W, edit: { retro: "Went well." }, now, seq: s }));
+    const clear = build((s) => kanbanWeekEditItem({ account: "u1", boardId: "b1", week: W, edit: { goal: "  " }, now, seq: s }));
+    const other = build((s) => kanbanWeekEditItem({ account: "u1", boardId: "b1", week: "2026-12-07", edit: { goal: "Later" }, now, seq: s }));
+    expect(withQueuedWeek(undefined, [goal, retro, other], "b1", W)).toEqual({ week: W, goal: "Ship v1", retro: "Went well." });
+    expect(withQueuedWeek({ week: W, goal: "old", retro: null }, [clear], "b1", W)).toEqual({ week: W, goal: null, retro: null });
+    expect(withQueuedWeek(undefined, [], "b1", W)).toBeUndefined();
   });
 });

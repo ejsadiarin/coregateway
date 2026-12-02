@@ -253,6 +253,12 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
     );
     return;
   }
+  if (item.kind === "kanban-week-edit") {
+    // The week, its review, and This week read the goal and retro again.
+    void queryClient.invalidateQueries({ queryKey: boardQ });
+    void queryClient.invalidateQueries({ queryKey: ["kanban", "this-week"] });
+    return;
+  }
   if (item.kind === "kanban-board-cadence") {
     // Switching plans or hides cards: the board reads again.
     void queryClient.invalidateQueries({ queryKey: boardQ });

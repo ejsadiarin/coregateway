@@ -13,6 +13,7 @@ import type {
 import { moveCard } from "./drop";
 import type { FeedNote } from "@/lib/kanban";
 import { newId } from "@/lib/new-id";
+import { weekPath, type KanbanWeek, type KanbanWeekEdit } from "@/lib/kanban-weeks";
 
 // Kanban through the Outbox queue (ADR-0009, coreban ADR-0007): boards,
 // columns, cards and labels are made with the ids the web picked, and their
@@ -47,6 +48,7 @@ export interface KanbanShows {
   index?: number;
   on?: boolean;
   cadence?: KanbanCadence;
+  week?: string;
 }
 
 const at = (now: Date) => now.toISOString();
@@ -202,6 +204,60 @@ export function kanbanBoardCadenceItem({
     now,
     seq,
   });
+}
+
+// kanbanWeekEditItem sets or clears a week's goal or retro note.
+export function kanbanWeekEditItem({
+  account,
+  boardId,
+  week,
+  edit,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  week: string;
+  edit: KanbanWeekEdit;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${boardId}:week:${week}:${seq}:${newId()}`,
+    op: "week-edit",
+    kind: "kanban-week-edit",
+    method: "PATCH",
+    path: weekPath(boardId, week),
+    body: { ...edit, edited_at: at(now) },
+    shows: { board_id: boardId, week },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+// withQueuedWeek is a week's goal and retro note as the queue will leave
+// them; blank clears, as coreban does.
+export function withQueuedWeek<T extends KanbanWeek>(
+  week: T | undefined,
+  items: OutboxItem[],
+  boardId: string,
+  monday: string,
+): T | undefined {
+  const writes = ordered(items).filter((i) => {
+    const shows = i.shows as KanbanShows | undefined;
+    return i.kind === "kanban-week-edit" && shows?.board_id === boardId && shows.week === monday && applies(i);
+  });
+  if (writes.length === 0) return week;
+  const next = { ...(week ?? { week: monday, goal: null, retro: null }) } as T;
+  const text = (s: string | null | undefined) => (s && s.trim() ? s.trim() : null);
+  for (const item of writes) {
+    const edit = item.body as KanbanWeekEdit;
+    if (edit.goal !== undefined) next.goal = text(edit.goal);
+    if (edit.retro !== undefined) next.retro = text(edit.retro);
+  }
+  return next;
 }
 
 export function kanbanBoardDeleteItem({

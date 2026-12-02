@@ -25,6 +25,7 @@ import { copyText } from "@/lib/feed";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { BacklogDialog, WeekBar } from "./weekly";
 import { DueStrip } from "./week-flags";
+import { ReviewDialog, WeekGoal } from "./week-review";
 import { carriedOver, dueThisWeek, isPastWeek, mondayOf, weekLabel, weekOptions } from "@/lib/weeks";
 import {
   withQueuedArchived,
@@ -152,6 +153,7 @@ export default function KanbanBoardPage() {
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [backlogOpen, setBacklogOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   // The new-card dialog: open with the column it starts in, if one was picked.
   const [newCard, setNewCard] = useState<{ columnId?: string } | null>(null);
   // The pointer's clientY during a drag. Tracked directly rather than as
@@ -209,7 +211,9 @@ export default function KanbanBoardPage() {
   const backlogQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "backlog"],
     queryFn: () => fetchKanbanBacklog(boardId),
-    enabled: weekly,
+    // coreban lists a Backlog once the board is weekly there, not while a
+    // switch waits in the queue.
+    enabled: boardQuery.data?.cadence === "weekly",
   });
   const backlog = weekly ? withQueuedBacklog(backlogQuery.data, outbox.items, boardId) : undefined;
   const cadenceMutation = useMutation({
@@ -452,7 +456,11 @@ export default function KanbanBoardPage() {
             backlogCount={backlog?.length}
             onWeek={showWeek}
             onBacklog={() => setBacklogOpen(true)}
+            onReview={() => setReviewOpen(true)}
           />
+        )}
+        {weekly && shownWeek && (
+          <WeekGoal key={shownWeek} boardId={boardId} columns={columns} week={shownWeek} onSaved={refresh} />
         )}
         {/* Dues are read in the owner's timezone, so the strip waits for it. */}
         {weekly && shownWeek && !pastWeek && backlog && timezoneQuery.data && (
@@ -612,6 +620,18 @@ export default function KanbanBoardPage() {
         onClose={() => setColumnDialog(null)}
         onSaved={refresh}
       />
+
+      {weekly && shownWeek && (
+        <ReviewDialog
+          boardId={boardId}
+          columns={columns}
+          week={shownWeek}
+          current={currentWeek}
+          open={reviewOpen}
+          onClose={() => setReviewOpen(false)}
+          onSaved={refresh}
+        />
+      )}
 
       {weekly && shownWeek && (
         <BacklogDialog

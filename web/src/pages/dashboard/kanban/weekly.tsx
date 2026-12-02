@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Inbox, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, Inbox, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -30,12 +30,14 @@ export function WeekBar({
   backlogCount,
   onWeek,
   onBacklog,
+  onReview,
 }: {
   week: string;
   current: string | undefined;
   backlogCount: number | undefined;
   onWeek: (week: string) => void;
   onBacklog: () => void;
+  onReview: () => void;
 }) {
   const past = isPastWeek(week, current);
   return (
@@ -75,6 +77,10 @@ export function WeekBar({
         <Inbox className="h-4 w-4" aria-hidden />
         Backlog
         {backlogCount !== undefined && <span className="tabular-nums text-muted-foreground">{backlogCount}</span>}
+      </Button>
+      <Button variant="outline" className="min-h-11" onClick={onReview}>
+        <ClipboardCheck className="h-4 w-4" aria-hidden />
+        Review
       </Button>
       {past && (
         <p className="basis-full text-xs text-muted-foreground">

@@ -45,6 +45,10 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "kanban-board-cadence") {
     return (item.body as { cadence?: string }).cadence === "weekly" ? "Kanban board runs weekly" : "Kanban board runs continuously";
   }
+  if (item.kind === "kanban-week-edit") {
+    const edit = item.body as { goal?: string | null; retro?: string | null };
+    return edit.goal !== undefined ? `Week goal: ${edit.goal || "cleared"}` : "Week retro note";
+  }
   if (item.kind === "kanban-board-delete") return "Deleted a kanban board";
   if (item.kind === "kanban-column") return `New column: ${k?.column?.name || ""}`;
   if (item.kind === "kanban-column-edit") return `Edited column: ${k?.column?.name || ""}`;

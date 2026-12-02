@@ -115,9 +115,17 @@ test("planning a card works offline", async ({ page, context, consoleErrors }) =
   } finally {
     await goOnline(context);
   }
-  await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
-  const res = await page.request.get(`${api}/api/coreban/boards/${boardId}/cards?backlog=true`);
-  expect(((await res.json()) as { title: string }[]).map((k) => k.title)).toEqual(["Plan me later"]);
+  // The count can blink out while the item is sending: coreban is the
+  // judge of when it landed.
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${api}/api/coreban/boards/${boardId}/cards?backlog=true`);
+        return ((await res.json()) as { title: string }[]).map((k) => k.title);
+      },
+      { timeout: 20_000 },
+    )
+    .toEqual(["Plan me later"]);
   for (let i = consoleErrors.length - 1; i >= 0; i--) {
     if (/ERR_INTERNET_DISCONNECTED|Failed to fetch|websocket|address space|status of 50\d/.test(consoleErrors[i])) {
       consoleErrors.splice(i, 1);
@@ -156,6 +164,79 @@ test("a backlog card due this week is flagged and pulled in", async ({ page }) =
   const todo = column(page, "Todo", "Todo");
   await expect(todo.getByText("Renew passport", { exact: true })).toBeVisible();
   await expect(todo).toContainText(/Due /);
+
+  await deleteBoard(page, name);
+});
+
+// A week has a goal set from the week board, and a Week review with its
+// cards in groups and a retro note.
+test("a week's goal, review and retro note", async ({ page }) => {
+  const name = await newBoard(page, "Review");
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Weekly" }).click();
+  await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
+
+  await main.getByRole("button", { name: "Set a goal" }).click();
+  await main.getByRole("textbox", { name: /^Goal for / }).fill("Ship weekly boards");
+  await main.getByRole("button", { name: "Save goal" }).click();
+  await expect(main.getByText("Ship weekly boards")).toBeVisible();
+
+  await addCard(page, "Write the docs");
+  await addCard(page, "Fix the badge");
+  await main.getByText("Fix the badge", { exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await editor.getByRole("combobox", { name: "Column" }).click();
+  await page.getByRole("option", { name: /^Done/ }).click();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
+  await expect(column(page, "Done", "Done").getByText("Fix the badge", { exact: true })).toBeVisible();
+
+  await main.getByRole("button", { name: "Review" }).click();
+  const review = page.getByRole("dialog", { name: "Week review" });
+  await expect(review).toContainText("Ship weekly boards");
+  await expect(review.getByRole("region", { name: /^Completed/ })).toContainText("Fix the badge");
+  await expect(review.getByRole("region", { name: /^Completed/ })).toContainText("1");
+  await expect(review.getByRole("region", { name: /^Remaining/ })).toContainText("Write the docs");
+  await review.getByRole("textbox", { name: "Retro note" }).fill("Docs slipped behind the badge.");
+  await review.getByRole("button", { name: "Save note" }).click();
+  await expect(review.getByRole("status")).toHaveText("Saved.");
+
+  await page.reload();
+  await main.getByRole("button", { name: "Review" }).click();
+  await expect(review.getByRole("textbox", { name: "Retro note" })).toHaveValue("Docs slipped behind the badge.");
+  await page.keyboard.press("Escape");
+
+  await deleteBoard(page, name);
+});
+
+test("a week goal saves offline", async ({ page, context }) => {
+  const name = await newBoard(page, "Goal offline");
+  const boardId = page.url().split("/").pop()!;
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Weekly" }).click();
+  await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
+  await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+
+  try {
+    await goOffline(context, page);
+    await main.getByRole("button", { name: "Set a goal" }).click();
+    await main.getByRole("textbox", { name: /^Goal for / }).fill("Rest");
+    await main.getByRole("button", { name: "Save goal" }).click();
+    await expect(main.getByText("Rest", { exact: true })).toBeVisible();
+    await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
+  } finally {
+    await goOnline(context);
+  }
+  await expect
+    .poll(
+      async () => {
+        const res = await page.request.get(`${api}/api/coreban/boards/this-week`);
+        const thisWeek = (await res.json()) as { boards: { id: string; goal: string | null }[] };
+        return thisWeek.boards.find((b) => b.id === boardId)?.goal;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe("Rest");
 
   await deleteBoard(page, name);
 });

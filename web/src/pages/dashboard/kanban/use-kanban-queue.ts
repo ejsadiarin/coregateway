@@ -20,6 +20,7 @@ import {
   type FeedNote,
 } from "@/lib/kanban";
 import type { OutboxItem } from "@/lib/outbox";
+import { editKanbanWeek, type KanbanWeekEdit } from "@/lib/kanban-weeks";
 import { enqueueChecked } from "@/lib/outbox-check";
 import { nextSeq } from "@/lib/outbox-notes";
 import { newId } from "@/lib/new-id";
@@ -49,6 +50,7 @@ import {
   kanbanLabelCreateItem,
   kanbanLabelDeleteItem,
   kanbanLabelEditItem,
+  kanbanWeekEditItem,
   newKanbanBoard,
 } from "./kanban-outbox";
 
@@ -126,6 +128,15 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         return;
       }
       await send(kanbanBoardCadenceItem({ account: account!, boardId, cadence, now: now(), seq: nextSeq() }));
+    },
+
+    // editWeek sets or clears a week's goal or retro note.
+    async editWeek(week: string, edit: KanbanWeekEdit): Promise<void> {
+      if (!enabled) {
+        await editKanbanWeek(boardId, week, edit);
+        return;
+      }
+      await send(kanbanWeekEditItem({ account: account!, boardId, week, edit, now: now(), seq: nextSeq() }));
     },
 
     async deleteCard(cardId: string): Promise<void> {
