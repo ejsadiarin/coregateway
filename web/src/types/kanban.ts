@@ -21,6 +21,13 @@ export interface KanbanCard {
   // Set when the card's column was gone and it landed in the board's first
   // column instead (coreban ADR-0007).
   column_gone?: boolean;
+  // On a weekly board (coreban ADR-0008): the week the card is planned
+  // into, by its Monday, or null for the Backlog; every week it was planned
+  // into, and the weeks it slipped out of unfinished. Absent on a
+  // continuous board.
+  week?: string | null;
+  weeks?: string[];
+  slipped?: string[];
 }
 
 // KanbanLabel is a named tag defined on one board and applied to its cards.
@@ -43,6 +50,9 @@ export interface KanbanCardEdit {
   description?: string;
   due?: KanbanDue | null;
   archived?: boolean;
+  // A weekly board's card: plan it into a week (its Monday, this week or a
+  // later one), or null for the Backlog.
+  week?: string | null;
 }
 
 export interface KanbanColumn {
@@ -61,11 +71,19 @@ export interface KanbanColumnEdit {
   status?: KanbanStatus;
 }
 
+// KanbanCadence is how a board's work is time-boxed (coreban ADR-0008).
+export type KanbanCadence = "continuous" | "weekly";
+
 // KanbanBoard mirrors coreban's board responses. Lists omit columns; a
 // single board (GET /api/coreban/boards/:id) carries them in board order.
 export interface KanbanBoard {
   id: string;
   name: string;
+  // Absent on a board made offline and not yet sent: continuous.
+  cadence?: KanbanCadence;
+  // The week a weekly board's columns show, by its Monday: only that
+  // week's cards are in them.
+  week?: string;
   created_at: string;
   updated_at: string;
   columns?: KanbanColumn[];

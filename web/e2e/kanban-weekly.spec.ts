@@ -1,0 +1,128 @@
+import type { BrowserContext, Page } from "@playwright/test";
+
+import { API_URL as api, addCard, column, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+
+const waitingCount = (page: Page) => page.getByRole("button", { name: /waiting to send|couldn't send/ });
+
+async function goOffline(context: BrowserContext, page: Page) {
+  const web = new URL(page.url()).origin;
+  await context.route(
+    (url) => url.origin === web,
+    async (route) => route.fulfill({ response: await route.fetch() }),
+  );
+  await context.setOffline(true);
+}
+
+async function goOnline(context: BrowserContext) {
+  await context.setOffline(false);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+}
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+});
+
+// A board switched to weekly shows one week at a time, with its other
+// cards in the Backlog (coreban ADR-0008).
+test("a weekly board plans a backlog card into next week", async ({ page }) => {
+  const name = await newBoard(page, "Weekly");
+  const main = page.getByRole("main");
+  await addCard(page, "Already here");
+
+  await main.getByRole("button", { name: "Weekly" }).click();
+  await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "true");
+  const weeks = main.getByRole("navigation", { name: "Weeks" });
+  await expect(weeks).toContainText("This week");
+  // Switching plans the board's cards into this week: it looks the same.
+  await expect(column(page, "Todo", "Todo").getByText("Already here", { exact: true })).toBeVisible();
+
+  // A card added to the Backlog isn't on this week's board.
+  await main.getByRole("button", { name: /^Backlog/ }).click();
+  const backlog = page.getByRole("dialog", { name: "Backlog" });
+  await backlog.getByRole("textbox", { name: "New backlog card" }).fill("Someday idea");
+  await backlog.getByRole("button", { name: "Add" }).click();
+  await expect(backlog.getByRole("list", { name: "Backlog cards" })).toContainText("Someday idea");
+  await page.keyboard.press("Escape");
+  await expect(main.getByText("Someday idea", { exact: true })).toHaveCount(0);
+
+  // Next week, plan it in from the Backlog.
+  await weeks.getByRole("button", { name: "Next week" }).click();
+  await expect(weeks).not.toContainText("This week");
+  await expect(main.getByText("Already here", { exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: /^Backlog/ }).click();
+  await backlog.getByRole("button", { name: /^Plan Someday idea into / }).click();
+  await expect(backlog.getByText("Nothing in the Backlog.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(column(page, "Todo", "Todo").getByText("Someday idea", { exact: true })).toBeVisible();
+
+  // It stays there after a reload, and isn't in this week.
+  await page.reload();
+  await expect(column(page, "Todo", "Todo").getByText("Someday idea", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "This week" }).click();
+  await expect(column(page, "Todo", "Todo").getByText("Already here", { exact: true })).toBeVisible();
+  await expect(main.getByText("Someday idea", { exact: true })).toHaveCount(0);
+
+  // The card editor plans it back to the Backlog.
+  await main.getByText("Already here", { exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await editor.getByRole("combobox", { name: "Week" }).click();
+  await page.getByRole("option", { name: "Backlog" }).click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+  await expect(main.getByText("Already here", { exact: true })).toHaveCount(0);
+
+  // A past week is a record: nothing can be added to it.
+  await page.getByRole("navigation", { name: "Weeks" }).getByRole("button", { name: "Previous week" }).click();
+  await expect(main.getByText(/A past week is a record/)).toBeVisible();
+  await expect(main.getByRole("button", { name: "New card" })).toHaveCount(0);
+
+  await deleteBoard(page, name);
+});
+
+test("a continuous board looks as it did", async ({ page }) => {
+  const name = await newBoard(page, "Continuous");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "false");
+  await expect(main.getByRole("navigation", { name: "Weeks" })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^Backlog/ })).toHaveCount(0);
+  await deleteBoard(page, name);
+});
+
+// Planning goes through the Outbox: a card planned to the Backlog with no
+// connection leaves the week at once and reaches coreban once online.
+test("planning a card works offline", async ({ page, context, consoleErrors }) => {
+  const name = await newBoard(page, "Weekly offline");
+  const boardId = page.url().split("/").pop()!;
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Weekly" }).click();
+  await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
+  await addCard(page, "Plan me later");
+  await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+
+  try {
+    await goOffline(context, page);
+    await main.getByText("Plan me later", { exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit card" });
+    await editor.getByRole("combobox", { name: "Week" }).click();
+    await page.getByRole("option", { name: "Backlog" }).click();
+    await editor.getByRole("button", { name: "Save" }).click();
+    await expect(editor).toBeHidden();
+    await expect(main.getByText("Plan me later", { exact: true })).toHaveCount(0);
+    await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
+    await main.getByRole("button", { name: /^Backlog/ }).click();
+    await expect(page.getByRole("dialog", { name: "Backlog" }).getByRole("list")).toContainText("Plan me later");
+    await page.keyboard.press("Escape");
+  } finally {
+    await goOnline(context);
+  }
+  await expect(waitingCount(page)).toHaveCount(0, { timeout: 20_000 });
+  const res = await page.request.get(`${api}/api/coreban/boards/${boardId}/cards?backlog=true`);
+  expect(((await res.json()) as { title: string }[]).map((k) => k.title)).toEqual(["Plan me later"]);
+  for (let i = consoleErrors.length - 1; i >= 0; i--) {
+    if (/ERR_INTERNET_DISCONNECTED|Failed to fetch|websocket|address space|status of 50\d/.test(consoleErrors[i])) {
+      consoleErrors.splice(i, 1);
+    }
+  }
+
+  await deleteBoard(page, name);
+});

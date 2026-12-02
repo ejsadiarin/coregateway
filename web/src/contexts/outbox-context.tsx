@@ -222,7 +222,9 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
       ...b,
       columns: b.columns?.map((c) => {
         const rest = (c.cards ?? []).filter((k) => k.id !== card.id);
-        if (card.archived_at || c.id !== card.column_id) return { ...c, cards: rest };
+        // A weekly board's card planned out of the week it shows leaves it.
+        const elsewhere = b.cadence === "weekly" && b.week !== undefined && card.week !== undefined && card.week !== b.week;
+        if (card.archived_at || elsewhere || c.id !== card.column_id) return { ...c, cards: rest };
         if (inPlace) return { ...c, cards: (c.cards ?? []).map((k) => (k.id === card.id ? card : k)) };
         const slot = index === undefined ? rest.length : Math.max(0, Math.min(index, rest.length));
         return { ...c, cards: [...rest.slice(0, slot), card, ...rest.slice(slot)] };
@@ -249,6 +251,12 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
     queryClient.setQueryData<KanbanBoard[]>(["kanban", "boards"], (list) =>
       list?.map((b) => (b.id === boardId && name ? { ...b, name } : b)),
     );
+    return;
+  }
+  if (item.kind === "kanban-board-cadence") {
+    // Switching plans or hides cards: the board reads again.
+    void queryClient.invalidateQueries({ queryKey: boardQ });
+    void queryClient.invalidateQueries({ queryKey: ["kanban", "boards"] });
     return;
   }
   if (item.kind === "kanban-board-delete") {

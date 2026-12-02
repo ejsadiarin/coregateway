@@ -23,8 +23,11 @@ import { primary } from "@/lib/outbox";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { copyText } from "@/lib/feed";
 import { useKanbanQueue } from "./use-kanban-queue";
+import { BacklogDialog, WeekBar } from "./weekly";
+import { isPastWeek, mondayOf, weekLabel, weekOptions } from "@/lib/weeks";
 import {
   withQueuedArchived,
+  withQueuedBacklog,
   withQueuedBoard,
   withQueuedLabels,
   type KanbanShows,
@@ -32,17 +35,19 @@ import {
 import { withQueuedReminders } from "./reminders-outbox";
 import { useRemindersQueue } from "./use-reminders-queue";
 import ReactMarkdown from "react-markdown";
-import { Archive, ArrowLeft, MoreHorizontal, Plus, Tag, Trash2 } from "lucide-react";
+import { Archive, ArrowLeft, CalendarDays, MoreHorizontal, Plus, Tag, Trash2 } from "lucide-react";
 import {
+  fetchKanbanBacklog,
   fetchKanbanBoard,
   fetchKanbanArchivedCards,
   fetchKanbanReminders,
   fetchKanbanLabels,
   KanbanBoardNotFoundError,
-  KanbanRequestError,
+  kanbanErrorText,
 } from "@/lib/kanban";
 import type {
   KanbanBoard,
+  KanbanCadence,
   KanbanCard,
   KanbanCardEdit,
   KanbanColumn,
@@ -103,8 +108,7 @@ const statuses = Object.keys(statusLabel) as KanbanStatus[];
 // errorText is what to tell the owner about a failed request: coreban's own
 // explanation when it refused one (such as removing a board's last Done
 // column), else the error's message.
-const errorText = (err: unknown, fallback: string) =>
-  err instanceof KanbanRequestError && err.detail ? err.detail : err instanceof Error ? err.message : fallback;
+const errorText = kanbanErrorText;
 
 const statusDot: Record<KanbanStatus, string> = {
   todo: "bg-muted-foreground",
@@ -133,10 +137,12 @@ function pointerY(event: Event): number {
 export default function KanbanBoardPage() {
   const { boardId = "" } = useParams();
   const queryClient = useQueryClient();
-  const boardKey = ["kanban", "board", boardId];
   const [actionError, setActionError] = useState("");
   // ?card=<id> opens that card's editor, as a Feed note links to it.
+  // ?week=<Monday> shows that week of a weekly board; none, the current one.
   const [searchParams, setSearchParams] = useSearchParams();
+  const weekParam = searchParams.get("week") ?? undefined;
+  const boardKey = weekParam ? ["kanban", "board", boardId, "week", weekParam] : ["kanban", "board", boardId];
   const [editingId, setEditingId] = useState<string | null>(() => searchParams.get("card"));
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -144,6 +150,7 @@ export default function KanbanBoardPage() {
   const [columnDialog, setColumnDialog] = useState<KanbanColumn | "new" | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
+  const [backlogOpen, setBacklogOpen] = useState(false);
   // The new-card dialog: open with the column it starts in, if one was picked.
   const [newCard, setNewCard] = useState<{ columnId?: string } | null>(null);
   // The pointer's clientY during a drag. Tracked directly rather than as
@@ -163,7 +170,7 @@ export default function KanbanBoardPage() {
 
   const boardQuery = useQuery({
     queryKey: boardKey,
-    queryFn: () => fetchKanbanBoard(boardId),
+    queryFn: () => fetchKanbanBoard(boardId, weekParam),
     retry: (count, err) => !(err instanceof KanbanBoardNotFoundError) && count < 3,
   });
   const outbox = useOutbox();
@@ -175,9 +182,47 @@ export default function KanbanBoardPage() {
   const queue = useKanbanQueue(boardId, columns);
   usePageTitle(board?.name);
   const timezoneQuery = useUserTimezone();
-  const labelsKey = [...boardKey, "labels"];
+  const labelsKey = ["kanban", "board", boardId, "labels"];
   const labelsQuery = useQuery({ queryKey: labelsKey, queryFn: () => fetchKanbanLabels(boardId) });
   const boardLabels = withQueuedLabels(labelsQuery.data, outbox.items, boardId) ?? [];
+
+  // A weekly board shows one week at a time (coreban ADR-0008). Past weeks
+  // are a record: nothing is planned into or out of them.
+  const weekly = board?.cadence === "weekly";
+  // The device's zone stands in until the owner's (the gateway's) loads.
+  const tz = timezoneQuery.data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const currentWeek = mondayOf(new Date(), tz);
+  // A board switched to weekly offline shows this week until coreban says.
+  const shownWeek = weekly ? (board?.week ?? weekParam ?? currentWeek) : undefined;
+  const pastWeek = isPastWeek(shownWeek, currentWeek);
+  const showWeek = (week: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (week === currentWeek) next.delete("week");
+        else next.set("week", week);
+        return next;
+      },
+      { replace: true },
+    );
+  const backlogQuery = useQuery({
+    queryKey: ["kanban", "board", boardId, "backlog"],
+    queryFn: () => fetchKanbanBacklog(boardId),
+    enabled: weekly,
+  });
+  const backlog = weekly ? withQueuedBacklog(backlogQuery.data, outbox.items, boardId) : undefined;
+  const cadenceMutation = useMutation({
+    mutationFn: (to: KanbanCadence) => queue.setCadence(to),
+    onMutate: (to) => {
+      setActionError("");
+      if (to === "continuous" && weekParam) showWeek(currentWeek);
+    },
+    onError: (err) => setActionError(errorText(err, "Couldn't change how this board runs")),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId] });
+      queryClient.invalidateQueries({ queryKey: ["kanban", "boards"] });
+    },
+  });
   const queued = primary(outbox.items).filter(
     (i) => (i.shows as KanbanShows | undefined)?.board_id === boardId,
   );
@@ -197,8 +242,10 @@ export default function KanbanBoardPage() {
   };
   // A card's moves, archiving, and deletion change its reminders too (paused
   // or gone), so reminder lists refresh with the board.
+  // Every week of the board and its Backlog read again: a write can move a
+  // card between them.
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: boardKey });
+    queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId] });
     queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
   };
 
@@ -241,11 +288,19 @@ export default function KanbanBoardPage() {
   // requestMove skips drops that leave the card where it already is.
   const requestMove = (move: Move) => {
     if (moveCard(columns, move.cardId, move.columnId, move.index) === columns) return;
+    if (pastWeek) {
+      // Reopening a card there would plan it out of its week.
+      setActionError("A past week is a record: its cards stay as they were.");
+      return;
+    }
     setActionError("");
     moveMutation.mutate(move);
   };
 
-  const editing = columns.flatMap((c) => c.cards ?? []).find((k) => k.id === editingId) ?? null;
+  const editing =
+    columns.flatMap((c) => c.cards ?? []).find((k) => k.id === editingId) ??
+    backlog?.find((k) => k.id === editingId) ??
+    null;
 
   // Alt+arrows move the focused card: up/down within its column, left/right
   // to the neighbouring column at the same height.
@@ -359,11 +414,22 @@ export default function KanbanBoardPage() {
           <ArrowLeft className="h-3 w-3" aria-hidden />
           Kanban / Boards
         </Link>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <h1 className="min-w-0 break-words text-2xl font-semibold leading-none tracking-tighter md:text-4xl">
             {board?.name ?? <span className="inline-block h-8 w-48 animate-pulse rounded bg-muted" />}
           </h1>
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
+            <Button
+              variant={weekly ? "secondary" : "ghost"}
+              className="min-h-11"
+              aria-pressed={weekly}
+              disabled={!board || cadenceMutation.isPending}
+              title={weekly ? "Weekly: one week at a time, the rest in the Backlog" : "Run this board week by week"}
+              onClick={() => cadenceMutation.mutate(weekly ? "continuous" : "weekly")}
+            >
+              <CalendarDays className="h-4 w-4" aria-hidden />
+              Weekly
+            </Button>
             <Button variant="ghost" className="min-h-11" onClick={() => setLabelsOpen(true)}>
               <Tag className="h-4 w-4" aria-hidden />
               Labels
@@ -378,7 +444,16 @@ export default function KanbanBoardPage() {
           Drag cards to change status or priority; on touch, press and hold first.
           <span className="hidden md:inline"> With a card focused, Alt + arrow keys move it.</span>
         </p>
-        {columns.length > 0 && (
+        {weekly && shownWeek && (
+          <WeekBar
+            week={shownWeek}
+            current={currentWeek}
+            backlogCount={backlog?.length}
+            onWeek={showWeek}
+            onBacklog={() => setBacklogOpen(true)}
+          />
+        )}
+        {columns.length > 0 && !pastWeek && (
           <Button
             className="mt-4 min-h-11"
             onClick={() => {
@@ -454,10 +529,14 @@ export default function KanbanBoardPage() {
               onOpenCard={setEditingId}
               onCardKey={handleCardKey}
               dueLabel={dueLabel}
-              onAddCard={() => {
-                setActionError("");
-                setNewCard({ columnId: column.id });
-              }}
+              onAddCard={
+                pastWeek
+                  ? undefined
+                  : () => {
+                      setActionError("");
+                      setNewCard({ columnId: column.id });
+                    }
+              }
               menu={
                 <ColumnMenu
                   column={column}
@@ -523,8 +602,25 @@ export default function KanbanBoardPage() {
         onSaved={refresh}
       />
 
+      {weekly && shownWeek && (
+        <BacklogDialog
+          boardId={boardId}
+          columns={columns}
+          cards={backlog}
+          week={pastWeek ? currentWeek : shownWeek}
+          open={backlogOpen}
+          onClose={() => setBacklogOpen(false)}
+          onOpenCard={(id) => {
+            setBacklogOpen(false);
+            setEditingId(id);
+          }}
+          onChanged={refresh}
+        />
+      )}
+
       <NewCardDialog
         boardId={boardId}
+        week={weekly ? shownWeek : undefined}
         state={newCard}
         columns={columns}
         onClose={() => setNewCard(null)}
@@ -546,9 +642,18 @@ export default function KanbanBoardPage() {
         card={editing}
         columns={columns}
         labels={boardLabels}
+        currentWeek={weekly ? currentWeek : undefined}
         onClose={() => {
           setEditingId(null);
-          if (searchParams.has("card")) setSearchParams({}, { replace: true });
+          if (searchParams.has("card"))
+            setSearchParams(
+              (prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete("card");
+                return next;
+              },
+              { replace: true },
+            );
         }}
         onSaved={refresh}
         onMove={(columnId) => editing && requestMove({ cardId: editing.id, columnId, index: Number.MAX_SAFE_INTEGER })}
@@ -575,7 +680,8 @@ function ColumnView({
   onOpenCard: (id: string) => void;
   onCardKey: (e: React.KeyboardEvent, card: KanbanCard) => void;
   dueLabel: (card: KanbanCard) => DueLabel | null;
-  onAddCard: () => void;
+  // Absent while a past week is shown: nothing is planned into it.
+  onAddCard?: () => void;
   menu: React.ReactNode;
 }) {
   const { setNodeRef } = useDroppable({ id: column.id });
@@ -595,15 +701,17 @@ function ColumnView({
         <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
           {statusLabel[column.status]} · <span className="tabular-nums">{cards.length}</span>
         </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="min-h-11 min-w-11"
-          aria-label={`Add a card to ${column.name}`}
-          onClick={onAddCard}
-        >
-          <Plus className="h-4 w-4" />
-        </Button>
+        {onAddCard && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="min-h-11 min-w-11"
+            aria-label={`Add a card to ${column.name}`}
+            onClick={onAddCard}
+          >
+            <Plus className="h-4 w-4" />
+          </Button>
+        )}
         {menu}
       </header>
 
@@ -693,12 +801,15 @@ function CardItem({
 // "Add more details" creates the card and hands it on to the card editor.
 function NewCardDialog({
   boardId,
+  week,
   state,
   columns,
   onClose,
   onCreated,
 }: {
   boardId: string;
+  // On a weekly board, the week shown: a new card is planned into it.
+  week?: string;
   state: { columnId?: string } | null;
   columns: KanbanColumn[];
   onClose: () => void;
@@ -714,6 +825,7 @@ function NewCardDialog({
         {state && (
           <NewCardForm
             boardId={boardId}
+            week={week}
             columns={columns}
             initialColumnId={state.columnId}
             onCancel={onClose}
@@ -727,12 +839,14 @@ function NewCardDialog({
 
 function NewCardForm({
   boardId,
+  week,
   columns,
   initialColumnId,
   onCancel,
   onCreated,
 }: {
   boardId: string;
+  week?: string;
   columns: KanbanColumn[];
   initialColumnId?: string;
   onCancel: () => void;
@@ -744,7 +858,7 @@ function NewCardForm({
   const columnId = newCardColumn(columns, chosenColumnId);
   const queue = useKanbanQueue(boardId, columns);
   const mutation = useMutation({
-    mutationFn: ({ title }: { title: string; details: boolean }) => queue.createCard(columnId, title),
+    mutationFn: ({ title }: { title: string; details: boolean }) => queue.createCard(columnId, title, undefined, week),
     onSuccess: (card, { details }) => onCreated(card, details),
   });
 
@@ -812,6 +926,7 @@ function CardEditor({
   card,
   columns,
   labels,
+  currentWeek,
   onClose,
   onSaved,
   onMove,
@@ -820,10 +935,16 @@ function CardEditor({
   card: KanbanCard | null;
   columns: KanbanColumn[];
   labels: KanbanLabel[];
+  // On a weekly board, the owner's this week: the card can be planned.
+  currentWeek?: string;
   onClose: () => void;
   onSaved: () => void;
   onMove: (columnId: string) => void;
 }) {
+  const initialPlan = card?.week === null ? "backlog" : (card?.week ?? "");
+  const [plan, setPlan] = useState(initialPlan);
+  // A card in a past week stays in its record.
+  const planLocked = isPastWeek(card?.week, currentWeek);
   const [title, setTitle] = useState(card?.title ?? "");
   const [description, setDescription] = useState(card?.description ?? "");
   const initialDue = dueFields(card?.due ?? null);
@@ -881,6 +1002,7 @@ function CardEditor({
     if (dueKind !== initialDue.kind || dueValue !== initialDue.value) {
       edit.due = dueKind === "none" ? null : dueKind === "date" ? { date: dueValue } : { at: dueValue };
     }
+    if (currentWeek && plan !== initialPlan) edit.week = plan === "backlog" ? null : plan;
     return edit;
   };
 
@@ -937,6 +1059,28 @@ function CardEditor({
               </SelectContent>
             </Select>
           </div>
+
+          {currentWeek && card && card.week !== undefined && (
+            <div className="grid gap-2">
+              <Label htmlFor="kanban-card-week">Week</Label>
+              <Select value={plan} onValueChange={setPlan} disabled={planLocked}>
+                <SelectTrigger id="kanban-card-week" className="min-h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {planLocked && card.week && <SelectItem value={card.week}>{weekLabel(card.week)}</SelectItem>}
+                  {weekOptions(currentWeek, card.week).map((o) => (
+                    <SelectItem key={o.value} value={o.value}>
+                      {o.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {planLocked && (
+                <p className="text-xs text-muted-foreground">This card is in a past week, which stays as it was.</p>
+              )}
+            </div>
+          )}
 
           <fieldset className="grid gap-2">
             <legend className="mb-2 text-sm font-medium">Labels</legend>

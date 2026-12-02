@@ -42,6 +42,9 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "board-delete") return `Deleted board: ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;
   if (item.kind === "kanban-board") return `New kanban board: ${(item.body as { name?: string }).name || "a board"}`;
   if (item.kind === "kanban-board-title") return `Kanban board renamed to ${(item.body as { name?: string }).name || ""}`;
+  if (item.kind === "kanban-board-cadence") {
+    return (item.body as { cadence?: string }).cadence === "weekly" ? "Kanban board runs weekly" : "Kanban board runs continuously";
+  }
   if (item.kind === "kanban-board-delete") return "Deleted a kanban board";
   if (item.kind === "kanban-column") return `New column: ${k?.column?.name || ""}`;
   if (item.kind === "kanban-column-edit") return `Edited column: ${k?.column?.name || ""}`;

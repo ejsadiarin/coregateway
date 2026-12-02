@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+
+import { addWeeks, carriedOver, dueInWeek, dueThisWeek, mondayOf, weekLabel, weekOptions, weekRange } from "./weeks";
+
+describe("weeks", () => {
+  it("finds the Monday of the owner's week, in their timezone", () => {
+    // Sunday 6 Dec 2026, 20:00 UTC: still Sunday in UTC, Monday in Manila.
+    const sundayEvening = new Date("2026-12-06T20:00:00Z");
+    expect(mondayOf(sundayEvening, "UTC")).toBe("2026-11-30");
+    expect(mondayOf(sundayEvening, "Asia/Manila")).toBe("2026-12-07");
+    expect(mondayOf(new Date("2026-12-07T00:00:00Z"), "UTC")).toBe("2026-12-07");
+  });
+
+  it("steps whole weeks across months and years", () => {
+    expect(addWeeks("2026-12-28", 1)).toBe("2027-01-04");
+    expect(addWeeks("2026-12-07", -1)).toBe("2026-11-30");
+  });
+
+  it("names a week by its Monday's month and which Monday it is", () => {
+    expect(weekLabel("2026-12-07")).toBe("Dec 2026 · W1");
+    expect(weekLabel("2026-12-28")).toBe("Dec 2026 · W4");
+    expect(weekLabel("2026-11-30")).toBe("Nov 2026 · W5");
+  });
+
+  it("spans Monday to Sunday", () => {
+    expect(weekRange("2026-12-07")).toBe("7–13 Dec");
+    expect(weekRange("2026-12-28")).toBe("28 Dec – 3 Jan");
+  });
+});
+
+describe("weekOptions", () => {
+  it("offers the Backlog, this week and the eight after it, keeping a card's later week", () => {
+    const got = weekOptions("2026-11-30", "2027-03-01");
+    expect(got[0]).toEqual({ value: "backlog", label: "Backlog" });
+    expect(got[1]).toEqual({ value: "2026-11-30", label: "This week · Nov 2026 · W5" });
+    expect(got).toHaveLength(11);
+    expect(got.at(-1)?.value).toBe("2027-03-01");
+  });
+});
+
+describe("dueInWeek", () => {
+  it("holds a date due from Monday to Sunday", () => {
+    expect(dueInWeek({ date: "2026-12-07" }, "2026-12-07", "UTC")).toBe(true);
+    expect(dueInWeek({ date: "2026-12-13" }, "2026-12-07", "UTC")).toBe(true);
+    expect(dueInWeek({ date: "2026-12-14" }, "2026-12-07", "UTC")).toBe(false);
+    expect(dueInWeek({ date: "2026-12-06" }, "2026-12-07", "UTC")).toBe(false);
+  });
+
+  it("reads a moment due in the owner's timezone", () => {
+    // Sunday 13 Dec, 20:00 UTC is Monday 14 Dec in Manila.
+    expect(dueInWeek({ at: "2026-12-13T20:00:00Z" }, "2026-12-07", "UTC")).toBe(true);
+    expect(dueInWeek({ at: "2026-12-13T20:00:00Z" }, "2026-12-07", "Asia/Manila")).toBe(false);
+  });
+});
+
+describe("week flags", () => {
+  it("counts a card's carry-overs by the weeks it slipped out of", () => {
+    expect(carriedOver({})).toBe(0);
+    expect(carriedOver({ slipped: [] })).toBe(0);
+    expect(carriedOver({ slipped: ["2026-11-23", "2026-11-30"] })).toBe(2);
+  });
+
+  it("flags only cards due in the week, not archived ones", () => {
+    const cards = [
+      { id: "in", due: { date: "2026-12-09" }, archived_at: null },
+      { id: "after", due: { date: "2026-12-14" }, archived_at: null },
+      { id: "none", due: null, archived_at: null },
+      { id: "archived", due: { date: "2026-12-09" }, archived_at: "2026-12-01T00:00:00Z" },
+    ];
+    expect(dueThisWeek(cards, "2026-12-07", "UTC").map((k) => k.id)).toEqual(["in"]);
+  });
+});

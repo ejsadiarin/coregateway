@@ -70,6 +70,7 @@ export type ItemKind =
   | "tag"
   | "kanban-board"
   | "kanban-board-title"
+  | "kanban-board-cadence"
   | "kanban-board-delete"
   | "kanban-column"
   | "kanban-column-edit"
@@ -210,6 +211,7 @@ const FOLLOWERS = new Set<ItemKind>([
   "record-tag-change",
   "kanban-board",
   "kanban-board-title",
+  "kanban-board-cadence",
   "kanban-board-delete",
   "kanban-column",
   "kanban-column-edit",

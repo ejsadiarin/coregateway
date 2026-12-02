@@ -1,5 +1,6 @@
 import type {
   KanbanBoard,
+  KanbanCadence,
   KanbanCard,
   KanbanCardEdit,
   KanbanColumn,
@@ -44,6 +45,11 @@ export class KanbanRequestError extends Error {
     this.name = "KanbanRequestError";
   }
 }
+
+// kanbanErrorText is what to show for a failed kanban request: coreban's own
+// explanation when it gave one.
+export const kanbanErrorText = (err: unknown, fallback: string) =>
+  err instanceof KanbanRequestError && err.detail ? err.detail : err instanceof Error ? err.message : fallback;
 
 async function throwIfError(
   res: Response,
@@ -100,10 +106,24 @@ export async function deleteKanbanBoard(id: string): Promise<void> {
   await throwIfError(res, "deleting board");
 }
 
+// setKanbanBoardCadence runs a board continuously or week by week.
+export async function setKanbanBoardCadence(id: string, cadence: KanbanCadence): Promise<KanbanBoard> {
+  const res = await fetch(`${boardsUrl}/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ cadence }),
+  });
+  await throwIfError(res, "changing the board's cadence");
+  return res.json();
+}
+
 // fetchKanbanBoard returns one board with its columns in order, each
-// carrying its cards in priority order.
-export async function fetchKanbanBoard(id: string): Promise<KanbanBoard> {
-  const res = await fetch(`${boardsUrl}/${id}`, { credentials: "include" });
+// carrying its cards in priority order. A weekly board shows the week
+// given by its Monday, the current week when none is.
+export async function fetchKanbanBoard(id: string, week?: string): Promise<KanbanBoard> {
+  const query = week ? `?week=${encodeURIComponent(week)}` : "";
+  const res = await fetch(`${boardsUrl}/${id}${query}`, { credentials: "include" });
   await throwIfError(res, "fetching board");
   return res.json();
 }
@@ -114,17 +134,20 @@ const cardsUrl = (boardId: string) => `${boardsUrl}/${boardId}/cards`;
 // adds one at the end, a plain note's id converts that note in place.
 export type FeedNote = "new" | string;
 
+// createKanbanCard makes a card. On a weekly board, week plans it (null:
+// the Backlog); left out, it goes into the current week.
 export async function createKanbanCard(
   boardId: string,
   columnId: string,
   title: string,
   note?: FeedNote,
+  week?: string | null,
 ): Promise<KanbanCard> {
   const res = await fetch(cardsUrl(boardId), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ column_id: columnId, title, note }),
+    body: JSON.stringify({ column_id: columnId, title, note, ...(week !== undefined && { week }) }),
   });
   await throwIfError(res, "creating card");
   return res.json();
@@ -150,6 +173,14 @@ export async function editKanbanCard(
 export async function fetchKanbanArchivedCards(boardId: string): Promise<KanbanCard[]> {
   const res = await fetch(`${cardsUrl(boardId)}?archived=true`, { credentials: "include" });
   await throwIfError(res, "fetching archived cards");
+  return res.json();
+}
+
+// fetchKanbanBacklog lists a weekly board's Backlog: its cards planned into
+// no week, in priority order.
+export async function fetchKanbanBacklog(boardId: string): Promise<KanbanCard[]> {
+  const res = await fetch(`${cardsUrl(boardId)}?backlog=true`, { credentials: "include" });
+  await throwIfError(res, "fetching the backlog");
   return res.json();
 }
 

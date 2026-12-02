@@ -15,6 +15,7 @@ import {
   moveKanbanColumn,
   renameKanbanBoard,
   renameKanbanLabel,
+  setKanbanBoardCadence,
   setKanbanCardLabel,
   type FeedNote,
 } from "@/lib/kanban";
@@ -24,6 +25,7 @@ import { nextSeq } from "@/lib/outbox-notes";
 import { newId } from "@/lib/new-id";
 import type {
   KanbanBoard,
+  KanbanCadence,
   KanbanCard,
   KanbanCardEdit,
   KanbanColumn,
@@ -31,6 +33,7 @@ import type {
   KanbanLabel,
 } from "@/types/kanban";
 import {
+  kanbanBoardCadenceItem,
   kanbanBoardCreateItem,
   kanbanBoardDeleteItem,
   kanbanBoardTitleItem,
@@ -65,8 +68,10 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
 
   return {
     enabled,
-    async createCard(columnId: string, title: string, note?: FeedNote): Promise<KanbanCard> {
-      if (!enabled) return createKanbanCard(boardId, columnId, title, note);
+    // createCard makes a card; on a weekly board, week plans it (null: the
+    // Backlog, absent: the current week).
+    async createCard(columnId: string, title: string, note?: FeedNote, week?: string | null): Promise<KanbanCard> {
+      if (!enabled) return createKanbanCard(boardId, columnId, title, note, week);
       const column = columns.find((c) => c.id === columnId);
       const id = newId();
       const made = now();
@@ -82,6 +87,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         archived_at: null,
         created_at: made.toISOString(),
         updated_at: made.toISOString(),
+        ...(week !== undefined && { week, weeks: week ? [week] : [] }),
       };
       await send(
         kanbanCardCreateItem({ account: account!, boardId, card, note, now: made, seq: nextSeq() }),
@@ -98,6 +104,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         ...(edit.description !== undefined && { description: edit.description }),
         ...(edit.due !== undefined && { due: edit.due }),
         ...(edit.archived !== undefined && { archived_at: edit.archived ? made.toISOString() : null }),
+        ...(edit.week !== undefined && { week: edit.week }),
         updated_at: made.toISOString(),
       };
       await send(
@@ -111,6 +118,14 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
       await send(
         kanbanCardMoveItem({ account: account!, boardId, cardId, columnId, index, now: now(), seq: nextSeq() }),
       );
+    },
+
+    async setCadence(cadence: KanbanCadence): Promise<void> {
+      if (!enabled) {
+        await setKanbanBoardCadence(boardId, cadence);
+        return;
+      }
+      await send(kanbanBoardCadenceItem({ account: account!, boardId, cadence, now: now(), seq: nextSeq() }));
     },
 
     async deleteCard(cardId: string): Promise<void> {

@@ -2,6 +2,7 @@ import type { OutboxItem } from "@/lib/outbox";
 import { ordered, outboxKey } from "@/lib/outbox";
 import type {
   KanbanBoard,
+  KanbanCadence,
   KanbanCard,
   KanbanCardEdit,
   KanbanColumn,
@@ -45,6 +46,7 @@ export interface KanbanShows {
   label_id?: string;
   index?: number;
   on?: boolean;
+  cadence?: KanbanCadence;
 }
 
 const at = (now: Date) => now.toISOString();
@@ -167,6 +169,35 @@ export function kanbanBoardTitleItem({
     path: `${BOARDS_PATH}/${boardId}`,
     body: { name, edited_at: at(now) },
     shows: { board_id: boardId, name },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+// kanbanBoardCadenceItem runs a board continuously or week by week.
+export function kanbanBoardCadenceItem({
+  account,
+  boardId,
+  cadence,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  cadence: KanbanCadence;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${boardId}:cadence:${seq}:${newId()}`,
+    op: "cadence",
+    kind: "kanban-board-cadence",
+    method: "PATCH",
+    path: `${BOARDS_PATH}/${boardId}`,
+    body: { cadence, edited_at: at(now) },
+    shows: { board_id: boardId, cadence },
     after: [boardId],
     now,
     seq,
@@ -345,6 +376,9 @@ export function kanbanCardCreateItem({
       column_id: card.column_id,
       title: card.title,
       ...(note && { note }),
+      // A weekly board's card is planned as made: into its week, or the
+      // Backlog (null).
+      ...(card.week !== undefined && { week: card.week }),
       edited_at: at(now),
     },
     shows: { board_id: boardId, card_id: card.id, column_id: card.column_id, card },
@@ -583,7 +617,10 @@ const cloneBoard = (b: KanbanBoard): KanbanBoard => ({
 export function withQueuedBoards(boards: KanbanBoard[] | undefined, items: OutboxItem[]): KanbanBoard[] | undefined {
   const writes = ordered(items).filter(
     (i) =>
-      (i.kind === "kanban-board" || i.kind === "kanban-board-title" || i.kind === "kanban-board-delete") &&
+      (i.kind === "kanban-board" ||
+        i.kind === "kanban-board-title" ||
+        i.kind === "kanban-board-cadence" ||
+        i.kind === "kanban-board-delete") &&
       (i.kind === "kanban-board" || applies(i)),
   );
   if (writes.length === 0) return boards;
@@ -599,6 +636,9 @@ export function withQueuedBoards(boards: KanbanBoard[] | undefined, items: Outbo
     } else if (item.kind === "kanban-board-title") {
       const board = list.find((b) => b.id === shows.board_id);
       if (board) board.name = shows.name ?? board.name;
+    } else if (item.kind === "kanban-board-cadence") {
+      const board = list.find((b) => b.id === shows.board_id);
+      if (board) board.cadence = shows.cadence ?? board.cadence;
     } else {
       const at = list.findIndex((b) => b.id === shows.board_id);
       if (at !== -1) list.splice(at, 1);
@@ -650,6 +690,10 @@ export function withQueuedBoard(
       if (shows.name) next.name = shows.name;
       continue;
     }
+    if (item.kind === "kanban-board-cadence") {
+      if (shows.cadence) next.cadence = shows.cadence;
+      continue;
+    }
     if (item.kind === "kanban-column") {
       const column = shows.column;
       if (column && !next.columns?.some((c) => c.id === column.id)) {
@@ -697,9 +741,11 @@ export function withQueuedBoard(
       const edit = item.body as KanbanCardEdit;
       const existing = next.columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === card.id);
       if (!existing) {
-        // Only a restore brings a card back: one archived or deleted
-        // elsewhere stays off the board while a mere edit to it waits.
+        // Only a restore, or a plan into the week shown, brings a card on:
+        // one archived or deleted elsewhere stays off the board while a
+        // mere edit to it waits.
         if (edit.archived === false) place({ ...card, archived_at: null }, card.column_id);
+        else if (edit.week !== undefined && edit.week !== null && edit.week === next.week) place(card, card.column_id);
         continue;
       }
       if (edit.archived === true) {
@@ -711,6 +757,7 @@ export function withQueuedBoard(
           ...(edit.title !== undefined && { title: edit.title }),
           ...(edit.description !== undefined && { description: edit.description }),
           ...(edit.due !== undefined && { due: edit.due }),
+          ...(edit.week !== undefined && { week: edit.week }),
         };
         next.columns = next.columns?.map((c) => ({
           ...c,
@@ -763,7 +810,55 @@ export function withQueuedBoard(
     }
   }
   next.columns?.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  // A weekly board shows one week: a card queued into another week, or the
+  // Backlog, leaves it (coreban ADR-0008).
+  if (next.cadence === "weekly" && next.week) {
+    next.columns = next.columns?.map((c) => ({
+      ...c,
+      cards: (c.cards ?? []).filter((k) => k.week === undefined || k.week === next.week),
+    }));
+  }
   return next;
+}
+
+// withQueuedBacklog is a weekly board's Backlog as the queue will leave it:
+// cards made into it or planned out to it join it, cards planned into a
+// week, archived or deleted leave it.
+export function withQueuedBacklog(
+  cards: KanbanCard[] | undefined,
+  items: OutboxItem[],
+  boardId: string,
+): KanbanCard[] | undefined {
+  const writes = ordered(items).filter((i) => {
+    const shows = i.shows as KanbanShows | undefined;
+    return (
+      shows?.board_id === boardId &&
+      (i.kind === "kanban-card" || i.kind === "kanban-card-edit" || i.kind === "kanban-card-delete") &&
+      (creates(i) || applies(i))
+    );
+  });
+  if (writes.length === 0) return cards;
+  let list = [...(cards ?? [])];
+  for (const item of writes) {
+    const shows = item.shows as KanbanShows;
+    if (item.kind === "kanban-card-delete") {
+      list = list.filter((k) => k.id !== shows.card_id);
+      continue;
+    }
+    const card = shows.card;
+    if (!card) continue;
+    const there = list.find((k) => k.id === card.id);
+    const edit = item.kind === "kanban-card-edit" ? (item.body as KanbanCardEdit) : undefined;
+    const inBacklog = edit?.week !== undefined ? edit.week === null : there ? true : card.week === null;
+    if (card.archived_at || !inBacklog) {
+      list = list.filter((k) => k.id !== card.id);
+    } else if (there) {
+      list = list.map((k) => (k.id === card.id ? { ...k, ...card, labels: k.labels } : k));
+    } else {
+      list = [...list, { ...card, week: null }];
+    }
+  }
+  return list;
 }
 
 // withQueuedArchived applies archive, restore and delete writes to the

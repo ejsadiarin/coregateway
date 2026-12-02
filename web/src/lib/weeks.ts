@@ -1,0 +1,81 @@
+// Weeks of a weekly board (coreban ADR-0008): Monday to Sunday in the
+// owner's timezone, each named by its Monday ("2026-12-07").
+
+const day = 24 * 60 * 60 * 1000;
+
+const parse = (week: string) => new Date(`${week}T00:00:00Z`);
+const format = (d: Date) => d.toISOString().slice(0, 10);
+
+// mondayOf is the Monday of the week now falls in, in timezone tz.
+export function mondayOf(now: Date, tz: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(now)
+    .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
+  const local = parse(`${parts.year}-${parts.month}-${parts.day}`);
+  const back = (local.getUTCDay() + 6) % 7; // Monday 0 … Sunday 6
+  return format(new Date(local.getTime() - back * day));
+}
+
+// isPastWeek tells whether week ended before current, this week; neither
+// known, it isn't.
+export function isPastWeek(week: string | null | undefined, current: string | undefined): boolean {
+  return !!week && current !== undefined && week < current;
+}
+
+// addWeeks is the Monday n weeks after week (before, for a negative n).
+export function addWeeks(week: string, n: number): string {
+  return format(new Date(parse(week).getTime() + n * 7 * day));
+}
+
+// weekLabel names a week by its Monday's month and which Monday of that
+// month it is: "Dec 2026 · W1".
+export function weekLabel(week: string): string {
+  const d = parse(week);
+  const month = d.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  return `${month} ${d.getUTCFullYear()} · W${Math.floor((d.getUTCDate() - 1) / 7) + 1}`;
+}
+
+// weekRange is the days a week spans: "7–13 Dec", "28 Dec – 3 Jan".
+export function weekRange(week: string): string {
+  const start = parse(week);
+  const end = new Date(start.getTime() + 6 * day);
+  const dm = (d: Date) => d.toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return start.getUTCMonth() === end.getUTCMonth()
+    ? `${start.getUTCDate()}–${dm(end)}`
+    : `${dm(start)} – ${dm(end)}`;
+}
+
+// weekOptions is what a card on a weekly board can be planned into: the
+// Backlog, this week, and the weeks after it, with the card's own week
+// kept when it's further out.
+export function weekOptions(current: string, own: string | null | undefined): { value: string; label: string }[] {
+  const weeks = Array.from({ length: 9 }, (_, i) => addWeeks(current, i));
+  if (own && own > current && !weeks.includes(own)) weeks.push(own);
+  return [
+    { value: "backlog", label: "Backlog" },
+    ...weeks.map((w) => ({ value: w, label: w === current ? `This week · ${weekLabel(w)}` : weekLabel(w) })),
+  ];
+}
+
+// dueInWeek tells whether a due falls in week (Monday to Sunday in tz): a
+// date due by its day, a moment by the day it is in tz.
+export function dueInWeek(due: { date: string } | { at: string }, week: string, tz: string): boolean {
+  if ("at" in due) return mondayOf(new Date(due.at), tz) === week;
+  return due.date >= week && due.date <= addDays(week, 6);
+}
+
+const addDays = (date: string, n: number) => format(new Date(parse(date).getTime() + n * day));
+
+// carriedOver is how many times a card has carried over: the weeks it
+// slipped out of unfinished.
+export const carriedOver = (card: { slipped?: string[] }) => card.slipped?.length ?? 0;
+
+// dueThisWeek is the cards due in week, read in tz: the Backlog's that a
+// week board flags as not planned.
+export function dueThisWeek<T extends { due: { date: string } | { at: string } | null; archived_at: string | null }>(
+  cards: T[],
+  week: string,
+  tz: string,
+): T[] {
+  return cards.filter((k) => k.due && !k.archived_at && dueInWeek(k.due, week, tz));
+}

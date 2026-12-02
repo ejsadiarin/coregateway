@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KanbanBoard, KanbanCard, KanbanColumn } from "@/types/kanban";
 import {
+  kanbanBoardCadenceItem,
   kanbanBoardCreateItem,
   kanbanBoardDeleteItem,
   kanbanBoardTitleItem,
@@ -19,6 +20,7 @@ import {
   newKanbanBoard,
   repointLabelWrites,
   withQueuedArchived,
+  withQueuedBacklog,
   withQueuedBoard,
   withQueuedBoards,
   withQueuedLabels,
@@ -269,5 +271,67 @@ describe("a waiting card edit on the board", () => {
     const archived = card({ archived_at: at });
     const got = withQueuedBoard(served([]), [edit(archived, { archived: false })], "b1")!;
     expect(got.columns!.flatMap((c) => c.cards ?? []).map((k) => k.id)).toEqual([archived.id]);
+  });
+});
+
+describe("a weekly board", () => {
+  const W = "2026-11-30";
+  const NEXT = "2026-12-07";
+  const weekly: KanbanBoard = {
+    ...board,
+    cadence: "weekly",
+    week: W,
+    columns: board.columns!.map((c) => ({ ...c, cards: c.id === "c1" ? [card({ week: W, weeks: [W] })] : [] })),
+  };
+
+  it("switches cadence through the queue", () => {
+    const item = build((s) => kanbanBoardCadenceItem({ account: "u1", boardId: "b1", cadence: "weekly", now, seq: s }));
+    expect(item.body).toEqual({ cadence: "weekly", edited_at: at });
+    expect(withQueuedBoard(board, [item], "b1")!.cadence).toBe("weekly");
+    expect(withQueuedBoards([{ id: "b1", name: "Home", created_at: at, updated_at: at }], [item])![0].cadence).toBe("weekly");
+  });
+
+  it("plans a new card as it is made, and shows it only in its week", () => {
+    const planned = card({ id: "k2", week: NEXT, weeks: [NEXT] });
+    const create = build((s) => kanbanCardCreateItem({ account: "u1", boardId: "b1", card: planned, now, seq: s }));
+    expect((create.body as { week?: string }).week).toBe(NEXT);
+    expect(style(withQueuedBoard(weekly, [create], "b1")!)).toEqual([["c1", ["k1"]], ["c2", []], ["c3", []]]);
+    expect(style(withQueuedBoard({ ...weekly, week: NEXT, columns: board.columns }, [create], "b1")!)).toEqual([
+      ["c1", ["k2"]],
+      ["c2", []],
+      ["c3", []],
+    ]);
+  });
+
+  it("moves a card planned to the Backlog off the week and into the Backlog, and back", () => {
+    const k1 = card({ week: W, weeks: [W] });
+    const out = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: { ...k1, week: null }, edit: { week: null }, now, seq: s }),
+    );
+    expect(style(withQueuedBoard(weekly, [out], "b1")!)).toEqual([["c1", []], ["c2", []], ["c3", []]]);
+    expect(withQueuedBacklog([], [out], "b1")!.map((k) => k.id)).toEqual(["k1"]);
+
+    const back = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: { ...k1, week: W }, edit: { week: W }, now, seq: s }),
+    );
+    expect(withQueuedBacklog([{ ...k1, week: null }], [back], "b1")).toEqual([]);
+  });
+
+  it("shows a backlog card planned into the week shown on that week at once", () => {
+    const idea = card({ id: "k4", week: W, weeks: [W] });
+    const plan = build((s) => kanbanCardEditItem({ account: "u1", boardId: "b1", card: idea, edit: { week: W }, now, seq: s }));
+    expect(style(withQueuedBoard(weekly, [plan], "b1")!)[0]).toEqual(["c1", ["k1", "k4"]]);
+    const later = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: { ...idea, week: NEXT }, edit: { week: NEXT }, now, seq: s }),
+    );
+    expect(style(withQueuedBoard(weekly, [later], "b1")!)[0]).toEqual(["c1", ["k1"]]);
+  });
+
+  it("puts a card made into the Backlog there, and not on the week", () => {
+    const idea = card({ id: "k3", week: null });
+    const create = build((s) => kanbanCardCreateItem({ account: "u1", boardId: "b1", card: idea, now, seq: s }));
+    expect((create.body as { week?: string | null }).week).toBeNull();
+    expect(withQueuedBacklog([], [create], "b1")!.map((k) => k.id)).toEqual(["k3"]);
+    expect(style(withQueuedBoard(weekly, [create], "b1")!)[0]).toEqual(["c1", ["k1"]]);
   });
 });
