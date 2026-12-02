@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -13,25 +13,25 @@ import {
   type DragEndEvent,
   type DragMoveEvent,
   type DragStartEvent,
-  type UniqueIdentifier
-} from '@dnd-kit/core';
+  type UniqueIdentifier,
+} from "@dnd-kit/core";
 
-import { Button } from '@/components/ui/button';
-import { EnterItem } from '@/components/ui/enter-item';
-import { statusLabel } from '@/lib/kanban-columns';
-import { cn } from '@/lib/utils';
-import { carriedOver } from '@/lib/weeks';
-import { dropIndex } from '@/pages/dashboard/kanban/drop';
-import type { KanbanCard, KanbanColumn, KanbanStatus } from '@/types/kanban';
-import { Plus } from 'lucide-react';
+import { Button } from "@/components/ui/button";
+import { EnterItem } from "@/components/ui/enter-item";
+import { statusLabel } from "@/lib/kanban-columns";
+import { cn } from "@/lib/utils";
+import { carriedOver } from "@/lib/weeks";
+import { dropIndex } from "@/pages/dashboard/kanban/drop";
+import type { KanbanCard, KanbanColumn, KanbanStatus } from "@/types/kanban";
+import { Plus } from "lucide-react";
 
 // A board's columns with their cards, dragged between and within columns
 // (or moved with Alt + arrow keys): the board page and This week share it.
 
 const statusDot: Record<KanbanStatus, string> = {
-  todo: 'bg-muted-foreground',
-  in_progress: 'bg-primary',
-  done: 'bg-[var(--chart-2)]'
+  todo: "bg-muted-foreground",
+  in_progress: "bg-primary",
+  done: "bg-[var(--chart-2)]",
 };
 
 // Move puts a card in a column, at its slot among that column's cards.
@@ -42,14 +42,14 @@ export type DueLabel = { text: string; overdue: boolean };
 type DropTarget = { columnId: string; index: number };
 
 const labelChipClass =
-  'max-w-full truncate rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground';
+  "max-w-full truncate rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground";
 
 const cardClass =
-  'min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-left text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]';
+  "min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-left text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]";
 
 // clientY of the mouse press or first touch that started a drag.
 function pointerY(event: Event): number {
-  if ('touches' in event) return (event as TouchEvent).touches[0]?.clientY ?? 0;
+  if ("touches" in event) return (event as TouchEvent).touches[0]?.clientY ?? 0;
   return (event as MouseEvent).clientY;
 }
 
@@ -65,8 +65,8 @@ export function BoardColumns({
   onAddCard,
   menu,
   after,
-  columnHeading = 'h2',
-  className
+  columnHeading = "h2",
+  className,
 }: {
   columns: KanbanColumn[];
   loading?: boolean;
@@ -81,7 +81,7 @@ export function BoardColumns({
   after?: ReactNode;
   // Columns are headed one level below their board: h2 on a board's page,
   // h3 where the board itself has an h2 (This week).
-  columnHeading?: 'h2' | 'h3';
+  columnHeading?: "h2" | "h3";
   className?: string;
 }) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -98,7 +98,7 @@ export function BoardColumns({
   // still scrolls the columns.
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } })
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
 
   // Alt+arrows move the focused card: up/down within its column, left/right
@@ -108,13 +108,13 @@ export function BoardColumns({
     const col = columns.findIndex((c) => c.id === card.column_id);
     const index = (columns[col]?.cards ?? []).findIndex((k) => k.id === card.id);
     const target =
-      e.key === 'ArrowUp'
+      e.key === "ArrowUp"
         ? { col, index: index - 1 }
-        : e.key === 'ArrowDown'
+        : e.key === "ArrowDown"
           ? { col, index: index + 1 }
-          : e.key === 'ArrowLeft'
+          : e.key === "ArrowLeft"
             ? { col: col - 1, index }
-            : e.key === 'ArrowRight'
+            : e.key === "ArrowRight"
               ? { col: col + 1, index }
               : null;
     if (!target || target.index < 0 || !columns[target.col]) return;
@@ -132,11 +132,11 @@ export function BoardColumns({
     const onTouch = (e: TouchEvent) => {
       if (e.touches[0]) dragPointerY.current = e.touches[0].clientY;
     };
-    window.addEventListener('mousemove', onMouse, { capture: true });
-    window.addEventListener('touchmove', onTouch, { capture: true, passive: true });
+    window.addEventListener("mousemove", onMouse, { capture: true });
+    window.addEventListener("touchmove", onTouch, { capture: true, passive: true });
     return () => {
-      window.removeEventListener('mousemove', onMouse, { capture: true });
-      window.removeEventListener('touchmove', onTouch, { capture: true });
+      window.removeEventListener("mousemove", onMouse, { capture: true });
+      window.removeEventListener("touchmove", onTouch, { capture: true });
     };
   }, [draggingId]);
 
@@ -151,7 +151,7 @@ export function BoardColumns({
   const dropTargetOf = (e: DragMoveEvent | DragEndEvent): DropTarget | null => {
     if (!e.over) return null;
     const columnId = String(e.over.id);
-    const mids = Array.from(lists.current.get(columnId)?.querySelectorAll<HTMLElement>('[data-card-id]') ?? [])
+    const mids = Array.from(lists.current.get(columnId)?.querySelectorAll<HTMLElement>("[data-card-id]") ?? [])
       .filter((el) => el.dataset.cardId !== e.active.id)
       .map((el) => {
         const r = el.getBoundingClientRect();
@@ -178,8 +178,8 @@ export function BoardColumns({
   };
 
   const cardTitle = (id: UniqueIdentifier) =>
-    columns.flatMap((c) => c.cards ?? []).find((k) => k.id === id)?.title ?? 'card';
-  const columnName = (id: UniqueIdentifier) => columns.find((c) => c.id === id)?.name ?? 'column';
+    columns.flatMap((c) => c.cards ?? []).find((k) => k.id === id)?.title ?? "card";
+  const columnName = (id: UniqueIdentifier) => columns.find((c) => c.id === id)?.name ?? "column";
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${cardTitle(active.id)}.`,
     onDragOver: ({ active, over }) =>
@@ -188,7 +188,7 @@ export function BoardColumns({
         : `${cardTitle(active.id)} is not over a column.`,
     onDragEnd: ({ active, over }) =>
       over ? `Dropped ${cardTitle(active.id)} in ${columnName(over.id)}.` : `Dropped ${cardTitle(active.id)}.`,
-    onDragCancel: ({ active }) => `Stopped moving ${cardTitle(active.id)}.`
+    onDragCancel: ({ active }) => `Stopped moving ${cardTitle(active.id)}.`,
   };
   const draggingCard = draggingId ? columns.flatMap((c) => c.cards ?? []).find((k) => k.id === draggingId) : undefined;
 
@@ -203,14 +203,14 @@ export function BoardColumns({
       accessibility={{
         announcements,
         screenReaderInstructions: {
-          draggable: 'Open the card to edit it. Alt + arrow keys move it between and within columns.'
-        }
+          draggable: "Open the card to edit it. Alt + arrow keys move it between and within columns.",
+        },
       }}
     >
       <div
         className={cn(
-          'flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 md:snap-none md:px-6',
-          className
+          "flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 md:snap-none md:px-6",
+          className,
         )}
       >
         {loading &&
@@ -244,7 +244,7 @@ export function BoardColumns({
       {/* No drop animation: the optimistic move already shows the card in its new place. */}
       <DragOverlay dropAnimation={null}>
         {draggingCard && (
-          <div className={cn(cardClass, 'cursor-grabbing ring-2 ring-ring')}>
+          <div className={cn(cardClass, "cursor-grabbing ring-2 ring-ring")}>
             <span className="line-clamp-3 break-words">{draggingCard.title}</span>
           </div>
         )}
@@ -263,7 +263,7 @@ function ColumnView({
   dueLabel,
   onAddCard,
   menu,
-  heading
+  heading,
 }: {
   column: KanbanColumn;
   draggingId: string | null;
@@ -275,7 +275,7 @@ function ColumnView({
   // Absent while a past week is shown: nothing is planned into it.
   onAddCard?: () => void;
   menu?: React.ReactNode;
-  heading: 'h2' | 'h3';
+  heading: "h2" | "h3";
 }) {
   const Heading = heading;
   const { setNodeRef } = useDroppable({ id: column.id });
@@ -290,7 +290,7 @@ function ColumnView({
       className="flex w-[85vw] max-w-80 shrink-0 snap-start flex-col rounded-xl border border-border bg-muted/30 md:w-72"
     >
       <header className="flex items-center gap-2 pb-1 pl-3 pr-1 pt-1">
-        <span className={cn('h-2 w-2 shrink-0 rounded-full', statusDot[column.status])} aria-hidden />
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", statusDot[column.status])} aria-hidden />
         <Heading className="flex-1 truncate text-sm font-semibold">{column.name}</Heading>
         <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
           {statusLabel[column.status]} · <span className="tabular-nums">{cards.length}</span>
@@ -342,7 +342,7 @@ function CardItem({
   carried,
   dragged,
   onOpen,
-  onKey
+  onKey,
 }: {
   card: KanbanCard;
   // index places the card in its column's entrance cascade.
@@ -367,17 +367,17 @@ function CardItem({
         aria-label={[
           card.title,
           statusLabel[card.status],
-          due && `${due.text}${due.overdue ? ', overdue' : ''}`,
-          carried > 0 && `carried over ${carried === 1 ? 'once' : `${carried} times`}`,
-          card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(', ')}`,
-          card.column_gone && 'its column was deleted, so it is in the first column'
+          due && `${due.text}${due.overdue ? ", overdue" : ""}`,
+          carried > 0 && `carried over ${carried === 1 ? "once" : `${carried} times`}`,
+          card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(", ")}`,
+          card.column_gone && "its column was deleted, so it is in the first column",
         ]
           .filter(Boolean)
-          .join(', ')}
+          .join(", ")}
         className={cn(
           cardClass,
-          'cursor-grab select-none transition-opacity [-webkit-touch-callout:none] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          dragged && 'opacity-40'
+          "cursor-grab select-none transition-opacity [-webkit-touch-callout:none] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          dragged && "opacity-40",
         )}
       >
         {card.labels.length > 0 && (
@@ -390,13 +390,13 @@ function CardItem({
           </span>
         )}
         <span className="line-clamp-3 break-words">{card.title}</span>
-        {(due || carried > 0 || card.description.trim() !== '' || card.column_gone) && (
+        {(due || carried > 0 || card.description.trim() !== "" || card.column_gone) && (
           <span className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
             {carried > 0 && (
               <span className="tabular-nums text-amber-600 dark:text-amber-400">Carried over ×{carried}</span>
             )}
-            {due && <span className={cn('tabular-nums', due.overdue && 'text-destructive')}>{due.text}</span>}
-            {card.description.trim() !== '' && <span>Notes</span>}
+            {due && <span className={cn("tabular-nums", due.overdue && "text-destructive")}>{due.text}</span>}
+            {card.description.trim() !== "" && <span>Notes</span>}
             {card.column_gone && <span className="text-destructive">Column gone</span>}
           </span>
         )}
