@@ -24,7 +24,8 @@ import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { copyText } from "@/lib/feed";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { BacklogDialog, WeekBar } from "./weekly";
-import { isPastWeek, mondayOf, weekLabel, weekOptions } from "@/lib/weeks";
+import { DueStrip } from "./week-flags";
+import { carriedOver, dueThisWeek, isPastWeek, mondayOf, weekLabel, weekOptions } from "@/lib/weeks";
 import {
   withQueuedArchived,
   withQueuedBacklog,
@@ -453,6 +454,16 @@ export default function KanbanBoardPage() {
             onBacklog={() => setBacklogOpen(true)}
           />
         )}
+        {/* Dues are read in the owner's timezone, so the strip waits for it. */}
+        {weekly && shownWeek && !pastWeek && backlog && timezoneQuery.data && (
+          <DueStrip
+            boardId={boardId}
+            columns={columns}
+            cards={dueThisWeek(backlog, shownWeek, tz)}
+            week={shownWeek}
+            onChanged={refresh}
+          />
+        )}
         {columns.length > 0 && !pastWeek && (
           <Button
             className="mt-4 min-h-11"
@@ -723,7 +734,15 @@ function ColumnView({
           return (
             <Fragment key={card.id}>
               {before}
-              <CardItem card={card} index={index} due={dueLabel(card)} dragged={dragged} onOpen={onOpenCard} onKey={onCardKey} />
+              <CardItem
+                card={card}
+                index={index}
+                due={dueLabel(card)}
+                carried={carriedOver(card)}
+                dragged={dragged}
+                onOpen={onOpenCard}
+                onKey={onCardKey}
+              />
             </Fragment>
           );
         })}
@@ -737,6 +756,7 @@ function CardItem({
   card,
   index,
   due,
+  carried,
   dragged,
   onOpen,
   onKey,
@@ -745,6 +765,8 @@ function CardItem({
   // index places the card in its column's entrance cascade.
   index: number;
   due: DueLabel | null;
+  // How many times the card has carried over on a weekly board.
+  carried: number;
   dragged: boolean;
   onOpen: (id: string) => void;
   onKey: (e: React.KeyboardEvent, card: KanbanCard) => void;
@@ -763,6 +785,7 @@ function CardItem({
           card.title,
           statusLabel[card.status],
           due && `${due.text}${due.overdue ? ", overdue" : ""}`,
+          carried > 0 && `carried over ${carried === 1 ? "once" : `${carried} times`}`,
           card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(", ")}`,
           card.column_gone && "its column was deleted, so it is in the first column",
         ]
@@ -784,8 +807,11 @@ function CardItem({
           </span>
         )}
         <span className="line-clamp-3 break-words">{card.title}</span>
-        {(due || card.description.trim() !== "" || card.column_gone) && (
+        {(due || carried > 0 || card.description.trim() !== "" || card.column_gone) && (
           <span className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            {carried > 0 && (
+              <span className="tabular-nums text-amber-600 dark:text-amber-400">Carried over ×{carried}</span>
+            )}
             {due && <span className={cn("tabular-nums", due.overdue && "text-destructive")}>{due.text}</span>}
             {card.description.trim() !== "" && <span>Notes</span>}
             {card.column_gone && <span className="text-destructive">Column gone</span>}

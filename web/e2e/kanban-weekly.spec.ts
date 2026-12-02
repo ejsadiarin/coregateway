@@ -126,3 +126,36 @@ test("planning a card works offline", async ({ page, context, consoleErrors }) =
 
   await deleteBoard(page, name);
 });
+
+// A backlog card due in the week shown is flagged, and one tap pulls it in;
+// its due stays as it was.
+test("a backlog card due this week is flagged and pulled in", async ({ page }) => {
+  const name = await newBoard(page, "Due strip");
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Weekly" }).click();
+  await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
+
+  await main.getByRole("button", { name: /^Backlog/ }).click();
+  const backlog = page.getByRole("dialog", { name: "Backlog" });
+  await backlog.getByRole("textbox", { name: "New backlog card" }).fill("Renew passport");
+  await backlog.getByRole("button", { name: "Add" }).click();
+  // Opening a backlog card gives it a due today.
+  await backlog.getByRole("button", { name: "Renew passport", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await editor.getByRole("combobox", { name: "Due" }).click();
+  await page.getByRole("option", { name: "Date", exact: true }).click();
+  const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+  await editor.getByLabel("Day").fill(today);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+
+  const strip = main.getByRole("region", { name: "Due this week, not planned" });
+  await expect(strip).toContainText("Renew passport");
+  await strip.getByRole("button", { name: /^Pull Renew passport into / }).click();
+  await expect(strip).toHaveCount(0);
+  const todo = column(page, "Todo", "Todo");
+  await expect(todo.getByText("Renew passport", { exact: true })).toBeVisible();
+  await expect(todo).toContainText(/Due /);
+
+  await deleteBoard(page, name);
+});
