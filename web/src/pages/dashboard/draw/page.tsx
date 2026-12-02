@@ -285,6 +285,8 @@ export default function DrawPage() {
   const handleSelectTool = useCallback((id: CanvasTool) => {
     const adapter = adapterRef.current;
     adapter?.setTool(id);
+    // A style panel left open belongs to the tool before: switching closes it.
+    setStyleOpen(false);
     const railTool = railToolForCanvasTool(id);
     activeToolRef.current = railTool;
     setActiveTool(railTool);
@@ -657,7 +659,11 @@ export default function DrawPage() {
             title="Style"
             description="Stroke, fill and opacity for selected and new elements."
           >
-            <StyleSheet style={style} onChange={handleStyleChange} />
+            <StyleSheet
+              style={style}
+              onChange={handleStyleChange}
+              onArrange={hasSelection ? (move) => adapterRef.current?.arrange(move) : undefined}
+            />
           </DrawSheet>
           <DrawSheet
             open={docOpen}

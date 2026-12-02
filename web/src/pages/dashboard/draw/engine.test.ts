@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type {
+  ExcalidrawElement,
   ExcalidrawFreeDrawElement,
   ExcalidrawImageElement,
   ExcalidrawTextElement,
@@ -23,6 +24,7 @@ import {
   FREEDRAW_STROKE_WIDTH,
   hydrateIconFiles,
   sceneToSnapshot,
+  arrangeElements,
   snapshotToScene,
   TOOL_MAP,
   toolForShortcut,
@@ -553,5 +555,36 @@ describe("exportFileName", () => {
     const name = exportFileName("x".repeat(300), "png");
     expect(name.length).toBeLessThanOrEqual(120);
     expect(name.endsWith(".png")).toBe(true);
+  });
+});
+
+describe("arrangeElements", () => {
+  const el = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, type: "rectangle", isDeleted: false, containerId: null, frameId: null, ...extra }) as unknown as ExcalidrawElement;
+  const ids = (els: readonly ExcalidrawElement[]) => els.map((e) => e.id).join("");
+  const scene = [el("a"), el("b"), el("c"), el("d")];
+
+  it("brings a selection to the front or sends it to the back, keeping its order", () => {
+    expect(ids(arrangeElements(scene, { a: true, c: true }, "front"))).toBe("bdac");
+    expect(ids(arrangeElements(scene, { b: true, d: true }, "back"))).toBe("bdac");
+  });
+
+  it("moves a selection one step past the next element drawn", () => {
+    expect(ids(arrangeElements(scene, { a: true, b: true }, "forward"))).toBe("cabd");
+    expect(ids(arrangeElements(scene, { c: true }, "backward"))).toBe("acbd");
+    // Past a deleted element too, which draws nothing.
+    const withGone = [el("a"), el("x", { isDeleted: true }), el("b")];
+    expect(ids(arrangeElements(withGone, { a: true }, "forward"))).toBe("xba");
+  });
+
+  it("takes a shape's label and a frame's contents along", () => {
+    const labelled = [el("a"), el("t", { type: "text", containerId: "a" }), el("b")];
+    expect(ids(arrangeElements(labelled, { a: true }, "front"))).toBe("bat");
+    const framed = [el("f", { type: "frame" }), el("in", { frameId: "f" }), el("b")];
+    expect(ids(arrangeElements(framed, { f: true }, "front"))).toBe("bfin");
+  });
+
+  it("leaves the scene as it is with nothing selected", () => {
+    expect(arrangeElements(scene, {}, "front")).toBe(scene);
   });
 });

@@ -22,6 +22,7 @@ import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import "@excalidraw/excalidraw/index.css";
 import {
   applyStyleToElements,
+  arrangeElements,
   buildIconInsertion,
   buildShapeElement,
   sceneToSnapshot,
@@ -492,6 +493,12 @@ export function createCanvasAdapter(api: ExcalidrawImperativeAPI): CanvasAdapter
         captureUpdate: changed > 0 ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
       });
       return changed;
+    },
+    arrange: (move) => {
+      const current = api.getSceneElementsIncludingDeleted();
+      const next = arrangeElements(current, api.getAppState().selectedElementIds ?? {}, move);
+      if (next === current || next.every((el, i) => el === current[i])) return;
+      api.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
     },
     sceneVersion: () => api.getSceneElementsIncludingDeleted().reduce((sum, el) => sum + el.version, 0),
     hasSelection: () => Object.keys(api.getAppState().selectedElementIds ?? {}).length > 0,

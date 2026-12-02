@@ -8,6 +8,10 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  ArrowDown,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowUpToLine,
   Boxes,
   Check,
   ChevronLeft,
@@ -51,6 +55,7 @@ import { DIAGRAM_TEMPLATES } from "@/pages/dashboard/draw/templates";
 import {
   isShapeTool,
   SHAPE_TOOL_IDS,
+  type Arrange,
   type DrawStyle,
   type RailToolId,
   type ShapeKind,
@@ -1161,12 +1166,24 @@ export function StyleBar({
   );
 }
 
+const LAYER_MOVES: { move: Arrange; label: string; Icon: typeof ArrowDown }[] = [
+  { move: "back", label: "Send to back", Icon: ArrowDownToLine },
+  { move: "backward", label: "Send backward", Icon: ArrowDown },
+  { move: "forward", label: "Bring forward", Icon: ArrowUp },
+  { move: "front", label: "Bring to front", Icon: ArrowUpToLine },
+];
+
+// The phone's one style panel: Excalidraw's own is hidden, so its Layers
+// moves live here, for a selection.
 export function StyleSheet({
   style,
   onChange,
+  onArrange,
 }: {
   style: DrawStyle;
   onChange: (patch: Partial<DrawStyle>) => void;
+  // Set while something is selected.
+  onArrange?: (move: Arrange) => void;
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-6 pt-2">
@@ -1185,6 +1202,22 @@ export function StyleSheet({
       <StyleGroup stacked label="Opacity">
         <OpacityOptions style={style} onChange={onChange} />
       </StyleGroup>
+      {onArrange && (
+        <StyleGroup stacked label="Layers">
+          {LAYER_MOVES.map(({ move, label, Icon }) => (
+            <button
+              key={move}
+              type="button"
+              aria-label={label}
+              title={label}
+              onClick={() => onArrange(move)}
+              className="flex h-11 w-11 touch-manipulation items-center justify-center rounded border border-transparent text-muted-foreground transition-colors hover:bg-muted/60 active:scale-[0.98]"
+            >
+              <Icon className="h-4 w-4" />
+            </button>
+          ))}
+        </StyleGroup>
+      )}
     </div>
   );
 }

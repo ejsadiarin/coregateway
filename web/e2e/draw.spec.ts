@@ -67,18 +67,12 @@ test.describe("draw phone shell", () => {
       );
     }
 
-    // Excalidraw's own bar is one corner button, not a strip over the canvas,
-    // and only widens while its style panel is open.
+    // Excalidraw's own style panel is gone (our Style sheet is the one), so
+    // drawing leaves no box of its over the canvas.
     await page.getByRole("button", { name: "Draw", exact: true }).click();
     const bar = page.locator(".App-bottom-bar > .Island");
-    const barWidth = async () => (await bar.boundingBox())?.width ?? 0;
-    const edit = page.getByRole("button", { name: "Edit", exact: true });
-    expect((await edit.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(44);
-    expect(await barWidth()).toBeLessThanOrEqual(60);
-    await edit.click();
-    await expect.poll(barWidth).toBeGreaterThan(300);
-    await edit.click();
-    await expect.poll(barWidth).toBeLessThanOrEqual(60);
+    await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeHidden();
+    await expect(bar).toBeHidden();
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await expect(bar).toBeHidden();
 
@@ -997,6 +991,8 @@ test("the style bar shows while drawing or with a selection, folded otherwise", 
   // A drawing tool shows it; Select folds it again.
   await page.keyboard.press("d");
   await expect(bar).toBeVisible();
+  // The pen draws at its own 0.5 width, offered and picked in the bar.
+  await expect(bar.getByRole("button", { name: "0.5px stroke" })).toHaveAttribute("aria-pressed", "true");
   expect(await canvasBox()).toEqual(at);
   await page.keyboard.press("v");
   await expect(bar).toHaveCount(0);
@@ -1079,6 +1075,54 @@ test.describe("draw style sheet on a phone", () => {
     expect(await chip.evaluate((el) => getComputedStyle(el).filter)).toBe("none");
     // The stored colour is unchanged.
     expect(await white.evaluate((el) => (el as HTMLElement).style.background)).toBe("rgb(255, 255, 255)");
+    dropExcalidrawNoise(consoleErrors);
+  });
+
+  test("one style panel: the pen's 0.5 width by default, and Layers for a selection", async ({ page, consoleErrors }) => {
+    test.setTimeout(60_000);
+    await login(page);
+    await newDrawBoard(page, "phone layers");
+    const id = page.url().split("/").pop()!;
+
+    // Drawing: Excalidraw's own style panel is gone; ours has the pen at 0.5.
+    await page.getByRole("button", { name: "Draw", exact: true }).click();
+    await expect(page.locator('.coredraw-canvas button[aria-label="Edit"]')).toBeHidden();
+    await page.getByRole("button", { name: "Style", exact: true }).click();
+    const width = page.getByRole("group", { name: "Width" });
+    await expect(width.getByRole("button", { name: "0.5px stroke" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: "Layers" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    // Two overlapping rectangles; the first is sent to the front.
+    const box = (await page.locator(".coredraw-canvas").boundingBox())!;
+    const drag = async (x: number, y: number) => {
+      await page.mouse.move(box.x + x, box.y + y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + x + 120, box.y + y + 90, { steps: 6 });
+      await page.mouse.up();
+    };
+    await page.getByTestId("draw-mobile-toolbar").getByRole("button", { name: "Shapes", exact: true }).click();
+    await drag(60, 120);
+    await page.getByTestId("draw-mobile-toolbar").getByRole("button", { name: "Shapes", exact: true }).click();
+    await drag(110, 160);
+    const order = async () => {
+      const board = await (await page.request.get(`${API_URL}/api/coredraw/boards/${id}`)).json();
+      return ((board.snapshot?.elements ?? []) as { id: string; type: string; isDeleted?: boolean }[])
+        .filter((e) => e.type === "rectangle" && !e.isDeleted)
+        .map((e) => e.id);
+    };
+    await expect.poll(async () => (await order()).length, { timeout: 15_000 }).toBe(2);
+    const [first, second] = await order();
+
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await page.mouse.click(box.x + 62, box.y + 150);
+    await page.getByRole("button", { name: "Style", exact: true }).click();
+    await page.getByRole("group", { name: "Layers" }).getByRole("button", { name: "Bring to front" }).click();
+    await expect.poll(order, { timeout: 15_000 }).toEqual([second, first]);
+    // Its order keys follow, so the board opens in this order too.
+    const board = await (await page.request.get(`${API_URL}/api/coredraw/boards/${id}`)).json();
+    const keys = (board.snapshot.elements as { index: string }[]).map((e) => e.index);
+    expect(keys).toEqual([...keys].sort());
     dropExcalidrawNoise(consoleErrors);
   });
 });

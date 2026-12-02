@@ -584,6 +584,59 @@ function pickDurableAppState(appState: Partial<AppState>): DurableAppState {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Layers.
+// ---------------------------------------------------------------------------
+
+export type Arrange = "back" | "backward" | "forward" | "front";
+
+// arrangeElements moves the selection in the drawing order, as Excalidraw's
+// own Layers actions do: to the back or front, or one step past the next
+// element drawn. A shape's label and a frame's contents go with it; deleted
+// elements draw nothing, so a step passes them too.
+export function arrangeElements(
+  elements: readonly ExcalidrawElement[],
+  selectedIds: Readonly<Record<string, boolean>>,
+  move: Arrange,
+): readonly ExcalidrawElement[] {
+  const picked = new Set(Object.keys(selectedIds).filter((id) => selectedIds[id]));
+  if (picked.size === 0) return elements;
+  const moves = (el: ExcalidrawElement) =>
+    picked.has(el.id) ||
+    (el.type === "text" && (el as ExcalidrawTextElement).containerId !== null && picked.has((el as ExcalidrawTextElement).containerId!)) ||
+    (el.frameId !== null && picked.has(el.frameId));
+  if (move === "front" || move === "back") {
+    const mine = elements.filter(moves);
+    const rest = elements.filter((el) => !moves(el));
+    return move === "front" ? [...rest, ...mine] : [...mine, ...rest];
+  }
+  const out = [...elements];
+  // Each moving run hops over the next element drawn, and any deleted ones
+  // on the way.
+  const step = move === "forward" ? 1 : -1;
+  const order = out.map((_, i) => i);
+  if (move === "forward") order.reverse();
+  for (const start of order) {
+    if (!moves(out[start])) continue;
+    let end = start;
+    while (out[end - step] !== undefined && moves(out[end - step])) end -= step;
+    // [lo, hi] is the run; find what it hops past.
+    let target = start + step;
+    while (out[target] !== undefined && out[target].isDeleted) target += step;
+    if (out[target] === undefined || moves(out[target])) continue;
+    const lo = Math.min(start, end);
+    const run = out.slice(lo, Math.max(start, end) + 1);
+    if (step === 1) {
+      const passed = out.slice(start + 1, target + 1);
+      out.splice(lo, run.length + passed.length, ...passed, ...run);
+    } else {
+      const passed = out.slice(target, start);
+      out.splice(target, run.length + passed.length, ...run, ...passed);
+    }
+  }
+  return out;
+}
+
 // sceneToSnapshot keeps deleted elements as Excalidraw's tombstones
 // (isDeleted): a save merged with another device's (coredraw ADR-0001)
 // needs them to tell a shape deleted here from one drawn there.
@@ -779,6 +832,8 @@ export interface CanvasAdapter {
   // it overwrites deliberate styling.
   // Returns how many elements it changed.
   normalizeBoard(): number;
+  // Moves the selection in the drawing order (Layers).
+  arrange(move: Arrange): void;
   // A number that moves with every edit to the scene and not with view
   // changes (pan, zoom, selection), so an action can tell whether the board
   // was edited after it.
