@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { listZip } from "../src/lib/zip";
-import { API_URL as api, expect, login, test } from "./fixtures";
+import { API_URL as api, addCard, column, deleteBoard, expect, login, newBoard, switchToWeekly, test } from "./fixtures";
 
 const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -159,4 +159,65 @@ test("a failed zip export shows its error", async ({ page }) => {
   // On another origin (this dev stack) the page can't read the frame, so it
   // says the export failed; on its own origin it shows the gateway's words.
   await expect(page.getByText(/no service could export its part|Export failed\. Try again\./)).toBeVisible();
+});
+
+// A weekly board's weeks travel in the export (coreban#48): deleted and
+// imported back, it is weekly again, with its week goal, the card planned
+// into the week and the card left in the Backlog.
+test("a weekly board's weeks survive export, delete and import", async ({ page }) => {
+  const name = await newBoard(page, "Weeks export");
+  const boardId = new URL(page.url()).pathname.split("/").pop()!;
+  await addCard(page, "Planned card");
+  await switchToWeekly(page);
+
+  const board = (await (await page.request.get(`${api}/api/coreban/boards/${boardId}`)).json()) as {
+    week: string;
+    columns: { id: string; status: string }[];
+  };
+  const todo = board.columns.find((c) => c.status === "todo")!.id;
+  const goal = unique("Ship the export");
+  expect((await page.request.patch(`${api}/api/coreban/boards/${boardId}/weeks/${board.week}`, { data: { goal } })).ok()).toBe(true);
+  const backlog = await page.request.post(`${api}/api/coreban/boards/${boardId}/cards`, {
+    data: { column_id: todo, title: "Backlog card", week: null },
+  });
+  expect(backlog.ok(), await backlog.text()).toBe(true);
+
+  await page.goto("/dashboard/settings#data");
+  await page.getByRole("checkbox", { name: /Include photos and videos/ }).uncheck();
+  const exporting = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const file = await readFile(await (await exporting).path());
+  const part = JSON.parse(file.toString()).parts.kanban.data as {
+    boards: { id: string; cadence: string; weeks: { week: string; goal: string | null }[]; cards: { title: string; week?: string | null }[] }[];
+  };
+  const exported = part.boards.find((b) => b.id === boardId)!;
+  expect(exported.cadence).toBe("weekly");
+  expect(exported.weeks).toContainEqual(expect.objectContaining({ week: board.week, goal }));
+  expect(exported.cards.find((c) => c.title === "Planned card")?.week).toBe(board.week);
+  expect(exported.cards.find((c) => c.title === "Backlog card")?.week).toBeNull();
+
+  expect((await page.request.delete(`${api}/api/coreban/boards/${boardId}`)).ok()).toBe(true);
+
+  await page.getByLabel("Export file").setInputFiles({ name: "export.json", mimeType: "application/json", buffer: file });
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page.getByTestId("import-result-kanban")).toContainText("Imported");
+
+  await page.goto(`/dashboard/kanban/${boardId}`);
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1, name })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "true");
+  await expect(main.getByText(goal)).toBeVisible();
+  await expect(column(page, "Todo", "Todo").getByText("Planned card", { exact: true })).toBeVisible();
+  await expect(main.getByText("Backlog card", { exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: /^Backlog/ }).click();
+  await expect(page.getByRole("dialog", { name: "Backlog" }).getByRole("list", { name: "Backlog cards" })).toContainText("Backlog card");
+  await page.keyboard.press("Escape");
+
+  // And This week shows it with its goal.
+  await page.goto("/dashboard/kanban/this-week");
+  const section = page.getByRole("region", { name });
+  await expect(section.getByText(goal)).toBeVisible();
+  await expect(section.getByText("Planned card", { exact: true })).toBeVisible();
+
+  await deleteBoard(page, name);
 });

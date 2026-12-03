@@ -140,7 +140,12 @@ test("+ Reminder captures a reminder from the chat box, shown live in the Feed",
 test("Make card converts a note in place; archiving it archives the card and Restore brings it back", async ({ page }) => {
   const board = `Feed ${Date.now().toString(36)}`;
   await page.goto("/dashboard/kanban");
-  await page.getByLabel("New board").fill(board);
+  // A first paint that re-mounts can clear a value typed too early, as in
+  // newBoard: type until it holds.
+  await expect(async () => {
+    await page.getByLabel("New board").fill(board);
+    await expect(page.getByLabel("New board")).toHaveValue(board, { timeout: 1000 });
+  }).toPass();
   await page.getByRole("main").getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("main").getByText(board, { exact: true })).toBeVisible();
 

@@ -63,7 +63,7 @@ test("calendar marks no-spend days and selects a tapped date", async ({ page }) 
     await page.goto(`/dashboard/budget?period=day&date=${todayISO}`);
     const card = page.getByTestId("spending-calendar-card");
 
-    await expect(card).toContainText(`${noSpend} no-spend days so far`);
+    await expect(card).toContainText(`${noSpend} no-spend ${noSpend === 1 ? "day" : "days"} so far`);
     await expect(card.getByRole("button", { name: new RegExp(`^${now.getDate()} .*${peso(Number(todaySpent))}`) })).toBeVisible();
 
     // Future days are blank, not zero.
