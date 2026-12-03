@@ -196,6 +196,7 @@ function WeekBoardSection({
           dueLabel={(card) => cardDueLabel(card, new Date(), timezoneQuery.data?.timezone)}
           onOpenCard={(id) => navigate(`/dashboard/kanban/${board.id}?card=${encodeURIComponent(id)}`)}
           onMove={requestMove}
+          onDragStart={() => setError("")}
         />
       ) : (
         <BoardColumns

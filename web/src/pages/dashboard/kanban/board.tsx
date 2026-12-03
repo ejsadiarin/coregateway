@@ -522,6 +522,7 @@ export default function KanbanBoardPage() {
           dueLabel={dueLabel}
           onOpenCard={setEditingId}
           onMove={requestShownMove}
+          onDragStart={() => setActionError("")}
           onAddCard={pastWeek ? undefined : startNewCard}
           menu={columnMenu}
         />

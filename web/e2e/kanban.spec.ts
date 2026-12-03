@@ -255,3 +255,72 @@ test("the List view groups cards by column and the filter narrows both views", a
 
   await deleteBoard(page, name);
 });
+
+// Rows in the List view drag like cards on the board (coregateway#127):
+// across groups, which changes the card's status, and within one.
+const rowTitles = (group: Locator) =>
+  group
+    .locator("li[data-card-id] > button")
+    .evaluateAll((rows) => rows.map((b) => (b.getAttribute("aria-label") ?? "").split(",")[0]));
+
+test("dragging a row in the List view moves it across groups and reorders within one", async ({ page }) => {
+  const name = await newBoard(page, "List drag");
+  for (const t of ["First", "Second", "Third"]) await addCard(page, t);
+  const main = page.getByRole("main");
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+  const todo = column(page, "Todo", "Todo");
+  const doing = column(page, "Doing", "In progress");
+  const row = (t: string) => main.locator("li[data-card-id]").filter({ hasText: t });
+
+  // Across, onto an empty group's header: First -> Doing.
+  const doingBox = (await doing.boundingBox())!;
+  await drag(page, row("First"), { x: doingBox.x + 80, y: doingBox.y + 10 });
+  await expect.poll(() => rowTitles(doing)).toEqual(["First"]);
+
+  // Within: Third above Second.
+  const second = (await row("Second").boundingBox())!;
+  await drag(page, row("Third"), { x: second.x + 80, y: second.y + 4 });
+  await expect.poll(() => rowTitles(todo)).toEqual(["Third", "Second"]);
+
+  // Both moves were saved, and First took Doing's status.
+  await page.reload();
+  await expect.poll(() => rowTitles(todo)).toEqual(["Third", "Second"]);
+  await expect(doing.getByRole("button", { name: /^First, In progress/ })).toBeVisible();
+
+  await deleteBoard(page, name);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("press and hold drags a List view row to another group", async ({ page }) => {
+    const name = await newBoard(page, "List touch");
+    await addCard(page, "Hold me");
+    const main = page.getByRole("main");
+    await main.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+    const done = column(page, "Done", "Done");
+
+    const from = (await main.locator("li[data-card-id]").filter({ hasText: "Hold me" }).boundingBox())!;
+    const to = (await done.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", x?: number, y?: number) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: y! }] });
+    const x0 = from.x + 100;
+    const y0 = from.y + from.height / 2;
+    await touch("touchStart", x0, y0);
+    // Held past the press delay, so it drags instead of scrolling.
+    await page.waitForTimeout(350);
+    const y1 = to.y + 20;
+    for (let i = 1; i <= 20; i++) {
+      await touch("touchMove", x0, y0 + ((y1 - y0) * i) / 20);
+      await page.waitForTimeout(16);
+    }
+    await touch("touchEnd");
+
+    await expect(done.getByRole("button", { name: /^Hold me, Done/ })).toBeVisible();
+    await page.reload();
+    await expect(done.getByRole("button", { name: /^Hold me, Done/ })).toBeVisible();
+
+    await deleteBoard(page, name);
+  });
+});

@@ -1,6 +1,15 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArchiveRestore, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import {
+  ArchiveRestore,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
@@ -213,22 +222,31 @@ export function ColumnMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={onEdit}>
+        <DropdownMenuItem className="min-h-11 gap-2 md:min-h-8" onSelect={onEdit}>
           <Pencil className="h-4 w-4" aria-hidden />
           Edit column
         </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11 md:min-h-8" disabled={index === 0} onSelect={() => onMove(index - 1)}>
+        <DropdownMenuItem
+          className="min-h-11 gap-2 md:min-h-8"
+          disabled={index === 0}
+          onSelect={() => onMove(index - 1)}
+        >
+          {vertical ? <ArrowUp className="h-4 w-4" aria-hidden /> : <ArrowLeft className="h-4 w-4" aria-hidden />}
           {vertical ? "Move up" : "Move left"}
         </DropdownMenuItem>
         <DropdownMenuItem
-          className="min-h-11 md:min-h-8"
+          className="min-h-11 gap-2 md:min-h-8"
           disabled={index === count - 1}
           onSelect={() => onMove(index + 1)}
         >
+          {vertical ? <ArrowDown className="h-4 w-4" aria-hidden /> : <ArrowRight className="h-4 w-4" aria-hidden />}
           {vertical ? "Move down" : "Move right"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="min-h-11 text-destructive focus:text-destructive md:min-h-8" onSelect={onDelete}>
+        <DropdownMenuItem
+          className="min-h-11 gap-2 text-destructive focus:text-destructive md:min-h-8"
+          onSelect={onDelete}
+        >
           <Trash2 className="h-4 w-4" aria-hidden />
           Delete column
         </DropdownMenuItem>

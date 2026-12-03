@@ -1,45 +1,22 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  DndContext,
-  DragOverlay,
-  MouseSensor,
-  TouchSensor,
-  pointerWithin,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-  type Announcements,
-  type DragEndEvent,
-  type DragMoveEvent,
-  type DragStartEvent,
-  type UniqueIdentifier,
-} from "@dnd-kit/core";
+import { Fragment, type ReactNode } from "react";
+import { DndContext, DragOverlay, useDraggable, useDroppable } from "@dnd-kit/core";
 
 import { EnterItem } from "@/components/ui/enter-item";
 import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { carriedOver } from "@/lib/weeks";
-import { dropIndex } from "@/pages/dashboard/kanban/drop";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
 import { cardLabel, keyboardMove, type DueLabel, type Move } from "./board-logic";
+import { useCardDrag } from "./card-drag";
 import { CardChips, ColumnHeading } from "./kanban-ui";
 
 // A board's columns with their cards, dragged between and within columns
 // (or moved with Alt + arrow keys): the board page and This week share it.
 
-type DropTarget = { columnId: string; index: number };
-
 // A card is a raised surface on its column: hairline border, inner top
 // highlight (DESIGN §4), no outer glow.
 const cardClass =
   "min-h-11 w-full rounded-lg border border-border bg-popover px-3 py-2.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]";
-
-// clientY of the mouse press or first touch that started a drag.
-function pointerY(event: Event): number {
-  if ("touches" in event) return (event as TouchEvent).touches[0]?.clientY ?? 0;
-  return (event as MouseEvent).clientY;
-}
 
 // BoardColumns lays out columns side by side and turns drags into moves.
 // onMove gets each drop that the caller decides whether to make.
@@ -72,22 +49,7 @@ export function BoardColumns({
   columnHeading?: "h2" | "h3";
   className?: string;
 }) {
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
-  // The pointer's clientY during a drag. Tracked directly rather than as
-  // start + dnd-kit's delta, which also counts any auto-scroll since the drag
-  // began and so drifts from the viewport rects the drop slot is measured in.
-  const dragPointerY = useRef(0);
-  // Each column's card list, measured to find the slot under the pointer.
-  const lists = useRef(new Map<string, HTMLElement>());
-
-  // Mouse drags start after 5px of movement, so a click still opens the
-  // editor. Touch drags start after a short press-and-hold, so a swipe
-  // still scrolls the columns.
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
-  );
+  const drag = useCardDrag({ columns, onMove, onDragStart });
 
   const handleCardKey = (e: React.KeyboardEvent, card: KanbanCard) => {
     const move = keyboardMove(e, card, columns);
@@ -96,91 +58,8 @@ export function BoardColumns({
     onMove(move);
   };
 
-  // Capture on window runs before dnd-kit's own move handling for the same
-  // event, so the slot is computed from this move, not the last one.
-  useEffect(() => {
-    if (!draggingId) return;
-    const onMouse = (e: MouseEvent) => {
-      dragPointerY.current = e.clientY;
-    };
-    const onTouch = (e: TouchEvent) => {
-      if (e.touches[0]) dragPointerY.current = e.touches[0].clientY;
-    };
-    window.addEventListener("mousemove", onMouse, { capture: true });
-    window.addEventListener("touchmove", onTouch, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener("mousemove", onMouse, { capture: true });
-      window.removeEventListener("touchmove", onTouch, { capture: true });
-    };
-  }, [draggingId]);
-
-  const endDrag = () => {
-    setDraggingId(null);
-    setDropTarget(null);
-  };
-
-  // The drop the pointer is over: the column under it, and the slot among
-  // that column's cards with the dragged one left out (the index coreban's
-  // move takes).
-  const dropTargetOf = (e: DragMoveEvent | DragEndEvent): DropTarget | null => {
-    if (!e.over) return null;
-    const columnId = String(e.over.id);
-    const mids = Array.from(lists.current.get(columnId)?.querySelectorAll<HTMLElement>("[data-card-id]") ?? [])
-      .filter((el) => el.dataset.cardId !== e.active.id)
-      .map((el) => {
-        const r = el.getBoundingClientRect();
-        return r.top + r.height / 2;
-      });
-    return { columnId, index: dropIndex(mids, dragPointerY.current) };
-  };
-
-  const handleDragStart = (e: DragStartEvent) => {
-    dragPointerY.current = pointerY(e.activatorEvent);
-    onDragStart?.();
-    setDraggingId(String(e.active.id));
-  };
-
-  const handleDragMove = (e: DragMoveEvent) => {
-    const next = dropTargetOf(e);
-    setDropTarget((t) => (t?.columnId === next?.columnId && t?.index === next?.index ? t : next));
-  };
-
-  const handleDragEnd = (e: DragEndEvent) => {
-    const target = dropTargetOf(e);
-    if (target) onMove({ cardId: String(e.active.id), ...target });
-    endDrag();
-  };
-
-  const cardTitle = (id: UniqueIdentifier) =>
-    columns.flatMap((c) => c.cards ?? []).find((k) => k.id === id)?.title ?? "card";
-  const columnName = (id: UniqueIdentifier) => columns.find((c) => c.id === id)?.name ?? "column";
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => `Picked up ${cardTitle(active.id)}.`,
-    onDragOver: ({ active, over }) =>
-      over
-        ? `${cardTitle(active.id)} is over ${columnName(over.id)}.`
-        : `${cardTitle(active.id)} is not over a column.`,
-    onDragEnd: ({ active, over }) =>
-      over ? `Dropped ${cardTitle(active.id)} in ${columnName(over.id)}.` : `Dropped ${cardTitle(active.id)}.`,
-    onDragCancel: ({ active }) => `Stopped moving ${cardTitle(active.id)}.`,
-  };
-  const draggingCard = draggingId ? columns.flatMap((c) => c.cards ?? []).find((k) => k.id === draggingId) : undefined;
-
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={pointerWithin}
-      onDragStart={handleDragStart}
-      onDragMove={handleDragMove}
-      onDragEnd={handleDragEnd}
-      onDragCancel={endDrag}
-      accessibility={{
-        announcements,
-        screenReaderInstructions: {
-          draggable: "Open the card to edit it. Alt + arrow keys move it between and within columns.",
-        },
-      }}
-    >
+    <DndContext {...drag.context}>
       <div
         className={cn(
           "flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 md:snap-none md:px-6",
@@ -199,12 +78,9 @@ export function BoardColumns({
           <ColumnView
             key={column.id}
             column={column}
-            draggingId={draggingId}
-            dropIndexHere={dropTarget?.columnId === column.id ? dropTarget.index : null}
-            listRef={(el) => {
-              if (el) lists.current.set(column.id, el);
-              else lists.current.delete(column.id);
-            }}
+            draggingId={drag.draggingId}
+            dropIndexHere={drag.dropIndexIn(column.id)}
+            listRef={drag.register(column.id)}
             onOpenCard={onOpenCard}
             onCardKey={handleCardKey}
             dueLabel={dueLabel}
@@ -217,9 +93,11 @@ export function BoardColumns({
       </div>
       {/* No drop animation: the optimistic move already shows the card in its new place. */}
       <DragOverlay dropAnimation={null}>
-        {draggingCard && (
+        {drag.draggingCard && (
           <div className={cn(cardClass, "rotate-[1.5deg] cursor-grabbing shadow-lg ring-1 ring-ring")}>
-            <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug">{draggingCard.title}</span>
+            <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug">
+              {drag.draggingCard.title}
+            </span>
           </div>
         )}
       </DragOverlay>

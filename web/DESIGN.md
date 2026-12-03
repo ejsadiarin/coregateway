@@ -122,7 +122,7 @@ The Kanban views follow the conventions of a modern issue tracker, and new work-
 - **Status icons:** To do is an open ring (muted), In progress a half-filled ring (`--chart-4`), Done a filled disc with a check (`--chart-2`). Columns, rows, pickers and crumbs all use the same icon (`StatusIcon`).
 - **Columns:** a quiet bed (`bg-muted/25`, no border) about 300px wide. The header holds the status icon, name, count, `+`, and a `…` menu. The drop indicator is a 2px signal line.
 - **Cards:** a raised surface with the title in `text-[13px] font-medium`, line-clamped at three lines, then one row of chips (due, carried over, notes, labels). The card's accessible name spells out what the chips show.
-- **List view:** the same columns as sticky group headers, with dense rows of status icon, title, labels, fact chips and a short "updated" age. Board and List are a per-device choice that every board view follows.
+- **List view:** the same columns as sticky group headers, with dense rows of status icon, title, labels, fact chips and a short "updated" age. Rows drag between and within groups just as cards do on the board. Board and List are a per-device choice that every board view follows.
 - **Filter:** words (all of them, in the title or description) and labels (any of them). The toolbar shows "N of M cards" and a Clear button; Escape in the filter box clears it all. Moves made while filtered land among all the cards, not just the visible ones.
 - **Detail panel:** title and description (Write and Preview tabs) on the left. The properties column on the right holds Column, Week, Due, Labels, and the created and updated times. The column and labels apply at once; the rest waits for Save (⌘/Ctrl+Enter).
 - **Composer:** title (Enter creates), an optional description, then chips for column, due day and labels. "Create more" keeps it open and confirms each card in a status line. If the card is made but its details fail, the composer says so instead of offering a Create that would duplicate it.
@@ -135,7 +135,7 @@ Use the `motion/react` engine, in isolated leaf components. No `window` scroll l
 
 - **Defaults:** `0.2-0.3s` easeOut for content fades. A spring (`stiffness 100, damping 20`) only for modals, drawers and popovers. Enter from `opacity 0, y 6`, never a heavy drop of `y 20` or more on dense lists.
 - **Stagger:** `staggerDelay(i)` (`src/lib/motion.ts`): about 0.06s steps, capped at five items.
-- **Drag:** the dragged card follows the pointer as a raised copy with a slight tilt; the original fades to 40%. There is no drop animation, because the optimistic move already shows the card where it went.
+- **Drag:** the dragged card follows the pointer as a raised copy (tilted slightly on the board, flat as a row in the List view); the original fades to 40%. There is no drop animation, because the optimistic move already shows the card where it went.
 - **Perpetual loops:** live dots and the beacon pulse only. Animate `transform` and `opacity` only, never width, height, top or left.
 - **Sound:** WebAudio ticks on select, confirm and error. Off by default and opt-in in Settings; `prefers-reduced-motion` turns them off. Under 30ms, with no external assets.
 - **Reduced motion:** honour `prefers-reduced-motion: reduce` everywhere: no cascade, fade or move.
