@@ -163,7 +163,7 @@ test("a backlog card due this week is flagged and pulled in", async ({ page }) =
   await expect(strip).toHaveCount(0);
   const todo = column(page, "Todo", "Todo");
   await expect(todo.getByText("Renew passport", { exact: true })).toBeVisible();
-  await expect(todo).toContainText(/Due /);
+  await expect(todo.getByRole("button", { name: /Renew passport.*Due / })).toBeVisible();
 
   await deleteBoard(page, name);
 });

@@ -1,32 +1,32 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ClipboardCheck, Inbox, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Inbox, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { kanbanErrorText } from "@/lib/kanban";
 import { newCardColumn } from "@/lib/kanban-columns";
 import { addWeeks, isPastWeek, weekLabel, weekRange } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
+import { progressText } from "./board-logic";
+import { LabelPill, ProgressRing, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
 
 // A weekly board's week switcher and Backlog (coreban ADR-0008): one week
 // at a time under the board's own columns, the rest of its cards in the
 // Backlog to plan from.
 
-// WeekBar steps through a weekly board's weeks. week is the one shown,
-// current the owner's this week.
+// WeekBar steps through a weekly board's weeks, as a cycle's header: the
+// week shown, how far along it is, how long it has left, and the way to its
+// Backlog and Week review. week is the one shown, current the owner's this
+// week.
 export function WeekBar({
   week,
   current,
+  status,
+  progress,
   backlogCount,
   onWeek,
   onBacklog,
@@ -34,6 +34,9 @@ export function WeekBar({
 }: {
   week: string;
   current: string | undefined;
+  // Where the week stands against today: "4 days left", "Ended".
+  status: string;
+  progress: { done: number; inProgress: number; total: number };
   backlogCount: number | undefined;
   onWeek: (week: string) => void;
   onBacklog: () => void;
@@ -41,19 +44,19 @@ export function WeekBar({
 }) {
   const past = isPastWeek(week, current);
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-2">
-      <nav aria-label="Weeks" className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2 md:px-6">
+      <nav aria-label="Weeks" className="flex items-center gap-0.5">
         <Button
           variant="ghost"
           size="icon"
-          className="min-h-11 min-w-11"
+          className="h-11 w-11 md:h-8 md:w-8"
           aria-label="Previous week"
           onClick={() => onWeek(addWeeks(week, -1))}
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <p className="min-w-36 px-1 text-center leading-tight" aria-live="polite">
-          <span className="block text-sm font-semibold tabular-nums">{weekLabel(week)}</span>
+        <p className="min-w-32 px-1 text-center leading-tight" aria-live="polite">
+          <span className="block text-[13px] font-semibold tabular-nums">{weekLabel(week)}</span>
           <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
             {week === current ? "This week" : weekRange(week)}
           </span>
@@ -61,7 +64,7 @@ export function WeekBar({
         <Button
           variant="ghost"
           size="icon"
-          className="min-h-11 min-w-11"
+          className="h-11 w-11 md:h-8 md:w-8"
           aria-label="Next week"
           onClick={() => onWeek(addWeeks(week, 1))}
         >
@@ -69,19 +72,32 @@ export function WeekBar({
         </Button>
       </nav>
       {current !== undefined && week !== current && (
-        <Button variant="ghost" className="min-h-11" onClick={() => onWeek(current)}>
+        <Button variant="outline" className="h-11 text-xs md:h-8" onClick={() => onWeek(current)}>
           This week
         </Button>
       )}
-      <Button variant="outline" className="min-h-11" onClick={onBacklog}>
-        <Inbox className="h-4 w-4" aria-hidden />
-        Backlog
-        {backlogCount !== undefined && <span className="tabular-nums text-muted-foreground">{backlogCount}</span>}
-      </Button>
-      <Button variant="outline" className="min-h-11" onClick={onReview}>
-        <ClipboardCheck className="h-4 w-4" aria-hidden />
-        Review
-      </Button>
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <ProgressRing done={progress.done} total={progress.total} />
+        <span className="tabular-nums">{progressText(progress.done, progress.total)}</span>
+        <span aria-hidden className="h-3 w-px bg-border" />
+        <span className="flex items-center gap-1 tabular-nums">
+          <Clock3 className="h-3.5 w-3.5" aria-hidden />
+          {status}
+        </span>
+      </div>
+      <div className="ml-auto flex items-center gap-1">
+        <Button variant="ghost" className="h-11 md:h-8" onClick={onBacklog}>
+          <Inbox className="h-4 w-4" aria-hidden />
+          Backlog
+          {backlogCount !== undefined && (
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">{backlogCount}</span>
+          )}
+        </Button>
+        <Button variant="ghost" className="h-11 md:h-8" onClick={onReview}>
+          <ClipboardCheck className="h-4 w-4" aria-hidden />
+          Review
+        </Button>
+      </div>
       {past && (
         <p className="basis-full text-xs text-muted-foreground">
           A past week is a record: cards can't be planned into or out of it.
@@ -132,69 +148,85 @@ export function BacklogDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Backlog</DialogTitle>
-          <DialogDescription>
+    <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 sm:max-w-lg">
+        <div className="border-b border-border px-5 pb-4 pr-12 pt-5">
+          <SheetTitle className="flex items-center gap-2 text-base font-semibold">
+            <Inbox className="h-4 w-4 text-muted-foreground" aria-hidden />
+            Backlog
+            {cards && <span className="font-mono text-xs tabular-nums text-muted-foreground">{cards.length}</span>}
+          </SheetTitle>
+          <SheetDescription className="mt-1 text-xs text-muted-foreground">
             Cards planned into no week. Plan one into {weekLabel(week)} to work on it then.
-          </DialogDescription>
-        </DialogHeader>
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const t = title.trim();
-            if (t && !add.isPending) add.mutate(t);
-          }}
-        >
-          <div className="grid flex-1 gap-2">
-            <Label htmlFor="kanban-backlog-new">New backlog card</Label>
-            <Input
-              id="kanban-backlog-new"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="min-h-11"
-            />
-          </div>
-          <Button type="submit" className="min-h-11" disabled={add.isPending || !title.trim()}>
-            <Plus className="h-4 w-4" aria-hidden />
-            Add
-          </Button>
-        </form>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        {cards === undefined ? (
-          <div className="h-24 animate-pulse rounded-lg bg-muted" aria-busy="true" />
-        ) : cards.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nothing in the Backlog.</p>
-        ) : (
-          <ul aria-label="Backlog cards" className="grid gap-2">
-            {cards.map((card) => (
-              <li
-                key={card.id}
-                className="flex items-center gap-3 rounded-lg border border-border bg-card py-1 pl-3 pr-1"
-              >
-                <button
-                  type="button"
-                  className="min-h-11 min-w-0 flex-1 break-words text-left text-sm hover:underline"
-                  onClick={() => onOpenCard(card.id)}
-                >
-                  {card.title}
-                </button>
-                <Button
-                  variant="outline"
-                  className="min-h-11 shrink-0"
-                  disabled={plan.isPending}
-                  aria-label={`Plan ${card.title} into ${weekLabel(week)}`}
-                  onClick={() => plan.mutate(card)}
-                >
-                  Plan into {weekLabel(week)}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </DialogContent>
-    </Dialog>
+          </SheetDescription>
+          <form
+            className="mt-4 flex items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const t = title.trim();
+              if (t && !add.isPending) add.mutate(t);
+            }}
+          >
+            <div className="grid flex-1 gap-1.5">
+              <Label htmlFor="kanban-backlog-new" className="sr-only">
+                New backlog card
+              </Label>
+              <Input
+                id="kanban-backlog-new"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Add a card to the Backlog"
+                className="min-h-11 md:min-h-9"
+              />
+            </div>
+            <Button type="submit" className="min-h-11 md:min-h-9" disabled={add.isPending || !title.trim()}>
+              <Plus className="h-4 w-4" aria-hidden />
+              Add
+            </Button>
+          </form>
+          {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {cards === undefined ? (
+            <div className="m-5 h-24 animate-pulse rounded-lg bg-muted" aria-busy="true" />
+          ) : cards.length === 0 ? (
+            <div className="flex flex-col items-start gap-2 px-5 py-8">
+              <Inbox className="h-5 w-5 text-muted-foreground" aria-hidden />
+              <p className="text-sm text-muted-foreground">Nothing in the Backlog.</p>
+            </div>
+          ) : (
+            <ul aria-label="Backlog cards">
+              {cards.map((card) => (
+                <li key={card.id} className="group flex items-center gap-2 border-b border-border py-1 pl-5 pr-2">
+                  <StatusIcon status={card.status} />
+                  <button
+                    type="button"
+                    className="min-h-11 min-w-0 flex-1 truncate text-left text-[13px] font-medium hover:underline md:min-h-9"
+                    onClick={() => onOpenCard(card.id)}
+                  >
+                    {card.title}
+                  </button>
+                  <span className="hidden gap-1 sm:flex" aria-hidden>
+                    {card.labels.slice(0, 2).map((l) => (
+                      <LabelPill key={l.id} label={l} />
+                    ))}
+                  </span>
+                  <Button
+                    variant="outline"
+                    className="h-11 shrink-0 text-xs md:h-8"
+                    disabled={plan.isPending}
+                    aria-label={`Plan ${card.title} into ${weekLabel(week)}`}
+                    onClick={() => plan.mutate(card)}
+                  >
+                    <CalendarPlus className="h-3.5 w-3.5" aria-hidden />
+                    {weekLabel(week)}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

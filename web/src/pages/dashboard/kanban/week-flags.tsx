@@ -37,17 +37,23 @@ export function DueStrip({
   return (
     <section
       aria-labelledby="kanban-due-strip"
-      className="mt-4 rounded-xl border border-dashed border-amber-500/50 bg-amber-500/5 p-3"
+      className="mx-4 mt-3 rounded-xl border border-dashed border-[color-mix(in_srgb,var(--chart-4)_45%,transparent)] bg-[color-mix(in_srgb,var(--chart-4)_5%,transparent)] p-3 md:mx-6"
     >
-      <h2 id="kanban-due-strip" className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-amber-600 dark:text-amber-400">
+      <h2
+        id="kanban-due-strip"
+        className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--chart-4)]"
+      >
         <CalendarClock className="h-3.5 w-3.5" aria-hidden />
         Due this week, not planned
       </h2>
       <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
-          <li key={card.id} className="flex items-center gap-2 rounded-lg border border-border bg-card py-1 pl-3 pr-1">
+          <li
+            key={card.id}
+            className="flex items-center gap-2 rounded-lg border border-border bg-popover py-1 pl-3 pr-1"
+          >
             <span className="min-w-0 flex-1">
-              <span className="block break-words text-sm">{card.title}</span>
+              <span className="block break-words text-[13px] font-medium">{card.title}</span>
               {card.due && (
                 <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground tabular-nums">
                   Due {formatDue(card.due, year)}
@@ -56,7 +62,7 @@ export function DueStrip({
             </span>
             <Button
               variant="outline"
-              className="min-h-11 shrink-0"
+              className="h-11 shrink-0 text-xs md:h-8"
               disabled={pull.isPending && pull.variables?.id === card.id}
               aria-label={`Pull ${card.title} into ${weekLabel(week)}`}
               onClick={() => pull.mutate(card)}

@@ -1,0 +1,270 @@
+import type { ReactNode } from "react";
+import { AlignLeft, CalendarDays, Plus, Repeat2, TriangleAlert } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { statusLabel } from "@/lib/kanban-columns";
+import { cn } from "@/lib/utils";
+import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanStatus } from "@/types/kanban";
+import { labelColor, statusColor } from "./board-logic";
+
+// The Kanban views' small shared marks: a status icon, label pills, a due
+// chip, progress, and keyboard hints. Colours come from the theme's
+// functional tokens (DESIGN §2), so every scheme follows the switch.
+
+// StatusIcon draws where a card stands: an open ring for Todo, a half-filled
+// ring for In progress, a filled disc with a check for Done.
+export function StatusIcon({ status, className }: { status: KanbanStatus; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 14 14"
+      aria-hidden
+      className={cn("h-3.5 w-3.5 shrink-0", statusColor[status], className)}
+      fill="none"
+    >
+      {status === "todo" && <circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1.5" />}
+      {status === "in_progress" && (
+        <>
+          <circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" />
+        </>
+      )}
+      {status === "done" && (
+        <>
+          <circle cx="7" cy="7" r="6.25" fill="currentColor" />
+          <path
+            d="M4.5 7.2 6.2 8.8 9.5 5.4"
+            stroke="var(--background)"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      )}
+    </svg>
+  );
+}
+
+export function LabelDot({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn("h-2 w-2 shrink-0 rounded-full", className)}
+      style={{ backgroundColor: labelColor(name) }}
+    />
+  );
+}
+
+// LabelPill is a label on a card: its coloured dot and name.
+export function LabelPill({ label }: { label: KanbanLabel }) {
+  return (
+    <span className="inline-flex h-5 max-w-full items-center gap-1.5 rounded-full border border-border px-2 text-[11px] leading-none text-muted-foreground">
+      <LabelDot name={label.name} className="h-1.5 w-1.5" />
+      <span className="truncate">{label.name}</span>
+    </span>
+  );
+}
+
+// MetaChip is one fact about a card in its meta row: an icon and short text.
+export function MetaChip({
+  icon,
+  children,
+  tone,
+  title,
+}: {
+  icon: ReactNode;
+  children?: ReactNode;
+  tone?: "danger" | "warning";
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex h-5 items-center gap-1 rounded-md border border-border px-1.5 font-mono text-[10px] tabular-nums leading-none text-muted-foreground",
+        tone === "danger" && "border-destructive/40 text-destructive",
+        tone === "warning" && "border-[color-mix(in_srgb,var(--chart-4)_40%,transparent)] text-[var(--chart-4)]",
+      )}
+    >
+      {icon}
+      {children}
+    </span>
+  );
+}
+
+// dueShort drops the "Due " lead the editor's label carries: on a card the
+// calendar icon says it.
+const dueShort = (text: string) => text.replace(/^Due /, "");
+
+export function DueChip({ text, overdue }: { text: string; overdue: boolean }) {
+  return (
+    <MetaChip
+      icon={<CalendarDays className="h-3 w-3" aria-hidden />}
+      tone={overdue ? "danger" : undefined}
+      title={text}
+    >
+      {dueShort(text)}
+    </MetaChip>
+  );
+}
+
+export function CarriedChip({ times }: { times: number }) {
+  return (
+    <MetaChip
+      icon={<Repeat2 className="h-3 w-3" aria-hidden />}
+      tone="warning"
+      title={`Carried over ${times === 1 ? "once" : `${times} times`}`}
+    >
+      Carried over ×{times}
+    </MetaChip>
+  );
+}
+
+export function NotesChip() {
+  return <MetaChip icon={<AlignLeft className="h-3 w-3" aria-hidden />} title="Has a description" />;
+}
+
+// ProgressRing is a small ring filled to done / total.
+export function ProgressRing({ done, total, className }: { done: number; total: number; className?: string }) {
+  const r = 6;
+  const c = 2 * Math.PI * r;
+  const part = total === 0 ? 0 : done / total;
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden className={cn("h-4 w-4 shrink-0 -rotate-90", className)} fill="none">
+      <circle cx="8" cy="8" r={r} stroke="var(--border)" strokeWidth="2" />
+      <circle
+        cx="8"
+        cy="8"
+        r={r}
+        stroke="var(--chart-2)"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray={`${c * part} ${c}`}
+      />
+    </svg>
+  );
+}
+
+// ProgressBar is a hairline split into done, in progress, and the rest.
+export function ProgressBar({
+  done,
+  inProgress,
+  total,
+  className,
+}: {
+  done: number;
+  inProgress: number;
+  total: number;
+  className?: string;
+}) {
+  const pct = (n: number) => (total === 0 ? 0 : (n / total) * 100);
+  return (
+    <span aria-hidden className={cn("flex h-1 w-full overflow-hidden rounded-full bg-border", className)}>
+      <span className="h-full bg-[var(--chart-2)]" style={{ width: `${pct(done)}%` }} />
+      <span className="h-full bg-[var(--chart-4)]" style={{ width: `${pct(inProgress)}%` }} />
+    </span>
+  );
+}
+
+// Kbd shows a keyboard shortcut, hidden on touch-sized screens.
+export function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <kbd
+      aria-hidden
+      className={cn(
+        "hidden h-5 min-w-5 items-center justify-center rounded border border-border bg-muted/60 px-1 font-mono text-[10px] leading-none text-muted-foreground md:inline-flex",
+        className,
+      )}
+    >
+      {children}
+    </kbd>
+  );
+}
+
+// BoardMark is a board's small square mark, its initial, as a project's
+// icon in a tracker.
+export function BoardMark({ name, className }: { name?: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted font-mono text-[11px] font-semibold text-foreground",
+        className,
+      )}
+    >
+      {name?.trim().charAt(0).toUpperCase() ?? ""}
+    </span>
+  );
+}
+
+// CardChips is a card's facts as chips: due, carried over, description,
+// a column gone, then its labels. Empty, it renders nothing.
+export function CardChips({
+  card,
+  due,
+  carried,
+  labels = true,
+  className,
+}: {
+  card: KanbanCard;
+  due: { text: string; overdue: boolean } | null;
+  carried: number;
+  // The List view leaves labels to their own slot.
+  labels?: boolean;
+  className?: string;
+}) {
+  const notes = card.description.trim() !== "";
+  const shown = labels && card.labels.length > 0;
+  if (!due && carried === 0 && !notes && !card.column_gone && !shown) return null;
+  return (
+    <span className={cn("flex flex-wrap items-center gap-1", className)} aria-hidden>
+      {due && <DueChip text={due.text} overdue={due.overdue} />}
+      {carried > 0 && <CarriedChip times={carried} />}
+      {notes && <NotesChip />}
+      {card.column_gone && (
+        <MetaChip icon={<TriangleAlert className="h-3 w-3" aria-hidden />} tone="danger">
+          Column gone
+        </MetaChip>
+      )}
+      {shown && card.labels.map((l) => <LabelPill key={l.id} label={l} />)}
+    </span>
+  );
+}
+
+// ColumnHeading is a column's header row, on the board and in the List
+// view alike: its status, name, card count, add button, and menu.
+export function ColumnHeading({
+  column,
+  count,
+  heading: Heading,
+  onAddCard,
+  menu,
+}: {
+  column: KanbanColumn;
+  count: number;
+  heading: "h2" | "h3";
+  onAddCard?: () => void;
+  menu?: ReactNode;
+}) {
+  return (
+    <>
+      <StatusIcon status={column.status} />
+      <Heading className="min-w-0 truncate text-[13px] font-semibold">{column.name}</Heading>
+      <span className="font-mono text-xs tabular-nums text-muted-foreground" title={statusLabel[column.status]}>
+        {count}
+      </span>
+      <span className="flex-1" />
+      {onAddCard && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 text-muted-foreground hover:text-foreground md:h-7 md:w-7"
+          aria-label={`Add a card to ${column.name}`}
+          onClick={onAddCard}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+        </Button>
+      )}
+      {menu}
+    </>
+  );
+}

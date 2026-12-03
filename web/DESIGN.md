@@ -1,111 +1,172 @@
 # Design System: CORE Gateway Dashboard
 
-> Single source of truth for `web/` agents. Read this before touching `src/app.css`, `src/components/`, or `src/pages/dashboard/`.
-> Design read: **operational cockpit dashboard for a homelab owner, elegant-architectural language + futuristic status-window HUD overlay, built with Tailwind v4 + Radix + motion/react.**
-> Dials: `VARIANCE 6 / MOTION 5 / DENSITY 8` — structured, functional motion, cockpit-dense.
+> The single source of truth for how `web/` looks and behaves. Read it before touching `src/app.css`, `src/components/`, or `src/pages/dashboard/`.
+> **Read:** an operational cockpit for one homelab owner. Calm, dense, keyboard-friendly; architectural restraint with a live status-window edge. Built with Tailwind v4, Radix, and `motion/react`.
+> **Dials:** variance 6 · motion 5 · density 8 (structured, functional motion, cockpit-dense).
 
-## 1. Visual Theme & Atmosphere
+## 1. Character
 
-Restrained architecture studio meets live status window. Deep-blue abyss canvas, hairline telemetry dividers, mono micro-labels, one glowing signal color. Calm at rest, alive on change.
+Restrained architecture studio meets live status window: a warm espresso canvas, hairline dividers, mono micro-labels, one signal colour. Calm at rest, alive on change. Dense like Cloudflare, crisp like a game HUD, quiet like Linear. Never beige surfaces, serif dashboards, or neon.
 
-Dense like Cloudflare, crisp like Valorant HUD, warm-craft restraint like Ember + Claude — but **no beige surfaces, no serif dashboards, no neon slop**. Warm craft dark: espresso canvas, terracotta signal, amber highlights.
+Principles, in order:
 
-Signature moments (use sparingly, max 1 per view):
-- HUD corner brackets on entrance portal + service-detail modal only.
-- Floating terminal card pattern (Image-2 style): mono query line + big tabular number + micro bar/spark + progress hairline.
-- Tracking pill (Image-1 style): bottom-center `● Tracking X — click empty or Esc to release`.
+1. **Content first.** Chrome is thin: a header bar, a toolbar, then the work. Dividers before boxes; a fact that can live in a row doesn't get a card.
+2. **One signal.** The brand colour marks what you can act on (primary action, focus, active nav, live dots). Everything else is neutral or a functional status.
+3. **Status is a shape, then a colour.** Every state has an icon or glyph that reads without colour, so it survives every theme and colour blindness.
+4. **Keyboard and touch are both first-class.** Single-key shortcuts and focus rings on desktop; 44px targets and press-and-hold on phones.
+5. **Honest motion.** Motion confirms a change or shows where something went. It never decorates.
 
-Density 8 = cockpit. Data breathes in plain layout with 1px dividers, not boxed cards everywhere.
+Signature moments, at most one per view: HUD corner brackets (entrance portal and service-detail modal only), the floating terminal card (mono query line, big tabular number, micro spark, progress hairline), and the tracking pill (`● TRACKING X: click empty or Esc to release`).
 
-## 2. Color Palette & Roles
+## 2. Colour
 
-Locked. One brand accent. Statuses are functional, not brand.
+### Tokens and roles
 
-- **Espresso** (#141110) — app background. Never pure black.
-- **Hearth Deep** (#1C1917) — popover, dropdown, raised surface.
-- **Card Veil** (rgba(28,25,23,0.65)) — card fill. Always pair with inner top highlight, never outer glow.
-- **Bone Ink** (#EAE3D8) — primary text.
-- **Warm Ash** (#A8A29E) — secondary text, timestamps, metadata.
-- **Whisper Line** (rgba(231,229,228,0.10)) — 1px hairlines, card borders, dividers. Warm neutral, never accent-tinted (Ember rule: terracotta is for interactive only).
-- **Ember Terracotta** (#E26D4D) — SOLE brand accent. CTAs, active nav, focus rings, live dots. `text-primary / bg-primary / border-primary` map here.
-- **Input Wash** (rgba(41,37,36,0.60)) — input fill.
+Components use theme tokens only (`bg-background`, `text-muted-foreground`, `border-border`, `bg-primary`, `var(--chart-N)`, `color-mix(in srgb, var(--token) N%, transparent)`). Hardcoded hexes and Tailwind palette colours (`amber-500`, `cyan-*`) are banned outside `src/lib/theme.ts`, so every surface follows the theme switch.
 
-Functional status only (never for CTAs/marketing):
-- **Online Emerald** (#34D399) — online, success.
-- **Degraded Amber** (#F59E0B) — degraded, warning. Replaces `yellow-500`.
-- **Offline Red** (#E5484d) — offline, destructive.
-- **Maintenance Tan** (#D4A373) — maintenance, info. No cool indigo in warm theme.
-- **Unknown Stone** (#78716C) — unknown, muted.
+Ember, the default theme:
 
-Charts reuse: `#E26D4D, #34D399, #D4A373, #F59E0B, #FB7185` in that order. No new hues without review.
+| Role | Token | Ember value | Use |
+| --- | --- | --- | --- |
+| Canvas | `--background` | `#141110` espresso | App background. Never pure black. |
+| Raised surface | `--popover` | `#1C1917` | Popovers, menus, cards on a column, side panels. |
+| Card veil | `--card` | `rgba(28,25,23,.65)` | Card fill; pair with the inner top highlight, never an outer glow. |
+| Ink | `--foreground` | `#EAE3D8` bone | Primary text. |
+| Secondary ink | `--muted-foreground` | `#A8A29E` warm ash | Metadata, timestamps, counts, placeholders. |
+| Wash | `--muted` | `#292524` | Hover and selected rows, column beds, kbd hints. |
+| Hairline | `--border` | `rgba(231,229,228,.10)` | 1px dividers and borders. Warm neutral, never accent-tinted. |
+| Signal | `--primary` | `#E26D4D` terracotta | The one brand accent: primary CTA, focus ring, active nav, live dots. |
+| Input wash | `--input` | `rgba(41,37,36,.60)` | Input fill. |
 
-Banned: pure `#000000` / `#FFFFFF`, AI purple-blue gradient washes, teal/cyan anywhere (`#00E5CC`, `cyan-*`, `#020617`), neon outer glows.
+### Functional status
 
-## 2b. Runtime Color Schemes
+Statuses are functional, never brand. Map them through the chart tokens:
 
-Four client-side themes, one token shape. Switcher lives in the header (Palette icon), persists to `localStorage`, applies via `data-theme` on `<html>` — no re-render, CSS does the work. Logic: `src/lib/theme.ts`. Never lazy-split theme CSS (3 var blocks, ~1KB); split only if a theme gains real assets.
-- **ember** (default) — palette above.
-- **abyss** — refined abyss blue: `#0A0E1A` canvas, `#00E5CC` signal, `#6366F1` info.
-- **paper** — warm light: `#FAFAF9` canvas, `#1C1917` ink, `#C2410C` CTAs.
-- **mono** — off-black `#0E0E0E` + electric lime `#C8FF2E` pop.
-- **valorant** — gunmetal `#0F1923` HUD + tactical red `#FF4655` signal, off-white nominal states, sharp `--radius: 0.25rem`.
-Rules for theme-safe accents: hardcoded hexes are banned outside `theme.ts` — use `var(--chart-N)` / `color-mix(in srgb, var(--primary) …)` so every surface follows the switch. Canvas APIs (Particles) read per-theme hex from `themeMeta()`.
+| Meaning | Token | Ember |
+| --- | --- | --- |
+| Online, success, done | `--chart-2` | emerald `#34D399` |
+| Degraded, warning, in progress, carried over | `--chart-4` | amber `#F59E0B` |
+| Offline, destructive, overdue | `--destructive` | red `#E5484D` |
+| Maintenance, info | `--chart-3` | tan `#D4A373` |
+| Unknown, idle, to do | `--muted-foreground` | stone |
 
-## 2c. Mobile / PWA (Android-first)
+Charts use `--chart-1` to `--chart-5` in order. Categorical marks that need a stable colour (a label's dot) hash their name onto those five, so a label keeps its colour everywhere and in every theme.
 
-Installable via `public/manifest.webmanifest` + `public/sw.js` (offline shell, network-only `/api`, registered in PROD only). Offline, pages show their last-seen data: React Query's cache kept in IndexedDB per account (`src/lib/last-seen.ts`, never in the service worker), under a mono `● OFFLINE · LAST-SEEN DATA ON THIS DEVICE` strip below the header; what only works online shows `NeedsConnection` instead. `theme-color` meta syncs per theme in `applyTheme()`. Viewport uses `viewport-fit=cover`; bottom nav already spacers `env(safe-area-inset-bottom)`. Perf rules: entrance particles drop to 16 under 768px, `backdrop-blur` on fixed chrome only, 44px touch targets, single-column collapse <768px with no horizontal scroll.
+### Runtime themes
 
-## 3. Typography Rules
+Five client-side themes share one token shape. The switcher lives in the header (palette icon), persists to `localStorage` (`core-theme`), and applies via `data-theme` on `<html>`: CSS does the work, with no re-render. The logic is in `src/lib/theme.ts`. Keep the theme CSS in one file (three small var blocks); split it only if a theme gains real assets.
 
-- **Display:** `Space Grotesk` — track-tight (`tracking-tighter leading-none`), `text-2xl md:text-4xl` max for dashboard headers. Weight-driven hierarchy, not scale. Add via `@fontsource/space-grotesk`, self-hosted, `font-display: swap`. No Google `<link>` in prod.
-- **Body:** `Space Grotesk` 400/500 — `leading-relaxed`, `max-w-[65ch]`, `text-sm/base`, color Muted Slate on secondary, Ink Foam on primary.
-- **Mono / Data:** `JetBrains Mono` (already loaded) — ALL micro-labels, breadcrumbs, metrics, timestamps, table numbers. Uppercase + `tracking-[0.18em]-[0.3em]` + `text-[10px]-xs`. ALL numbers `tabular-nums`.
-- **Banned:** Inter as display default, generic serif in dashboard (`Georgia`, `Playfair`, `Times`). Serif allowed in exactly one place: entrance-portal marketing moment (Image-2 "United States" pattern) — never in app surfaces.
-- **Scale discipline:** dashboard H1 max 2 lines. Hero/welcome strip: headline + ≤20-word sub + stats — no full-page centered hero in app.
+- **ember** (default): the palette above.
+- **abyss**: abyss blue `#0A0E1A`, cyan signal `#00E5CC`, indigo info `#6366F1`.
+- **paper**: warm light `#FAFAF9` canvas, `#1C1917` ink, `#C2410C` CTAs. Check every new surface here: it is the only light theme.
+- **mono**: off-black `#0E0E0E`, electric lime `#C8FF2E`.
+- **valorant**: gunmetal `#0F1923`, tactical red `#FF4655`, off-white nominal states, sharp `--radius: 0.25rem`.
 
-## 4. Component Stylings
+Canvas APIs (particles) read per-theme hexes from `themeMeta()`.
 
-- **Buttons:** flat, no `glow-box`. `rounded-lg` (8px). Primary = Signal fill + Abyss text. Secondary = ghost/outline Whisper Line. Tactile `active:scale-[0.98]` + `-translate-y-[1px]`. Labels 1-2 words, single line at desktop, 44px min target. Valorant corner-cut (`clip-path` 8-10px cut) ONLY on primary HUD actions — not global.
-- **Cards:** `rounded-xl` (12px). `bg-card/60 backdrop-blur-sm` allowed on fixed header only, not scrolling lists. Inner highlight `shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]`, hairline `border-border`. No outer neon shadow. Service cards add mouse-tracking spotlight (`radial-gradient(240px … rgba(226,109,77,0.12))` via `--mx/--my` CSS vars, no re-render) + 2px Signal top-tick on hover. High-density rule: if a metric can live as a divider row, don't box it.
-- **Status pills / badges:** `rounded-full`, mono `text-[10px] uppercase tracking-[0.18em]`, dot + pulse. Pattern: `● ONLINE`, `● TRACKING PED 04 — click empty or Esc`. One pulse loop per view cluster.
-- **HUD brackets:** 16px L-corners `border-primary/50`, entrance + detail modal only. Not on every card.
-- **Inputs:** label above, `gap-2` block, error below. Focus ring Signal. No placeholder-as-label. Contrast AA min.
-- **Loaders:** pick the one that fits what's loading. Skeleton when the shape of what's coming is known — lists, cards, tables, the service grid — sized to the real thing (keep `ServiceCardSkeleton`). Spinner when an action is in flight and there's nothing to draw yet — a button's pending state, a refresh icon, a small inline wait — kept small and inside the control that started it. Never a large centered spinner standing in for content a skeleton could show; the full-page `Initializing...` boot state is the one big spinner.
-- **Destructive confirms:** `HoldToConfirm` (hold to delete). Where the delete already sits beside the item it removes (a detail dialog), holding is the confirmation — no second dialog. Where it starts from a small icon in a list, the dialog stays to say what's lost, and its action is the hold.
-- **Figures:** money and counts that change use `Odometer` — digits roll to their new value, tabular, transform only.
-- **Empty states:** composed (icon + 1-line why + 1 CTA), not bare "No data".
-- **Nav:** sidebar 240/64, hairline right border, no `backdrop-blur-xl` on scroll container. Active item = Signal left tick + tinted wash, not glow. Header = sticky, `bg-background/60 backdrop-blur-md`, breadcrumb mono, current page uppercase Ink.
+## 3. Typography
 
-## 5. Layout Principles
+- **Sans:** `Space Grotesk`, self-hosted via `@fontsource`, `font-display: swap`. No Google `<link>` in production.
+- **Mono:** `JetBrains Mono`, for micro-labels, breadcrumbs, metrics, timestamps, counts, keyboard hints and dates in chips. Every number is `tabular-nums`.
+- **Scale:** dense UI text is `text-[13px]` (rows, cards, panel fields); body copy `text-sm`, `leading-relaxed`, `max-w-[65ch]`. Page titles in a header bar are `text-base md:text-lg font-semibold tracking-tight`. Display headings (`text-2xl md:text-4xl`, `tracking-tighter leading-none`) belong to overview pages and heroes, not to working surfaces. Hierarchy is driven by weight, not size.
+- **Micro-labels:** mono, `text-[10px]`, uppercase, `tracking-[0.18em]`. Use them for property names, table headers and section eyebrows. At most one eyebrow per three sections; never label every block.
+- **Banned:** Inter as the display face; serif anywhere in the app. The only serif is the entrance-portal marketing moment.
 
-- Grid-first. No flex percentage math, no `calc()` column hacks. `max-w-[1400px] mx-auto`, `px-4 md:px-6 py-6`.
-- Full-height = `min-h-[100dvh]`, never `h-screen` (fix `dashboard-shell.tsx`, `sidebar.tsx`). iOS Safari jump otherwise.
-- Welcome gradient banner (`page.tsx`) is banned pattern — replace with slim status strip: left `DASHBOARD ONLINE + last sync`, right telemetry trio (Services / Uptime / Avg response) separated by 1px dividers, mono labels. Asymmetric, left-aligned, no center.
-- No 3-equal-cards row. `SystemStatus` 2-col is correct. `ServiceGrid`: 1-col mobile, 2-col md, 3-col xl with featured-online first — never 6 identical boxes with no rhythm.
-- Telemetry rails: left micro-label + right value (Image-1 pattern: `track 05 / conflicts 00 / N-S 4.4s / frame 57 fps`). Use for System Vitals footer + detail modal meta.
-- Mobile: everything collapses single-column <768px. No horizontal scroll. Sidebar hidden, bottom-nav takes over. Touch targets 44px.
-- z-scale only: header 30, sidebar 40, modal/overlay 50, grain 60. No arbitrary `z-[999]`.
+## 4. Layout
 
-## 6. Motion & Interaction
+### Page anatomy
 
-Engine: `motion/react` (`motion` lib already installed). Isolated `"use client"` leaf components for anything animated. No `window.scrollY` listeners, no `window.addEventListener('scroll')` — use `useScroll` / `IntersectionObserver` / `whileInView`.
+A working page stacks thin full-width bars, each separated by a 1px `border-b border-border`, with padding `px-4 md:px-6`:
 
-- **Defaults:** `duration 0.2-0.3, ease: easeOut` for route/content fades. Spring `stiffness: 100, damping: 20` only for modal/drawer/popover. `initial={{opacity:0, y:6}}` — never `y:20`+ heavy drops on dense lists.
-- **Stagger:** cascade `delay: i * 0.06` capped at 5 items, then cut. Current `0.1 * idx` unbounded is too slow.
-- **Perpetual loops:** live dots + beacon pulse ONLY. Remove `glow-pulse` on text/icons, remove `scan-line` from dashboard (entrance-only, fixed `pointer-events-none` pseudo-element). Animate `transform/opacity` only — fix sidebar `width` animation (layout jank): switch to CSS `transition-[width]` or grid-template-columns, keep `motion` for opacity/x inside.
-- **Sounds (Valorant tick):** WebAudio blips on hover-select / confirm / error, off by default, opt-in toggle in settings + `prefers-reduced-motion` disables. No autoplay, no external assets, <30ms sine/noise ticks.
-- **A11y/perf:** honor `prefers-reduced-motion: reduce` (collapse to static). `backdrop-blur` on fixed header/sidebar only, never scrolling cards. Lazy `three/@react-three/cobe` below fold. Targets: LCP <2.5s, INP <200ms, CLS <0.1, 60fps transforms.
-- **Tactile:** buttons/links push on `:active`. Focus-visible Signal ring. Skeleton shimmer via opacity/translate, not layout props.
+1. **Header bar** (`py-2`): an identity mark (icon or initial square), the page title, its state chips; then view switches, secondary actions as ghost icon+label buttons, and at most one primary CTA, on the right.
+2. **Toolbar** (`py-1.5`), optional: filter input, filter menus, result count, Clear, and the Outbox count pushed right.
+3. **Context bars**, optional: a cycle strip (week switcher, progress, time left), a goal row, a flag strip.
+4. **The work**: columns, a list, or a table, filling the remaining height.
 
-## 7. Anti-Patterns (Banned)
+The app shell already shows the breadcrumb (Dashboard › Kanban › Board), so pages don't repeat a back link or an oversized title.
 
-- No emojis in UI. No `Inter` display default. No pure black/white.
-- No `glow-text` / `glow-box` neon outer shadows. No `bg-gradient-to-r from-primary/10 via-accent/10 to-secondary/10` banner washes.
-- No shimmer-sweep divs on every card hover. No scan-lines / particle fields inside dashboard.
-- No centered app heroes, no "Scroll to explore", no 3-equal-cards, no eyebrow on every section (max 1 per 3 sections).
-- No custom mouse cursors. No `h-screen`. No `width/height/top/left` animations.
-- No duplicate CTA intents on one view. One primary CTA per view (Ember rule).
-- No mixed radius (pick 8px interactive / 12px card / full pill statuses, lock it).
-- No cool-gray/warm-beige fluctuation mid-page. Abyss stays Abyss.
-- No AI copy clichés ("Seamless", "Unleash", "Next-Gen"). Labels are terminal-plain: `SYSTEM VITALS`, `REAL-TIME MONITORING`, `AUTHENTICATION REQUIRED`.
-- No fake precision (`99.99%`) unless from API. No `picsum`/broken Unsplash in dashboard.
+### Grids and rhythm
+
+- Grid first; no flex percentage math or `calc()` column hacks. Content pages max out at `max-w-[1400px] mx-auto`; working surfaces (boards, lists) run full width.
+- Tables are rows on a shared grid template with a mono header row. Below `md`, a row collapses to name and actions with its facts on a second line, each part placed once by `grid-template-areas`, never rendered twice.
+- Full height is `min-h-[100dvh]`, never `h-screen` (iOS Safari jumps).
+- No three equal cards in a row. The service grid is 1, 2, then 3 columns, with the featured-online service first.
+- Telemetry rails: a left micro-label and a right value (`track 05 / conflicts 00 / 57 fps`), for footers and detail meta.
+- z-scale only: header 30, sidebar 40, modal and overlay 50, grain 60. No arbitrary `z-[999]`.
+
+## 5. Components
+
+- **Buttons:** flat, `rounded-lg` (8px), with an active state of `scale-[0.98]` and `-translate-y-px`. Primary means signal fill, and there is one per view. Secondary is ghost or outline on the hairline. Toolbar buttons are ghost, `text-xs`, muted until hovered. Labels are one or two words; an icon-only button carries an `aria-label`, and its icon is `aria-hidden`.
+- **Inputs:** a form field has its label above (`gap-2`) and its error below; the focus ring is the signal colour. **Inline fields**, meaning a search or filter box, a composer's title and description, or a one-line add row, may instead use a visually hidden label with an icon and a placeholder: the hidden label is still required, and the placeholder never carries information the user needs once they've typed.
+- **Surfaces:** cards are `rounded-xl` (12px) or `rounded-lg` (8px) inside a column, with the hairline border and the inner top highlight `shadow-[inset_0_1px_0_rgba(255,255,255,0.04-0.06)]`. No outer neon. `backdrop-blur` is allowed on fixed chrome only (the app header and sidebar), never on anything that scrolls; sticky headers inside a scroller use an opaque `color-mix` of muted into background.
+- **Chips and pills:** `h-5`, `rounded-full` for categories (labels, cadence), `rounded-md` for facts (due, carried over, notes); `text-[10px]-[11px]`, hairline border, an icon or a coloured dot. A chip tinted by status uses its token at about 40% for the border, with the token as the text colour.
+- **Status pills (system health):** `rounded-full` mono uppercase with a dot and a pulse (`● ONLINE`), with one pulse loop per view cluster.
+- **Overlays.** Pick by what the user is doing:
+  - **Dialog** (centred) for a short decision or a small form.
+  - **Composer** (a dialog pinned near the top, borderless fields, chips for properties, a footer with a "Create more" switch) for creating an item.
+  - **Side panel** (right sheet, `sm:max-w-3xl`) for an item's detail: content on the left, a properties column on the right, sticky footer actions.
+  - **Sheet** (right, `sm:max-w-lg`) for a secondary list beside the work, such as a Backlog.
+- **Menus:** Radix dropdowns with `min-h-11 md:min-h-8` items, an icon per item, destructive items last after a separator. Checkbox items for multi-select filters stay open on select.
+- **Destructive confirms:** use `HoldToConfirm` (hold to delete). Where the delete sits beside the item it removes, as in a detail panel, holding is the confirmation, with no second dialog; style it quiet (ghost, muted) until hovered or held. Where the delete starts from a small icon in a list, a dialog says what's lost and its action is the hold.
+- **Loaders:** a skeleton when the shape of what's coming is known (rows, cards, columns), sized to the real thing. A small spinner inside the control for an action in flight. Never a large centred spinner standing in for content; the one exception is the full-page `Initializing...` boot state.
+- **Empty states:** composed of an icon, a one-line why, and one CTA. Inside a column or group, a quiet dashed "No cards" slot that doubles as the drop target.
+- **Figures:** money and counts that change while you watch use `Odometer`. Static summaries (`3 of 8 done`) are plain tabular text.
+- **Progress:** a ring (`ProgressRing`) beside a summary, or a hairline bar split into done (`--chart-2`) and in progress (`--chart-4`) over the hairline. Always say the words too: "3 of 8 done · 38%".
+- **Keyboard hints:** `<Kbd>`: mono, `h-5`, hairline, muted, hidden below `md` and `aria-hidden`, so a button's name stays its words.
+- **Nav:** the sidebar is 240/64 with a hairline right border. The active item gets a signal left tick and a tinted wash, not a glow. The header is sticky, `bg-background/60 backdrop-blur-md`, with a mono breadcrumb and the current page in uppercase ink.
+
+## 6. Work-tracker patterns (Kanban)
+
+The Kanban views follow the conventions of a modern issue tracker, and new work-tracking surfaces should too.
+
+- **Status icons:** To do is an open ring (muted), In progress a half-filled ring (`--chart-4`), Done a filled disc with a check (`--chart-2`). Columns, rows, pickers and crumbs all use the same icon (`StatusIcon`).
+- **Columns:** a quiet bed (`bg-muted/25`, no border) about 300px wide. The header holds the status icon, name, count, `+`, and a `…` menu. The drop indicator is a 2px signal line.
+- **Cards:** a raised surface with the title in `text-[13px] font-medium`, line-clamped at three lines, then one row of chips (due, carried over, notes, labels). The card's accessible name spells out what the chips show.
+- **List view:** the same columns as sticky group headers, with dense rows of status icon, title, labels, fact chips and a short "updated" age. Board and List are a per-device choice that every board view follows.
+- **Filter:** words (all of them, in the title or description) and labels (any of them). The toolbar shows "N of M cards" and a Clear button; Escape in the filter box clears it all. Moves made while filtered land among all the cards, not just the visible ones.
+- **Detail panel:** title and description (Write and Preview tabs) on the left. The properties column on the right holds Column, Week, Due, Labels, and the created and updated times. The column and labels apply at once; the rest waits for Save (⌘/Ctrl+Enter).
+- **Composer:** title (Enter creates), an optional description, then chips for column, due day and labels. "Create more" keeps it open and confirms each card in a status line. If the card is made but its details fail, the composer says so instead of offering a Create that would duplicate it.
+- **Cycles (weekly boards):** a strip with the week switcher, a progress ring, time left ("4 days left", "Ended"), and Backlog and Review on the right; under it, the week's goal as one row. Past weeks are read-only and say so.
+- **Shortcuts:** `C` new item, `/` filter, `?` the shortcut sheet, and Alt+arrows to move a focused card. Single keys never fire while a field, menu or dialog has focus. Every shortcut also has a visible control.
+
+## 7. Motion
+
+Use the `motion/react` engine, in isolated leaf components. No `window` scroll listeners: use `useScroll`, `IntersectionObserver` or `whileInView`.
+
+- **Defaults:** `0.2-0.3s` easeOut for content fades. A spring (`stiffness 100, damping 20`) only for modals, drawers and popovers. Enter from `opacity 0, y 6`, never a heavy drop of `y 20` or more on dense lists.
+- **Stagger:** `staggerDelay(i)` (`src/lib/motion.ts`): about 0.06s steps, capped at five items.
+- **Drag:** the dragged card follows the pointer as a raised copy with a slight tilt; the original fades to 40%. There is no drop animation, because the optimistic move already shows the card where it went.
+- **Perpetual loops:** live dots and the beacon pulse only. Animate `transform` and `opacity` only, never width, height, top or left.
+- **Sound:** WebAudio ticks on select, confirm and error. Off by default and opt-in in Settings; `prefers-reduced-motion` turns them off. Under 30ms, with no external assets.
+- **Reduced motion:** honour `prefers-reduced-motion: reduce` everywhere: no cascade, fade or move.
+- **Targets:** LCP under 2.5s, INP under 200ms, CLS under 0.1, transforms at 60fps.
+
+## 8. Mobile, PWA, offline
+
+- **Install:** via `public/manifest.webmanifest` and `public/sw.js` (an offline shell, network-only `/api`, registered in production only). `theme-color` follows the theme in `applyTheme()`. The viewport uses `viewport-fit=cover`, and the bottom nav pads by `env(safe-area-inset-bottom)`.
+- **Below 768px:** single column. The sidebar hides and the bottom nav takes over. Touch targets are 44px (`h-11`), stepping down to dense sizes at `md` (`h-11 md:h-8`). Toolbar buttons may go icon-only on phones, with an `aria-label`. Header bars wrap: the title gets its own row and the actions sit below it.
+- **Wide content:** horizontally scrolling content (board columns) snaps per column on phones. Nothing else scrolls sideways.
+- **Offline:** pages show their last-seen data from React Query's cache, kept in IndexedDB per account (`src/lib/last-seen.ts`). A mono `● OFFLINE · LAST-SEEN DATA ON THIS DEVICE` strip sits under the header, and whatever only works online shows `NeedsConnection`. Writes go through the Outbox (ADR-0009): they show at once, and a waiting count with Retry and Discard sits in the toolbar.
+- **Performance:** entrance particles drop to 16 under 768px.
+
+## 9. Accessibility
+
+- Every control has a name. Icon-only buttons carry an `aria-label`, and their decorative icons are `aria-hidden`.
+- Every state shown by colour also shows as a shape or as words (status icons, "overdue" in names, "N of M" with every progress ring).
+- Focus is visible: a signal ring on `focus-visible`.
+- Dialogs and panels have a title, which may be visually hidden, and a description.
+- Drag and drop always has a keyboard path (Alt+arrows) with screen-reader announcements.
+- Contrast is at least AA in every theme, the light paper theme included.
+
+## 10. Banned
+
+- Emoji in the UI. Inter as the display face. Pure `#000` or `#FFF`.
+- `glow-text` and `glow-box` neon outer shadows; gradient banner washes (`from-primary/10 via-accent/10 …`); purple-blue AI gradients; teal or cyan in the warm themes.
+- Shimmer sweeps on card hover, scan lines and particle fields inside the dashboard, custom cursors.
+- Centred app heroes, "Scroll to explore", three equal cards in a row, an eyebrow on every section.
+- `h-screen`; animating width, height, top or left; `backdrop-blur` on anything that scrolls.
+- More than one primary CTA in a view; duplicate CTA intents.
+- Mixed radii: 8px for interactive elements, 12px for cards, full for pills and statuses.
+- Hardcoded colours outside `theme.ts`.
+- Fake precision (`99.99%`) unless it comes from the API; placeholder photos.
+- AI copy clichés ("Seamless", "Unleash", "Next-gen"). Labels stay terminal-plain: `SYSTEM VITALS`, `AUTHENTICATION REQUIRED`.

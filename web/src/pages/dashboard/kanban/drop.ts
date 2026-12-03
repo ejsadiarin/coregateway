@@ -38,3 +38,15 @@ export function moveCard(
     return c;
   });
 }
+
+// fullIndex turns a drop slot among the cards a filter shows into the slot
+// among all the column's cards, both lists by id with the dragged card left
+// out: above the shown card at that slot, or just after the last shown card
+// when past it. With none shown, the top.
+export function fullIndex(all: string[], shown: string[], draggedId: string, index: number): number {
+  const others = all.filter((id) => id !== draggedId);
+  const visible = shown.filter((id) => id !== draggedId);
+  if (index < visible.length) return others.indexOf(visible[index]);
+  if (visible.length === 0) return 0;
+  return others.indexOf(visible[visible.length - 1]) + 1;
+}

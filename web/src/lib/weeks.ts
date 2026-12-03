@@ -79,3 +79,19 @@ export function dueThisWeek<T extends { due: { date: string } | { at: string } |
 ): T[] {
   return cards.filter((k) => k.due && !k.archived_at && dueInWeek(k.due, week, tz));
 }
+
+// weekStatus says where week stands against now, read in tz: the days it
+// has left (today counted), its last day, that it ended, or how soon it
+// starts.
+export function weekStatus(week: string, now: Date, tz: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(now)
+    .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
+  const today = parse(`${parts.year}-${parts.month}-${parts.day}`).getTime();
+  const start = parse(week).getTime();
+  const offset = Math.round((today - start) / day); // 0 on the Monday
+  if (offset > 6) return "Ended";
+  if (offset < 0) return offset === -1 ? "Starts tomorrow" : `Starts in ${-offset} days`;
+  const left = 7 - offset;
+  return left === 1 ? "Last day" : `${left} days left`;
+}

@@ -1,0 +1,321 @@
+import { useId, useRef, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { CalendarDays, ChevronRight, Tag } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { kanbanErrorText } from "@/lib/kanban";
+import { columnOption, newCardColumn } from "@/lib/kanban-columns";
+import { cn } from "@/lib/utils";
+import { weekLabel } from "@/lib/weeks";
+import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
+import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
+import { useKanbanQueue } from "./use-kanban-queue";
+
+// NewCardDialog is the board's one create action, a composer: a title, an
+// optional description, and the column the card starts in (the one whose +
+// opened it, else the first Todo column). With Create more on, it stays open
+// for the next card.
+export function NewCardDialog({
+  boardId,
+  boardName,
+  week,
+  state,
+  columns,
+  labels,
+  onClose,
+  onCreated,
+}: {
+  boardId: string;
+  boardName?: string;
+  labels: KanbanLabel[];
+  // On a weekly board, the week shown: a new card is planned into it.
+  week?: string;
+  state: { columnId?: string } | null;
+  columns: KanbanColumn[];
+  onClose: () => void;
+  // keepOpen: Create more was on, so the composer stays for another card.
+  onCreated: (card: KanbanCard, keepOpen: boolean) => void;
+}) {
+  return (
+    <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
+        <DialogDescription className="sr-only">
+          A title, and if you like a description, a due day, and labels. Reminders are on the card once it's made.
+        </DialogDescription>
+        {state && (
+          <NewCardForm
+            boardId={boardId}
+            boardName={boardName}
+            week={week}
+            columns={columns}
+            labels={labels}
+            initialColumnId={state.columnId}
+            onCancel={onClose}
+            onCreated={onCreated}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function NewCardForm({
+  boardId,
+  boardName,
+  week,
+  columns,
+  labels,
+  initialColumnId,
+  onCancel,
+  onCreated,
+}: {
+  boardId: string;
+  boardName?: string;
+  week?: string;
+  columns: KanbanColumn[];
+  labels: KanbanLabel[];
+  initialColumnId?: string;
+  onCancel: () => void;
+  onCreated: (card: KanbanCard, keepOpen: boolean) => void;
+}) {
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [chosenColumnId, setColumnId] = useState(initialColumnId ?? "");
+  const [missingTitle, setMissingTitle] = useState(false);
+  const [more, setMore] = useState(false);
+  const [made, setMade] = useState("");
+  const [due, setDue] = useState("");
+  const [chosen, setChosen] = useState<string[]>([]);
+  // The card was made but its details didn't save: say so, and don't offer
+  // a Create that would make it again.
+  const [detailsError, setDetailsError] = useState("");
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+  const columnId = newCardColumn(columns, chosenColumnId);
+  const queue = useKanbanQueue(boardId, columns);
+  const mutation = useMutation({
+    mutationFn: async ({ title, description }: { title: string; description: string }) => {
+      let card = await queue.createCard(columnId, title, undefined, week);
+      // The rest are edits on the card just made, each its own write (and
+      // Outbox item offline), as if made in its editor.
+      try {
+        if (description || due) {
+          card = await queue.editCard(card, {
+            ...(description && { description }),
+            ...(due && { due: { date: due } }),
+          });
+        }
+        for (const label of labels.filter((l) => chosen.includes(l.id))) {
+          await queue.setCardLabel(card, label, true);
+          card = { ...card, labels: [...card.labels, label] };
+        }
+        return { card, failed: null };
+      } catch (err) {
+        return { card, failed: err };
+      }
+    },
+    onMutate: () => setDetailsError(""),
+    onSuccess: ({ card, failed }) => {
+      onCreated(card, more || failed !== null);
+      if (failed !== null) {
+        setDetailsError(
+          `Created “${card.title}”, but ${kanbanErrorText(failed, "its details didn't save").replace(/^./, (c) => c.toLowerCase())}. Open the card to finish it.`,
+        );
+      } else if (more) setMade(card.title);
+      if (more || failed !== null) {
+        setTitle("");
+        setDescription("");
+        setDue("");
+        setChosen([]);
+        titleRef.current?.focus();
+      }
+    },
+  });
+
+  const create = () => {
+    const t = title.trim();
+    if (mutation.isPending) return;
+    setMissingTitle(!t);
+    if (t) mutation.mutate({ title: t, description: description.trim() });
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        create();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+          create();
+        }
+      }}
+    >
+      <div className="flex items-center gap-1.5 px-5 pr-12 pt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+        <span className="truncate">{boardName ?? "Board"}</span>
+        <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
+        <DialogTitle className="text-[10px] font-normal">New card</DialogTitle>
+        {week && <span className="truncate normal-case tracking-normal">· {weekLabel(week)}</span>}
+      </div>
+
+      <div className="grid gap-1 px-5 pb-3 pt-3">
+        <Label htmlFor={`${id}-title`} className="sr-only">
+          Title
+        </Label>
+        {/* One line that wraps: Enter creates, as in a single-line field. */}
+        <Textarea
+          ref={titleRef}
+          id={`${id}-title`}
+          rows={1}
+          value={title}
+          onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              create();
+            }
+          }}
+          aria-invalid={missingTitle || undefined}
+          placeholder="Card title"
+          className="min-h-11 resize-none border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent"
+          autoFocus
+        />
+        {missingTitle && <p className="text-sm text-destructive">Give the card a title first.</p>}
+        <Label htmlFor={`${id}-description`} className="sr-only">
+          Description
+        </Label>
+        <Textarea
+          id={`${id}-description`}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Add a description… Markdown works."
+          className="min-h-24 resize-none border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 px-5 pb-4">
+        <Label htmlFor={`${id}-column`} className="sr-only">
+          Column
+        </Label>
+        <Select value={columnId} onValueChange={setColumnId}>
+          <SelectTrigger id={`${id}-column`} className="h-11 w-auto gap-2 rounded-full px-3 text-xs md:h-8">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {columns.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                <span className="flex items-center gap-2">
+                  <StatusIcon status={c.status} />
+                  {columnOption(c)}
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-xs text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:text-foreground md:h-8">
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+          <span className="sr-only">Due</span>
+          <input
+            type="date"
+            value={due}
+            onChange={(e) => setDue(e.target.value)}
+            className={cn(
+              "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
+              !due && "text-muted-foreground",
+            )}
+          />
+        </label>
+
+        {labels.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 max-w-56 gap-1.5 rounded-full px-3 text-xs font-normal text-muted-foreground hover:text-foreground md:h-8"
+              >
+                <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">
+                  {chosen.length === 0
+                    ? "Labels"
+                    : labels
+                        .filter((l) => chosen.includes(l.id))
+                        .map((l) => l.name)
+                        .join(", ")}
+                </span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-56">
+              {labels.map((l) => (
+                <DropdownMenuCheckboxItem
+                  key={l.id}
+                  className="min-h-11 md:min-h-8"
+                  checked={chosen.includes(l.id)}
+                  onSelect={(e) => e.preventDefault()}
+                  onCheckedChange={(on) => setChosen((c) => (on ? [...c, l.id] : c.filter((x) => x !== l.id)))}
+                >
+                  <LabelDot name={l.name} />
+                  {l.name}
+                </DropdownMenuCheckboxItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+
+      {detailsError && <p className="px-5 pb-3 text-sm text-destructive">{detailsError}</p>}
+      {mutation.error && (
+        <p className="px-5 pb-3 text-sm text-destructive">
+          {kanbanErrorText(mutation.error, "Couldn't create this card")}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
+        <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={more}
+            onClick={() => setMore((m) => !m)}
+            className={cn(
+              "relative h-4 w-7 shrink-0 rounded-full border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              more ? "bg-primary" : "bg-muted",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute left-px top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-transform",
+                more ? "translate-x-3 bg-primary-foreground" : "translate-x-0 bg-muted-foreground",
+              )}
+            />
+          </button>
+          Create more
+        </label>
+        {made && (
+          <p role="status" className="w-full truncate text-xs text-muted-foreground sm:order-none sm:w-auto">
+            Created “{made}”
+          </p>
+        )}
+        <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" className="min-h-11 md:min-h-9" disabled={mutation.isPending}>
+          Create
+          <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">⌘↵</Kbd>
+        </Button>
+      </div>
+    </form>
+  );
+}

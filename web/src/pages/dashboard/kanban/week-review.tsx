@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Pencil, Target } from "lucide-react";
+import { Archive, Pencil, Repeat2, Target, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -16,10 +16,12 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useOutbox } from "@/contexts/outbox-context";
 import { kanbanErrorText } from "@/lib/kanban";
+import { cn } from "@/lib/utils";
 import { fetchKanbanReview, fetchKanbanWeek, MAX_GOAL, MAX_RETRO, type KanbanWeekEdit } from "@/lib/kanban-weeks";
 import { isPastWeek, weekLabel, weekRange } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
 import { withQueuedWeek } from "./kanban-outbox";
+import { ProgressRing, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
 
 // A week's goal and its Week review (coreban ADR-0008): what the week is
@@ -60,28 +62,33 @@ export function WeekGoal({
   if (editing) {
     return (
       <form
-        className="mt-3 flex max-w-xl flex-wrap items-end gap-2"
+        className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-2 md:px-6"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate({ goal: draft.trim() || null }, { onSuccess: () => setEditing(false) });
         }}
       >
-        <div className="grid min-w-0 flex-1 basis-64 gap-2">
-          <Label htmlFor={inputId}>Goal for {weekLabel(week)}</Label>
+        <div className="grid min-w-0 max-w-xl flex-1 basis-64 gap-1.5">
+          <Label
+            htmlFor={inputId}
+            className="font-mono text-[10px] font-normal uppercase tracking-[0.18em] text-muted-foreground"
+          >
+            Goal for {weekLabel(week)}
+          </Label>
           <Input
             id={inputId}
             value={draft}
             maxLength={MAX_GOAL}
             onChange={(e) => setDraft(e.target.value)}
             placeholder="What this week is for"
-            className="min-h-11"
+            className="min-h-11 md:min-h-9"
             autoFocus
           />
         </div>
-        <Button type="button" variant="ghost" className="min-h-11" onClick={() => setEditing(false)}>
+        <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={() => setEditing(false)}>
           Cancel
         </Button>
-        <Button type="submit" className="min-h-11" disabled={save.isPending}>
+        <Button type="submit" className="min-h-11 md:min-h-9" disabled={save.isPending}>
           Save goal
         </Button>
         {save.error && (
@@ -91,19 +98,19 @@ export function WeekGoal({
     );
   }
   return (
-    <div className="mt-3 flex max-w-2xl items-center gap-2">
-      <Target className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+    <div className="flex items-center gap-2 border-b border-border px-4 py-1 md:px-6">
+      <Target className="h-4 w-4 shrink-0 text-primary" aria-hidden />
       {goal ? (
-        <p className="min-w-0 break-words text-sm">
+        <p className="min-w-0 break-words text-[13px] font-medium">
           <span className="sr-only">Week goal: </span>
           <span>{goal}</span>
         </p>
       ) : (
-        <p className="text-sm text-muted-foreground">No goal for this week.</p>
+        <p className="text-[13px] text-muted-foreground">No goal for this week.</p>
       )}
       <Button
         variant="ghost"
-        className="min-h-11 shrink-0"
+        className="h-11 shrink-0 text-xs text-muted-foreground hover:text-foreground md:h-8"
         onClick={() => {
           setDraft(goal ?? "");
           setEditing(true);
@@ -117,11 +124,15 @@ export function WeekGoal({
 }
 
 const groups = [
-  { key: "completed", title: "Completed" },
-  { key: "slipped", title: "Slipped" },
-  { key: "archived", title: "Archived" },
-  { key: "remaining", title: "Remaining" },
+  { key: "completed", title: "Completed", icon: <StatusIcon status="done" /> },
+  { key: "slipped", title: "Slipped", icon: <GroupIcon icon={Repeat2} className="text-[var(--chart-4)]" /> },
+  { key: "archived", title: "Archived", icon: <GroupIcon icon={Archive} /> },
+  { key: "remaining", title: "Remaining", icon: <StatusIcon status="todo" /> },
 ] as const;
+
+function GroupIcon({ icon: Icon, className }: { icon: LucideIcon; className?: string }) {
+  return <Icon className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground", className)} aria-hidden />;
+}
 
 // ReviewDialog is a week's Week review, with its retro note to write.
 export function ReviewDialog({
@@ -168,6 +179,14 @@ export function ReviewDialog({
           <div className="h-40 animate-pulse rounded-lg bg-muted" aria-busy="true" />
         ) : (
           <>
+            <p className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
+              <ProgressRing
+                done={review.completed.length}
+                total={review.completed.length + review.slipped.length + review.remaining.length}
+              />
+              {review.completed.length} completed · {review.slipped.length} slipped · {review.archived.length} archived
+              {review.remaining.length > 0 && ` · ${review.remaining.length} remaining`}
+            </p>
             <section aria-labelledby={goalId}>
               <h3 id={goalId} className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                 Goal
@@ -180,7 +199,7 @@ export function ReviewDialog({
               {groups
                 .filter((g) => g.key !== "remaining" || review.remaining.length > 0)
                 .map((g) => (
-                  <ReviewGroup key={g.key} title={g.title} cards={review[g.key]} />
+                  <ReviewGroup key={g.key} title={g.title} icon={g.icon} cards={review[g.key]} />
                 ))}
             </div>
             <RetroForm
@@ -197,12 +216,13 @@ export function ReviewDialog({
   );
 }
 
-function ReviewGroup({ title, cards }: { title: string; cards: KanbanCard[] }) {
+function ReviewGroup({ title, icon, cards }: { title: string; icon: React.ReactNode; cards: KanbanCard[] }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="rounded-lg border border-border p-3">
-      <h3 id={id} className="flex items-baseline justify-between text-sm font-semibold">
-        {title}
+      <h3 id={id} className="flex items-center gap-2 text-[13px] font-semibold">
+        {icon}
+        <span className="flex-1">{title}</span>
         <span className="font-mono text-xs tabular-nums text-muted-foreground">{cards.length}</span>
       </h3>
       {cards.length === 0 ? (
@@ -210,7 +230,7 @@ function ReviewGroup({ title, cards }: { title: string; cards: KanbanCard[] }) {
       ) : (
         <ul className="mt-2 grid gap-1">
           {cards.map((k) => (
-            <li key={k.id} className="break-words text-sm">
+            <li key={k.id} className="break-words text-[13px] text-muted-foreground">
               {k.title}
             </li>
           ))}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { dropIndex, moveCard } from "@/pages/dashboard/kanban/drop";
+import { dropIndex, fullIndex, moveCard } from "@/pages/dashboard/kanban/drop";
 import type { KanbanCard, KanbanColumn, KanbanStatus } from "@/types/kanban";
 
 describe("dropIndex", () => {
@@ -48,7 +48,13 @@ function card(id: string, columnId: string, status: KanbanStatus): KanbanCard {
 
 function board(): KanbanColumn[] {
   return [
-    { id: "todo", name: "Todo", status: "todo", position: 0, cards: [card("a", "todo", "todo"), card("b", "todo", "todo"), card("c", "todo", "todo")] },
+    {
+      id: "todo",
+      name: "Todo",
+      status: "todo",
+      position: 0,
+      cards: [card("a", "todo", "todo"), card("b", "todo", "todo"), card("c", "todo", "todo")],
+    },
     { id: "doing", name: "Doing", status: "in_progress", position: 1, cards: [card("d", "doing", "in_progress")] },
     { id: "done", name: "Done", status: "done", position: 2, cards: [] },
   ];
@@ -98,5 +104,35 @@ describe("moveCard", () => {
     moveCard(cols, "a", "done", 0);
     expect(ids(cols)).toEqual(ids(board()));
     expect(cols[0].cards![0].status).toBe("todo");
+  });
+});
+
+describe("fullIndex", () => {
+  // A column holds a b c d e; a filter shows only b and d.
+  const all = ["a", "b", "c", "d", "e"];
+  const shown = ["b", "d"];
+
+  it("keeps the index when nothing is hidden", () => {
+    expect(fullIndex(all, all, "x", 2)).toBe(2);
+  });
+
+  it("drops above the shown card at that slot", () => {
+    expect(fullIndex(all, shown, "x", 0)).toBe(1);
+    expect(fullIndex(all, shown, "x", 1)).toBe(3);
+  });
+
+  it("drops right after the last shown card when past it", () => {
+    expect(fullIndex(all, shown, "x", 2)).toBe(4);
+  });
+
+  it("drops at the top of a column whose cards are all hidden", () => {
+    expect(fullIndex(all, [], "x", 0)).toBe(0);
+  });
+
+  it("leaves the dragged card out of both lists", () => {
+    // Dragging d (shown) down past b: among the others (a b c e), after b.
+    expect(fullIndex(all, shown, "d", 1)).toBe(2);
+    // Dragging b to the top among shown: above d, which is index 2 of a c d e.
+    expect(fullIndex(all, shown, "b", 0)).toBe(2);
   });
 });

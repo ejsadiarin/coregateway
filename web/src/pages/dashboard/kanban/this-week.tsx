@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Inbox, Target } from "lucide-react";
+import { ArrowRight, CalendarDays, Inbox, Target } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,11 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { kanbanErrorText } from "@/lib/kanban";
 import { cardDueLabel } from "@/lib/kanban-schedule";
 import { fetchKanbanThisWeek, thisWeekKey, type KanbanThisWeek } from "@/lib/kanban-weeks";
-import { weekLabel, weekRange } from "@/lib/weeks";
-import { BoardColumns, type Move } from "./columns";
+import { weekLabel, weekRange, weekStatus } from "@/lib/weeks";
+import { BoardColumns } from "./columns";
+import { progressOf, progressText, readView, type Move } from "./board-logic";
+import { BoardMark, ProgressRing } from "./kanban-ui";
+import { BoardList } from "./list-view";
 import { moveCard } from "./drop";
 import { withQueuedBoard, withQueuedWeek } from "./kanban-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
@@ -24,24 +27,33 @@ export default function KanbanThisWeekPage() {
   usePageTitle("This week");
   const weekQuery = useQuery({ queryKey: thisWeekKey, queryFn: fetchKanbanThisWeek });
   const data = weekQuery.data;
+  const timezoneQuery = useUserTimezone();
+  const tz = timezoneQuery.data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // The board page's Board or List choice, kept on this device.
+  const list = readView() === "list";
+  const all = progressOf(data?.boards.flatMap((b) => (b.columns ?? []).flatMap((c) => c.cards ?? [])) ?? []);
 
   return (
-    <div className="py-6">
-      <div className="px-4 md:px-6">
-        <Link
-          to="/dashboard/kanban"
-          className="inline-flex min-h-11 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3 w-3" aria-hidden />
-          Kanban / Boards
-        </Link>
-        <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">This week</h1>
-        {data && (
-          <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            {weekLabel(data.week)} · {weekRange(data.week)}
-          </p>
+    <div className="pb-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2 md:px-6">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <CalendarDays className="h-5 w-5 text-muted-foreground" aria-hidden />
+          <h1 className="text-base font-semibold tracking-tight md:text-lg">This week</h1>
+          {data && (
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+              {weekLabel(data.week)} · {weekRange(data.week)}
+            </span>
+          )}
+        </div>
+        {data && data.boards.length > 0 && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground md:ml-auto">
+            <ProgressRing done={all.done} total={all.total} />
+            <span className="tabular-nums">{progressText(all.done, all.total)}</span>
+            <span aria-hidden className="h-3 w-px bg-border" />
+            <span className="tabular-nums">{weekStatus(data.week, new Date(), tz)}</span>
+          </div>
         )}
-        <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
+        <p className="basis-full text-xs text-muted-foreground">
           Every weekly board's cards for this week. Move cards between columns here; plan them on their board.
         </p>
       </div>
@@ -63,14 +75,22 @@ export default function KanbanThisWeekPage() {
         </p>
       )}
       {data?.boards.map((b) => (
-        <WeekBoardSection key={b.id} board={b} week={data.week} />
+        <WeekBoardSection key={b.id} board={b} week={data.week} list={list} />
       ))}
     </div>
   );
 }
 
 // WeekBoardSection is one weekly board's week: its goal and its columns.
-function WeekBoardSection({ board: fetched, week }: { board: KanbanThisWeek["boards"][number]; week: string }) {
+function WeekBoardSection({
+  board: fetched,
+  week,
+  list,
+}: {
+  board: KanbanThisWeek["boards"][number];
+  week: string;
+  list: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const outbox = useOutbox();
@@ -81,7 +101,7 @@ function WeekBoardSection({ board: fetched, week }: { board: KanbanThisWeek["boa
   const goal = withQueuedWeek({ week, goal: fetched.goal, retro: null }, outbox.items, fetched.id, week)?.goal;
   const columns = board.columns ?? [];
   const queue = useKanbanQueue(board.id, columns);
-  const count = columns.reduce((n, c) => n + (c.cards?.length ?? 0), 0);
+  const { done: doneCount, total: count } = progressOf(columns.flatMap((c) => c.cards ?? []));
   const headingId = `this-week-${board.id}`;
 
   const refresh = () => {
@@ -120,23 +140,35 @@ function WeekBoardSection({ board: fetched, week }: { board: KanbanThisWeek["boa
   };
 
   return (
-    <section aria-labelledby={headingId} className="mt-8 flex flex-col">
+    <section aria-labelledby={headingId} className="mt-6 flex flex-col">
       <div className="px-4 md:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <h2 id={headingId} className="min-w-0 break-words text-lg font-semibold tracking-tight">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <BoardMark name={board.name} />
+          <h2 id={headingId} className="min-w-0 break-words text-[15px] font-semibold tracking-tight">
             {board.name}
           </h2>
-          <Button asChild variant="ghost" className="min-h-11">
+          <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+            <ProgressRing done={doneCount} total={count} className="h-3.5 w-3.5" />
+            {progressText(doneCount, count)}
+          </span>
+          <Button
+            asChild
+            variant="ghost"
+            className="ml-auto h-11 text-xs text-muted-foreground hover:text-foreground md:h-8"
+          >
             <Link to={`/dashboard/kanban/${board.id}`}>
               Open board
               <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </Button>
         </div>
-        <p className="mt-1 flex items-center gap-2 text-sm">
-          <Target className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <p className="mt-1 flex items-center gap-2 text-[13px]">
+          <Target
+            className={goal ? "h-4 w-4 shrink-0 text-primary" : "h-4 w-4 shrink-0 text-muted-foreground"}
+            aria-hidden
+          />
           {goal ? (
-            <span className="min-w-0 break-words">
+            <span className="min-w-0 break-words font-medium">
               <span className="sr-only">Week goal: </span>
               <span>{goal}</span>
             </span>
@@ -156,6 +188,15 @@ function WeekBoardSection({ board: fetched, week }: { board: KanbanThisWeek["boa
             </Link>
           </Button>
         </div>
+      ) : list ? (
+        <BoardList
+          className="mt-3"
+          columnHeading="h3"
+          columns={columns}
+          dueLabel={(card) => cardDueLabel(card, new Date(), timezoneQuery.data?.timezone)}
+          onOpenCard={(id) => navigate(`/dashboard/kanban/${board.id}?card=${encodeURIComponent(id)}`)}
+          onMove={requestMove}
+        />
       ) : (
         <BoardColumns
           className="mt-3"

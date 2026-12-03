@@ -40,7 +40,9 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
   await page.reload();
   const todo = column(page, "Todo", "Todo");
   await expect(todo.getByText("Renew TLS cert for gateway", { exact: true })).toBeVisible();
-  await expect(todo).toContainText(/Due Tue 1 Dec, \d{1,2}:30 (AM|PM)/i);
+  // The card shows the due by its calendar mark; its name says it in words.
+  await expect(todo.getByRole("button", { name: /Due Tue 1 Dec, \d{1,2}:30 (AM|PM)/i })).toBeVisible();
+  await expect(todo).toContainText(/Tue 1 Dec, \d{1,2}:30 (AM|PM)/i);
 
   // Clearing the due drops it from the card.
   await page.getByRole("main").getByText("Renew TLS cert for gateway", { exact: true }).click();
@@ -48,7 +50,7 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
   await page.getByRole("option", { name: "No due" }).click();
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
-  await expect(todo).not.toContainText("Due");
+  await expect(todo.getByRole("button", { name: /Due/ })).toHaveCount(0);
 
   await deleteBoard(page, name);
 });
@@ -70,14 +72,26 @@ test("the New card dialog creates a card in the column that opened it", async ({
   await addCard(page, "Half done", "Doing");
   await expect(column(page, "Doing", "In progress").getByText("Half done", { exact: true })).toBeVisible();
 
-  // Add more details creates it, then opens its editor.
-  await main.getByRole("button", { name: "New card" }).click();
+  // C opens the composer; a description goes in with the title, and with
+  // Create more on it stays open for the next card.
+  await page.keyboard.press("c");
   await dialog.getByRole("textbox", { name: "Title" }).fill("Needs notes");
-  await dialog.getByRole("button", { name: "Add more details" }).click();
+  await dialog.getByRole("textbox", { name: "Description" }).fill("Written up front");
+  await dialog.getByRole("switch", { name: "Create more" }).click();
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Created “Needs notes”");
+  await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue("");
+  await dialog.getByRole("textbox", { name: "Title" }).fill("And another");
+  await dialog.getByRole("textbox", { name: "Title" }).press("Enter");
+  await expect(dialog.getByRole("status")).toHaveText("Created “And another”");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  const todo = column(page, "Todo", "Todo");
+  await expect(todo.getByText("And another", { exact: true })).toBeVisible();
+  await todo.getByText("Needs notes", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await expect(editor.getByRole("textbox", { name: "Title" })).toHaveValue("Needs notes");
+  await expect(editor.getByRole("textbox", { name: "Description" })).toHaveValue("Written up front");
   await editor.getByRole("button", { name: "Cancel" }).click();
-  await expect(column(page, "Todo", "Todo").getByText("Needs notes", { exact: true })).toBeVisible();
 
   await deleteBoard(page, name);
 });
@@ -161,6 +175,83 @@ test("a board is private to its owner", async ({ page, browser }) => {
   await guest.goto(boardUrl);
   await expect(guest.getByRole("main")).toContainText("Board not found");
   await guest.context().close();
+
+  await deleteBoard(page, name);
+});
+
+// The List view and the filter (the redesign): rows grouped by column, the
+// same cards as the board, narrowed by words or a label in either view; the
+// boards list shows each board's progress.
+test("the List view groups cards by column and the filter narrows both views", async ({ page }) => {
+  const name = await newBoard(page, "List");
+  const main = page.getByRole("main");
+  await addCard(page, "Patch the router");
+  await addCard(page, "Write the backup runbook");
+  await addCard(page, "Ship it", "Done");
+
+  await main.getByRole("button", { name: "Labels" }).click();
+  const labels = page.getByRole("dialog", { name: "Labels" });
+  await labels.getByLabel("New label").fill("infra");
+  await labels.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(labels.getByText("infra", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await main.getByText("Patch the router", { exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await editor.getByRole("button", { name: "infra", exact: true }).click();
+  await expect(editor.getByRole("button", { name: "infra", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+
+  // The composer takes a due day and labels with the title.
+  await page.keyboard.press("c");
+  const composer = page.getByRole("dialog", { name: "New card" });
+  await composer.getByRole("textbox", { name: "Title" }).fill("Order cables");
+  await composer.getByLabel("Due").fill("2026-12-24");
+  await composer.getByRole("button", { name: "Labels" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "infra" }).click();
+  await page.keyboard.press("Escape");
+  await expect(composer.getByRole("button", { name: "infra" })).toBeVisible();
+  await composer.getByRole("button", { name: "Create" }).click();
+  await expect(composer).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^Order cables, Todo, Due Thu 24 Dec, labels infra$/ })).toBeVisible();
+
+  // The List view: the same columns as groups, rows that open the card.
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+  const todo = column(page, "Todo", "Todo");
+  await expect(todo.getByRole("button", { name: /^Patch the router, Todo, labels infra/ })).toBeVisible();
+  await expect(column(page, "Done", "Done").getByText("Ship it", { exact: true })).toBeVisible();
+  await todo.getByText("Write the backup runbook", { exact: true }).click();
+  await expect(editor.getByRole("textbox", { name: "Title" })).toHaveValue("Write the backup runbook");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+
+  // The choice stays after a reload.
+  await page.reload();
+  await expect(main.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+
+  // / focuses the filter; words narrow the cards.
+  await page.keyboard.press("/");
+  await expect(main.getByRole("searchbox", { name: "Filter cards" })).toBeFocused();
+  await page.keyboard.type("runbook");
+  await expect(main.getByText("1 of 4 cards", { exact: true })).toBeVisible();
+  await expect(main.getByText("Patch the router", { exact: true })).toHaveCount(0);
+  await expect(main.getByText("Write the backup runbook", { exact: true })).toBeVisible();
+
+  // A label narrows the board view too; Clear shows everything again.
+  await main.getByRole("searchbox", { name: "Filter cards" }).fill("");
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "Board" }).click();
+  await main.getByRole("button", { name: "Filter by label" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "infra" }).click();
+  await page.keyboard.press("Escape");
+  await expect(main.getByText("2 of 4 cards", { exact: true })).toBeVisible();
+  await expect(column(page, "Todo", "Todo").getByText("Patch the router", { exact: true })).toBeVisible();
+  await expect(main.getByText("Ship it", { exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: "Clear" }).click();
+  await expect(main.getByText("Ship it", { exact: true })).toBeVisible();
+
+  // The boards list: one of four done.
+  await page.goto("/dashboard/kanban");
+  const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
+  await expect(row).toContainText("Continuous");
+  await expect(row).toContainText("1/4");
 
   await deleteBoard(page, name);
 });

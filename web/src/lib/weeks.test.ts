@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { addWeeks, carriedOver, dueInWeek, dueThisWeek, mondayOf, weekLabel, weekOptions, weekRange } from "./weeks";
+import {
+  addWeeks,
+  carriedOver,
+  dueInWeek,
+  dueThisWeek,
+  mondayOf,
+  weekLabel,
+  weekOptions,
+  weekRange,
+  weekStatus,
+} from "./weeks";
 
 describe("weeks", () => {
   it("finds the Monday of the owner's week, in their timezone", () => {
@@ -68,5 +78,28 @@ describe("week flags", () => {
       { id: "archived", due: { date: "2026-12-09" }, archived_at: "2026-12-01T00:00:00Z" },
     ];
     expect(dueThisWeek(cards, "2026-12-07", "UTC").map((k) => k.id)).toEqual(["in"]);
+  });
+});
+
+describe("weekStatus", () => {
+  // Thursday 3 December 2026, noon in Manila; the week began Monday 30 November.
+  const now = new Date("2026-12-03T04:00:00Z");
+  const tz = "Asia/Manila";
+
+  it("counts the days left in the current week, today included", () => {
+    expect(weekStatus("2026-11-30", now, tz)).toBe("4 days left");
+  });
+
+  it("says the last day on Sunday", () => {
+    expect(weekStatus("2026-11-30", new Date("2026-12-06T04:00:00Z"), tz)).toBe("Last day");
+  });
+
+  it("says a past week ended", () => {
+    expect(weekStatus("2026-11-23", now, tz)).toBe("Ended");
+  });
+
+  it("says how soon a future week starts", () => {
+    expect(weekStatus("2026-12-07", now, tz)).toBe("Starts in 4 days");
+    expect(weekStatus("2026-12-07", new Date("2026-12-06T04:00:00Z"), tz)).toBe("Starts tomorrow");
   });
 });

@@ -87,6 +87,9 @@ export interface KanbanBoard {
   created_at: string;
   updated_at: string;
   columns?: KanbanColumn[];
+  // In lists only: the board's unarchived cards by status, a weekly board's in
+  // its current week. Absent on a board not yet sent.
+  progress?: Record<KanbanStatus, number>;
 }
 
 // KanbanSettings mirrors coreban's settings: the owner's notification

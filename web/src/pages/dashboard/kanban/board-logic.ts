@@ -1,0 +1,133 @@
+import type React from "react";
+
+import { statusLabel } from "@/lib/kanban-columns";
+import type { KanbanCard, KanbanColumn, KanbanStatus } from "@/types/kanban";
+
+// The board views' plain logic, apart from their components: moves, a
+// card's accessible name, and the colours and words of its marks.
+
+// Move puts a card in a column, at its slot among that column's cards.
+export type Move = { cardId: string; columnId: string; index: number };
+
+// DueLabel is how a card shows its due on the board.
+export type DueLabel = { text: string; overdue: boolean };
+
+// keyboardMove is the move Alt + an arrow key asks of the focused card:
+// up/down within its column, left/right to the neighbouring column at the
+// same height (the List view's previous or next group). Null for any other
+// key, or past an edge.
+export function keyboardMove(e: React.KeyboardEvent, card: KanbanCard, columns: KanbanColumn[]): Move | null {
+  if (!e.altKey) return null;
+  const col = columns.findIndex((c) => c.id === card.column_id);
+  const index = (columns[col]?.cards ?? []).findIndex((k) => k.id === card.id);
+  const target =
+    e.key === "ArrowUp"
+      ? { col, index: index - 1 }
+      : e.key === "ArrowDown"
+        ? { col, index: index + 1 }
+        : e.key === "ArrowLeft"
+          ? { col: col - 1, index }
+          : e.key === "ArrowRight"
+            ? { col: col + 1, index }
+            : null;
+  if (!target || target.index < 0 || !columns[target.col]) return null;
+  return { cardId: card.id, columnId: columns[target.col].id, index: target.index };
+}
+
+// cardLabel is a card's accessible name on a board or list: its title and
+// everything its marks show.
+export function cardLabel(card: KanbanCard, due: DueLabel | null, carried: number): string {
+  return [
+    card.title,
+    statusLabel[card.status],
+    due && `${due.text}${due.overdue ? ", overdue" : ""}`,
+    carried > 0 && `carried over ${carried === 1 ? "once" : `${carried} times`}`,
+    card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(", ")}`,
+    card.column_gone && "its column was deleted, so it is in the first column",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+// statusColor is each status's functional colour: Todo stays neutral, In
+// progress is the warning amber, Done the success green.
+export const statusColor: Record<KanbanStatus, string> = {
+  todo: "text-muted-foreground",
+  in_progress: "text-[var(--chart-4)]",
+  done: "text-[var(--chart-2)]",
+};
+
+// A label's dot takes one of the theme's chart colours, picked from its name
+// so a label keeps its colour everywhere it shows.
+const labelColors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+
+export function labelColor(name: string): string {
+  let h = 0;
+  for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return labelColors[h % labelColors.length];
+}
+
+// progressText says how far along: "3 of 8 done · 38%".
+export function progressText(done: number, total: number): string {
+  if (total === 0) return "No cards";
+  return `${done} of ${total} done · ${Math.round((done / total) * 100)}%`;
+}
+
+// Progress is how far along a set of cards is.
+export interface Progress {
+  done: number;
+  inProgress: number;
+  total: number;
+}
+
+export function progressOf(cards: Pick<KanbanCard, "status">[]): Progress {
+  return {
+    done: cards.filter((k) => k.status === "done").length,
+    inProgress: cards.filter((k) => k.status === "in_progress").length,
+    total: cards.length,
+  };
+}
+
+// timeAgo is how long ago a time was: "5 minutes ago", or short ("5m") for
+// a dense row. Empty for a time it can't read (a record still waiting to
+// send).
+export function timeAgo(at: string, now: Date, short = false): string {
+  const then = new Date(at);
+  if (!at || Number.isNaN(then.getTime())) return "";
+  const s = Math.max(0, Math.floor((now.getTime() - then.getTime()) / 1000));
+  const [n, unit] =
+    s < 60
+      ? [s, "second"]
+      : s < 3600
+        ? [Math.floor(s / 60), "minute"]
+        : s < 86400
+          ? [Math.floor(s / 3600), "hour"]
+          : s < 86400 * 30
+            ? [Math.floor(s / 86400), "day"]
+            : s < 86400 * 365
+              ? [Math.floor(s / (86400 * 30)), "month"]
+              : [Math.floor(s / (86400 * 365)), "year"];
+  if (short) return `${n}${unit === "month" ? "mo" : unit[0]}`;
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+}
+
+// A board is laid out as columns or as a list grouped by column; the choice
+// is kept on this device and This week follows it.
+export type View = "board" | "list";
+const viewKey = "kanban-view";
+
+export function readView(): View {
+  try {
+    return localStorage.getItem(viewKey) === "list" ? "list" : "board";
+  } catch {
+    return "board";
+  }
+}
+
+export function saveView(view: View) {
+  try {
+    localStorage.setItem(viewKey, view);
+  } catch {
+    // A private window may refuse storage; the view still changes.
+  }
+}

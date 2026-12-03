@@ -16,36 +16,24 @@ import {
   type UniqueIdentifier,
 } from "@dnd-kit/core";
 
-import { Button } from "@/components/ui/button";
 import { EnterItem } from "@/components/ui/enter-item";
 import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { carriedOver } from "@/lib/weeks";
 import { dropIndex } from "@/pages/dashboard/kanban/drop";
-import type { KanbanCard, KanbanColumn, KanbanStatus } from "@/types/kanban";
-import { Plus } from "lucide-react";
+import type { KanbanCard, KanbanColumn } from "@/types/kanban";
+import { cardLabel, keyboardMove, type DueLabel, type Move } from "./board-logic";
+import { CardChips, ColumnHeading } from "./kanban-ui";
 
 // A board's columns with their cards, dragged between and within columns
 // (or moved with Alt + arrow keys): the board page and This week share it.
 
-const statusDot: Record<KanbanStatus, string> = {
-  todo: "bg-muted-foreground",
-  in_progress: "bg-primary",
-  done: "bg-[var(--chart-2)]",
-};
-
-// Move puts a card in a column, at its slot among that column's cards.
-export type Move = { cardId: string; columnId: string; index: number };
-
-// DueLabel is how a card shows its due on the board.
-export type DueLabel = { text: string; overdue: boolean };
 type DropTarget = { columnId: string; index: number };
 
-const labelChipClass =
-  "max-w-full truncate rounded-full border border-border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground";
-
+// A card is a raised surface on its column: hairline border, inner top
+// highlight (DESIGN §4), no outer glow.
 const cardClass =
-  "min-h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-left text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]";
+  "min-h-11 w-full rounded-lg border border-border bg-popover px-3 py-2.5 text-left shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]";
 
 // clientY of the mouse press or first touch that started a drag.
 function pointerY(event: Event): number {
@@ -101,25 +89,11 @@ export function BoardColumns({
     useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
   );
 
-  // Alt+arrows move the focused card: up/down within its column, left/right
-  // to the neighbouring column at the same height.
   const handleCardKey = (e: React.KeyboardEvent, card: KanbanCard) => {
-    if (!e.altKey) return;
-    const col = columns.findIndex((c) => c.id === card.column_id);
-    const index = (columns[col]?.cards ?? []).findIndex((k) => k.id === card.id);
-    const target =
-      e.key === "ArrowUp"
-        ? { col, index: index - 1 }
-        : e.key === "ArrowDown"
-          ? { col, index: index + 1 }
-          : e.key === "ArrowLeft"
-            ? { col: col - 1, index }
-            : e.key === "ArrowRight"
-              ? { col: col + 1, index }
-              : null;
-    if (!target || target.index < 0 || !columns[target.col]) return;
+    const move = keyboardMove(e, card, columns);
+    if (!move) return;
     e.preventDefault();
-    onMove({ cardId: card.id, columnId: columns[target.col].id, index: target.index });
+    onMove(move);
   };
 
   // Capture on window runs before dnd-kit's own move handling for the same
@@ -209,7 +183,7 @@ export function BoardColumns({
     >
       <div
         className={cn(
-          "flex min-h-0 flex-1 snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 md:snap-none md:px-6",
+          "flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-4 md:snap-none md:px-6",
           className,
         )}
       >
@@ -217,7 +191,7 @@ export function BoardColumns({
           [0, 1, 2].map((i) => (
             <div
               key={i}
-              className="h-64 w-[85vw] max-w-80 shrink-0 animate-pulse rounded-xl bg-muted md:w-72"
+              className="h-64 w-[85vw] max-w-80 shrink-0 animate-pulse rounded-xl bg-muted/40 md:w-[300px]"
               aria-busy="true"
             />
           ))}
@@ -244,8 +218,8 @@ export function BoardColumns({
       {/* No drop animation: the optimistic move already shows the card in its new place. */}
       <DragOverlay dropAnimation={null}>
         {draggingCard && (
-          <div className={cn(cardClass, "cursor-grabbing ring-2 ring-ring")}>
-            <span className="line-clamp-3 break-words">{draggingCard.title}</span>
+          <div className={cn(cardClass, "rotate-[1.5deg] cursor-grabbing shadow-lg ring-1 ring-ring")}>
+            <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug">{draggingCard.title}</span>
           </div>
         )}
       </DragOverlay>
@@ -277,39 +251,22 @@ function ColumnView({
   menu?: React.ReactNode;
   heading: "h2" | "h3";
 }) {
-  const Heading = heading;
   const { setNodeRef } = useDroppable({ id: column.id });
   const cards = column.cards ?? [];
-  const indicator = <li aria-hidden className="h-0.5 rounded-full bg-primary" />;
+  const indicator = <li aria-hidden className="-my-[3px] h-0.5 rounded-full bg-primary" />;
   let slot = 0;
 
   return (
     <section
       ref={setNodeRef}
       aria-label={`${column.name} (${statusLabel[column.status]})`}
-      className="flex w-[85vw] max-w-80 shrink-0 snap-start flex-col rounded-xl border border-border bg-muted/30 md:w-72"
+      className="group/column flex w-[85vw] max-w-80 shrink-0 snap-start flex-col rounded-xl bg-muted/25 md:w-[300px]"
     >
-      <header className="flex items-center gap-2 pb-1 pl-3 pr-1 pt-1">
-        <span className={cn("h-2 w-2 shrink-0 rounded-full", statusDot[column.status])} aria-hidden />
-        <Heading className="flex-1 truncate text-sm font-semibold">{column.name}</Heading>
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          {statusLabel[column.status]} · <span className="tabular-nums">{cards.length}</span>
-        </span>
-        {onAddCard && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="min-h-11 min-w-11"
-            aria-label={`Add a card to ${column.name}`}
-            onClick={onAddCard}
-          >
-            <Plus className="h-4 w-4" />
-          </Button>
-        )}
-        {menu}
+      <header className="flex items-center gap-2 py-1 pl-3 pr-1">
+        <ColumnHeading column={column} count={cards.length} heading={heading} onAddCard={onAddCard} menu={menu} />
       </header>
 
-      <ol ref={listRef} className="flex min-h-16 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+      <ol ref={listRef} className="flex min-h-24 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-1.5">
         {cards.map((card, index) => {
           const dragged = card.id === draggingId;
           const before = !dragged && dropIndexHere === slot ? indicator : null;
@@ -330,6 +287,14 @@ function ColumnView({
           );
         })}
         {dropIndexHere !== null && dropIndexHere >= slot && indicator}
+        {cards.length === 0 && dropIndexHere === null && (
+          <li
+            aria-hidden
+            className="flex h-20 items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground"
+          >
+            No cards
+          </li>
+        )}
       </ol>
     </section>
   );
@@ -364,42 +329,15 @@ function CardItem({
         {...listeners}
         onClick={() => onOpen(card.id)}
         onKeyDown={(e) => onKey(e, card)}
-        aria-label={[
-          card.title,
-          statusLabel[card.status],
-          due && `${due.text}${due.overdue ? ", overdue" : ""}`,
-          carried > 0 && `carried over ${carried === 1 ? "once" : `${carried} times`}`,
-          card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(", ")}`,
-          card.column_gone && "its column was deleted, so it is in the first column",
-        ]
-          .filter(Boolean)
-          .join(", ")}
+        aria-label={cardLabel(card, due, carried)}
         className={cn(
           cardClass,
-          "cursor-grab select-none transition-opacity [-webkit-touch-callout:none] hover:border-foreground/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "block cursor-grab select-none transition-[border-color,opacity] [-webkit-touch-callout:none] hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           dragged && "opacity-40",
         )}
       >
-        {card.labels.length > 0 && (
-          <span className="mb-1 flex flex-wrap gap-1" aria-hidden>
-            {card.labels.map((l) => (
-              <span key={l.id} className={labelChipClass}>
-                {l.name}
-              </span>
-            ))}
-          </span>
-        )}
-        <span className="line-clamp-3 break-words">{card.title}</span>
-        {(due || carried > 0 || card.description.trim() !== "" || card.column_gone) && (
-          <span className="mt-1 flex flex-wrap gap-x-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            {carried > 0 && (
-              <span className="tabular-nums text-amber-600 dark:text-amber-400">Carried over ×{carried}</span>
-            )}
-            {due && <span className={cn("tabular-nums", due.overdue && "text-destructive")}>{due.text}</span>}
-            {card.description.trim() !== "" && <span>Notes</span>}
-            {card.column_gone && <span className="text-destructive">Column gone</span>}
-          </span>
-        )}
+        <span className="line-clamp-3 break-words text-[13px] font-medium leading-snug">{card.title}</span>
+        <CardChips card={card} due={due} carried={carried} className="mt-2" />
       </button>
     </EnterItem>
   );
