@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { addDays, addMonths, endOfMonth, format, parseISO } from "date-fns";
-import { BellRing, ChevronLeft, ChevronRight, Repeat } from "lucide-react";
+import { BellRing, ChevronLeft, ChevronRight, Pin, Repeat } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useBudgetRemaining } from "@/hooks/use-budget";
 import { useEntries, useRules } from "@/hooks/use-ledger";
 import { comingUp, monthDays, monthSummary, noteDaysFor, shortNet } from "@/lib/feed-rail";
-import { feedKey, fetchNoteDays } from "@/lib/feed";
+import { feedKey, fetchNoteDays, notePreview } from "@/lib/feed";
+import type { Note } from "@/types/feed";
 import { fetchKanbanReminders, remindersKey } from "@/lib/kanban";
 import { withDueDates, money, today, type Entry, type Rule } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
@@ -19,10 +20,21 @@ const withDates = (rules: Rule[], entries: Entry[]) =>
 
 const card = "rounded-2xl border border-border bg-card/60 p-4";
 
-// FeedRail sits beside the Feed on a wide screen (#22): a calendar that
-// moves the Feed to a day, what is coming up in the next seven days, and
-// this month's budget. It supports the Feed; the Feed stays the page.
-export function FeedRail({ noteDays, onPickDay }: { noteDays: Set<string>; onPickDay: (date: string) => void }) {
+// FeedRail sits beside the Feed on a wide screen (#22): the pinned notes,
+// each a way to that note in the Feed (#133), a calendar that moves the
+// Feed to a day, what is coming up in the next seven days, and this
+// month's budget. It supports the Feed; the Feed stays the page.
+export function FeedRail({
+  noteDays,
+  onPickDay,
+  pinned,
+  onPickPinned,
+}: {
+  noteDays: Set<string>;
+  onPickDay: (date: string) => void;
+  pinned: Note[];
+  onPickPinned: (note: Note) => void;
+}) {
   const [month, setMonth] = useState(() => format(new Date(), "yyyy-MM"));
   const expenses = useEntries("expense").data ?? NONE;
   const incomes = useEntries("income").data ?? NONE;
@@ -51,6 +63,32 @@ export function FeedRail({ noteDays, onPickDay }: { noteDays: Set<string>; onPic
 
   return (
     <aside aria-label="Feed side panel" className="hidden min-w-[300px] max-w-[420px] flex-1 flex-col gap-4 overflow-y-auto py-6 lg:flex">
+      <section aria-labelledby="rail-pin-h" className={cn(card, "flex flex-col gap-2")}>
+        <h2 id="rail-pin-h" className="flex items-center gap-2 text-[15px] font-semibold">
+          <Pin className="h-4 w-4 rotate-45 text-muted-foreground" aria-hidden />
+          Pinned
+          {pinned.length > 0 && <span className="font-normal text-muted-foreground">· {pinned.length}</span>}
+        </h2>
+        {pinned.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Pin a note from its menu to keep it here.</p>
+        ) : (
+          <ul className="-mx-2 flex max-h-72 flex-col overflow-y-auto">
+            {pinned.map((n) => (
+              <li key={n.id}>
+                <button
+                  type="button"
+                  onClick={() => onPickPinned(n)}
+                  className="flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-foreground/5"
+                >
+                  <span className="min-w-0 flex-1 truncate text-sm">{notePreview(n, new Date().getFullYear()) || "(no text)"}</span>
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">{format(parseISO(n.posted_at), "MMM d")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <section aria-labelledby="rail-cal-h" className={card}>
         <div className="mb-3 flex items-center justify-between">
           <button

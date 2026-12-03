@@ -20,6 +20,8 @@ import {
   Clock,
   Paperclip,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   ReceiptText,
   Reply,
@@ -59,7 +61,9 @@ import {
   saveSnapshot,
   searchFeed,
   setNoteArchived,
+  setNotePinned,
   splitLinks,
+  withPinnedNote,
   type FeedData,
 } from "@/lib/feed";
 import { budgetRecordOf, deleteBudgetRecord, forgetBudgetRecord, isBudgetLink } from "@/lib/feed-records";
@@ -72,6 +76,7 @@ import { useBudgetRecords, type CategoryName } from "./use-budget-records";
 import { useBudgetSearch } from "./use-budget-search";
 import { MAX_SEARCH_LENGTH, MAX_SEARCH_RECORDS, searchSavedNotes } from "@/lib/feed-search";
 import { useOnline } from "@/hooks/use-online";
+import { useIsDesktop } from "@/hooks/use-is-desktop";
 import { useTouchDevice } from "@/hooks/use-touch-device";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
@@ -82,6 +87,7 @@ import { uploadProgress } from "@/lib/outbox-files";
 import {
   noteArchivedItem,
   noteDeletedItem,
+  notePinnedItem,
   noteSnapshotItem,
   noteTextItem,
   recordDeletedItem,
@@ -273,6 +279,8 @@ interface NoteActions {
   makeCard: () => void;
   openRecord: () => void;
   archive: () => void;
+  // Pins the note, or unpins it.
+  togglePin: () => void;
   // Deletes a live expense or income from corefinance; its note stays,
   // marked deleted (coreban ADR-0006).
   deleteRecord: () => void;
@@ -388,6 +396,10 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
             {actions.toggleSkip.skipped ? "Undo skip" : "Skip this date"}
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem className={item} onSelect={actions.togglePin}>
+          {note.pinned_at ? <PinOff className="h-4 w-4" aria-hidden /> : <Pin className="h-4 w-4" aria-hidden />}
+          {note.pinned_at ? "Unpin" : "Pin"}
+        </DropdownMenuItem>
         {isBudgetLink(link) && !link.deleted ? (
           <>
             <DropdownMenuSeparator />
@@ -539,6 +551,9 @@ function LiveNote({
   const shares = (shared && sharesOf(shared)) ?? [];
   return (
     <div className="group flex items-start justify-end gap-1">
+      {note.pinned_at && (
+        <Pin className="mt-2.5 h-3.5 w-3.5 shrink-0 rotate-45 text-muted-foreground" role="img" aria-label="Pinned" />
+      )}
       {link ? (
         link.deleted && isBudgetLink(link) ? (
           // A deleted expense or income: one muted line, its last content.
@@ -739,10 +754,10 @@ export default function FeedPage() {
   const toBottom = useRef(true);
   // Held at the bottom after opening there, while budget records and images
   // still load in and grow the Feed, until the reader scrolls or jumps.
-  const pinned = useRef(false);
+  const heldAtBottom = useRef(false);
 
-  // All notes, only the owner's own (plain, reminder, card), or only the
-  // budget's; each keeps its own pages.
+  // All notes, only the owner's own (plain, reminder, card), only the
+  // budget's, or only pinned ones; each keeps its own pages.
   const [filter, setFilter] = useState<FeedFilter>("all");
   // Archived notes are hidden unless asked for (coreban ADR-0006).
   const [showArchived, setShowArchived] = useState(false);
@@ -785,6 +800,24 @@ export default function FeedPage() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.older ?? undefined,
   });
+  // The rail's pinned notes (#133), newest first: the Pinned view's pages,
+  // shared with that view. Read only where the rail shows.
+  const isDesktop = useIsDesktop();
+  const pinnedQuery = useInfiniteQuery({
+    queryKey: [...feedKey, "pinned", false],
+    queryFn: ({ pageParam }) => fetchFeed(pageParam, "pinned", false),
+    enabled: isDesktop,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.older ?? undefined,
+  });
+  const { hasNextPage: morePinned, isFetchingNextPage: fetchingPinned, fetchNextPage: fetchMorePinned } = pinnedQuery;
+  useEffect(() => {
+    if (morePinned && !fetchingPinned) fetchMorePinned();
+  }, [morePinned, fetchingPinned, fetchMorePinned]);
+  const railPinned = useMemo(
+    () => feedNotes(pinnedQuery.data).filter((n) => n.pinned_at && !n.archived_at).reverse(),
+    [pinnedQuery.data],
+  );
   // Re-read once the device's saved data is restored.
   const restoring = useIsRestoring();
   const saved = useMemo(() => {
@@ -805,7 +838,10 @@ export default function FeedPage() {
   const [editingQueued, setEditingQueued] = useState<OutboxItem | null>(null);
   const queuedItems = useMemo(() => outbox.items.filter((i) => i.kind === "note"), [outbox.items]);
   const queuedEdits = useMemo(
-    () => outbox.items.filter((i) => i.kind === "note-edit" || i.kind === "note-archive" || i.kind === "note-delete"),
+    () =>
+      outbox.items.filter(
+        (i) => i.kind === "note-edit" || i.kind === "note-archive" || i.kind === "note-pin" || i.kind === "note-delete",
+      ),
     [outbox.items],
   );
   // What the count by the composer lists: notes, and records added here
@@ -853,8 +889,13 @@ export default function FeedPage() {
     for (const w of waiting) m.set(w.note.id, w.item);
     return m;
   }, [queuedItems, waiting]);
-  // A note archived just now leaves the view at once.
-  const days = feedDays(showArchived ? notes : notes.filter((n) => !n.archived_at));
+  // A note archived just now leaves the view at once, and one unpinned
+  // just now leaves the Pinned view.
+  const shown = useMemo(
+    () => notes.filter((n) => (showArchived || !n.archived_at) && (filter !== "pinned" || n.pinned_at)),
+    [notes, showArchived, filter],
+  );
+  const days = feedDays(shown);
   // Each note's place counted from the newest, so the bottom of the Feed,
   // where it opens, arrives first.
   const fromNewest = useMemo(() => {
@@ -889,31 +930,35 @@ export default function FeedPage() {
       return;
     }
     const target = days.find((d) => d.key >= jumpTo) ?? days[days.length - 1];
-    pinned.current = false;
+    heldAtBottom.current = false;
     if (target) document.getElementById(`feed-day-${target.key}`)?.scrollIntoView({ block: "start" });
     setJumpTo(null);
   }, [jumpTo, feedPending, days, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
-  // Tapping a reply's quote goes to the note it quotes (coregateway#79):
-  // in the whole Feed, with archived notes shown if it is archived, loading
+  // Tapping a reply's quote goes to the note it quotes (coregateway#79),
+  // and a note in the rail to that note (#133): in the view shown when it
+  // is there or, for a pinned note, the Pinned view; else in the whole
+  // Feed, with archived notes shown if it is archived, loading
   // older pages until its day is in, then flashing it (.feed-landed).
   const [landed, setLanded] = useState<string | null>(null);
   const [jumpNote, setJumpNote] = useState<{ id: string; day: string } | null>(null);
-  const jumpToQuote = (quoted: Note) => {
-    const inView = days.some((d) => d.notes.some((n) => n.id === quoted.id));
+  const jumpToNote = (target: Note) => {
+    const inView = days.some((d) => d.notes.some((n) => n.id === target.id));
     if (!inView) {
       if (searchOpen) setQuery(null);
-      if (filter !== "all") setFilter("all");
-      if (quoted.archived_at && !showArchived) setShowArchived(true);
+      // The Pinned view holds every pinned note: it loads back to this one.
+      const staysPinned = filter === "pinned" && !!target.pinned_at;
+      if (filter !== "all" && !staysPinned) setFilter("all");
+      if (target.archived_at && !showArchived) setShowArchived(true);
     }
-    pinned.current = false;
+    heldAtBottom.current = false;
     setActionError("");
-    setJumpNote({ id: quoted.id, day: dayKey(quoted.posted_at) });
+    setJumpNote({ id: target.id, day: dayKey(target.posted_at) });
   };
   useEffect(() => {
     if (!jumpNote || feedPending) return;
     if (days.some((d) => d.notes.some((n) => n.id === jumpNote.id))) {
-      pinned.current = false;
+      heldAtBottom.current = false;
       scroller.current
         ?.querySelector(`[data-note-id="${CSS.escape(jumpNote.id)}"]`)
         ?.scrollIntoView({ block: "center" });
@@ -975,8 +1020,8 @@ export default function FeedPage() {
     } else if (toBottom.current && notes.length > 0) {
       el.scrollTop = el.scrollHeight;
       toBottom.current = false;
-      pinned.current = true;
-    } else if (pinned.current) {
+      heldAtBottom.current = true;
+    } else if (heldAtBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
   });
@@ -987,10 +1032,10 @@ export default function FeedPage() {
     const el = scroller.current;
     if (!el) return;
     const release = () => {
-      pinned.current = false;
+      heldAtBottom.current = false;
     };
     const follow = () => {
-      if (pinned.current) el.scrollTop = el.scrollHeight;
+      if (heldAtBottom.current) el.scrollTop = el.scrollHeight;
     };
     const resized = new ResizeObserver(follow);
     const watch = () => {
@@ -1057,7 +1102,7 @@ export default function FeedPage() {
   }, [sharedFiles, sharedCaption, navigate, location.pathname, isGuest]);
   useEffect(() => {
     if (!shared || !notes.some((n) => n.id === shared)) return;
-    pinned.current = false;
+    heldAtBottom.current = false;
     scroller.current?.querySelector(`[data-note-id="${CSS.escape(shared)}"]`)?.scrollIntoView({ block: "end" });
     navigate(location.pathname, { replace: true, state: null });
   }, [shared, notes, navigate, location.pathname]);
@@ -1088,8 +1133,8 @@ export default function FeedPage() {
       setDraft("");
       setReplyingTo(null);
       toBottom.current = true;
-      // A posted note isn't a budget note: the Budget view doesn't show it.
-      if (filter === "budget") queryClient.invalidateQueries({ queryKey: feedKey });
+      // A posted note isn't a budget note, nor pinned: those views don't show it.
+      if (filter === "budget" || filter === "pinned") queryClient.invalidateQueries({ queryKey: feedKey });
       else update((d) => appendNote(d, note));
     },
     onError: fail("Couldn't post this note"),
@@ -1108,6 +1153,14 @@ export default function FeedPage() {
     },
     onError: fail("Couldn't edit this note"),
   });
+
+  // intoPinnedViews puts a pinned note that is live (pinned just now, or
+  // restored) into the cached Pinned views, in its place.
+  const intoPinnedViews = (note: Note) =>
+    queryClient.setQueriesData<FeedData>(
+      { queryKey: [...feedKey, "pinned"], predicate: (q) => isFeedData(q.state.data) },
+      (d) => withPinnedNote(d, note),
+    );
 
   // Archiving hides the note and, in coreban, archives its card or deletes
   // its reminder. A live expense or income note offers Delete instead
@@ -1131,12 +1184,30 @@ export default function FeedPage() {
     },
     onSuccess: (note) => {
       updateAll((d) => replaceNote(d, note));
+      // A restored pinned note is back in the Pinned view and the rail.
+      if (!note.archived_at && note.pinned_at) intoPinnedViews(note);
       // Archiving or restoring may have archived, restored, or deleted the
       // note's record: let its own pages read it afresh. A queued change
       // does so when it sends.
       if (outbox.enabled) return;
       if (isBudgetLink(note.link)) queryClient.invalidateQueries({ queryKey: budgetKeys.all });
       else if (note.link) queryClient.invalidateQueries({ queryKey: ["kanban"] });
+    },
+    onError: fail("Couldn't change this note"),
+  });
+
+  // Pinning marks the note where it is; the Pinned view and the rail take
+  // it in at once, and an unpinned note leaves them (#133).
+  const pinMutation = useMutation({
+    mutationFn: async ({ note, pinned }: { note: Note; pinned: boolean }): Promise<Note> => {
+      if (!outbox.enabled || !user) return setNotePinned(note.id, pinned);
+      const item = notePinnedItem({ account: user.id, note, pinned, now: new Date(), seq: nextSeq() });
+      await outbox.enqueue(item);
+      return (item.shows as EditShows).note!;
+    },
+    onSuccess: (note) => {
+      updateAll((d) => replaceNote(d, note));
+      if (!note.archived_at) intoPinnedViews(note);
     },
     onError: fail("Couldn't change this note"),
   });
@@ -1379,7 +1450,7 @@ export default function FeedPage() {
       setReplyingTo(note.id);
       input.current?.focus();
     },
-    jumpToQuote: note.reply_to?.note ? () => jumpToQuote(note.reply_to!.note!) : undefined,
+    jumpToQuote: note.reply_to?.note ? () => jumpToNote(note.reply_to!.note!) : undefined,
     quoteJumping: jumpNote !== null && jumpNote.id === note.reply_to?.note?.id,
     copy: () =>
       copyText(noteCopyText(note, new Date().getFullYear(), categoryName)).then(
@@ -1431,11 +1502,15 @@ export default function FeedPage() {
       const prompt = deleteRecordPrompt(note);
       if (prompt) setRemoving({ note, prompt });
     },
+    togglePin: () => {
+      setActionError("");
+      pinMutation.mutate({ note, pinned: !note.pinned_at });
+    },
     toggleSkip: skipActionFor(note),
     erase: () => setDeleting(note),
   });
 
-  const isEmpty = (offlineSearch || feedQuery.isSuccess) && notes.length === 0;
+  const isEmpty = (offlineSearch || feedQuery.isSuccess) && shown.length === 0;
   const captureText = draft.trim();
 
   return (
@@ -1504,6 +1579,7 @@ export default function FeedPage() {
                 ["all", "All"],
                 ["notes", "Notes"],
                 ["budget", "Budget"],
+                ["pinned", "Pinned"],
               ] as const
             ).map(([value, label]) => (
               <button
@@ -1588,7 +1664,15 @@ export default function FeedPage() {
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">No notes match “{term}”.</p>
         )}
 
-        {isEmpty && !searching && (
+        {isEmpty && !searching && filter === "pinned" && (
+          <div className="flex h-full flex-col items-start justify-end gap-3 pb-2">
+            <Pin className="h-6 w-6 text-muted-foreground" aria-hidden />
+            <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
+              No pinned notes. Pin one from its menu to keep it here; it stays in its place in the Feed too.
+            </p>
+          </div>
+        )}
+        {isEmpty && !searching && filter !== "pinned" && (
           <div className="flex h-full flex-col items-start justify-end gap-3 pb-2">
             <MessageSquareText className="h-6 w-6 text-muted-foreground" aria-hidden />
             <p className="max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
@@ -1598,7 +1682,7 @@ export default function FeedPage() {
           </div>
         )}
 
-        {notes.length > 0 && (
+        {shown.length > 0 && (
           <div className="grid grid-cols-1 gap-3">
             {days.map((day) => {
               const { net, any } = dayNet(day.notes);
@@ -1868,7 +1952,7 @@ export default function FeedPage() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
-    <FeedRail noteDays={noteDays} onPickDay={pickDay} />
+    <FeedRail noteDays={noteDays} onPickDay={pickDay} pinned={railPinned} onPickPinned={jumpToNote} />
     </div>
   );
 }

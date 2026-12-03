@@ -4,6 +4,7 @@ import {
   changedFields,
   noteArchivedItem,
   noteDeletedItem,
+  notePinnedItem,
   noteSnapshotItem,
   noteTextItem,
   recordDeletedItem,
@@ -58,6 +59,20 @@ describe("note writes", () => {
         after: ["n1"],
       });
       expect(item.shows).toMatchObject({ note: { archived_at: archived ? at : null } });
+    }
+  });
+
+  it("a pin or unpin is a PATCH of pinned with its edit time, after the note's create", () => {
+    for (const pinned of [true, false]) {
+      const item = notePinnedItem({ account: "u1", note, pinned, now, seq: 1 });
+      expect(item).toMatchObject({
+        kind: "note-pin",
+        method: "PATCH",
+        path: "/api/coreban/notes/n1",
+        body: { pinned, edited_at: at },
+        after: ["n1"],
+      });
+      expect(item.shows).toMatchObject({ note: { pinned_at: pinned ? at : null } });
     }
   });
 

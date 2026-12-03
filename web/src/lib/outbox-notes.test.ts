@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "@/types/feed";
-import { noteItem, queuedNote, reworded, withQueued } from "@/lib/outbox-notes";
+import { noteItem, queuedNote, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
+import { notePinnedItem } from "@/lib/outbox-edits";
 import type { QueuedFile } from "@/lib/outbox-files";
 
 const note = (id: string, posted_at: string, over: Partial<Note> = {}): Note => ({
@@ -134,5 +135,14 @@ describe("withQueued", () => {
   it("keeps the Feed's order for notes posted at the same time", () => {
     const x = note("x", "2026-11-29T08:00:00.000Z");
     expect(withQueued([a, x], []).map((n) => n.id)).toEqual(["a", "x"]);
+  });
+});
+
+describe("queuedNotes", () => {
+  it("shows a queued pin on the waiting note it pins", () => {
+    const post = noteItem({ account: "u1", id: "q1", text: "keep", now, seq: 1, queued: new Set() });
+    const waiting = queuedNote(post);
+    const pin = notePinnedItem({ account: "u1", note: waiting, pinned: true, now, seq: 2 });
+    expect(queuedNotes([post], [], undefined, [pin])[0].pinned_at).toBe(now.toISOString());
   });
 });

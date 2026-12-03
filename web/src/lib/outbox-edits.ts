@@ -132,6 +132,37 @@ export function noteArchivedItem({
   });
 }
 
+// notePinnedItem pins or unpins a note, after its create if that is still
+// in the queue.
+export function notePinnedItem({
+  account,
+  note,
+  pinned,
+  now,
+  seq,
+}: {
+  account: string;
+  note: Note;
+  pinned: boolean;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: note.id,
+    op: pinned ? "pin" : "unpin",
+    kind: "note-pin",
+    method: "PATCH",
+    path: `${NOTES_PATH}/${note.id}`,
+    body: { pinned, edited_at: at },
+    shows: { note: { ...note, pinned_at: pinned ? (note.pinned_at ?? at) : null, updated_at: at } },
+    after: [note.id],
+    now,
+    seq,
+  });
+}
+
 // noteDeletedItem permanently deletes a note.
 export function noteDeletedItem({
   account,

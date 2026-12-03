@@ -16,6 +16,9 @@ export interface Note {
   // Set while the note is archived: collapsed in the Feed, kept, and still
   // in its place.
   archived_at: string | null;
+  // When the note was pinned (coreban#50), null or absent when it isn't. A
+  // pinned note keeps its place in the Feed.
+  pinned_at?: string | null;
   // Where the note sits in the Feed: when it was posted, or for a budget
   // record's note the record's date (coreban ADR-0005).
   posted_at: string;
@@ -37,8 +40,8 @@ export interface Quote {
 }
 
 // FeedFilter narrows the Feed: every note, only plain/reminder/card
-// notes, or only expense and income notes.
-export type FeedFilter = "all" | "notes" | "budget";
+// notes, only expense and income notes, or only pinned notes.
+export type FeedFilter = "all" | "notes" | "budget" | "pinned";
 
 // FeedPage is one page of the Feed, oldest first. older is the cursor for
 // the page before it, null once the page reaches the first note.

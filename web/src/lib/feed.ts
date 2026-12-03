@@ -46,12 +46,14 @@ async function throwIfError(res: Response, op: string): Promise<void> {
 }
 
 // fetchFeed loads one page of the Feed: the newest notes, or with before,
-// the ones placed earlier than that cursor, narrowed by filter. Archived
-// notes come only with withArchived (coreban ADR-0006).
+// the ones placed earlier than that cursor, narrowed by filter (Pinned is
+// coreban's pinned=only). Archived notes come only with withArchived
+// (coreban ADR-0006).
 export async function fetchFeed(before?: string, filter: FeedFilter = "all", withArchived = false): Promise<FeedPage> {
   const q = new URLSearchParams();
   if (before) q.set("before", before);
-  if (filter !== "all") q.set("only", filter);
+  if (filter === "pinned") q.set("pinned", "only");
+  else if (filter !== "all") q.set("only", filter);
   if (withArchived) q.set("archived", "include");
   const url = q.size ? `${notesUrl}?${q}` : notesUrl;
   const res = await fetch(url, { credentials: "include" });
@@ -77,7 +79,8 @@ export async function searchFeed(
       q,
       records,
       before,
-      only: filter === "all" ? undefined : filter,
+      only: filter === "all" || filter === "pinned" ? undefined : filter,
+      pinned: filter === "pinned" ? "only" : undefined,
       archived: withArchived ? "include" : undefined,
     }),
   });
@@ -129,6 +132,10 @@ export const setNoteArchived = (id: string, archived: boolean, snapshot?: Expens
     archived ? "archive this note" : "restore this note",
   );
 
+// setNotePinned pins or unpins a note; it keeps its place in the Feed.
+export const setNotePinned = (id: string, pinned: boolean) =>
+  send("PATCH", `${notesUrl}/${id}`, { pinned }, pinned ? "pin this note" : "unpin this note");
+
 // postBudgetNote adds a note to the end of the Feed for an expense or
 // income just created in corefinance.
 export const postBudgetNote = (kind: BudgetKind, recordId: string) =>
@@ -176,6 +183,22 @@ function mapPages(data: FeedData | undefined, f: (page: FeedPage, i: number) => 
 // appendNote puts a just-posted note at the end of the Feed.
 export const appendNote = (data: FeedData | undefined, note: Note) =>
   mapPages(data, (p, i) => (i === 0 ? { ...p, notes: [...p.notes, note] } : p));
+
+// withPinnedNote puts a just-pinned note into a cached Pinned view, in its
+// place by when it was posted: on the newest page that reaches back to it.
+// One older than every loaded page is left for that page to bring, and an
+// unpinned note, or one already there, changes nothing.
+export function withPinnedNote(data: FeedData | undefined, note: Note): FeedData | undefined {
+  if (!data || !note.pinned_at || data.pages.some((p) => p.notes.some((n) => n.id === note.id))) return data;
+  const at = Date.parse(note.posted_at);
+  const i = data.pages.findIndex(
+    (p) => p.notes.length === 0 || at >= Date.parse(p.notes[0].posted_at) || !p.older,
+  );
+  if (i < 0) return data;
+  return mapPages(data, (p, j) =>
+    j === i ? { ...p, notes: [...p.notes, note].sort((x, y) => Date.parse(x.posted_at) - Date.parse(y.posted_at)) } : p,
+  );
+}
 
 // requote gives every reply to id the quote q: a quote shows the note as
 // it is now.

@@ -108,7 +108,7 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
     void queryClient.invalidateQueries({ queryKey: budgetKeys.tags() });
     return;
   }
-  if (item.kind === "note-edit" || item.kind === "note-archive" || item.kind === "note-snapshot") {
+  if (item.kind === "note-edit" || item.kind === "note-archive" || item.kind === "note-pin" || item.kind === "note-snapshot") {
     // The server's note, with the fields its edit time kept, takes the
     // device's copy (coregateway#96).
     if (answer && typeof answer === "object") noteSent(queryClient, answer as Note);

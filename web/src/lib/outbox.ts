@@ -14,8 +14,8 @@ export interface OutboxItem {
   id: string;
   // The account that made it; only that account ever sends it.
   account: string;
-  // note: a Feed note or reply; note-edit, note-archive, note-delete and
-  // note-snapshot: a change to one. record: a new expense or income, with
+  // note: a Feed note or reply; note-edit, note-archive, note-pin,
+  // note-delete and note-snapshot: a change to one. record: a new expense or income, with
   // its parts record-tag (a tag on it), record-note (the Feed note a
   // capture posts for it) and record-sync (placing its note on its date);
   // record-edit, record-delete, record-note-delete and record-tag-change:
@@ -57,6 +57,7 @@ export type ItemKind =
   | "note"
   | "note-edit"
   | "note-archive"
+  | "note-pin"
   | "note-delete"
   | "note-snapshot"
   | "record"
@@ -205,6 +206,7 @@ const FOLLOWERS = new Set<ItemKind>([
   "board-save",
   "note-edit",
   "note-archive",
+  "note-pin",
   "note-delete",
   "note-snapshot",
   "record-edit",

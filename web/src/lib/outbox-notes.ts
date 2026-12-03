@@ -128,16 +128,18 @@ export function queuedNote(item: OutboxItem, answered?: Note, urls?: FileUrls): 
 
 // queuedNotes are the queued posts as the Feed shows them, each reply
 // quoting its note whether coreban has it (served) or it is queued too.
-// edits are the queued changes to notes: an edit's new text or archive
-// shows on the waiting note, and a delete drops it (coregateway#96).
+// edits are the queued changes to notes: an edit's new text, archive or
+// pin shows on the waiting note, and a delete drops it (coregateway#96).
 export function queuedNotes(items: OutboxItem[], served: Note[], urls?: FileUrls, edits: OutboxItem[] = []): Note[] {
   const byId = new Map(served.map((n) => [n.id, n]));
   const latest = new Map<string, OutboxItem>();
+  const pins = new Map<string, OutboxItem>();
   const deleted = new Set<string>();
   for (const e of edits) {
     const id = (e.shows as { note?: Note } | undefined)?.note?.id;
     if (!id) continue;
     if (e.kind === "note-delete") deleted.add(id);
+    else if (e.kind === "note-pin") pins.set(id, e);
     else latest.set(id, e);
   }
   return items
@@ -151,6 +153,8 @@ export function queuedNotes(items: OutboxItem[], served: Note[], urls?: FileUrls
         const archived = (edit.body as { archived: boolean }).archived;
         note = { ...note, archived_at: archived ? edit.made_at : null };
       }
+      const pin = pins.get(note.id);
+      if (pin) note = { ...note, pinned_at: (pin.body as { pinned: boolean }).pinned ? pin.made_at : null };
       byId.set(note.id, note);
       return note;
     });

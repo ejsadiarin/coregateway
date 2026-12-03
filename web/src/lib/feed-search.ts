@@ -74,6 +74,7 @@ export function searchSavedNotes(
         const l = n.link;
         const isBudget = l?.kind === "expense" || l?.kind === "income";
         if ((filter === "budget" && !isBudget) || (filter === "notes" && isBudget)) continue;
+        if (filter === "pinned" && !n.pinned_at) continue;
         const hit =
           l?.kind === "expense" || l?.kind === "income"
             ? budget.has(`${l.kind}:${l.record_id}`)

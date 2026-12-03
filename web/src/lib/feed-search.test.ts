@@ -104,4 +104,10 @@ describe("searchSavedNotes", () => {
     expect(ids("lunch", { filter: "notes", records: [{ kind: "expense", id: "e1" }] })).toEqual([]);
     expect(ids("milk", { withArchived: true })).toEqual(["card", "old", "plain"]);
   });
+
+  it("keeps only pinned notes in the Pinned view", () => {
+    const pinned = note({ id: "pin", text: "milk for later", pinned_at: "2026-11-23T00:00:00Z" });
+    const found = searchSavedNotes([...saved, page(pinned)], "milk", { filter: "pinned", withArchived: false, records: [] });
+    expect(found.map((n) => n.id)).toEqual(["pin"]);
+  });
 });

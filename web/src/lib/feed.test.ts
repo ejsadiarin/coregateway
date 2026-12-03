@@ -18,6 +18,7 @@ import {
   removeNote,
   replaceNote,
   splitLinks,
+  withPinnedNote,
 } from "./feed";
 import type { FeedPage, Note, NoteCard, NoteLink } from "@/types/feed";
 import type { KanbanReminder } from "@/types/kanban";
@@ -51,6 +52,40 @@ describe("feedNotes", () => {
 
   it("is empty before the first page loads", () => {
     expect(feedNotes(undefined)).toEqual([]);
+  });
+});
+
+describe("withPinnedNote", () => {
+  const at = (id: string, posted_at: string, pinned_at: string | null = "2026-12-01T00:00:00Z"): Note => ({
+    ...note(id),
+    posted_at,
+    pinned_at,
+  });
+  // A Pinned view: c, d newest; a, b on the older page, which says so.
+  const pinnedView = (): InfiniteData<FeedPage, string | undefined> => ({
+    pages: [
+      { notes: [at("c", "2026-11-10T00:00:00Z"), at("d", "2026-11-12T00:00:00Z")], older: "c1" },
+      { notes: [at("a", "2026-11-01T00:00:00Z"), at("b", "2026-11-03T00:00:00Z")], older: null },
+    ],
+    pageParams: [undefined, "c1"],
+  });
+  const ids = (d: Parameters<typeof feedNotes>[0]) => feedNotes(d).map((n) => n.id);
+
+  it("puts a just-pinned note in its place by when it was posted", () => {
+    expect(ids(withPinnedNote(pinnedView(), at("x", "2026-11-11T00:00:00Z")))).toEqual(["a", "b", "c", "x", "d"]);
+    expect(ids(withPinnedNote(pinnedView(), at("y", "2026-11-02T00:00:00Z")))).toEqual(["a", "y", "b", "c", "d"]);
+    expect(ids(withPinnedNote(pinnedView(), at("z", "2026-11-20T00:00:00Z")))).toEqual(["a", "b", "c", "d", "z"]);
+  });
+
+  it("leaves a note older than every loaded page for that page to bring", () => {
+    const view = pinnedView();
+    view.pages[1].older = "c2";
+    expect(ids(withPinnedNote(view, at("old", "2026-10-01T00:00:00Z")))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("changes nothing for an unpinned note or one already there", () => {
+    expect(ids(withPinnedNote(pinnedView(), at("x", "2026-11-11T00:00:00Z", null)))).toEqual(["a", "b", "c", "d"]);
+    expect(ids(withPinnedNote(pinnedView(), at("c", "2026-11-10T00:00:00Z")))).toEqual(["a", "b", "c", "d"]);
   });
 });
 
