@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, CalendarDays, Columns3, Keyboard, ListFilter, Plus, Rows3, Search, Tag, X } from "lucide-react";
+import { Archive, CalendarDays, Columns3, Keyboard, ListFilter, Plus, Rows3, Search, Star, Tag, X } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,7 @@ import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import type { KanbanBoard, KanbanCadence, KanbanCard, KanbanColumn } from "@/types/kanban";
 import { ArchivedDialog, ColumnDialog, ColumnMenu, LabelsDialog } from "./board-dialogs";
 import { CardEditor } from "./card-editor";
-import { progressOf, readView, saveView, type DueLabel, type Move, type View } from "./board-logic";
+import { defaultBoardHint, progressOf, readView, saveView, type DueLabel, type Move, type View } from "./board-logic";
 import { BoardColumns } from "./columns";
 import { fullIndex, moveCard } from "./drop";
 import { withQueuedBacklog, withQueuedBoard, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
@@ -150,6 +150,14 @@ export default function KanbanBoardPage() {
       queryClient.invalidateQueries({ queryKey: ["kanban", "boards"] });
     },
   });
+  const defaultMutation = useMutation({
+    mutationFn: (on: boolean) => queue.setDefault(on),
+    onMutate: () => setActionError(""),
+    onError: (err) => setActionError(errorText(err, "Couldn't change the default board")),
+    // Setting one clears the others, so every board reads again.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["kanban"] }),
+  });
+  const isDefault = !!board?.default;
   const queued = primary(outbox.items).filter((i) => (i.shows as KanbanShows | undefined)?.board_id === boardId);
   // A label change shows on the board's cards as well as in the label list.
   const refreshLabels = () => queryClient.invalidateQueries({ queryKey: boardKey });
@@ -306,6 +314,26 @@ export default function KanbanBoardPage() {
           >
             <CalendarDays className="h-3.5 w-3.5" aria-hidden />
             Weekly
+          </Button>
+          <Button
+            variant="outline"
+            className={cn(
+              "h-11 w-11 shrink-0 gap-1.5 rounded-full p-0 text-xs md:h-7 md:w-auto md:px-3",
+              isDefault && "border-primary/50 bg-primary/10 text-foreground",
+            )}
+            aria-pressed={isDefault}
+            aria-label="Default board"
+            disabled={!board}
+            title={isDefault ? defaultBoardHint : "Pick this board first in the Feed's New card"}
+            // Not disabled while saving, which would dim the pill it just
+            // lit; a second tap waits for the first instead.
+            onClick={() => !defaultMutation.isPending && defaultMutation.mutate(!isDefault)}
+          >
+            <Star
+              className={cn("h-3.5 w-3.5 transition-transform", isDefault && "scale-110 fill-primary text-primary")}
+              aria-hidden
+            />
+            <span className="hidden md:inline">Default</span>
           </Button>
         </div>
         <div className="flex w-full items-center gap-1 md:w-auto">

@@ -111,16 +111,28 @@ export function timeAgo(at: string, now: Date, short = false): string {
   return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 }
 
+// defaultBoardHint says what being the default board does, wherever it's set.
+export const defaultBoardHint = "The Feed's New card picks this board first";
+
 // A board is laid out as columns or as a list grouped by column; the choice
 // is kept on this device and This week follows it.
 export type View = "board" | "list";
 const viewKey = "kanban-view";
 
+// initialView is the view a board opens in: the one the user last picked
+// on this device, else List on a phone (narrower than Tailwind's md) and
+// Board on anything wider.
+export function initialView(saved: string | null, phone: boolean): View {
+  if (saved === "list" || saved === "board") return saved;
+  return phone ? "list" : "board";
+}
+
 export function readView(): View {
+  const phone = typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
   try {
-    return localStorage.getItem(viewKey) === "list" ? "list" : "board";
+    return initialView(localStorage.getItem(viewKey), phone);
   } catch {
-    return "board";
+    return initialView(null, phone);
   }
 }
 

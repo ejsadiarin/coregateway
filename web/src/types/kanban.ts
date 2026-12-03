@@ -90,6 +90,9 @@ export interface KanbanBoard {
   // In lists only: the board's unarchived cards by status, a weekly board's in
   // its current week. Absent on a board not yet sent.
   progress?: Record<KanbanStatus, number>;
+  // The owner's default board, which the Feed's New card picks first. At
+  // most one; absent on a board not yet sent.
+  default?: boolean;
 }
 
 // KanbanSettings mirrors coreban's settings: the owner's notification

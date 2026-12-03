@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { KanbanBoard, KanbanCard, KanbanColumn } from "@/types/kanban";
 import {
   kanbanBoardCadenceItem,
+  kanbanBoardDefaultItem,
   kanbanBoardCreateItem,
   kanbanBoardDeleteItem,
   kanbanBoardTitleItem,
@@ -291,6 +292,21 @@ describe("a weekly board", () => {
     expect(item.body).toEqual({ cadence: "weekly", edited_at: at });
     expect(withQueuedBoard(board, [item], "b1")!.cadence).toBe("weekly");
     expect(withQueuedBoards([{ id: "b1", name: "Home", created_at: at, updated_at: at }], [item])![0].cadence).toBe("weekly");
+  });
+
+  it("moves the default board through the queue", () => {
+    const boards: KanbanBoard[] = [
+      { id: "b1", name: "Home", created_at: at, updated_at: at, default: true },
+      { id: "b2", name: "Work", created_at: at, updated_at: at },
+    ];
+    const set = build((s) => kanbanBoardDefaultItem({ account: "u1", boardId: "b2", on: true, now, seq: s }));
+    expect(set.body).toEqual({ default: true, edited_at: at });
+    expect(withQueuedBoards(boards, [set])!.map((b) => !!b.default)).toEqual([false, true]);
+    expect(withQueuedBoard({ ...board, default: true }, [set], "b1")!.default).toBe(false);
+
+    const clear = build((s) => kanbanBoardDefaultItem({ account: "u1", boardId: "b1", on: false, now, seq: s }));
+    expect(withQueuedBoards(boards, [clear])!.map((b) => !!b.default)).toEqual([false, false]);
+    expect(withQueuedBoard({ ...board, default: true }, [clear], "b1")!.default).toBe(false);
   });
 
   it("plans a new card as it is made, and shows it only in its week", () => {

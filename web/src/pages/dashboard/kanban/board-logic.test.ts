@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { labelColor, progressOf, progressText, timeAgo } from "./board-logic";
+import { initialView, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
 
 describe("progressOf", () => {
   it("counts done and in progress among the cards", () => {
@@ -36,5 +36,17 @@ describe("labelColor", () => {
   it("gives a label the same colour whatever its case", () => {
     expect(labelColor("Infra")).toBe(labelColor("infra"));
     expect(labelColor("infra")).toMatch(/^var\(--chart-[1-5]\)$/);
+  });
+});
+
+describe("initialView", () => {
+  it("opens phones in the List view and wider screens in the Board view", () => {
+    expect(initialView(null, true)).toBe("list");
+    expect(initialView(null, false)).toBe("board");
+  });
+
+  it("keeps a view the user picked on any screen", () => {
+    expect(initialView("board", true)).toBe("board");
+    expect(initialView("list", false)).toBe("list");
   });
 });

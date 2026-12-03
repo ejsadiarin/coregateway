@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CalendarDays, ChevronRight, Tag } from "lucide-react";
 
@@ -13,7 +13,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { kanbanErrorText } from "@/lib/kanban";
+import { kanbanErrorText, type FeedNote } from "@/lib/kanban";
 import { columnOption, newCardColumn } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { weekLabel } from "@/lib/weeks";
@@ -69,13 +69,20 @@ export function NewCardDialog({
   );
 }
 
-function NewCardForm({
+// NewCardForm is the composer itself, inside a dialog: the board's own, and
+// the Feed's, which adds a board picker and links the card to a note.
+export function NewCardForm({
   boardId,
   boardName,
   week,
   columns,
   labels,
   initialColumnId,
+  initialTitle = "",
+  note,
+  boardPicker,
+  footnote,
+  allowMore = true,
   onCancel,
   onCreated,
 }: {
@@ -85,10 +92,19 @@ function NewCardForm({
   columns: KanbanColumn[];
   labels: KanbanLabel[];
   initialColumnId?: string;
+  initialTitle?: string;
+  // The Feed note the card is made from, or "new" for a note made with it.
+  note?: FeedNote;
+  // Shown first among the chips: the Feed's board picker.
+  boardPicker?: ReactNode;
+  // A line by the actions, such as what else the create does.
+  footnote?: ReactNode;
+  // Offers Create more, to stay open for another card.
+  allowMore?: boolean;
   onCancel: () => void;
   onCreated: (card: KanbanCard, keepOpen: boolean) => void;
 }) {
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState("");
   const [chosenColumnId, setColumnId] = useState(initialColumnId ?? "");
   const [missingTitle, setMissingTitle] = useState(false);
@@ -105,7 +121,7 @@ function NewCardForm({
   const queue = useKanbanQueue(boardId, columns);
   const mutation = useMutation({
     mutationFn: async ({ title, description }: { title: string; description: string }) => {
-      let card = await queue.createCard(columnId, title, undefined, week);
+      let card = await queue.createCard(columnId, title, note, week);
       // The rest are edits on the card just made, each its own write (and
       // Outbox item offline), as if made in its editor.
       try {
@@ -205,12 +221,13 @@ function NewCardForm({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 px-5 pb-4">
+        {boardPicker}
         <Label htmlFor={`${id}-column`} className="sr-only">
           Column
         </Label>
-        <Select value={columnId} onValueChange={setColumnId}>
+        <Select value={columnId} onValueChange={setColumnId} disabled={columns.length === 0}>
           <SelectTrigger id={`${id}-column`} className="h-11 w-auto gap-2 rounded-full px-3 text-xs md:h-8">
-            <SelectValue />
+            <SelectValue placeholder="Column" />
           </SelectTrigger>
           <SelectContent>
             {columns.map((c) => (
@@ -283,26 +300,29 @@ function NewCardForm({
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
-        <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={more}
-            onClick={() => setMore((m) => !m)}
-            className={cn(
-              "relative h-4 w-7 shrink-0 rounded-full border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              more ? "bg-primary" : "bg-muted",
-            )}
-          >
-            <span
+        {footnote && <p className="mr-auto text-xs text-muted-foreground">{footnote}</p>}
+        {allowMore && (
+          <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={more}
+              onClick={() => setMore((m) => !m)}
               className={cn(
-                "absolute left-px top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-transform",
-                more ? "translate-x-3 bg-primary-foreground" : "translate-x-0 bg-muted-foreground",
+                "relative h-4 w-7 shrink-0 rounded-full border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                more ? "bg-primary" : "bg-muted",
               )}
-            />
-          </button>
-          Create more
-        </label>
+            >
+              <span
+                className={cn(
+                  "absolute left-px top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-transform",
+                  more ? "translate-x-3 bg-primary-foreground" : "translate-x-0 bg-muted-foreground",
+                )}
+              />
+            </button>
+            Create more
+          </label>
+        )}
         {made && (
           <p role="status" className="w-full truncate text-xs text-muted-foreground sm:order-none sm:w-auto">
             Created “{made}”
@@ -311,7 +331,7 @@ function NewCardForm({
         <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" className="min-h-11 md:min-h-9" disabled={mutation.isPending}>
+        <Button type="submit" className="min-h-11 md:min-h-9" disabled={mutation.isPending || !columnId}>
           Create
           <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">⌘↵</Kbd>
         </Button>

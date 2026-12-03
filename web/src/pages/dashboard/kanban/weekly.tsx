@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Inbox, Plus } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Inbox, Plus, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { kanbanErrorText } from "@/lib/kanban";
 import { newCardColumn } from "@/lib/kanban-columns";
-import { addWeeks, isPastWeek, weekLabel, weekRange } from "@/lib/weeks";
+import { cn } from "@/lib/utils";
+import { addWeeks, isPastWeek, isoWeek, weekLabel, weekRange } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
 import { progressText } from "./board-logic";
 import { LabelPill, ProgressRing, StatusIcon } from "./kanban-ui";
@@ -55,12 +56,7 @@ export function WeekBar({
         >
           <ChevronLeft className="h-4 w-4" />
         </Button>
-        <p className="min-w-32 px-1 text-center leading-tight" aria-live="polite">
-          <span className="block text-[13px] font-semibold tabular-nums">{weekLabel(week)}</span>
-          <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            {week === current ? "This week" : weekRange(week)}
-          </span>
-        </p>
+        <WeekTitle week={week} />
         <Button
           variant="ghost"
           size="icon"
@@ -70,9 +66,11 @@ export function WeekBar({
         >
           <ChevronRight className="h-4 w-4" />
         </Button>
+        {week === current && <NowPill />}
       </nav>
       {current !== undefined && week !== current && (
-        <Button variant="outline" className="h-11 text-xs md:h-8" onClick={() => onWeek(current)}>
+        <Button variant="outline" className="h-11 gap-1.5 text-xs md:h-8" onClick={() => onWeek(current)}>
+          <Undo2 className="h-3.5 w-3.5" aria-hidden />
           This week
         </Button>
       )}
@@ -104,6 +102,56 @@ export function WeekBar({
         </p>
       )}
     </div>
+  );
+}
+
+// WeekTitle names the week shown by its days, with where it falls in its
+// year: the ISO week number, a track filled that far through the year, and
+// the year. Stepping weeks slides the new one in from the side it came from.
+function WeekTitle({ week }: { week: string }) {
+  const [shown, setShown] = useState({ week, from: "right" as "left" | "right" });
+  if (shown.week !== week) setShown({ week, from: week > shown.week ? "right" : "left" });
+  const iso = isoWeek(week);
+  return (
+    <p className="w-40 overflow-hidden px-1 text-center leading-tight" aria-live="polite">
+      <span
+        key={week}
+        className={cn(
+          "block motion-safe:duration-300 motion-safe:animate-in motion-safe:fade-in-0",
+          shown.from === "right" ? "motion-safe:slide-in-from-right-3" : "motion-safe:slide-in-from-left-3",
+        )}
+      >
+        <span className="block whitespace-nowrap text-[13px] font-semibold tabular-nums">{weekRange(week)}</span>
+        <span className="sr-only">
+          , week {iso.week} of {iso.weeks}, {iso.year}
+        </span>
+        <span
+          aria-hidden
+          className="mt-1 flex items-center justify-center gap-1.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+          title={`Week ${iso.week} of ${iso.weeks}, ${iso.year}`}
+        >
+          W{iso.week}
+          <span className="relative h-1 w-12 overflow-hidden rounded-full bg-muted">
+            <span
+              className="absolute inset-y-0 left-0 rounded-full bg-primary/80"
+              style={{ width: `${(iso.week / iso.weeks) * 100}%` }}
+            />
+          </span>
+          {iso.year}
+        </span>
+      </span>
+    </p>
+  );
+}
+
+// NowPill marks the week shown as this week. It pops in once; it doesn't
+// loop (DESIGN §7 keeps perpetual motion to live dots).
+function NowPill() {
+  return (
+    <span className="ml-1 inline-flex h-6 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95">
+      <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
+      This week
+    </span>
   );
 }
 

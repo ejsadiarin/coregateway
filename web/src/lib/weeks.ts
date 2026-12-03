@@ -35,14 +35,26 @@ export function weekLabel(week: string): string {
   return `${month} ${d.getUTCFullYear()} · W${Math.floor((d.getUTCDate() - 1) / 7) + 1}`;
 }
 
-// weekRange is the days a week spans: "7–13 Dec", "28 Dec – 3 Jan".
+// weekRange is the days a week spans, each end with its month:
+// "Dec 7 – Dec 13", "Dec 28 – Jan 3".
 export function weekRange(week: string): string {
   const start = parse(week);
   const end = new Date(start.getTime() + 6 * day);
-  const dm = (d: Date) => d.toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-  return start.getUTCMonth() === end.getUTCMonth()
-    ? `${start.getUTCDate()}–${dm(end)}`
-    : `${dm(start)} – ${dm(end)}`;
+  const md = (d: Date) => d.toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `${md(start)} – ${md(end)}`;
+}
+
+// isoWeek numbers a week within its ISO 8601 year, the year its Thursday
+// falls in, with how many weeks that year has (52 or 53).
+export function isoWeek(week: string): { week: number; year: number; weeks: number } {
+  const thursday = new Date(parse(week).getTime() + 3 * day);
+  const year = thursday.getUTCFullYear();
+  const n = (t: Date) => Math.floor((t.getTime() - Date.UTC(t.getUTCFullYear(), 0, 1)) / day / 7) + 1;
+  // 28 Dec always falls in its year's last ISO week; that week's Thursday
+  // numbers it.
+  const dec28 = new Date(Date.UTC(year, 11, 28));
+  const dec28Thursday = new Date(dec28.getTime() + (3 - ((dec28.getUTCDay() + 6) % 7)) * day);
+  return { week: n(thursday), year, weeks: n(dec28Thursday) };
 }
 
 // weekOptions is what a card on a weekly board can be planned into: the

@@ -157,7 +157,7 @@ test("Make card converts a note in place; archiving it archives the card and Res
   await expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(title);
   await dialog.getByRole("combobox", { name: "Board" }).click();
   await page.getByRole("option", { name: board }).click();
-  await dialog.getByRole("button", { name: "Save" }).click();
+  await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toBeHidden();
   await expect(noteItem(page, title)).toContainText(`${board} · Todo`);
 

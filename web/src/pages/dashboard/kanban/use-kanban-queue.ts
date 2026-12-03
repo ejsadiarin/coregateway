@@ -16,6 +16,7 @@ import {
   renameKanbanBoard,
   renameKanbanLabel,
   setKanbanBoardCadence,
+  setKanbanBoardDefault,
   setKanbanCardLabel,
   type FeedNote,
 } from "@/lib/kanban";
@@ -35,6 +36,7 @@ import type {
 } from "@/types/kanban";
 import {
   kanbanBoardCadenceItem,
+  kanbanBoardDefaultItem,
   kanbanBoardCreateItem,
   kanbanBoardDeleteItem,
   kanbanBoardTitleItem,
@@ -128,6 +130,15 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         return;
       }
       await send(kanbanBoardCadenceItem({ account: account!, boardId, cadence, now: now(), seq: nextSeq() }));
+    },
+
+    // setDefault makes the board the owner's default (on), or clears it.
+    async setDefault(on: boolean): Promise<void> {
+      if (!enabled) {
+        await setKanbanBoardDefault(boardId, on);
+        return;
+      }
+      await send(kanbanBoardDefaultItem({ account: account!, boardId, on, now: now(), seq: nextSeq() }));
     },
 
     // editWeek sets or clears a week's goal or retro note.
@@ -249,6 +260,14 @@ export function useKanbanBoardsQueue() {
       await send(
         kanbanBoardTitleItem({ account: account!, boardId: id, name, now: now(), seq: nextSeq() }),
       );
+    },
+    // setDefault makes board id the owner's default (on), or clears it.
+    async setDefault(id: string, on: boolean): Promise<void> {
+      if (!enabled) {
+        await setKanbanBoardDefault(id, on);
+        return;
+      }
+      await send(kanbanBoardDefaultItem({ account: account!, boardId: id, on, now: now(), seq: nextSeq() }));
     },
     async remove(id: string): Promise<void> {
       const create = outbox.items.find((i) => i.kind === "kanban-board" && i.id === id);

@@ -45,6 +45,9 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "kanban-board-cadence") {
     return (item.body as { cadence?: string }).cadence === "weekly" ? "Kanban board runs weekly" : "Kanban board runs continuously";
   }
+  if (item.kind === "kanban-board-default") {
+    return (item.body as { default?: boolean }).default ? "Kanban board set as default" : "Default kanban board cleared";
+  }
   if (item.kind === "kanban-week-edit") {
     const edit = item.body as { goal?: string | null; retro?: string | null };
     return edit.goal !== undefined ? `Week goal: ${edit.goal || "cleared"}` : "Week retro note";

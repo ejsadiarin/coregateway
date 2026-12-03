@@ -5,6 +5,7 @@ import {
   carriedOver,
   dueInWeek,
   dueThisWeek,
+  isoWeek,
   mondayOf,
   weekLabel,
   weekOptions,
@@ -32,9 +33,18 @@ describe("weeks", () => {
     expect(weekLabel("2026-11-30")).toBe("Nov 2026 · W5");
   });
 
-  it("spans Monday to Sunday", () => {
-    expect(weekRange("2026-12-07")).toBe("7–13 Dec");
-    expect(weekRange("2026-12-28")).toBe("28 Dec – 3 Jan");
+  it("spans Monday to Sunday, each end with its month", () => {
+    expect(weekRange("2026-12-07")).toBe("Dec 7 – Dec 13");
+    expect(weekRange("2026-11-30")).toBe("Nov 30 – Dec 6");
+    expect(weekRange("2026-12-28")).toBe("Dec 28 – Jan 3");
+  });
+
+  it("numbers a week within its ISO year, which its Thursday is in", () => {
+    expect(isoWeek("2026-11-30")).toEqual({ week: 49, year: 2026, weeks: 53 });
+    expect(isoWeek("2026-12-28")).toEqual({ week: 53, year: 2026, weeks: 53 });
+    expect(isoWeek("2027-01-04")).toEqual({ week: 1, year: 2027, weeks: 52 });
+    // Mon 29 Dec 2025's Thursday is 1 Jan 2026: week 1 of 2026.
+    expect(isoWeek("2025-12-29")).toEqual({ week: 1, year: 2026, weeks: 53 });
   });
 });
 

@@ -267,6 +267,11 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
     void queryClient.invalidateQueries({ queryKey: ["kanban", "boards"] });
     return;
   }
+  if (item.kind === "kanban-board-default") {
+    // Setting one clears the others: every board reads again.
+    void queryClient.invalidateQueries({ queryKey: ["kanban"] });
+    return;
+  }
   if (item.kind === "kanban-board-delete") {
     queryClient.removeQueries({ queryKey: boardQ });
     queryClient.setQueryData<KanbanBoard[]>(["kanban", "boards"], (list) => list?.filter((b) => b.id !== boardId));

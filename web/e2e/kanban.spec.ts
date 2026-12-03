@@ -293,6 +293,17 @@ test("dragging a row in the List view moves it across groups and reorders within
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
+  // coregateway#131: a phone opens boards as a list; a choice made stays.
+  test("a board opens in the List view on a phone", async ({ page }) => {
+    const name = await newBoard(page, "Phone list");
+    const view = page.getByRole("main").getByRole("group", { name: "View" });
+    await expect(view.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
+    await view.getByRole("button", { name: "Board" }).click();
+    await page.reload();
+    await expect(view.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
+    await deleteBoard(page, name);
+  });
+
   test("press and hold drags a List view row to another group", async ({ page }) => {
     const name = await newBoard(page, "List touch");
     await addCard(page, "Hold me");
@@ -323,4 +334,47 @@ test.describe("on a phone", () => {
 
     await deleteBoard(page, name);
   });
+});
+
+// coregateway#128 and #129: a default board, set from the boards list or
+// its header, is the one the Feed's New card picks first; the Feed's
+// composer is the board's, with the board as its first chip.
+test("the default board is picked first in the Feed's New card", async ({ page }) => {
+  const other = await newBoard(page, "Not default");
+  const name = await newBoard(page, "Default");
+  const main = page.getByRole("main");
+
+  // Set from the board's header; the boards list marks it.
+  await main.getByRole("button", { name: "Default board" }).click();
+  await expect(main.getByRole("button", { name: "Default board" })).toHaveAttribute("aria-pressed", "true");
+  await page.goto("/dashboard/kanban");
+  await expect(page.getByRole("button", { name: `Remove ${name} as default` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Set ${other} as default` })).toBeVisible();
+
+  await page.goto("/dashboard/feed");
+  await page
+    .locator("form", { has: page.getByRole("textbox", { name: "New note" }) })
+    .getByRole("button", { name: "Card", exact: true })
+    .click();
+  const composer = page.getByRole("dialog", { name: "New card" });
+  await expect(composer.getByRole("combobox", { name: "Board" })).toContainText(name);
+  await composer.getByRole("textbox", { name: "Title" }).fill("Captured from the Feed");
+  await composer.getByRole("textbox", { name: "Description" }).fill("with details");
+  await composer.getByRole("button", { name: "Create" }).click();
+  await expect(composer).toHaveCount(0);
+
+  await page.goto("/dashboard/kanban");
+  await main.getByRole("link", { name }).click();
+  await main.getByText("Captured from the Feed", { exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await expect(editor.getByRole("textbox", { name: "Description" })).toHaveValue("with details");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+
+  // Moving the default to the other board takes it off this one.
+  await page.goto("/dashboard/kanban");
+  await page.getByRole("button", { name: `Set ${other} as default` }).click();
+  await expect(page.getByRole("button", { name: `Set ${name} as default` })).toBeVisible();
+
+  await deleteBoard(page, name);
+  await deleteBoard(page, other);
 });

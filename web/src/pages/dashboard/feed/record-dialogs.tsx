@@ -1,27 +1,41 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
-import { fetchKanbanBoard, fetchKanbanBoards, KanbanRequestError, type FeedNote } from "@/lib/kanban";
+import { useQuery } from "@tanstack/react-query";
+import { MessageSquareText, Plus, Star } from "lucide-react";
+import { fetchKanbanBoard, fetchKanbanBoards, fetchKanbanLabels, type FeedNote } from "@/lib/kanban";
 import { useOutbox } from "@/contexts/outbox-context";
-import { useKanbanQueue } from "@/pages/dashboard/kanban/use-kanban-queue";
-import { withQueuedBoard, withQueuedBoards } from "@/pages/dashboard/kanban/kanban-outbox";
+import { withQueuedBoard, withQueuedBoards, withQueuedLabels } from "@/pages/dashboard/kanban/kanban-outbox";
+import { BoardMark } from "@/pages/dashboard/kanban/kanban-ui";
+import { NewCardForm } from "@/pages/dashboard/kanban/new-card";
 import type { Expense, Income } from "@/types/api";
 import { postBudgetNote } from "@/lib/feed";
 import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import { entryOf, type Entry } from "@/lib/ledger";
 import { EntryDetails } from "@/components/budget/ledger/entry-details";
 import { EntrySheet, type SheetTarget } from "@/components/budget/ledger/entry-sheet";
-import { columnOption } from "@/lib/kanban-columns";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 // What the card dialog captures: a new card titled from text, linked to note.
 export type CardDialogState = { text: string; note: FeedNote };
 
+// The board the Feed's New card used last on this device, picked when the
+// owner has no default board.
+const lastBoardKey = "kanban-feed-board";
+const readLastBoard = () => {
+  try {
+    return localStorage.getItem(lastBoardKey) ?? "";
+  } catch {
+    return "";
+  }
+};
+
+// CardDialog is the board's New card composer, opened from the Feed: the
+// same title, description and chips, with the board as the first chip
+// (the owner's default board, else the last one used here, else the
+// first), and the card linked to a note in the Feed.
 export function CardDialog({
   state,
   onClose,
@@ -33,58 +47,59 @@ export function CardDialog({
 }) {
   return (
     <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>New card</DialogTitle>
-          <DialogDescription>Added to a board, with a note in the Feed that shows it.</DialogDescription>
-        </DialogHeader>
-        {state && <CardForm key={state.note} state={state} onCancel={onClose} onSaved={onSaved} />}
+      <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
+        <DialogDescription className="sr-only">
+          Added to a board, with a note in the Feed that shows it.
+        </DialogDescription>
+        {state && <FeedCardComposer key={state.note} state={state} onCancel={onClose} onSaved={onSaved} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CardForm({ state, onCancel, onSaved }: { state: CardDialogState; onCancel: () => void; onSaved: () => void }) {
-  const [title, setTitle] = useState(state.text);
+// FeedCardComposer picks the board, loads its columns and labels, and hands
+// them to the board's composer with the note to link the card to.
+function FeedCardComposer({
+  state,
+  onCancel,
+  onSaved,
+}: {
+  state: CardDialogState;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
   const [chosenBoard, setBoardId] = useState("");
-  const [chosenColumn, setColumnId] = useState("");
-  const [missingTitle, setMissingTitle] = useState(false);
-
   const outbox = useOutbox();
   const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
   // A board or column made offline is here to pick, and its card queues
   // after it (coregateway#97).
   const boards = withQueuedBoards(boardsQuery.data, outbox.items) ?? [];
-  const boardId = chosenBoard || boards[0]?.id || "";
+  const has = (id: string) => boards.some((b) => b.id === id);
+  const last = readLastBoard();
+  const boardId =
+    (has(chosenBoard) && chosenBoard) ||
+    boards.find((b) => b.default)?.id ||
+    (has(last) && last) ||
+    boards[0]?.id ||
+    "";
+  const board = boards.find((b) => b.id === boardId);
   const boardQuery = useQuery({
     queryKey: ["kanban", "board", boardId],
     queryFn: () => fetchKanbanBoard(boardId),
     enabled: boardId !== "",
   });
-  const board = withQueuedBoard(boardQuery.data, outbox.items, boardId);
-  const columns = board?.columns ?? [];
-  const columnId = columns.some((c) => c.id === chosenColumn) ? chosenColumn : (columns[0]?.id ?? "");
-  const queue = useKanbanQueue(boardId, columns);
-
-  const mutation = useMutation({
-    mutationFn: () => queue.createCard(columnId, title.trim(), state.note),
-    onSuccess: onSaved,
+  const labelsQuery = useQuery({
+    queryKey: ["kanban", "board", boardId, "labels"],
+    queryFn: () => fetchKanbanLabels(boardId),
+    enabled: boardId !== "",
   });
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (mutation.isPending) return;
-    if (!title.trim()) {
-      setMissingTitle(true);
-      return;
-    }
-    setMissingTitle(false);
-    mutation.mutate();
-  };
+  const columns = withQueuedBoard(boardQuery.data, outbox.items, boardId)?.columns ?? [];
+  const labels = withQueuedLabels(labelsQuery.data, outbox.items, boardId) ?? [];
 
   if (boardsQuery.isSuccess && boards.length === 0) {
     return (
-      <div className="grid gap-3">
+      <div className="grid gap-3 p-5">
+        <DialogTitle className="text-base font-semibold">New card</DialogTitle>
         <p className="text-sm leading-relaxed text-muted-foreground">
           Cards live on a board, and you have none yet. Make a board first, then capture the card here.
         </p>
@@ -98,71 +113,63 @@ function CardForm({ state, onCancel, onSaved }: { state: CardDialogState; onCanc
     );
   }
 
+  const boardPicker = (
+    <>
+      <Label htmlFor="feed-card-board" className="sr-only">
+        Board
+      </Label>
+      <Select value={boardId} onValueChange={setBoardId} disabled={boards.length === 0}>
+        <SelectTrigger id="feed-card-board" className="h-11 w-auto max-w-56 gap-2 rounded-full px-2 text-xs md:h-8">
+          <SelectValue placeholder="Loading boards…" />
+        </SelectTrigger>
+        <SelectContent>
+          {boards.map((b) => (
+            <SelectItem key={b.id} value={b.id}>
+              <span className="flex min-w-0 items-center gap-2">
+                <BoardMark name={b.name} className="h-5 w-5 text-[10px]" />
+                <span className="truncate">{b.name}</span>
+                {b.default && <Star className="h-3 w-3 shrink-0 fill-primary text-primary" aria-label="default" />}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </>
+  );
+
   return (
-    <form onSubmit={submit} className="grid gap-4">
-      <div className="grid gap-2">
-        <Label htmlFor="feed-card-title">Title</Label>
-        <Input
-          id="feed-card-title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          aria-invalid={missingTitle || undefined}
-          className="min-h-11"
-          autoFocus
-        />
-        {missingTitle && <p className="text-sm text-destructive">Give the card a title first.</p>}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid gap-2">
-          <Label htmlFor="feed-card-board">Board</Label>
-          <Select value={boardId} onValueChange={setBoardId} disabled={boards.length === 0}>
-            <SelectTrigger id="feed-card-board" className="min-h-11">
-              <SelectValue placeholder="Loading boards…" />
-            </SelectTrigger>
-            <SelectContent>
-              {boards.map((b) => (
-                <SelectItem key={b.id} value={b.id}>
-                  {b.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="feed-card-column">Column</Label>
-          <Select value={columnId} onValueChange={setColumnId} disabled={columns.length === 0}>
-            <SelectTrigger id="feed-card-column" className="min-h-11">
-              <SelectValue placeholder="Loading columns…" />
-            </SelectTrigger>
-            <SelectContent>
-              {columns.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {columnOption(c)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
+    <>
+      <NewCardForm
+        boardId={boardId}
+        boardName={board?.name}
+        columns={columns}
+        labels={labels}
+        initialTitle={state.text}
+        note={state.note}
+        boardPicker={boardPicker}
+        allowMore={false}
+        footnote={
+          <span className="inline-flex items-center gap-1.5">
+            <MessageSquareText className="h-3.5 w-3.5" aria-hidden />
+            Shows in the Feed
+          </span>
+        }
+        onCancel={onCancel}
+        onCreated={(_, keepOpen) => {
+          try {
+            localStorage.setItem(lastBoardKey, boardId);
+          } catch {
+            // A private window may refuse storage; nothing else depends on it.
+          }
+          // keepOpen: the card was made but its details didn't save; the
+          // composer says so and stays for the owner to read.
+          if (!keepOpen) onSaved();
+        }}
+      />
       {(boardsQuery.error || boardQuery.error) && (
-        <p className="text-sm text-destructive">Couldn't load your boards. Close this and try again.</p>
+        <p className="px-5 pb-3 text-sm text-destructive">Couldn't load your boards. Close this and try again.</p>
       )}
-      {mutation.error && (
-        <p className="text-sm text-destructive">
-          {mutation.error instanceof KanbanRequestError && mutation.error.detail
-            ? mutation.error.detail
-            : "Couldn't add this card."}
-        </p>
-      )}
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" className="min-h-11" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" className="min-h-11" disabled={mutation.isPending || !columnId}>
-          Save
-        </Button>
-      </div>
-    </form>
+    </>
   );
 }
 

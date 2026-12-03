@@ -118,6 +118,19 @@ export async function setKanbanBoardCadence(id: string, cadence: KanbanCadence):
   return res.json();
 }
 
+// setKanbanBoardDefault makes a board the owner's default (on), taking it
+// off any other, or clears it.
+export async function setKanbanBoardDefault(id: string, on: boolean): Promise<KanbanBoard> {
+  const res = await fetch(`${boardsUrl}/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ default: on }),
+  });
+  await throwIfError(res, on ? "making the board the default" : "clearing the default board");
+  return res.json();
+}
+
 // fetchKanbanBoard returns one board with its columns in order, each
 // carrying its cards in priority order. A weekly board shows the week
 // given by its Monday, the current week when none is.

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CalendarDays, Pencil, Plus, Settings, SquareKanban, Trash2 } from "lucide-react";
+import { BellRing, CalendarDays, Pencil, Plus, Settings, SquareKanban, Star, Trash2 } from "lucide-react";
 import { fetchKanbanBoards } from "@/lib/kanban";
 import { useOutbox } from "@/contexts/outbox-context";
 import { primary } from "@/lib/outbox";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { useKanbanBoardsQueue } from "./use-kanban-queue";
 import { withQueuedBoards } from "./kanban-outbox";
-import { timeAgo } from "./board-logic";
+import { defaultBoardHint, timeAgo } from "./board-logic";
 import { BoardMark, ProgressBar } from "./kanban-ui";
 import type { KanbanBoard } from "@/types/kanban";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ const boardsKey = ["kanban", "boards"];
 // The table's columns: name, cadence, progress, created, actions. Below md
 // a row keeps name and actions, with cadence and progress on a line under
 // the name. Each part renders once and takes its place by grid area.
-const columnsMd = "md:grid-cols-[minmax(0,1fr)_120px_200px_128px_88px] md:gap-x-4";
+const columnsMd = "md:grid-cols-[minmax(0,1fr)_120px_200px_128px_104px] md:gap-x-4";
 const rowGrid = cn(
   "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 [grid-template-areas:'name_actions'_'meta_meta']",
   columnsMd,
@@ -79,6 +79,12 @@ export default function KanbanBoardsPage() {
       setDeleting(null);
       fail("Couldn't delete this board")(err);
     },
+  });
+  const defaultMutation = useMutation({
+    mutationFn: ({ id, on }: { id: string; on: boolean }) => queue.setDefault(id, on),
+    onMutate: () => setActionError(""),
+    onSettled: refresh,
+    onError: fail("Couldn't change the default board"),
   });
   const queued = primary(outbox.items).filter((i) => i.kind.startsWith("kanban-board"));
 
@@ -279,6 +285,15 @@ export default function KanbanBoardsPage() {
                     >
                       <BoardMark name={board.name} />
                       <span className="truncate">{board.name}</span>
+                      {board.default && (
+                        <span
+                          className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-90"
+                          title={defaultBoardHint}
+                        >
+                          <Star className="h-2.5 w-2.5 fill-current" aria-hidden />
+                          Default
+                        </span>
+                      )}
                     </Link>
                     <span className="flex items-center gap-3 pl-[34px] [grid-area:meta] md:contents">
                       <span className="md:[grid-area:runs]">
@@ -295,6 +310,16 @@ export default function KanbanBoardsPage() {
                       {timeAgo(board.created_at, now)}
                     </span>
                     <span className="flex justify-end gap-0.5 [grid-area:actions] md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+                        aria-label={board.default ? `Remove ${board.name} as default` : `Set ${board.name} as default`}
+                        disabled={defaultMutation.isPending}
+                        onClick={() => defaultMutation.mutate({ id: board.id, on: !board.default })}
+                      >
+                        <Star className={cn("h-4 w-4", board.default && "fill-primary text-primary")} aria-hidden />
+                      </Button>
                       <Button
                         size="icon"
                         variant="ghost"

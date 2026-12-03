@@ -48,6 +48,8 @@ export interface KanbanShows {
   index?: number;
   on?: boolean;
   cadence?: KanbanCadence;
+  // A default board edit: set (true) or cleared.
+  default?: boolean;
   week?: string;
 }
 
@@ -171,6 +173,36 @@ export function kanbanBoardTitleItem({
     path: `${BOARDS_PATH}/${boardId}`,
     body: { name, edited_at: at(now) },
     shows: { board_id: boardId, name },
+    after: [boardId],
+    now,
+    seq,
+  });
+}
+
+// kanbanBoardDefaultItem makes a board the owner's default (on), taking it
+// off any other, or clears it.
+export function kanbanBoardDefaultItem({
+  account,
+  boardId,
+  on,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  on: boolean;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${boardId}:default:${seq}:${newId()}`,
+    op: "default",
+    kind: "kanban-board-default",
+    method: "PATCH",
+    path: `${BOARDS_PATH}/${boardId}`,
+    body: { default: on, edited_at: at(now) },
+    shows: { board_id: boardId, default: on },
     after: [boardId],
     now,
     seq,
@@ -676,6 +708,7 @@ export function withQueuedBoards(boards: KanbanBoard[] | undefined, items: Outbo
       (i.kind === "kanban-board" ||
         i.kind === "kanban-board-title" ||
         i.kind === "kanban-board-cadence" ||
+        i.kind === "kanban-board-default" ||
         i.kind === "kanban-board-delete") &&
       (i.kind === "kanban-board" || applies(i)),
   );
@@ -695,6 +728,12 @@ export function withQueuedBoards(boards: KanbanBoard[] | undefined, items: Outbo
     } else if (item.kind === "kanban-board-cadence") {
       const board = list.find((b) => b.id === shows.board_id);
       if (board) board.cadence = shows.cadence ?? board.cadence;
+    } else if (item.kind === "kanban-board-default") {
+      // Setting one takes the default off the rest, as coreban does.
+      for (const b of list) {
+        if (b.id === shows.board_id) b.default = !!shows.default;
+        else if (shows.default) b.default = false;
+      }
     } else {
       const at = list.findIndex((b) => b.id === shows.board_id);
       if (at !== -1) list.splice(at, 1);
@@ -713,6 +752,8 @@ export function withQueuedBoard(
 ): KanbanBoard | undefined {
   const writes = ordered(items).filter((i) => {
     const shows = i.shows as KanbanShows | undefined;
+    // Making another board the default takes it off this one.
+    if (i.kind === "kanban-board-default" && shows?.default && applies(i)) return true;
     return i.kind.startsWith("kanban-") && shows?.board_id === boardId && (creates(i) || applies(i));
   });
   const created = writes.find((i) => i.kind === "kanban-board")?.shows as KanbanShows | undefined;
@@ -748,6 +789,10 @@ export function withQueuedBoard(
     }
     if (item.kind === "kanban-board-cadence") {
       if (shows.cadence) next.cadence = shows.cadence;
+      continue;
+    }
+    if (item.kind === "kanban-board-default") {
+      next.default = shows.board_id === boardId ? !!shows.default : false;
       continue;
     }
     if (item.kind === "kanban-column") {

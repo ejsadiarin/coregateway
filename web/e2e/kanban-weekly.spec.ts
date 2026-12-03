@@ -33,6 +33,9 @@ test("a weekly board plans a backlog card into next week", async ({ page }) => {
   await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "true");
   const weeks = main.getByRole("navigation", { name: "Weeks" });
   await expect(weeks).toContainText("This week");
+  // The week by its days and its place in the year (coregateway#130).
+  await expect(weeks).toContainText(/[A-Z][a-z]{2} \d{1,2} – [A-Z][a-z]{2} \d{1,2}/);
+  await expect(weeks).toContainText(/week \d{1,2} of 5[23], \d{4}/);
   // Switching plans the board's cards into this week: it looks the same.
   await expect(column(page, "Todo", "Todo").getByText("Already here", { exact: true })).toBeVisible();
 
