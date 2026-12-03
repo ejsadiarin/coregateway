@@ -1,0 +1,126 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { format, isSameYear } from "date-fns";
+import { FileText, Search } from "lucide-react";
+import { fetchPages, pagesKey } from "@/lib/feed";
+import { pagePreview, pageTitle, shownPages } from "@/lib/note-page";
+import { usePageTitle } from "@/components/layout/page-title";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+// Pages (#135): every note made a page, newest first, each a way to it.
+// The list is a Feed view like Pinned, so a note changed in the Feed or on
+// its page changes here too.
+
+export default function PagesPage() {
+  usePageTitle("Pages");
+  const [q, setQ] = useState("");
+  const query = useInfiniteQuery({
+    queryKey: pagesKey,
+    queryFn: ({ pageParam }) => fetchPages(pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.older ?? undefined,
+    refetchOnMount: "always",
+  });
+  const all = useMemo(() => shownPages(query.data?.pages ?? []), [query.data]);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length ? all.filter((n) => words.every((w) => n.text.toLowerCase().includes(w))) : all;
+  const now = new Date();
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 pb-24 pt-6 md:px-8 md:pt-8">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-3xl font-semibold tracking-tight">
+          Pages
+          {all.length > 0 && <span className="ml-2 text-base font-normal text-muted-foreground">· {all.length}</span>}
+        </h1>
+        {all.length > 0 && (
+          <label className="relative w-full sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Find a page"
+              aria-label="Find a page"
+              className="min-h-11 pl-9"
+            />
+          </label>
+        )}
+      </div>
+
+      {query.isPending ? (
+        <div role="status" aria-label="Loading pages" className="mt-8 grid gap-3">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-20 animate-pulse rounded-lg bg-muted/40" />
+          ))}
+        </div>
+      ) : query.isError && all.length === 0 ? (
+        <p role="alert" className="mt-8 text-sm text-destructive">
+          {query.error.message}
+        </p>
+      ) : all.length === 0 ? (
+        <div className="mt-12 grid justify-items-center gap-3 text-center">
+          <FileText className="h-6 w-6 text-muted-foreground" aria-hidden />
+          <p className="max-w-sm text-sm text-muted-foreground">
+            No pages yet. Choose Make a page from a note's menu in the Feed to read and edit it on its own.
+          </p>
+          <Button asChild variant="outline" className="min-h-11">
+            <Link to="/dashboard/feed">Go to the Feed</Link>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <ul aria-label="Pages" className="mt-6 grid gap-2">
+            {shown.map((n) => {
+              const posted = new Date(n.posted_at);
+              const preview = pagePreview(n.text);
+              return (
+                <li key={n.id}>
+                  <Link
+                    to={`/dashboard/feed/pages/${n.id}`}
+                    state={{ back: "Pages" }}
+                    className="grid gap-1 rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="flex min-w-0 items-start gap-2 font-medium">
+                        <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="min-w-0 break-words">{pageTitle(n.text)}</span>
+                      </span>
+                      <time
+                        dateTime={n.posted_at}
+                        className="shrink-0 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground"
+                      >
+                        {format(posted, isSameYear(posted, now) ? "MMM d" : "MMM d, yyyy")}
+                      </time>
+                    </span>
+                    {preview && (
+                      <span className="line-clamp-2 whitespace-pre-line break-words pl-6 text-sm text-muted-foreground">
+                        {preview}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {shown.length === 0 && <p className="mt-6 text-sm text-muted-foreground">No page matches “{q.trim()}”.</p>}
+          {query.hasNextPage && (
+            <Button
+              variant="outline"
+              className="mt-4 min-h-11 w-full"
+              onClick={() => query.fetchNextPage()}
+              disabled={query.isFetchingNextPage}
+            >
+              {query.isFetchingNextPage ? "Loading…" : "Show older pages"}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

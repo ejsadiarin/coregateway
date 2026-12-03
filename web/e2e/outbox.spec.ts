@@ -19,7 +19,7 @@ const waitingCount = (page: Page) => page.getByRole("button", { name: /waiting t
 async function post(page: Page, text: string) {
   await composer(page).fill(text);
   await composer(page).press("Enter");
-  await expect(composer(page)).toHaveValue("");
+  await expect(composer(page)).toHaveText("", { useInnerText: true });
 }
 
 async function goOffline(context: BrowserContext, page: Page) {

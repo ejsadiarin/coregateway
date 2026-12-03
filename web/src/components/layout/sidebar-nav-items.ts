@@ -67,6 +67,13 @@ export const navItems: NavItem[] = [
     section: "overview",
   },
   {
+    label: "Pages",
+    icon: FileText,
+    path: "/dashboard/feed/pages",
+    section: "overview",
+    parent: "/dashboard/feed",
+  },
+  {
     label: "Draw",
     icon: PenTool,
     path: "/dashboard/draw",

@@ -1,0 +1,146 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { syntaxHighlighting } from "@codemirror/language";
+import { EditorState, Prec } from "@codemirror/state";
+import { EditorView, keymap } from "@codemirror/view";
+import { editorTheme, livePreview, markdownStyle } from "@/lib/markdown-live";
+import { cn } from "@/lib/utils";
+
+// MarkdownEditor is where notes are written (#136): markdown shown as it
+// will read, its marks only on the line being edited (lib/markdown-live).
+// It is controlled like a textarea: value in, onChange out.
+
+export interface MarkdownEditorHandle {
+  focus: () => void;
+}
+
+interface Props {
+  value: string;
+  onChange: (value: string) => void;
+  // Its accessible name, like a textarea's label.
+  label: string;
+  placeholder?: string;
+  // Runs on a key press before the editor's own keys; true when it handled
+  // the press (Enter sending a note, Escape leaving an edit).
+  onKey?: (e: KeyboardEvent) => boolean;
+  // The on-screen keyboard's Enter label.
+  enterKeyHint?: "enter" | "send";
+  autoFocus?: boolean;
+  // Classes for the frame, which looks like the app's text inputs.
+  className?: string;
+  // Classes for the text area inside the frame (its height, mostly).
+  contentClassName?: string;
+  onPaste?: (e: ClipboardEvent) => void;
+}
+
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
+  { value, onChange, label, placeholder, onKey, enterKeyHint, autoFocus, className, contentClassName, onPaste },
+  ref,
+) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  // The latest callbacks, read by the editor made once.
+  const latest = useRef({ onChange, onKey, onPaste });
+  useEffect(() => {
+    latest.current = { onChange, onKey, onPaste };
+  });
+
+  useImperativeHandle(ref, () => ({
+    focus: () => {
+      const v = view.current;
+      if (!v) return;
+      v.focus();
+      v.dispatch({ selection: { anchor: v.state.doc.length } });
+    },
+  }));
+
+  useEffect(() => {
+    const v = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: value,
+        extensions: [
+          Prec.highest(
+            EditorView.domEventHandlers({
+              keydown: (e) => {
+                if (latest.current.onKey?.(e)) {
+                  e.preventDefault();
+                  return true;
+                }
+                return false;
+              },
+              paste: (e) => {
+                latest.current.onPaste?.(e);
+                return e.defaultPrevented;
+              },
+            }),
+          ),
+          history(),
+          markdown({ base: markdownLanguage }),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          syntaxHighlighting(markdownStyle),
+          livePreview,
+          editorTheme,
+          EditorView.lineWrapping,
+          EditorView.contentAttributes.of({
+            "aria-label": label,
+            "aria-multiline": "true",
+            ...(enterKeyHint && { enterkeyhint: enterKeyHint }),
+          }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged) latest.current.onChange(u.state.doc.toString());
+          }),
+        ],
+      }),
+    });
+    view.current = v;
+    if (autoFocus) {
+      v.focus();
+      v.dispatch({ selection: { anchor: v.state.doc.length } });
+    }
+    return () => {
+      v.destroy();
+      view.current = null;
+    };
+    // Made once; value, label and hint follow below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A value set from outside (sent, cleared, a draft brought back) replaces
+  // the text; typing here already matches it.
+  useEffect(() => {
+    const v = view.current;
+    if (!v || v.state.doc.toString() === value) return;
+    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: value.length } });
+  }, [value]);
+
+  useEffect(() => {
+    const el = view.current?.contentDOM;
+    if (!el) return;
+    el.setAttribute("aria-label", label);
+    if (enterKeyHint) el.setAttribute("enterkeyhint", enterKeyHint);
+  }, [label, enterKeyHint]);
+
+  return (
+    <div
+      className={cn(
+        "relative w-full min-w-0 cursor-text rounded-md border border-input bg-input-background px-3 py-2 text-base leading-relaxed transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30 md:text-sm",
+        className,
+      )}
+      onClick={(e) => {
+        // A click on the frame's padding still puts the cursor in the text.
+        if (e.target === e.currentTarget) view.current?.focus();
+      }}
+    >
+      {/* The placeholder sits over the text rather than in it, so an empty
+          editor reads as empty. */}
+      {!value && placeholder && (
+        <span aria-hidden className="pointer-events-none absolute left-3 top-2 text-muted-foreground">
+          {placeholder}
+        </span>
+      )}
+      <div ref={host} className={cn("[&_.cm-editor]:h-full", contentClassName)} />
+    </div>
+  );
+});

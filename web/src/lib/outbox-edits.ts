@@ -163,6 +163,37 @@ export function notePinnedItem({
   });
 }
 
+// notePageItem makes a note a page, or a plain note again, after its
+// create if that is still in the queue.
+export function notePageItem({
+  account,
+  note,
+  page,
+  now,
+  seq,
+}: {
+  account: string;
+  note: Note;
+  page: boolean;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: note.id,
+    op: page ? "page" : "unpage",
+    kind: "note-page",
+    method: "PATCH",
+    path: `${NOTES_PATH}/${note.id}`,
+    body: { page, edited_at: at },
+    shows: { note: { ...note, page_made_at: page ? (note.page_made_at ?? at) : null, updated_at: at } },
+    after: [note.id],
+    now,
+    seq,
+  });
+}
+
 // noteDeletedItem permanently deletes a note.
 export function noteDeletedItem({
   account,

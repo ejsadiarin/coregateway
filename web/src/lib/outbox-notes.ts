@@ -126,35 +126,41 @@ export function queuedNote(item: OutboxItem, answered?: Note, urls?: FileUrls): 
   };
 }
 
+// NOTE_EDIT_KINDS are the queued changes to a note that show on it before
+// they send.
+export const NOTE_EDIT_KINDS = new Set(["note-edit", "note-archive", "note-pin", "note-page", "note-delete"]);
+
+const editedNote = (e: OutboxItem) => (e.shows as { note?: Note } | undefined)?.note;
+
+// withQueuedEdits is a note with its queued changes on it, in queue order:
+// a new text, archive or restore, pin, or page. A pin or page already on
+// the note keeps when it was made.
+export function withQueuedEdits(note: Note, edits: OutboxItem[]): Note {
+  let out = note;
+  for (const e of edits) {
+    if (editedNote(e)?.id !== note.id) continue;
+    const body = e.body as { text?: string; archived?: boolean; pinned?: boolean; page?: boolean };
+    if (e.kind === "note-edit") out = { ...out, text: body.text ?? out.text };
+    else if (e.kind === "note-archive")
+      out = { ...out, archived_at: body.archived ? (out.archived_at ?? e.made_at) : null };
+    else if (e.kind === "note-pin") out = { ...out, pinned_at: body.pinned ? (out.pinned_at ?? e.made_at) : null };
+    else if (e.kind === "note-page") out = { ...out, page_made_at: body.page ? (out.page_made_at ?? e.made_at) : null };
+  }
+  return out;
+}
+
 // queuedNotes are the queued posts as the Feed shows them, each reply
 // quoting its note whether coreban has it (served) or it is queued too.
-// edits are the queued changes to notes: an edit's new text, archive or
-// pin shows on the waiting note, and a delete drops it (coregateway#96).
+// edits are the queued changes to notes: they show on the waiting note
+// (withQueuedEdits), and a delete drops it (coregateway#96).
 export function queuedNotes(items: OutboxItem[], served: Note[], urls?: FileUrls, edits: OutboxItem[] = []): Note[] {
   const byId = new Map(served.map((n) => [n.id, n]));
-  const latest = new Map<string, OutboxItem>();
-  const pins = new Map<string, OutboxItem>();
-  const deleted = new Set<string>();
-  for (const e of edits) {
-    const id = (e.shows as { note?: Note } | undefined)?.note?.id;
-    if (!id) continue;
-    if (e.kind === "note-delete") deleted.add(id);
-    else if (e.kind === "note-pin") pins.set(id, e);
-    else latest.set(id, e);
-  }
+  const deleted = new Set(edits.filter((e) => e.kind === "note-delete").map((e) => editedNote(e)?.id));
   return items
     .filter((item) => !deleted.has(item.id))
     .map((item) => {
       const to = noteBody(item).reply_to;
-      let note = queuedNote(item, to ? byId.get(to) : undefined, urls);
-      const edit = latest.get(note.id);
-      if (edit?.kind === "note-edit") note = { ...note, text: (edit.body as { text: string }).text };
-      if (edit?.kind === "note-archive") {
-        const archived = (edit.body as { archived: boolean }).archived;
-        note = { ...note, archived_at: archived ? edit.made_at : null };
-      }
-      const pin = pins.get(note.id);
-      if (pin) note = { ...note, pinned_at: (pin.body as { pinned: boolean }).pinned ? pin.made_at : null };
+      const note = withQueuedEdits(queuedNote(item, to ? byId.get(to) : undefined, urls), edits);
       byId.set(note.id, note);
       return note;
     });

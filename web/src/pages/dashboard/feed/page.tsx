@@ -5,7 +5,7 @@ import { SharesChecklist } from "@/components/budget/ledger/shares-checklist";
 import { budgetChips } from "@/lib/feed-rail";
 import { CategoryChip, RuleChip, StatusChip, TagChip } from "@/components/budget/ledger/chips";
 import { FeedRail } from "./feed-rail";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useInfiniteQuery, useIsRestoring, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -15,6 +15,9 @@ import {
   Check,
   ChevronDown,
   Copy,
+  FileMinus,
+  FilePlus2,
+  FileText,
   MessageSquareText,
   MoreHorizontal,
   Clock,
@@ -55,14 +58,15 @@ import {
   notePreview,
   noteClock,
   feedKey,
+  noteKey,
   postNote,
   removeNote,
   replaceNote,
   saveSnapshot,
   searchFeed,
   setNoteArchived,
+  setNotePage,
   setNotePinned,
-  splitLinks,
   withPinnedNote,
   type FeedData,
 } from "@/lib/feed";
@@ -81,12 +85,13 @@ import { useTouchDevice } from "@/hooks/use-touch-device";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { primary, type OutboxItem } from "@/lib/outbox";
-import { nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
+import { NOTE_EDIT_KINDS, nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
 import { waitingRecordNotes } from "@/lib/outbox-records";
 import { uploadProgress } from "@/lib/outbox-files";
 import {
   noteArchivedItem,
   noteDeletedItem,
+  notePageItem,
   notePinnedItem,
   noteSnapshotItem,
   noteTextItem,
@@ -102,12 +107,14 @@ import { QuoteBlock, ReplyBar, SwipeToReply } from "./reply";
 import { ATTACH_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
 import { takeSharedFiles } from "@/lib/shared-files";
 import { cn } from "@/lib/utils";
+import { pagePreview, pageTitle } from "@/lib/note-page";
 import { SelectionPill } from "@/components/ui/selection-pill";
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
+import { NoteMarkdown } from "@/components/markdown/note-markdown";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -135,27 +142,36 @@ import { ReminderDialog, type ReminderDialogState } from "@/pages/dashboard/kanb
 import { newId } from "@/lib/new-id";
 
 
-// A note's text with its links tappable. Links open in a new tab and are
-// never fetched to preview them.
+// A note's text as it reads: its markdown rendered, links opening in a
+// new tab, never fetched to preview them (#136).
 function NoteText({ text, className }: { text: string; className?: string }) {
+  return <NoteMarkdown text={text} className={className} />;
+}
+
+// PageCard is a note made a page (#134), as the Feed shows it: its title,
+// a few lines of the rest, and the way to open it.
+function PageCard({ note, className }: { note: Note; className?: string }) {
+  const preview = pagePreview(note.text);
   return (
-    <p className={cn("whitespace-pre-wrap break-words text-sm leading-relaxed", className)}>
-      {splitLinks(text).map((piece, i) =>
-        piece.href ? (
-          <a
-            key={i}
-            href={piece.href}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-            className="text-primary underline underline-offset-2 [overflow-wrap:anywhere]"
-          >
-            {piece.text}
-          </a>
-        ) : (
-          <span key={i}>{piece.text}</span>
-        ),
+    <div className={cn("grid gap-1.5", className)}>
+      <p className="flex items-start gap-2 text-sm font-semibold leading-snug">
+        <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="min-w-0 break-words">{pageTitle(note.text)}</span>
+      </p>
+      {preview && (
+        <p className="line-clamp-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
+          {preview}
+        </p>
       )}
-    </p>
+      <Link
+        to={`/dashboard/feed/pages/${note.id}`}
+        state={{ back: "Feed" }}
+        className="mt-0.5 inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg text-sm font-medium text-primary underline-offset-4 hover:underline"
+      >
+        Open page
+        <span aria-hidden>→</span>
+      </Link>
+    </div>
   );
 }
 
@@ -246,20 +262,21 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
   );
 }
 
-// useEnterToSend gives a note's text box its keys: Enter sends on a
+// useEnterToSend gives a note's editor its keys: Enter sends on a
 // desktop and types a line break on a touch device (see enterSends), with
 // the on-screen key labelled to match; Escape runs onEscape, if given.
 function useEnterToSend(send: () => void, onEscape?: () => void) {
   const touch = useTouchDevice();
   return {
     enterKeyHint: touch ? ("enter" as const) : ("send" as const),
-    onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Escape" && onEscape) return onEscape();
-      const { key, shiftKey, ctrlKey, metaKey, keyCode, nativeEvent } = e;
-      if (enterSends({ key, shiftKey, ctrlKey, metaKey, keyCode, isComposing: nativeEvent.isComposing }, touch)) {
-        e.preventDefault();
-        send();
+    onKey: (e: KeyboardEvent): boolean => {
+      if (e.key === "Escape" && onEscape) {
+        onEscape();
+        return true;
       }
+      if (!enterSends(e, touch)) return false;
+      send();
+      return true;
     },
   };
 }
@@ -281,6 +298,10 @@ interface NoteActions {
   archive: () => void;
   // Pins the note, or unpins it.
   togglePin: () => void;
+  // Makes the note a page and opens it, or makes it a plain note again.
+  togglePage: () => void;
+  // Opens the note's page.
+  openPage: () => void;
   // Deletes a live expense or income from corefinance; its note stays,
   // marked deleted (coreban ADR-0006).
   deleteRecord: () => void;
@@ -400,6 +421,22 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
           {note.pinned_at ? <PinOff className="h-4 w-4" aria-hidden /> : <Pin className="h-4 w-4" aria-hidden />}
           {note.pinned_at ? "Unpin" : "Pin"}
         </DropdownMenuItem>
+        {!link && note.page_made_at && (
+          <DropdownMenuItem className={item} onSelect={actions.openPage}>
+            <FileText className="h-4 w-4" aria-hidden />
+            Open page
+          </DropdownMenuItem>
+        )}
+        {!link && note.text !== "" && (
+          <DropdownMenuItem className={item} onSelect={actions.togglePage}>
+            {note.page_made_at ? (
+              <FileMinus className="h-4 w-4" aria-hidden />
+            ) : (
+              <FilePlus2 className="h-4 w-4" aria-hidden />
+            )}
+            {note.page_made_at ? "Remove page" : "Make a page"}
+          </DropdownMenuItem>
+        )}
         {isBudgetLink(link) && !link.deleted ? (
           <>
             <DropdownMenuSeparator />
@@ -497,12 +534,13 @@ function LiveNote({
   if (draft !== null) {
     return (
       <div className="ml-auto grid w-full max-w-[85%] gap-2">
-        <Textarea
+        <MarkdownEditor
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={setDraft}
           {...keys}
-          aria-label={captioned ? "Caption" : "Note text"}
-          className="min-h-11 [field-sizing:content] max-h-60"
+          label={captioned ? "Caption" : "Note text"}
+          className="min-h-11"
+          contentClassName="max-h-60 overflow-auto"
           autoFocus
         />
         <div className="flex justify-end gap-2">
@@ -600,7 +638,12 @@ function LiveNote({
           {note.attachments?.length ? (
             <AttachmentGrid attachments={note.attachments} onOpen={setViewing} />
           ) : null}
-          {note.text && <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />}
+          {note.text &&
+            (note.page_made_at ? (
+              <PageCard note={note} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
+            ) : (
+              <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
+            ))}
           <NoteTime
             note={note}
             waiting={queued?.state === "waiting"}
@@ -744,7 +787,7 @@ export default function FeedPage() {
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<MarkdownEditorHandle>(null);
   const picker = useRef<HTMLInputElement>(null);
   const { isGuest, user } = useAuth();
   const uploads = useUploads();
@@ -840,7 +883,7 @@ export default function FeedPage() {
   const queuedEdits = useMemo(
     () =>
       outbox.items.filter(
-        (i) => i.kind === "note-edit" || i.kind === "note-archive" || i.kind === "note-pin" || i.kind === "note-delete",
+        (i) => NOTE_EDIT_KINDS.has(i.kind),
       ),
     [outbox.items],
   );
@@ -1212,6 +1255,24 @@ export default function FeedPage() {
     onError: fail("Couldn't change this note"),
   });
 
+  // Making a note a page opens it; a page made a plain note again shows
+  // its whole text in the Feed (#134).
+  const openPage = (id: string) => navigate(`/dashboard/feed/pages/${id}`, { state: { back: "Feed" } });
+  const pageMutation = useMutation({
+    mutationFn: async ({ note, page }: { note: Note; page: boolean }): Promise<Note> => {
+      if (!outbox.enabled || !user) return setNotePage(note.id, page);
+      const item = notePageItem({ account: user.id, note, page, now: new Date(), seq: nextSeq() });
+      await outbox.enqueue(item);
+      return (item.shows as EditShows).note!;
+    },
+    onSuccess: (note) => {
+      updateAll((d) => replaceNote(d, note));
+      queryClient.setQueryData(noteKey(note.id), note);
+      if (note.page_made_at) openPage(note.id);
+    },
+    onError: fail("Couldn't change this note"),
+  });
+
   // Deleting a live expense or income from the Feed: the record leaves
   // corefinance first (ADR-0003), then the note keeps what it last showed.
   const [removing, setRemoving] = useState<{ note: Note; prompt: string } | null>(null);
@@ -1506,6 +1567,11 @@ export default function FeedPage() {
       setActionError("");
       pinMutation.mutate({ note, pinned: !note.pinned_at });
     },
+    togglePage: () => {
+      setActionError("");
+      pageMutation.mutate({ note, page: !note.page_made_at });
+    },
+    openPage: () => openPage(note.id),
     toggleSkip: skipActionFor(note),
     erase: () => setDeleting(note),
   });
@@ -1839,15 +1905,15 @@ export default function FeedPage() {
               </Button>
             </>
           )}
-          <Textarea
+          <MarkdownEditor
             ref={input}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={setDraft}
             {...keys}
-            aria-label="New note"
+            label="New note"
             placeholder={pendingFiles ? "Add a caption" : "Write a note"}
-            rows={1}
-            className="min-h-11 max-h-40 resize-none [field-sizing:content]"
+            className="min-h-11"
+            contentClassName="max-h-40 overflow-auto"
           />
           <Button type="submit" className="min-h-11 shrink-0" disabled={!canSend}>
             <SendHorizontal className="h-4 w-4" aria-hidden />

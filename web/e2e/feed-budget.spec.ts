@@ -31,7 +31,7 @@ async function captureExpense(page: Page, description: string, amount: string): 
   await dialog.getByRole("button", { name: /^Add expense/ }).click();
   const { id } = await (await created).json();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText("", { useInnerText: true });
   return id;
 }
 

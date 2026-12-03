@@ -160,7 +160,7 @@ test("a photo posted offline shows at once, survives a reload, and posts once on
   await attach(page, [image("beach.png", 3)]);
   await composer(page).fill(caption);
   await composer(page).press("Enter");
-  await expect(composer(page)).toHaveValue("");
+  await expect(composer(page)).toHaveText("", { useInnerText: true });
   await expect(tray(page)).toHaveCount(0);
 
   // Shown from the device, waiting to send.
@@ -232,7 +232,7 @@ test("a refused file marks its note couldn't send; Edit drops it and the rest se
   // Edit brings the caption and both files back; the refused one says why.
   refuse = false;
   await alert.getByRole("button", { name: "Edit" }).click();
-  await expect(composer(page)).toHaveValue(caption);
+  await expect(composer(page)).toHaveText(caption, { useInnerText: true });
   const big = tray(page).getByRole("listitem", { name: "big.png" });
   await expect(big.getByRole("alert")).toContainText("over your attachment quota");
   await big.getByRole("button", { name: "Remove big.png" }).click();
@@ -290,7 +290,7 @@ test("a full device: the composer says so and keeps the note", async ({ page, co
   await composer(page).fill(caption);
   await composer(page).press("Enter");
   await expect(page.getByText("This device is full: free up some space, then send this note again.")).toBeVisible();
-  await expect(composer(page)).toHaveValue(caption);
+  await expect(composer(page)).toHaveText(caption, { useInnerText: true });
   await expect(tray(page).getByText("Ready")).toHaveCount(1);
   await expect(noteItem(page, caption)).toHaveCount(0);
   dropOfflineNoise(consoleErrors);

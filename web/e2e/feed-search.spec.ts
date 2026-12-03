@@ -143,7 +143,7 @@ test("a draft waits while the search is open", async ({ page }) => {
   await page.getByRole("textbox", { name: "New note" }).fill(draft);
   await search(page, unique("nowhere"));
   await page.getByRole("button", { name: "Close search" }).click();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue(draft);
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText(draft, { useInnerText: true });
 });
 
 test("if the budget can't be read, the rest is still found", async ({ page }) => {

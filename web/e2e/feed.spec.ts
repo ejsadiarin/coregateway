@@ -13,7 +13,7 @@ async function post(page: Page, text: string) {
   await page.getByRole("textbox", { name: "New note" }).fill(text);
   await page.getByRole("textbox", { name: "New note" }).press("Enter");
   await expect(noteItem(page, text)).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText("", { useInnerText: true });
 }
 
 async function noteAction(page: Page, text: string, action: string) {
@@ -111,7 +111,7 @@ test("+ Reminder captures a reminder from the chat box, shown live in the Feed",
   await dialog.getByLabel("When").fill("2030-03-05T07:00");
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("");
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText("", { useInnerText: true });
   await expect(noteItem(page, message)).toContainText("Tue 5 Mar 2030, 7:00 AM");
 
   // Editing it from the note changes it on the Reminders page.
@@ -195,9 +195,9 @@ test("on a desktop keyboard Enter posts and Shift+Enter breaks the line", async 
   await box.fill(first);
   await box.press("Shift+Enter");
   await box.pressSequentially("eggs");
-  await expect(box).toHaveValue(`${first}\neggs`);
+  await expect(box).toHaveText(`${first}\neggs`, { useInnerText: true });
   await box.press("Enter");
-  await expect(box).toHaveValue("");
+  await expect(box).toHaveText("", { useInnerText: true });
   await expect(noteItem(page, first)).toContainText(`${first}\neggs`, { useInnerText: true });
 });
 
@@ -220,11 +220,11 @@ test.describe("on a phone", () => {
     await box.fill(first);
     await box.press("Enter");
     await box.pressSequentially("charger");
-    await expect(box).toHaveValue(`${first}\ncharger`);
+    await expect(box).toHaveText(`${first}\ncharger`, { useInnerText: true });
     expect(writes).toEqual([]);
 
     await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
-    await expect(box).toHaveValue("");
+    await expect(box).toHaveText("", { useInnerText: true });
     const note = noteItem(page, first);
     await expect(note).toContainText(`${first}\ncharger`, { useInnerText: true });
 

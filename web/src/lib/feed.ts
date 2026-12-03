@@ -136,6 +136,39 @@ export const setNoteArchived = (id: string, archived: boolean, snapshot?: Expens
 export const setNotePinned = (id: string, pinned: boolean) =>
   send("PATCH", `${notesUrl}/${id}`, { pinned }, pinned ? "pin this note" : "unpin this note");
 
+// setNotePage makes a note a page, read on its own screen, or a plain
+// note again (#134).
+export const setNotePage = (id: string, page: boolean) =>
+  send("PATCH", `${notesUrl}/${id}`, { page }, page ? "make this note a page" : "make this page a plain note");
+
+// noteKey is one note's query, under the Feed's so a Feed refresh reads it
+// again; it holds a Note, not a Feed page, so Feed-wide updates pass it by.
+export const noteKey = (id: string) => [...feedKey, "note", id];
+
+// pagesKey is the Pages list's query: a Feed view, so Feed-wide updates
+// reach it.
+export const pagesKey = [...feedKey, "pages"];
+
+// PAGES_SIZE is how many pages the Pages list reads at a time.
+export const PAGES_SIZE = 30;
+
+// fetchPages loads one page of the owner's pages (#135), newest first like
+// the Feed, older than before when given. Archived ones are left out.
+export async function fetchPages(before?: string): Promise<FeedPage> {
+  const q = new URLSearchParams({ page: "only", limit: String(PAGES_SIZE) });
+  if (before) q.set("before", before);
+  const res = await fetch(`${notesUrl}?${q}`, { credentials: "include" });
+  await throwIfError(res, "load your pages");
+  return res.json();
+}
+
+// fetchNote reads one note as the Feed shows it, archived or not.
+export async function fetchNote(id: string): Promise<Note> {
+  const res = await fetch(`${notesUrl}/${id}`, { credentials: "include" });
+  await throwIfError(res, "load this note");
+  return res.json();
+}
+
 // postBudgetNote adds a note to the end of the Feed for an expense or
 // income just created in corefinance.
 export const postBudgetNote = (kind: BudgetKind, recordId: string) =>

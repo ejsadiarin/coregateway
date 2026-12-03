@@ -1,0 +1,149 @@
+import type { Page } from "@playwright/test";
+
+import { expect, login, test } from "./fixtures";
+
+// A note made a page (#134) is read and edited on its own screen; the Feed
+// shows its title, a preview, and the way to open it.
+
+const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+const feed = (page: Page) => page.getByRole("log", { name: "Feed" });
+const noteItem = (page: Page, text: string) => feed(page).getByRole("listitem").filter({ hasText: text });
+
+async function post(page: Page, text: string) {
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill(text);
+  // A phone's Enter types a line break; Send posts anywhere.
+  await page.getByRole("button", { name: "Send" }).click();
+  // The Feed shows the markdown formatted, its marks gone.
+  await expect(noteItem(page, text.split("\n")[0].replace(/\*/g, ""))).toBeVisible();
+}
+
+async function noteAction(page: Page, text: string, action: string) {
+  await noteItem(page, text).getByRole("button", { name: "Note actions" }).click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+}
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+  await page.goto("/dashboard/feed");
+  await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+});
+
+test("a note made a page opens on its own, edits there, and goes back to a note", async ({ page }) => {
+  const title = unique("Lean Six Sigma");
+  await post(page, `**${title}**\n\nDefine\n- Project Charter\n- Pareto first`);
+
+  await noteAction(page, title, "Make a page");
+  await expect(page).toHaveURL(/\/dashboard\/feed\/pages\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Project Charter" })).toBeVisible();
+
+  // Back in the Feed it is its title and a way to open it.
+  await page.getByRole("button", { name: "Back to the Feed" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+  const card = noteItem(page, title);
+  await expect(card.getByText("**")).toHaveCount(0);
+  await card.getByRole("link", { name: "Open page" }).click();
+
+  // Edited there, it stays edited after a reload, and in the Feed.
+  await page.getByRole("button", { name: "Edit" }).click();
+  const box = page.getByRole("textbox", { name: "Page text" });
+  await box.fill(`${title}\n\nMeasure\n- top 20%`);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
+
+  // Removed as a page, it is a whole note in the Feed again.
+  await page.getByRole("button", { name: "Remove page" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+  await expect(noteItem(page, title).getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
+  await expect(noteItem(page, title).getByRole("link", { name: "Open page" })).toHaveCount(0);
+});
+
+test("a page's link opens it straight away, and a missing one says so", async ({ page }) => {
+  const title = unique("Reading list");
+  await post(page, `${title}\nbook one`);
+  await noteAction(page, title, "Make a page");
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  const url = page.url();
+
+  await page.goto(url);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await page.getByRole("button", { name: "Back to the Feed" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/feed$/);
+
+  await page.goto("/dashboard/feed/pages/00000000-0000-4000-8000-000000000000");
+  await expect(page.getByRole("heading", { name: "This page isn't here" })).toBeVisible();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a page reads full width and goes back to the Feed", async ({ page }) => {
+    const title = unique("Phone page");
+    await post(page, `${title}\nfirst line of the body`);
+    await noteAction(page, title, "Make a page");
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    await expect(page.getByText("first line of the body")).toBeInViewport();
+    await page.getByRole("button", { name: "Back to the Feed" }).click();
+    await expect(noteItem(page, title).getByRole("link", { name: "Open page" })).toBeVisible();
+    // Its menu opens it too.
+    await noteAction(page, title, "Open page");
+    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  });
+});
+
+// Offline, making a page waits in the Outbox queue (ADR-0009) and the page
+// opens from the Feed's own copy. As in outbox.spec.ts, the dev server has
+// no service worker, so page loads are let through while /api fails.
+test("a page made offline opens at once and is a page once online", async ({ page, context, consoleErrors }) => {
+  const title = unique("Offline page");
+  await post(page, `${title}\nwritten on a train`);
+
+  const web = new URL(page.url()).origin;
+  await context.route(
+    (url) => url.origin === web,
+    async (route) => route.fulfill({ response: await route.fetch() }),
+  );
+  await context.setOffline(true);
+  await noteAction(page, title, "Make a page");
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByText("written on a train")).toBeVisible();
+
+  await context.setOffline(false);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+  await page.getByRole("button", { name: "Back to the Feed" }).click();
+  await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
+  await page.reload();
+  await expect(noteItem(page, title).getByRole("link", { name: "Open page" })).toBeVisible();
+
+  const expected =
+    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space|Note not found/;
+  for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+});
+
+// Pages (#135): every page on a page of its own, each a way to it.
+test("Pages lists every page, finds one, and opens it", async ({ page }) => {
+  const title = unique("Study notes");
+  const plain = unique("not a page");
+  await post(page, `${title}\nchapter one`);
+  await post(page, plain);
+  await noteAction(page, title, "Make a page");
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+
+  await page.goto("/dashboard/feed/pages");
+  await expect(page.getByRole("heading", { level: 1, name: /Pages/ })).toBeVisible();
+  const list = page.getByRole("list", { name: "Pages" });
+  await expect(list.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+  await expect(list.getByRole("link", { name: new RegExp(plain) })).toHaveCount(0);
+
+  await page.getByRole("searchbox", { name: "Find a page" }).fill(title.split(" ").pop()!);
+  await expect(list.getByRole("link")).toHaveCount(1);
+  await list.getByRole("link", { name: new RegExp(title) }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Pages" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/feed\/pages$/);
+});

@@ -4,6 +4,7 @@ import {
   changedFields,
   noteArchivedItem,
   noteDeletedItem,
+  notePageItem,
   notePinnedItem,
   noteSnapshotItem,
   noteTextItem,
@@ -60,6 +61,25 @@ describe("note writes", () => {
       });
       expect(item.shows).toMatchObject({ note: { archived_at: archived ? at : null } });
     }
+  });
+
+  it("making a page or a plain note is a PATCH of page with its edit time, after the note's create", () => {
+    for (const page of [true, false]) {
+      const item = notePageItem({ account: "u1", note, page, now, seq: 1 });
+      expect(item).toMatchObject({
+        kind: "note-page",
+        method: "PATCH",
+        path: "/api/coreban/notes/n1",
+        body: { page, edited_at: at },
+        after: ["n1"],
+      });
+      expect(item.shows).toMatchObject({ note: { page_made_at: page ? at : null } });
+    }
+    // A note already a page keeps when it became one.
+    const paged = { ...note, page_made_at: "2026-11-01T00:00:00.000Z" };
+    expect(notePageItem({ account: "u1", note: paged, page: true, now, seq: 2 }).shows).toMatchObject({
+      note: { page_made_at: "2026-11-01T00:00:00.000Z" },
+    });
   });
 
   it("a pin or unpin is a PATCH of pinned with its edit time, after the note's create", () => {

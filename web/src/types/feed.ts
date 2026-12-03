@@ -19,6 +19,10 @@ export interface Note {
   // When the note was pinned (coreban#50), null or absent when it isn't. A
   // pinned note keeps its place in the Feed.
   pinned_at?: string | null;
+  // When the note was made a page (#134, coreban#51), null or absent when
+  // it isn't. A page is read on its own screen and keeps its place in the
+  // Feed.
+  page_made_at?: string | null;
   // Where the note sits in the Feed: when it was posted, or for a budget
   // record's note the record's date (coreban ADR-0005).
   posted_at: string;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Note } from "@/types/feed";
-import { noteItem, queuedNote, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
-import { notePinnedItem } from "@/lib/outbox-edits";
+import { noteItem, queuedNote, queuedNotes, reworded, withQueued, withQueuedEdits } from "@/lib/outbox-notes";
+import { noteArchivedItem, notePageItem, notePinnedItem, noteTextItem } from "@/lib/outbox-edits";
 import type { QueuedFile } from "@/lib/outbox-files";
 
 const note = (id: string, posted_at: string, over: Partial<Note> = {}): Note => ({
@@ -138,11 +138,40 @@ describe("withQueued", () => {
   });
 });
 
+describe("withQueuedEdits", () => {
+  it("shows every queued change to a served note, in queue order", () => {
+    const served = note("n1", "2026-11-28T00:00:00.000Z", { page_made_at: "2026-11-01T00:00:00.000Z" });
+    const later = new Date("2026-11-29T10:00:00.000Z");
+    const edits = [
+      noteTextItem({ account: "u1", note: served, text: "first", now, seq: 1 }),
+      noteArchivedItem({ account: "u1", note: served, archived: true, now, seq: 2 }),
+      noteTextItem({ account: "u1", note: served, text: "second", now: later, seq: 3 }),
+      notePageItem({ account: "u1", note: served, page: true, now, seq: 4 }),
+      noteTextItem({ account: "u1", note: note("other", now.toISOString()), text: "not this one", now, seq: 5 }),
+    ];
+    const shown = withQueuedEdits(served, edits);
+    expect(shown.text).toBe("second");
+    expect(shown.archived_at).toBe(now.toISOString());
+    // Already a page, it keeps when it became one.
+    expect(shown.page_made_at).toBe("2026-11-01T00:00:00.000Z");
+  });
+});
+
 describe("queuedNotes", () => {
   it("shows a queued pin on the waiting note it pins", () => {
     const post = noteItem({ account: "u1", id: "q1", text: "keep", now, seq: 1, queued: new Set() });
     const waiting = queuedNote(post);
     const pin = notePinnedItem({ account: "u1", note: waiting, pinned: true, now, seq: 2 });
     expect(queuedNotes([post], [], undefined, [pin])[0].pinned_at).toBe(now.toISOString());
+  });
+
+  it("shows a queued page on the waiting note, beside a queued edit of its text", () => {
+    const post = noteItem({ account: "u1", id: "q1", text: "plan", now, seq: 1, queued: new Set() });
+    const waiting = queuedNote(post);
+    const page = notePageItem({ account: "u1", note: waiting, page: true, now, seq: 2 });
+    const text = noteTextItem({ account: "u1", note: waiting, text: "plan, longer", now, seq: 3 });
+    const [shown] = queuedNotes([post], [], undefined, [page, text]);
+    expect(shown.page_made_at).toBe(now.toISOString());
+    expect(shown.text).toBe("plan, longer");
   });
 });

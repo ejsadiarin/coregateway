@@ -134,7 +134,7 @@ test("a shared image waits in the chat box with its caption, and Send posts it",
 
   await page.waitForURL("**/dashboard/feed");
   await expect(tray(page).getByRole("listitem", { name: "IMG_0001.png" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue(caption);
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText(caption, { useInnerText: true });
   await expect(tray(page).getByText("Ready")).toHaveCount(1, { timeout: 20_000 });
   // Nothing posts until Send.
   await expect(noteItem(page, caption)).toHaveCount(0);
@@ -185,7 +185,7 @@ test("files shared while signed out wait through login", async ({ page }) => {
   await page.getByRole("button", { name: "Access System" }).click();
   await page.waitForURL("**/dashboard/feed");
   await expect(tray(page).getByRole("listitem", { name: "later.png" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue(caption);
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText(caption, { useInnerText: true });
   await tray(page).getByRole("button", { name: "Remove later.png" }).click();
 });
 
@@ -204,7 +204,7 @@ test("shared files that went missing say so instead of vanishing", async ({ page
   await page.goto(`/share?${new URLSearchParams({ text: "lost caption", files: "0b6f3c3e-0000-4000-8000-000000000000" })}`);
   await page.waitForURL("**/dashboard/feed");
   await expect(page.getByText("Couldn't open the shared images or videos; share them again.")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "New note" })).toHaveValue("lost caption");
+  await expect(page.getByRole("textbox", { name: "New note" })).toHaveText("lost caption", { useInnerText: true });
 });
 
 test("files that couldn't be kept leave their text to post on its own", async ({ page }) => {

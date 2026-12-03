@@ -81,6 +81,10 @@ const preview = (item: OutboxItem) => {
     const pinned = (item.body as { pinned?: boolean }).pinned;
     return `${pinned ? "Pinned" : "Unpinned"} a note${shows?.note?.text ? `: ${shows.note.text}` : ""}`;
   }
+  if (item.kind === "note-page") {
+    const page = (item.body as { page?: boolean }).page;
+    return `${page ? "Made a page" : "Made a plain note"}${shows?.note?.text ? `: ${shows.note.text}` : ""}`;
+  }
   if (item.kind === "note-delete") return `Deleted a note${shows?.note?.text ? `: ${shows.note.text}` : ""}`;
   if (item.kind === "note-snapshot") return "A deleted record's last content";
   if (item.kind === "record-edit") return `Edited ${shows?.record ? recordLine(kind, shows.record) : `a ${kind}`}`;
