@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, CalendarDays, Columns3, Keyboard, ListFilter, Plus, Rows3, Search, Star, Tag, X } from "lucide-react";
 
@@ -65,7 +65,13 @@ export default function KanbanBoardPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const weekParam = searchParams.get("week") ?? undefined;
   const boardKey = weekParam ? ["kanban", "board", boardId, "week", weekParam] : ["kanban", "board", boardId];
-  const [editingId, setEditingId] = useState<string | null>(() => searchParams.get("card"));
+  // The card open in the editor is in the URL, as its own history entry
+  // over the board: Back (a phone's back gesture too) closes it and stays on
+  // the board.
+  const editingId = searchParams.get("card");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const cardEntry = (location.state as { cardEntry?: boolean } | null)?.cardEntry === true;
   // The column dialog: adding one ("new"), editing one, or closed.
   const [columnDialog, setColumnDialog] = useState<KanbanColumn | "new" | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
@@ -126,8 +132,33 @@ export default function KanbanBoardPage() {
         else next.set(name, value);
         return next;
       },
-      { replace: true },
+      // Keeps the mark that an open card is its own history entry.
+      { replace: true, state: location.state },
     );
+  const openCard = (id: string) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("card", id);
+        return next;
+      },
+      { state: { cardEntry: true } },
+    );
+  // Closing goes back past the card's entry, or, for one opened before it
+  // had an entry, drops it from the URL.
+  const closeCard = () => (cardEntry ? navigate(-1) : setParam("card", null));
+  // A link straight to a card (from the Feed or This week) puts the board
+  // under it in history, so Back from the card lands on the board too.
+  const linkedCard = useRef(!cardEntry && editingId !== null);
+  useEffect(() => {
+    if (!linkedCard.current) return;
+    linkedCard.current = false;
+    const card = new URLSearchParams(window.location.search);
+    const under = new URLSearchParams(card);
+    under.delete("card");
+    navigate({ search: under.toString() }, { replace: true });
+    navigate({ search: card.toString() }, { state: { cardEntry: true } });
+  });
   const showWeek = (week: string) => setParam("week", week === currentWeek ? null : week);
   const backlogQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "backlog"],
@@ -548,7 +579,7 @@ export default function KanbanBoardPage() {
           columns={shown}
           loading={boardQuery.isLoading}
           dueLabel={dueLabel}
-          onOpenCard={setEditingId}
+          onOpenCard={openCard}
           onMove={requestShownMove}
           onDragStart={() => setActionError("")}
           onAddCard={pastWeek ? undefined : startNewCard}
@@ -560,7 +591,7 @@ export default function KanbanBoardPage() {
           columns={shown}
           loading={boardQuery.isLoading}
           dueLabel={dueLabel}
-          onOpenCard={setEditingId}
+          onOpenCard={openCard}
           onMove={requestShownMove}
           onDragStart={() => setActionError("")}
           onAddCard={pastWeek ? undefined : startNewCard}
@@ -637,7 +668,7 @@ export default function KanbanBoardPage() {
           }}
           onOpenCard={(id) => {
             setBacklogOpen(false);
-            setEditingId(id);
+            openCard(id);
           }}
           onChanged={refresh}
         />
@@ -669,10 +700,7 @@ export default function KanbanBoardPage() {
         columns={columns}
         labels={boardLabels}
         currentWeek={weekly ? currentWeek : undefined}
-        onClose={() => {
-          setEditingId(null);
-          setParam("card", null);
-        }}
+        onClose={closeCard}
         onSaved={refresh}
         onMove={(columnId) => editing && requestMove({ cardId: editing.id, columnId, index: Number.MAX_SAFE_INTEGER })}
       />

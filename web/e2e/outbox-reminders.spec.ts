@@ -109,8 +109,8 @@ test("a reminder on a card made offline waits for the card", async ({ page, cont
     await editor.getByRole("button", { name: "Add", exact: true }).click();
     await expect(editor.getByText(message, { exact: true })).toBeVisible();
 
+    // The open card is in the URL, so a reload opens it again.
     await page.reload();
-    await page.getByRole("main").getByText(title, { exact: true }).click();
     const again = page.getByRole("dialog", { name: "Edit card" });
     await expect(again.getByText(message, { exact: true })).toBeVisible();
 

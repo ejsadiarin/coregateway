@@ -378,3 +378,45 @@ test("the default board is picked first in the Feed's New card", async ({ page }
   await deleteBoard(page, name);
   await deleteBoard(page, other);
 });
+
+// Back from an open card (a phone's back gesture) lands on its board, not
+// the boards list; also for a card reached by a link straight to it.
+test("Back from a card goes to its board", async ({ page }) => {
+  const name = await newBoard(page, "Back");
+  await addCard(page, "Go back from me");
+  const main = page.getByRole("main");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  const boardUrl = page.url();
+
+  await main.getByText("Go back from me", { exact: true }).click();
+  await expect(editor).toBeVisible();
+  await expect(page).toHaveURL(/[?&]card=/);
+  await page.goBack();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(boardUrl);
+  await expect(main.getByRole("heading", { level: 1, name })).toBeVisible();
+
+  // Closing it (Cancel) goes back to the board too.
+  await main.getByText("Go back from me", { exact: true }).click();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(boardUrl);
+
+  // A link straight to the card: Back closes it onto the board.
+  const cardUrl = await (async () => {
+    await main.getByText("Go back from me", { exact: true }).click();
+    const url = page.url();
+    await page.keyboard.press("Escape");
+    return url;
+  })();
+  await page.goto("/dashboard/kanban");
+  await page.goto(cardUrl);
+  await expect(editor).toBeVisible();
+  await page.goBack();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(boardUrl);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard\/kanban$/);
+
+  await deleteBoard(page, name);
+});
