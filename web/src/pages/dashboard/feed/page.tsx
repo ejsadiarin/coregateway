@@ -14,6 +14,7 @@ import {
   BellRing,
   Check,
   ChevronDown,
+  ChevronRight,
   Copy,
   FileMinus,
   FilePlus2,
@@ -148,30 +149,35 @@ function NoteText({ text, className }: { text: string; className?: string }) {
   return <NoteMarkdown text={text} className={className} />;
 }
 
-// PageCard is a note made a page (#134), as the Feed shows it: its title,
-// a few lines of the rest, and the way to open it.
+// PageCard is a note made a page (#134) as the Feed shows it: a link to it
+// with a page's icon, its title and a little of the rest (#138). However
+// long the page, the Feed holds only this.
 function PageCard({ note, className }: { note: Note; className?: string }) {
-  const preview = pagePreview(note.text);
+  const title = pageTitle(note.text.slice(0, 2000));
+  const preview = pagePreview(note.text.slice(0, 2000));
   return (
-    <div className={cn("grid gap-1.5", className)}>
-      <p className="flex items-start gap-2 text-sm font-semibold leading-snug">
-        <FileText className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 break-words">{pageTitle(note.text)}</span>
-      </p>
-      {preview && (
-        <p className="line-clamp-3 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
-          {preview}
-        </p>
+    <Link
+      to={`/dashboard/feed/pages/${note.id}`}
+      state={{ back: "Feed" }}
+      aria-label={`Open page: ${title}`}
+      className={cn(
+        "group/page -mx-1 flex items-start gap-3 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        className,
       )}
-      <Link
-        to={`/dashboard/feed/pages/${note.id}`}
-        state={{ back: "Feed" }}
-        className="mt-0.5 inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg text-sm font-medium text-primary underline-offset-4 hover:underline"
-      >
-        Open page
-        <span aria-hidden>→</span>
-      </Link>
-    </div>
+    >
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-muted/40 text-primary">
+        <FileText className="h-4 w-4" aria-hidden />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="break-words text-sm font-semibold leading-snug group-hover/page:underline">{title}</span>
+        {preview && (
+          <span className="line-clamp-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
+            {preview}
+          </span>
+        )}
+      </span>
+      <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+    </Link>
   );
 }
 
@@ -400,7 +406,7 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
           <CopyItem className={item} copy={actions.copy} close={() => setOpen(false)} />
         )}
         {!link && (
-          <DropdownMenuItem className={item} onSelect={onEditText}>
+          <DropdownMenuItem className={item} onSelect={note.page_made_at ? actions.openPage : onEditText}>
             <Pencil className="h-4 w-4" aria-hidden />
             {note.attachments?.length ? "Edit caption" : "Edit text"}
           </DropdownMenuItem>

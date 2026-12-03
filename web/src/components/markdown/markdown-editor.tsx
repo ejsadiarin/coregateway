@@ -2,9 +2,9 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { EditorState, Prec } from "@codemirror/state";
+import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { editorTheme, livePreview, markdownStyle } from "@/lib/markdown-live";
+import { editorTheme, livePreview, markdownStyle, titleLine } from "@/lib/markdown-live";
 import { cn } from "@/lib/utils";
 
 // MarkdownEditor is where notes are written (#136): markdown shown as it
@@ -32,19 +32,39 @@ interface Props {
   // Classes for the text area inside the frame (its height, mostly).
   contentClassName?: string;
   onPaste?: (e: ClipboardEvent) => void;
+  // page: no frame, the first line styled as the title, for a page edited
+  // in place (#137). field (the default) looks like a text input.
+  variant?: "field" | "page";
+  readOnly?: boolean;
+  onBlur?: () => void;
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
-  { value, onChange, label, placeholder, onKey, enterKeyHint, autoFocus, className, contentClassName, onPaste },
+  {
+    value,
+    onChange,
+    label,
+    placeholder,
+    onKey,
+    enterKeyHint,
+    autoFocus,
+    className,
+    contentClassName,
+    onPaste,
+    variant = "field",
+    readOnly = false,
+    onBlur,
+  },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // The latest callbacks, read by the editor made once.
-  const latest = useRef({ onChange, onKey, onPaste });
+  const latest = useRef({ onChange, onKey, onPaste, onBlur });
   useEffect(() => {
-    latest.current = { onChange, onKey, onPaste };
+    latest.current = { onChange, onKey, onPaste, onBlur };
   });
+  const editable = useRef(new Compartment());
 
   useImperativeHandle(ref, () => ({
     focus: () => {
@@ -70,6 +90,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 }
                 return false;
               },
+              blur: () => {
+                latest.current.onBlur?.();
+                return false;
+              },
               paste: (e) => {
                 latest.current.onPaste?.(e);
                 return e.defaultPrevented;
@@ -81,6 +105,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           keymap.of([...defaultKeymap, ...historyKeymap]),
           syntaxHighlighting(markdownStyle),
           livePreview,
+          ...(variant === "page" ? [titleLine] : []),
+          editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           editorTheme,
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({
@@ -116,6 +142,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   }, [value]);
 
   useEffect(() => {
+    view.current?.dispatch({
+      effects: editable.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
+    });
+  }, [readOnly]);
+
+  useEffect(() => {
     const el = view.current?.contentDOM;
     if (!el) return;
     el.setAttribute("aria-label", label);
@@ -125,7 +157,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   return (
     <div
       className={cn(
-        "relative w-full min-w-0 cursor-text rounded-md border border-input bg-input-background px-3 py-2 text-base leading-relaxed transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30 md:text-sm",
+        "relative w-full min-w-0 cursor-text",
+        variant === "field" &&
+          "rounded-md border border-input bg-input-background px-3 py-2 text-base leading-relaxed transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30 md:text-sm",
         className,
       )}
       onClick={(e) => {

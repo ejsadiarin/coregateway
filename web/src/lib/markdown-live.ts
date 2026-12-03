@@ -85,6 +85,30 @@ export const livePreview = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
+// titleLine styles a page's first line with text as its title (#137), as
+// the page's heading reads, whatever marks it is written with.
+export const titleLine = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = titleOf(view.state);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged) this.decorations = titleOf(u.state);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+function titleOf(state: EditorState): DecorationSet {
+  for (let n = 1; n <= state.doc.lines; n++) {
+    const line = state.doc.line(n);
+    if (line.text.trim() === "") continue;
+    return Decoration.set([Decoration.line({ class: "cm-md-title" }).range(line.from)]);
+  }
+  return Decoration.none;
+}
+
 // markdownStyle is how each part of the markdown looks as it is written.
 export const markdownStyle = HighlightStyle.define([
   { tag: tags.heading1, fontSize: "1.5em", fontWeight: "700", lineHeight: "1.3" },
@@ -110,6 +134,13 @@ export const editorTheme = EditorView.theme({
   ".cm-content": { padding: "0", caretColor: "var(--foreground)" },
   ".cm-line": { padding: "0" },
   ".cm-cursor": { borderLeftColor: "var(--foreground)" },
+  ".cm-md-title": {
+    fontSize: "1.9em",
+    fontWeight: "650",
+    lineHeight: "1.2",
+    letterSpacing: "-0.02em",
+    paddingBottom: "0.4em",
+  },
   ".cm-md-bullet": { color: "var(--muted-foreground)", padding: "0 0.15em" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
     backgroundColor: "color-mix(in oklab, var(--primary) 28%, transparent)",

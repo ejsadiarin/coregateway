@@ -1,22 +1,22 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Archive, FileMinus, FilePlus2, Pencil } from "lucide-react";
+import { ArrowLeft, Archive, FileMinus, FilePlus2 } from "lucide-react";
 import {
   editNoteText,
   feedKey,
   fetchNote,
   isFeedData,
   MAX_NOTE_LENGTH,
+  MAX_PAGE_LENGTH,
   noteKey,
   replaceNote,
   setNotePage,
   type FeedData,
 } from "@/lib/feed";
-import { pageBody, pageTitle } from "@/lib/note-page";
+import { pageTitle } from "@/lib/note-page";
 import { MarkdownEditor } from "@/components/markdown/markdown-editor";
-import { NoteMarkdown } from "@/components/markdown/note-markdown";
 import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
 import { AttachmentGrid, AttachmentViewer } from "./attachments";
@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { Note } from "@/types/feed";
 
-// A note made a page (#134), read and edited on its own screen. It opens
+// A note made a page (#134), read and edited in place (#137). It opens
 // at once from the Feed's copy, offline too, then reads coreban's, with
 // any changes still waiting in the Outbox queue shown on it.
 
@@ -52,6 +52,9 @@ function shownEverywhere(queryClient: QueryClient, note: Note) {
   );
 }
 
+// How long typing pauses before a page saves.
+const SAVE_AFTER_MS = 900;
+
 export default function NotePage() {
   const { noteId = "" } = useParams();
   const navigate = useNavigate();
@@ -62,7 +65,6 @@ export default function NotePage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const outbox = useOutbox();
-  const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<number | null>(null);
 
@@ -79,24 +81,83 @@ export default function NotePage() {
     () => (query.data ? withQueuedEdits(query.data, queuedEdits) : undefined),
     [query.data, queuedEdits],
   );
-  usePageTitle(note ? pageTitle(note.text) : undefined);
+
+  // The page is its editor (#137): draft is what is on screen, saved what
+  // was last sent. A change from elsewhere comes in only while there is
+  // nothing unsaved here.
+  const [draft, setDraft] = useState<string | null>(null);
+  const saved = useRef<string | null>(null);
+  useEffect(() => {
+    if (!note) return;
+    // coreban keeps text trimmed: only a real change elsewhere comes in,
+    // never a just-typed line break taken off.
+    if (draft === null || draft === saved.current) {
+      if (note.text.trim() !== (saved.current ?? "").trim()) {
+        saved.current = note.text;
+        setDraft(note.text);
+      }
+    }
+  }, [note, draft]);
+  const text = draft ?? note?.text ?? "";
+  usePageTitle(note ? pageTitle(text) : undefined);
 
   const back = () => (cameFrom ? navigate(-1) : navigate("/dashboard/feed"));
   const backLabel = cameFrom ?? "Feed";
 
-  const save = useMutation({
-    mutationFn: async ({ note, text }: { note: Note; text: string }): Promise<Note> => {
-      if (!outbox.enabled || !user) return editNoteText(note.id, text);
+  // sendText saves a page's text through the Outbox queue, or straight to
+  // coreban without one, and shows it wherever the note is.
+  const sendText = async (note: Note, text: string): Promise<Note> => {
+    let done: Note;
+    if (!outbox.enabled || !user) done = await editNoteText(note.id, text);
+    else {
       const now = new Date();
       await outbox.enqueue(noteTextItem({ account: user.id, note, text, now, seq: nextSeq() }));
-      return { ...note, text, updated_at: now.toISOString() };
+      done = { ...note, text, updated_at: now.toISOString() };
+    }
+    shownEverywhere(queryClient, done);
+    return done;
+  };
+  const save = useMutation({
+    mutationFn: ({ note, text }: { note: Note; text: string }) => sendText(note, text),
+    onError: (e: Error, { text }) => {
+      // Not saved: it saves again with the next change.
+      if (saved.current === text) saved.current = null;
+      setError(e.message || "Couldn't save this page");
     },
-    onSuccess: (saved) => {
-      shownEverywhere(queryClient, saved);
-      setDraft(null);
-    },
-    onError: (e: Error) => setError(e.message || "Couldn't save this page"),
   });
+
+  // flush saves what is on screen, if it differs from what was saved and
+  // can be saved: some text, within a page's length.
+  // Leaving the page saves without the page there to show how it went.
+  const latest = useRef({ note, draft, save, sendText });
+  latest.current = { note, draft, save, sendText };
+  const flush = useRef((leaving = false) => {
+    const { note, draft, save, sendText } = latest.current;
+    if (!note || draft === null || note.archived_at || note.link) return;
+    const trimmed = draft.trim();
+    if (trimmed === (saved.current ?? "").trim() || !trimmed || trimmed.length > MAX_PAGE_LENGTH) return;
+    saved.current = draft;
+    if (leaving) return void sendText(note, draft).catch(() => {});
+    setError("");
+    save.mutate({ note, text: draft });
+  }).current;
+
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const change = (next: string) => {
+    setDraft(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => flush(), SAVE_AFTER_MS);
+  };
+  // Leaving the page, or the tab going away, saves at once.
+  useEffect(() => {
+    const away = () => document.visibilityState === "hidden" && flush();
+    document.addEventListener("visibilitychange", away);
+    return () => {
+      document.removeEventListener("visibilitychange", away);
+      if (timer.current) clearTimeout(timer.current);
+      flush(true);
+    };
+  }, [flush]);
 
   // Removing the page goes back to the Feed, where the note is whole
   // again; a note opened here by its link can be made a page in place.
@@ -107,9 +168,9 @@ export default function NotePage() {
       await outbox.enqueue(item);
       return (item.shows as EditShows).note!;
     },
-    onSuccess: (saved) => {
-      shownEverywhere(queryClient, saved);
-      if (!saved.page_made_at) back();
+    onSuccess: (done) => {
+      shownEverywhere(queryClient, done);
+      if (!done.page_made_at) back();
     },
     onError: (e: Error) => setError(e.message || "Couldn't change this page"),
   });
@@ -141,134 +202,93 @@ export default function NotePage() {
   }
 
   const archived = !!note.archived_at;
-  const body = pageBody(note.text);
   const posted = new Date(note.posted_at);
-  const tooLong = draft !== null && draft.length > MAX_NOTE_LENGTH;
-  const submit = () => {
-    if (draft === null || save.isPending || tooLong || !draft.trim()) return;
-    if (draft.trim() === note.text.trim()) return setDraft(null);
-    setError("");
-    save.mutate({ note, text: draft });
-  };
+  const tooLong = text.length > MAX_PAGE_LENGTH;
+  // A page longer than a note can't be a note again until it is shorter.
+  const tooLongForNote = !!note.page_made_at && text.trim().length > MAX_NOTE_LENGTH;
+  const waiting = queuedEdits.some((i) => (i.shows as EditShows | undefined)?.note?.id === note.id);
+  const status = tooLong
+    ? `Too long: ${text.length.toLocaleString()} / ${MAX_PAGE_LENGTH.toLocaleString()} characters`
+    : save.isPending || (draft !== null && draft !== saved.current)
+      ? "Saving…"
+      : waiting
+        ? "Waiting to send"
+        : "Saved";
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-24 pt-6 md:px-8 md:pt-8">
+    <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 md:px-8 md:pt-8">
       <div className="flex items-center justify-between gap-2">
         <BackButton onClick={back} label={backLabel} />
-        {draft === null && !archived && (
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              className="min-h-11 gap-2 text-muted-foreground"
-              onClick={() => {
-                setError("");
-                setPage.mutate({ note, page: !note.page_made_at });
-              }}
-              disabled={setPage.isPending || (!note.page_made_at && !note.text)}
-            >
-              {note.page_made_at ? (
-                <FileMinus className="h-4 w-4" aria-hidden />
-              ) : (
-                <FilePlus2 className="h-4 w-4" aria-hidden />
-              )}
-              {note.page_made_at ? "Remove page" : "Make a page"}
-            </Button>
-            <Button
-              variant="outline"
-              className="min-h-11 gap-2"
-              onClick={() => {
-                setError("");
-                setDraft(note.text);
-              }}
-            >
-              <Pencil className="h-4 w-4" aria-hidden />
-              Edit
-            </Button>
-          </div>
+        {!archived && (
+          <Button
+            variant="ghost"
+            className="min-h-11 gap-2 text-muted-foreground"
+            onClick={() => {
+              setError("");
+              flush();
+              setPage.mutate({ note, page: !note.page_made_at });
+            }}
+            disabled={setPage.isPending || (!note.page_made_at && !text.trim()) || tooLongForNote}
+            title={tooLongForNote ? `A note holds at most ${MAX_NOTE_LENGTH.toLocaleString()} characters` : undefined}
+          >
+            {note.page_made_at ? (
+              <FileMinus className="h-4 w-4" aria-hidden />
+            ) : (
+              <FilePlus2 className="h-4 w-4" aria-hidden />
+            )}
+            {note.page_made_at ? "Remove page" : "Make a page"}
+          </Button>
         )}
       </div>
 
+      {/* The title is the editor's first line; the page's heading names it
+          for a screen reader. */}
+      <h1 className="sr-only">{pageTitle(text)}</h1>
+      <p className="mt-6 flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
+        <time dateTime={note.posted_at}>{format(posted, "MMM d, yyyy · h:mm a")}</time>
+        {!archived && (
+          <>
+            <span aria-hidden>·</span>
+            <span role="status" className={cn(tooLong && "text-destructive")}>
+              {status}
+            </span>
+          </>
+        )}
+      </p>
+
       {archived && (
-        <p className="mt-6 flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
+        <p className="mt-4 flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
           <Archive className="h-4 w-4 shrink-0" aria-hidden />
           This note is archived. Restore it from the Feed's Archived view to edit it.
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-6 text-sm text-destructive">
+        <p role="alert" className="mt-4 text-sm text-destructive">
           {error}
         </p>
       )}
-
-      {draft !== null ? (
-        <form
-          className="mt-6 grid gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit();
-          }}
-        >
-          <MarkdownEditor
-            value={draft}
-            onChange={setDraft}
-            onKey={(e) => {
-              if (e.key === "Escape") {
-                setDraft(null);
-                return true;
-              }
-              if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return false;
-              submit();
-              return true;
-            }}
-            label="Page text"
-            className="px-4 py-3 text-base leading-7 md:text-base"
-            contentClassName="min-h-[60vh] [&_.cm-content]:min-h-[60vh]"
-            autoFocus
+      {note.attachments?.length ? (
+        <div className="mt-6">
+          <AttachmentGrid attachments={note.attachments} onOpen={setViewing} />
+          <AttachmentViewer
+            attachments={note.attachments}
+            index={viewing}
+            onIndex={setViewing}
+            onClose={() => setViewing(null)}
           />
-          <div className="flex items-center justify-between gap-2">
-            <p
-              className={cn(
-                "font-mono text-[10px] uppercase tabular-nums tracking-[0.12em] text-muted-foreground",
-                tooLong && "text-destructive",
-              )}
-            >
-              {draft.length} / {MAX_NOTE_LENGTH} · Ctrl+Enter saves
-            </p>
-            <div className="flex gap-2">
-              <Button type="button" variant="ghost" className="min-h-11" onClick={() => setDraft(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" className="min-h-11" disabled={save.isPending || tooLong || !draft.trim()}>
-                Save
-              </Button>
-            </div>
-          </div>
-        </form>
-      ) : (
-        <article className="mt-8">
-          <p className="font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
-            <time dateTime={note.posted_at}>{format(posted, "MMM d, yyyy · h:mm a")}</time>
-          </p>
-          <h1 className="mt-2 break-words text-3xl font-semibold tracking-tight md:text-4xl">{pageTitle(note.text)}</h1>
-          {note.attachments?.length ? (
-            <div className="mt-6">
-              <AttachmentGrid attachments={note.attachments} onOpen={setViewing} />
-              <AttachmentViewer
-                attachments={note.attachments}
-                index={viewing}
-                onIndex={setViewing}
-                onClose={() => setViewing(null)}
-              />
-            </div>
-          ) : null}
-          {body && (
-            <NoteMarkdown
-              text={body}
-              className="mt-6 text-base leading-7 [&_h1]:mt-6 [&_h1]:text-2xl [&_h2]:mt-5 [&_h2]:text-xl [&_h3]:mt-4 [&_h3]:text-lg [&_p]:my-3"
-            />
-          )}
-        </article>
-      )}
+        </div>
+      ) : null}
+
+      <MarkdownEditor
+        variant="page"
+        value={text}
+        onChange={change}
+        onBlur={() => flush()}
+        readOnly={archived}
+        label="Page text"
+        className="mt-4 text-base leading-7"
+        contentClassName="min-h-[60vh] [&_.cm-content]:min-h-[60vh] [&_.cm-content]:pb-24"
+      />
     </div>
   );
 }

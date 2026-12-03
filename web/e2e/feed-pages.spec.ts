@@ -37,24 +37,23 @@ test("a note made a page opens on its own, edits there, and goes back to a note"
   await noteAction(page, title, "Make a page");
   await expect(page).toHaveURL(/\/dashboard\/feed\/pages\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "Project Charter" })).toBeVisible();
+  const box = page.getByRole("textbox", { name: "Page text" });
+  await expect(box).toContainText("Project Charter");
 
-  // Back in the Feed it is its title and a way to open it.
+  // Back in the Feed it is a link to the page, with its title.
   await page.getByRole("button", { name: "Back to the Feed" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
   const card = noteItem(page, title);
   await expect(card.getByText("**")).toHaveCount(0);
-  await card.getByRole("link", { name: "Open page" }).click();
+  await card.getByRole("link", { name: `Open page: ${title}` }).click();
 
-  // Edited there, it stays edited after a reload, and in the Feed.
-  await page.getByRole("button", { name: "Edit" }).click();
-  const box = page.getByRole("textbox", { name: "Page text" });
+  // Edited in place, it saves by itself, and stays edited after a reload.
   await box.fill(`${title}\n\nMeasure\n- top 20%`);
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-  await expect(page.getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
+  await expect(box).toContainText("top 20%");
+  await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
 
   // Removed as a page, it is a whole note in the Feed again.
   await page.getByRole("button", { name: "Remove page" }).click();
@@ -123,6 +122,26 @@ test("a page made offline opens at once and is a page once online", async ({ pag
   const expected =
     /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space|Note not found/;
   for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+});
+
+// A page holds more than a note (#138): past a note's 4,000 characters it
+// stays a page, and the Feed holds only its link.
+test("a long page saves past a note's length and can't be a note again", async ({ page }) => {
+  const title = unique("Handbook");
+  await post(page, `${title}\nintro`);
+  await noteAction(page, title, "Make a page");
+  const box = page.getByRole("textbox", { name: "Page text" });
+  await expect(box).toContainText("intro");
+
+  const long = `${title}\n${"lorem ipsum dolor sit amet ".repeat(250)}`;
+  await box.fill(long);
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove page" })).toBeDisabled();
+  await page.reload();
+  await expect(box).toContainText("lorem ipsum dolor sit amet ".repeat(5).trim());
+
+  await page.getByRole("button", { name: "Back to the Feed" }).click();
+  await expect(noteItem(page, title).getByRole("link", { name: `Open page: ${title}` })).toBeVisible();
 });
 
 // Pages (#135): every page on a page of its own, each a way to it.

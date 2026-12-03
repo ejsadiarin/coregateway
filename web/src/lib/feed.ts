@@ -17,6 +17,10 @@ export const feedKey = ["coreban", "feed"];
 // The most characters a note's text may hold (coreban's cap).
 export const MAX_NOTE_LENGTH = 4000;
 
+// The most characters a page's text may hold (coreban's cap, coreban#53):
+// a page is read on its own, so it may run longer than a note.
+export const MAX_PAGE_LENGTH = 100_000;
+
 // Thrown when coreban refuses a note the owner can fix (400, 409); the
 // message is coreban's own explanation.
 export class NoteRequestError extends Error {
