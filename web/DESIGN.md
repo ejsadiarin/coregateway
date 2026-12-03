@@ -106,7 +106,7 @@ The app shell already shows the breadcrumb (Dashboard › Kanban › Board), so 
   - **Composer** (a dialog pinned near the top, borderless fields, chips for properties, a footer with a "Create more" switch) for creating an item.
   - **Side panel** (right sheet, `sm:max-w-3xl`) for an item's detail: content on the left, a properties column on the right, sticky footer actions.
   - **Sheet** (right, `sm:max-w-lg`) for a secondary list beside the work, such as a Backlog.
-- **Menus:** Radix dropdowns with `min-h-11 md:min-h-8` items, an icon per item, destructive items last after a separator. Checkbox items for multi-select filters stay open on select.
+- **Menus:** Radix dropdowns with `min-h-11 gap-2 md:min-h-8` items, an icon per item (every item, so labels line up), destructive items last after a separator. Checkbox items for multi-select filters stay open on select.
 - **Destructive confirms:** use `HoldToConfirm` (hold to delete). Where the delete sits beside the item it removes, as in a detail panel, holding is the confirmation, with no second dialog; style it quiet (ghost, muted) until hovered or held. Where the delete starts from a small icon in a list, a dialog says what's lost and its action is the hold.
 - **Loaders:** a skeleton when the shape of what's coming is known (rows, cards, columns), sized to the real thing. A small spinner inside the control for an action in flight. Never a large centred spinner standing in for content; the one exception is the full-page `Initializing...` boot state.
 - **Empty states:** composed of an icon, a one-line why, and one CTA. Inside a column or group, a quiet dashed "No cards" slot that doubles as the drop target.
