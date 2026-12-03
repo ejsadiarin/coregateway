@@ -51,7 +51,7 @@ export function orbitAngle(rel: number, side: Side): number {
 }
 
 // orbitCentreY is the height the orb glides to as it opens, so the whole
-// arc fits on screen.
+// arc fits on screen, above the row of main services along the bottom.
 export function orbitCentreY(cy: number, height: number): number {
-  return Math.min(height - ORBIT_RADIUS - 80, Math.max(ORBIT_RADIUS + 90, cy));
+  return Math.min(height - ORBIT_RADIUS - 124, Math.max(ORBIT_RADIUS + 90, cy));
 }

@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { ORB_SIZE, inDockZone, orbitCentreY } from "@/lib/nav-orb";
 import { matchNavPath, navItems } from "./sidebar-nav-items";
 import { MobileBottomNav } from "./mobile-bottom-nav";
+import { bottomTabOf, primaryItems } from "./bottom-nav-items";
 import { Orb, OrbitMenu, useOrbDock, type Anchor } from "./nav-orb";
 import { setMobileNavMode, useMobileNavMode } from "./mobile-nav-mode";
 
@@ -152,6 +153,8 @@ export function MobileNav() {
                 anchor={anchor}
                 items={items}
                 activeIndex={activeIndex}
+                tabs={primaryItems}
+                activeTab={bottomTabOf(pathname)}
                 onClose={close}
                 onGo={(path) => {
                   navigate(path);

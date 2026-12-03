@@ -1,12 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence, animate, useMotionValue, type Variants } from "motion/react";
-import { LogOut, MoreHorizontal, X } from "lucide-react";
+import { LogOut, MoreHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { useSignOut } from "@/contexts/outbox-context";
-import { matchNavPath } from "./sidebar-nav-items";
-import { overflowItems, primaryItems, type BottomNavItem } from "./bottom-nav-items";
+import { bottomTabOf, overflowGroups, overflowItems, pageOf, primaryItems } from "./bottom-nav-items";
 import { useQueryClient } from "@tanstack/react-query";
 
 // The active tab's tick, which glides to the next tab (one bottom nav is
@@ -20,141 +19,135 @@ function NavTick() {
 }
 
 function NavButton({
-  item,
+  label,
+  icon: Icon,
   isActive,
+  ticked = isActive,
   onPress,
+  ...rest
 }: {
-  item: BottomNavItem;
+  label: string;
+  icon: LucideIcon;
   isActive: boolean;
+  ticked?: boolean;
   onPress: () => void;
-}) {
+} & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
+      type="button"
       onClick={onPress}
       data-bar-item
+      aria-current={isActive && ticked ? "page" : undefined}
       className={cn(
-        "relative flex flex-col items-center justify-center gap-0.5 flex-1 py-2 min-w-0",
-        "transition-colors duration-200",
-        isActive
-          ? "text-primary"
-          : "text-muted-foreground/60 active:text-muted-foreground",
+        "relative flex min-w-0 flex-1 flex-col items-center justify-center gap-1 py-2",
+        "transition-colors duration-200 active:scale-95",
+        isActive ? "text-primary" : "text-muted-foreground active:text-foreground",
       )}
+      {...rest}
     >
-      {isActive && <NavTick />}
-      <item.icon className={cn(
-        "h-5 w-5 shrink-0",
-        isActive && "drop-shadow-[0_0_6px_rgba(0,229,204,0.4)]",
-      )} />
-      <span className="text-[10px] tracking-wide truncate max-w-full">
-        {item.label}
-      </span>
+      {ticked && <NavTick />}
+      <Icon className="h-5 w-5 shrink-0" strokeWidth={isActive ? 2.25 : 1.75} />
+      <span className={cn("max-w-full truncate text-[10px] tracking-wide", isActive && "font-medium")}>{label}</span>
     </button>
   );
 }
 
-function OverflowMenu({
+// MoreSheet is every page that is not a tab, grouped as in the sidebar,
+// rising out of the bar. Tap outside, press Escape or pull it down to close.
+function MoreSheet({
   isOpen,
   onClose,
-  items,
+  isAdmin,
   activePath,
   onNavigate,
   onLogout,
 }: {
   isOpen: boolean;
   onClose: () => void;
-  items: BottomNavItem[];
+  isAdmin: boolean;
   activePath: string | null;
   onNavigate: (path: string) => void;
   onLogout: () => void;
 }) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
+
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* backdrop */}
           <motion.div
-            className="fixed inset-0 z-40 bg-black/60"
+            className="fixed inset-0 z-40 bg-black/50 md:hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
 
-          {/* menu panel */}
           <motion.div
+            role="dialog"
+            aria-label="More pages"
             className={cn(
-              "fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-4 right-4 z-50",
-              "rounded-xl border border-sidebar-border bg-sidebar",
-              "shadow-2xl shadow-black/40",
-              "p-2",
+              "fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 md:hidden",
+              "max-h-[70dvh] overflow-y-auto overscroll-contain",
+              "rounded-2xl border border-sidebar-border bg-sidebar shadow-2xl shadow-black/40",
             )}
-            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.6 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 80 || info.velocity.y > 500) onClose();
+            }}
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.95 }}
-            transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
+            exit={{ opacity: 0, y: 24, scale: 0.97 }}
+            transition={{ type: "spring", stiffness: 460, damping: 36 }}
           >
-            {/* close button */}
-            <div className="flex items-center justify-between px-3 pb-2 mb-1 border-b border-sidebar-border/50">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground/50">
-                More
-              </span>
-              <button
-                onClick={onClose}
-                className="p-1 rounded-md text-muted-foreground/50 hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <div className="mx-auto mt-2 h-1 w-8 rounded-full bg-muted-foreground/25" />
 
-            {/* overflow nav items */}
-            <div className="space-y-0.5">
-              {items.map((item) => {
-                const isActive = item.path === activePath;
-                return (
-                  <button
-                    key={item.path}
-                    onClick={() => {
-                      if (!item.disabled) {
-                        onNavigate(item.path);
-                        onClose();
-                      }
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors",
-                      isActive && !item.disabled &&
-                        "bg-primary/10 text-primary",
-                      !isActive && !item.disabled &&
-                        "text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent",
-                      item.disabled &&
-                        "cursor-not-allowed text-muted-foreground/30",
-                    )}
-                  >
-                    <item.icon className={cn(
-                      "h-[18px] w-[18px] shrink-0",
-                      isActive && !item.disabled && "text-primary drop-shadow-[0_0_6px_rgba(0,229,204,0.4)]",
-                    )} />
-                    <span className="tracking-wide">{item.label}</span>
-                    {item.disabled && (
-                      <span className="ml-auto text-[10px] uppercase tracking-widest text-muted-foreground/30 border border-muted-foreground/15 rounded px-1.5 py-0.5">
-                        soon
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            <div className="space-y-4 px-3 pb-3 pt-2">
+              {overflowGroups(isAdmin).map((group, gi) => (
+                <section key={group.section}>
+                  <h2 className="px-1 pb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{group.label}</h2>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {group.items.map((item, i) => {
+                      const isActive = item.path === activePath;
+                      return (
+                        <motion.button
+                          key={item.path}
+                          type="button"
+                          aria-current={isActive ? "page" : undefined}
+                          onClick={() => onNavigate(item.path)}
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: 0.03 + (gi * 3 + i) * 0.02, duration: 0.2 }}
+                          className={cn(
+                            "flex h-[4.25rem] flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[11px] transition-colors active:scale-95",
+                            isActive
+                              ? "border-primary/40 bg-primary/10 text-primary"
+                              : "border-transparent bg-sidebar-accent/50 text-sidebar-foreground active:bg-sidebar-accent",
+                          )}
+                        >
+                          <item.icon className="h-5 w-5 shrink-0" />
+                          <span className="max-w-full truncate">{item.label}</span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
 
-            {/* logout */}
-            <div className="mt-1 pt-1 border-t border-sidebar-border/50">
               <button
-                onClick={() => {
-                  onLogout();
-                  onClose();
-                }}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-destructive hover:bg-destructive/10 transition-colors"
+                type="button"
+                onClick={onLogout}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm text-destructive transition-colors active:bg-destructive/10"
               >
-                <LogOut className="h-[18px] w-[18px] shrink-0" />
-                <span className="tracking-wide">Logout</span>
+                <LogOut className="h-4 w-4 shrink-0" />
+                Log out
               </button>
             </div>
           </motion.div>
@@ -197,6 +190,7 @@ export function MobileBottomNav({
   const { isAdmin } = useAuth();
   const signOut = useSignOut();
   const [isOverflowOpen, setOverflowOpen] = useState(false);
+  const closeOverflow = useCallback(() => setOverflowOpen(false), []);
   const navRef = useRef<HTMLElement>(null);
   const pull = useMotionValue(0);
 
@@ -254,44 +248,44 @@ export function MobileBottomNav({
     window.addEventListener("pointercancel", done);
   };
 
-  const filteredOverflow = overflowItems.filter(
-    (item) => !item.adminOnly || isAdmin,
-  );
+  // The page shown (Expenses), and the tab it sits under (Budget). A page
+  // under no tab, like Services, lights More instead.
+  const page = pageOf(pathname);
+  const tab = bottomTabOf(pathname);
+  const isOverflowActive = page !== null && tab === null && overflowItems.some((i) => i.path === page);
 
-  const activePath = matchNavPath(
-    pathname,
-    [...primaryItems, ...filteredOverflow].map((item) => item.path),
-  );
+  // Leaving the page closes More, however it was left.
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    if (isOverflowOpen) setOverflowOpen(false);
+  }
 
   const handleNavigate = (path: string) => {
-    navigate(path);
+    if (path !== pathname) navigate(path);
     setOverflowOpen(false);
   };
 
   const handleLogout = async () => {
+    setOverflowOpen(false);
     // Items still waiting to send: the owner may choose to stay.
     if (!(await signOut())) return;
     queryClient.clear();
     navigate("/login");
   };
 
-  // check if any overflow item is active (to highlight the "More" button)
-  const isOverflowActive = filteredOverflow.some(
-    (item) => item.path === activePath,
-  );
-
   return (
     <>
-      <OverflowMenu
+      <MoreSheet
         isOpen={isOverflowOpen}
-        onClose={() => setOverflowOpen(false)}
-        items={filteredOverflow}
-        activePath={activePath}
+        onClose={closeOverflow}
+        isAdmin={isAdmin}
+        activePath={page}
         onNavigate={handleNavigate}
         onLogout={handleLogout}
       />
 
-      {/* floating bottom nav bar */}
+      {/* the docked bottom bar */}
       <motion.nav
         ref={navRef}
         onPointerDown={onPointerDown}
@@ -312,35 +306,26 @@ export function MobileBottomNav({
         {/* subtle top glow line */}
         <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-primary/30 to-transparent opacity-50" />
 
-        <div className="flex items-stretch h-14 px-1">
+        <div className="flex h-14 items-stretch px-1">
           {primaryItems.map((item) => (
             <NavButton
               key={item.path}
-              item={item}
-              isActive={item.path === activePath}
+              label={item.label}
+              icon={item.icon}
+              isActive={item.path === tab}
+              ticked={item.path === tab && !isOverflowOpen}
               onPress={() => handleNavigate(item.path)}
             />
           ))}
-
-          {/* more button */}
-          <button
-            data-bar-item
-            onClick={() => setOverflowOpen((prev) => !prev)}
-            className={cn(
-              "relative flex flex-col items-center justify-center gap-0.5 flex-1 py-2 min-w-0",
-              "transition-colors duration-200",
-              isOverflowOpen || isOverflowActive
-                ? "text-primary"
-                : "text-muted-foreground/60 active:text-muted-foreground",
-            )}
-          >
-            {isOverflowActive && !isOverflowOpen && <NavTick />}
-            <MoreHorizontal className={cn(
-              "h-5 w-5 shrink-0",
-              (isOverflowOpen || isOverflowActive) && "drop-shadow-[0_0_6px_rgba(0,229,204,0.4)]",
-            )} />
-            <span className="text-[10px] tracking-wide">More</span>
-          </button>
+          <NavButton
+            label="More"
+            icon={MoreHorizontal}
+            isActive={isOverflowOpen || isOverflowActive}
+            ticked={isOverflowActive && !isOverflowOpen}
+            aria-expanded={isOverflowOpen}
+            aria-haspopup="dialog"
+            onPress={() => setOverflowOpen((prev) => !prev)}
+          />
         </div>
 
         {/* safe area padding for devices with home indicator */}

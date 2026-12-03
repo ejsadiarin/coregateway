@@ -1,55 +1,54 @@
-import {
-  ArrowLeftRight,
-  BarChart3,
-  DatabaseBackup,
-  FileText,
-  LayoutDashboard,
-  MessageSquareText,
-  PenTool,
-  Receipt,
-  Server,
-  SlidersHorizontal,
-  SquareKanban,
-  TrendingUp,
-  Users,
-  Wallet,
-  type LucideIcon,
-} from "lucide-react";
-import { matchNavPath } from "./sidebar-nav-items";
+import { matchNavPath, navItems, sectionLabels, type NavItem, type NavSection } from "./sidebar-nav-items";
 
-// The phone's bottom nav: its tabs, in order, and what sits under More.
-export interface BottomNavItem {
-  label: string;
-  icon: LucideIcon;
-  path: string;
-  disabled?: boolean;
-  adminOnly?: boolean;
+// The phone's nav, built from the sidebar's list so the two never drift:
+// the main services are tabs (on the bar, and as the orb's quick row), and
+// every other page sits under More.
+export type BottomNavItem = NavItem;
+
+// The tabs, in bar order, with the shorter names a tab has room for.
+const TABS: { path: string; label?: string }[] = [
+  { path: "/dashboard", label: "Home" },
+  { path: "/dashboard/feed" },
+  { path: "/dashboard/draw" },
+  { path: "/dashboard/budget" },
+  { path: "/dashboard/kanban" },
+];
+
+export const primaryItems: BottomNavItem[] = TABS.map(({ path, label }) => {
+  const item = navItems.find((i) => i.path === path)!;
+  return label ? { ...item, label } : item;
+});
+
+const tabPaths = primaryItems.map((i) => i.path);
+
+// Every page that is not a tab and not still to come.
+export const overflowItems: BottomNavItem[] = navItems.filter((i) => !i.disabled && !tabPaths.includes(i.path));
+
+// overflowGroups is More's list for this user, grouped by sidebar section.
+export function overflowGroups(isAdmin: boolean): { section: NavSection; label: string; items: BottomNavItem[] }[] {
+  const items = overflowItems.filter((i) => !i.adminOnly || isAdmin);
+  const sections = [...new Set(items.map((i) => i.section))];
+  return sections.map((section) => ({
+    section,
+    label: sectionLabels[section],
+    items: items.filter((i) => i.section === section),
+  }));
 }
 
-export const primaryItems: BottomNavItem[] = [
-  { label: "Feed", icon: MessageSquareText, path: "/dashboard/feed" },
-  { label: "Home", icon: LayoutDashboard, path: "/dashboard" },
-  { label: "Budget", icon: Wallet, path: "/dashboard/budget" },
-  { label: "Expenses", icon: Receipt, path: "/dashboard/budget/expenses" },
-  { label: "Services", icon: Server, path: "/dashboard/services" },
-];
+// pageOf is the nav item that owns a page (its path), or null. It matches
+// against every nav path, so /dashboard/kanban is Kanban, not Home.
+export function pageOf(pathname: string): string | null {
+  return matchNavPath(pathname, navItems.map((i) => i.path));
+}
 
-export const overflowItems: BottomNavItem[] = [
-{ label: "Draw", icon: PenTool, path: "/dashboard/draw" },
-{ label: "Kanban", icon: SquareKanban, path: "/dashboard/kanban" },
-{ label: "Incomes", icon: TrendingUp, path: "/dashboard/budget/incomes" },
-{ label: "Settings", icon: SlidersHorizontal, path: "/dashboard/settings" },
-{ label: "Exchange", icon: ArrowLeftRight, path: "/dashboard/exchange" },
-{ label: "Analytics", icon: BarChart3, path: "/analytics", disabled: true },
-{ label: "Logs", icon: FileText, path: "/logs", disabled: true },
-{ label: "Users", icon: Users, path: "/dashboard/admin/users", adminOnly: true },
-{ label: "Backups", icon: DatabaseBackup, path: "/dashboard/admin/backups", adminOnly: true },
-];
-
-// bottomTabOf is the bottom-nav tab a page sits under, or null for a page
-// under More or under none. It matches against every nav path first, so
-// /dashboard/kanban is Kanban (under More), not Home.
+// bottomTabOf is the tab a page sits under: its own, or its sidebar
+// parent's (Expenses is under Budget, Reminders under Kanban). Null for a
+// page under More alone, like Services, or under nothing.
 export function bottomTabOf(pathname: string): string | null {
-  const path = matchNavPath(pathname, [...primaryItems, ...overflowItems].map((i) => i.path));
-  return primaryItems.some((i) => i.path === path) ? path : null;
+  let path = pageOf(pathname);
+  while (path !== null) {
+    if (tabPaths.includes(path)) return path;
+    path = navItems.find((i) => i.path === path)?.parent ?? null;
+  }
+  return null;
 }

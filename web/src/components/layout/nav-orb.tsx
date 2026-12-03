@@ -427,19 +427,72 @@ function Track({ offset, anchor, n }: { offset: MotionValue<number>; anchor: Anc
   );
 }
 
+// QuickTabs is the row of main services along the bottom of the opened
+// orb: one tap to any of them, no rolling. Its presses never reach the
+// wheel behind it.
+function QuickTabs({
+  tabs,
+  activeTab,
+  launching,
+  onGo,
+}: {
+  tabs: { path: string; label: string; icon: NavItem["icon"] }[];
+  activeTab: string | null;
+  launching: boolean;
+  onGo: (path: string) => void;
+}) {
+  return (
+    <motion.nav
+      aria-label="Main pages"
+      className="absolute inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] flex rounded-2xl border bg-popover/90 p-1 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.6)] backdrop-blur-md"
+      onPointerDown={(e) => e.stopPropagation()}
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: launching ? 0 : 1, y: 0, transition: { type: "spring", stiffness: 420, damping: 32, delay: 0.08 } }}
+      exit={{ opacity: 0, y: 24, transition: { duration: 0.16 } }}
+    >
+      {tabs.map((t, i) => {
+        const active = t.path === activeTab;
+        return (
+          <motion.button
+            key={t.path}
+            type="button"
+            aria-current={active ? "page" : undefined}
+            onClick={() => onGo(t.path)}
+            className={
+              "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl py-2 text-[10px] tracking-wide transition-colors " +
+              (active ? "bg-primary/10 text-primary" : "text-muted-foreground active:text-foreground")
+            }
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ type: "spring", stiffness: 460, damping: 28, delay: 0.12 + i * 0.03 }}
+            whileTap={{ scale: 0.92 }}
+          >
+            <t.icon className="h-5 w-5 shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+            <span className="max-w-full truncate">{t.label}</span>
+          </motion.button>
+        );
+      })}
+    </motion.nav>
+  );
+}
+
 // OrbitMenu is the opened orb: every page on an arc beside it, rolled by
-// dragging up and down. Tapping the focused page goes there; tapping
-// another rolls it into focus first.
+// dragging up and down, over a row of the main services. Tapping the
+// focused page goes there; tapping another rolls it into focus first.
 export function OrbitMenu({
   anchor,
   items,
   activeIndex,
+  tabs,
+  activeTab,
   onGo,
   onClose,
 }: {
   anchor: Anchor;
   items: NavItem[];
   activeIndex: number;
+  tabs: { path: string; label: string; icon: NavItem["icon"] }[];
+  activeTab: string | null;
   onGo: (path: string) => void;
   onClose: () => void;
 }) {
@@ -502,6 +555,16 @@ export function OrbitMenu({
       >
         drag ↕ to roll · tap to go
       </motion.div>
+      <QuickTabs
+        tabs={tabs}
+        activeTab={activeTab}
+        launching={launching !== null}
+        onGo={(path) => {
+          if (launching !== null) return;
+          navigator.vibrate?.(6);
+          onGo(path);
+        }}
+      />
     </motion.div>
   );
 }
