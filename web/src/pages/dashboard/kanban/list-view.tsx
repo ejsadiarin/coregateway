@@ -5,7 +5,7 @@ import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { carriedOver } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
-import { cardLabel, keyboardMove, timeAgo, type DueLabel, type Move } from "./board-logic";
+import { cardLabel, keyboardMove, statusColor, timeAgo, type DueLabel, type Move } from "./board-logic";
 import { useCardDrag } from "./card-drag";
 import { CardChips, ColumnHeading, LabelPill, StatusIcon } from "./kanban-ui";
 
@@ -123,9 +123,14 @@ function Group({
         areaRef(el);
       }}
       aria-label={`${column.name} (${statusLabel[column.status]})`}
+      // A gap between groups, so where one column ends and the next begins
+      // reads at a glance.
+      className="not-first:mt-5 not-first:border-t not-first:border-border"
     >
-      {/* Opaque, not blurred: blur is for fixed chrome only (DESIGN.md). */}
-      <header className="sticky top-0 z-10 flex h-11 items-center gap-2 border-b border-border bg-[color-mix(in_srgb,var(--muted)_45%,var(--background))] pl-4 pr-2 md:h-9 md:pl-6 md:pr-4">
+      {/* Opaque, not blurred: blur is for fixed chrome only (DESIGN.md). The
+          bar down the left edge takes the column's status colour. */}
+      <header className="sticky top-0 z-10 flex h-11 items-center gap-2 border-b border-border bg-[color-mix(in_srgb,var(--muted)_80%,var(--background))] pl-4 pr-2 md:h-9 md:pl-6 md:pr-4">
+        <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] bg-current", statusColor[column.status])} />
         <ColumnHeading column={column} count={children.length} heading={heading} onAddCard={onAddCard} menu={menu} />
       </header>
       {children.length === 0 && dropIndexHere === null ? (
