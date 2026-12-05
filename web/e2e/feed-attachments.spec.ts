@@ -168,7 +168,7 @@ test.describe("as the owner", () => {
     await note.getByRole("button", { name: "Open Handbook.pdf" }).click();
     const viewer = page.getByRole("dialog", { name: "Handbook.pdf" });
     await expect(viewer.getByText("Page 1 of 2")).toBeVisible({ timeout: 20_000 });
-    const first = viewer.getByRole("img", { name: "Page 1" });
+    const first = viewer.getByRole("group", { name: "Page 1" });
     await expect(first.locator("canvas")).toBeAttached({ timeout: 20_000 });
     // The page is drawn: its canvas isn't blank.
     const inked = await first.locator("canvas").evaluate((c: HTMLCanvasElement) => {
@@ -179,7 +179,7 @@ test.describe("as the owner", () => {
     expect(inked).toBe(true);
 
     // Scrolling to the second page says so.
-    await viewer.getByRole("img", { name: "Page 2" }).scrollIntoViewIfNeeded();
+    await viewer.getByRole("group", { name: "Page 2" }).scrollIntoViewIfNeeded();
     await expect(viewer.getByText("Page 2 of 2")).toBeVisible();
 
     // Zoom in makes the pages wider; Fit to width puts them back.
@@ -188,6 +188,49 @@ test.describe("as the owner", () => {
     await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(fitted * 1.4);
     await viewer.getByRole("button", { name: "Fit to width" }).click();
     await expect.poll(async () => (await first.boundingBox())!.width).toBeCloseTo(fitted, 0);
+
+    // Its text is there to select and copy, over the drawing.
+    const words = first.getByText("First page");
+    await expect(words).toBeAttached();
+    await words.click({ clickCount: 3 });
+    expect(await page.evaluate(() => window.getSelection()?.toString())).toContain("First page");
+
+    // ctrl + the wheel (a trackpad's pinch) zooms around the pointer, and
+    // only the PDF.
+    const box = (await first.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 100);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up("Control");
+    await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(fitted * 1.5);
+    expect(await page.evaluate(() => window.visualViewport?.scale ?? 1)).toBe(1);
+    await viewer.getByRole("button", { name: "Fit to width" }).click();
+    await expect.poll(async () => (await first.boundingBox())!.width).toBeCloseTo(fitted, 0);
+
+    // Two fingers spreading zoom in, and the spot between them stays put.
+    const cdp = await page.context().newCDPSession(page);
+    const cx = box.x + box.width / 2;
+    const cy = box.y + 150;
+    const touch = (type: string, spread: number) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchEnd"
+            ? []
+            : [
+                { x: cx - spread, y: cy, id: 1 },
+                { x: cx + spread, y: cy, id: 2 },
+              ],
+      });
+    await touch("touchStart", 40);
+    for (const spread of [50, 60, 70, 80]) await touch("touchMove", spread);
+    await touch("touchEnd", 0);
+    await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(fitted * 1.8);
+    const zoomed = (await first.boundingBox())!;
+    // The point that was under the fingers, 150px down the page, is twice
+    // as far down the page now and still under them.
+    expect(zoomed.y + 300).toBeCloseTo(cy, -1);
+    await viewer.getByRole("button", { name: "Fit to width" }).click();
 
     const saved = page.waitForEvent("download");
     await viewer.getByRole("button", { name: "Download" }).click();
