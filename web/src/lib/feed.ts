@@ -505,6 +505,7 @@ export function notePreview(
   return [
     [count("image"), "image"],
     [count("video"), "video"],
+    [count("file"), "file"],
   ]
     .filter(([n]) => n)
     .map(([n, what]) => `${n} ${what}${n === 1 ? "" : "s"}`)

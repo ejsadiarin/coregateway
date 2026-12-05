@@ -1,7 +1,7 @@
 import type { AttachmentKind, Prepared } from "@/lib/attachments";
 import { type OutboxItem, outcomeOf, refusalReason } from "@/lib/outbox";
 
-// A note's photos and videos in the Outbox queue (ADR-0009, coreban
+// A note's photos, videos and files in the Outbox queue (ADR-0009, coreban
 // ADR-0004): prepared when picked, offline too, and kept as blobs with the
 // queued note in IndexedDB. Sending the note first reserves each file
 // under the id the web picked, uploads it, and only then posts the note.
@@ -13,7 +13,8 @@ export const ATTACHMENTS_PATH = "/api/coreban/attachments";
 export interface QueuedFile {
   // The attachment id the web picked, sent with its reservation.
   id: string;
-  // The picked file's name, to say which one was refused.
+  // The picked file's name, to say which one was refused; a file (kind
+  // "file") keeps it in coreban too.
   name: string;
   kind: AttachmentKind;
   content_type: string;
@@ -48,6 +49,7 @@ export const reservationBody = (f: QueuedFile) => ({
   width: f.width,
   height: f.height,
   poster: f.poster ? { size: f.poster.size } : undefined,
+  name: f.kind === "file" ? f.name : undefined,
 });
 
 interface Link {

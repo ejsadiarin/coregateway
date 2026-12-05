@@ -1,24 +1,61 @@
-// Attachments: the images and videos a plain note carries (coreban
-// ADR-0004). The phone prepares each file (images re-encoded to WebP, a
-// poster frame taken from each video) when it is picked; the Outbox queue
+// Attachments: the images, videos and files (PDFs, Word and Excel files and
+// the like) a plain note carries (coreban ADR-0004). The phone prepares
+// each when it is picked (images re-encoded to WebP, a poster frame taken
+// from each video, a file kept as it is); the Outbox queue
 // then asks coreban for upload links, uploads straight to the bucket, and
 // posts the note naming the uploads (lib/outbox-files.ts).
 
 // coreban's limits, in bytes, and how many attachments one note holds.
 export const MAX_IMAGE_BYTES = 5 << 20;
 export const MAX_VIDEO_BYTES = 25 << 20;
+export const MAX_FILE_BYTES = 25 << 20;
+// The longest name a file keeps.
+export const MAX_FILE_NAME = 255;
 export const MAX_POSTER_BYTES = 1 << 20;
 export const MAX_ATTACHMENTS = 10;
 
+// The files a note takes beyond images and videos, by extension, as the
+// content type coreban is told. Nothing a browser would run (HTML, SVG) is
+// among them.
+const fileExtensions: Record<string, string> = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt: "application/vnd.oasis.opendocument.text",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+  odp: "application/vnd.oasis.opendocument.presentation",
+  rtf: "application/rtf",
+  txt: "text/plain",
+  csv: "text/csv",
+  md: "text/markdown",
+  zip: "application/zip",
+};
+const fileTypes = new Set(Object.values(fileExtensions));
+// Other names browsers give the same files.
+const fileAliases: Record<string, string> = {
+  "text/rtf": "application/rtf",
+  "application/x-zip-compressed": "application/zip",
+  "text/x-markdown": "text/markdown",
+  "application/csv": "text/csv",
+};
+
 // What the picker offers.
-export const ATTACH_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime";
+export const ATTACH_ACCEPT = [
+  "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime",
+  ...Object.keys(fileExtensions).map((ext) => `.${ext}`),
+  ...fileTypes,
+].join(",");
 
 // The longest side a re-encoded image keeps, and a poster's.
 export const MAX_IMAGE_EDGE = 2048;
 const POSTER_EDGE = 640;
 const WEBP_QUALITY = 0.85;
 
-export type AttachmentKind = "image" | "video";
+export type AttachmentKind = "image" | "video" | "file";
 
 // Attachment mirrors an attachment as coreban shows it in a note. url and
 // poster_url are signed links that work for an hour; they are absent on an
@@ -30,7 +67,8 @@ export interface Attachment {
   size: number;
   width?: number;
   height?: number;
-  // What Download saves the file as.
+  // What Download saves the file as: a file's own name, or one the Feed
+  // gives an image or video.
   filename: string;
   url?: string;
   poster_url?: string;
@@ -54,8 +92,8 @@ const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
 
 // planFile decides what happens to a picked file: JPEG, PNG and WebP are
 // re-encoded to WebP (which also drops their location data), a GIF is kept
-// as it is so it stays animated, and a video goes up as recorded. HEIC and
-// anything else is refused, as is a GIF or video over its limit.
+// as it is so it stays animated, and a video or a document goes up as it
+// is. HEIC and anything else is refused, as is a file over its limit.
 export function planFile(f: { type: string; size: number; name: string }): Plan {
   const ext = extension(f.name);
   const type = f.type.toLowerCase();
@@ -78,7 +116,42 @@ export function planFile(f: { type: string; size: number; name: string }): Plan 
       ? { action: "refuse", reason: "A video may be at most 25 MB." }
       : { action: "keep", kind: "video", contentType: video };
   }
-  return { action: "refuse", reason: "Only images (JPEG, PNG, WebP, GIF) and videos (MP4, WebM, MOV) can be attached." };
+  const doc = fileType(type, ext);
+  if (doc) {
+    if (f.size > MAX_FILE_BYTES) return { action: "refuse", reason: "A file may be at most 25 MB." };
+    if (!fileNameOk(f.name)) return { action: "refuse", reason: "This file's name is too long; rename it to attach it." };
+    return { action: "keep", kind: "file", contentType: doc };
+  }
+  return {
+    action: "refuse",
+    reason: "Only images, videos and documents (PDF, Word, Excel, PowerPoint, text, CSV, ZIP) can be attached.",
+  };
+}
+
+// fileType is the content type a document goes up as: the one the browser
+// says when coreban takes it, else the one its extension says (a browser
+// often says nothing, or application/octet-stream, for a CSV or Markdown).
+function fileType(type: string, ext: string): string | undefined {
+  const t = fileAliases[type] ?? type;
+  const byExt = fileExtensions[ext];
+  // Some browsers call a CSV or Markdown file text/plain.
+  if (t === "text/plain" && byExt?.startsWith("text/")) return byExt;
+  return fileTypes.has(t) ? t : byExt;
+}
+
+// fileNameOk says whether coreban keeps a name: not blank, and at most
+// MAX_FILE_NAME characters.
+const fileNameOk = (name: string) => name.trim() !== "" && [...name].length <= MAX_FILE_NAME;
+
+// isMedia says whether an attachment shows as a picture (an image, or a
+// video's poster) rather than as a file to download.
+export const isMedia = (a: { kind: AttachmentKind }) => a.kind !== "file";
+
+// fileSize says how big a file is, as a person reads it.
+export function fileSize(bytes: number): string {
+  if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(1)} MB`;
+  if (bytes >= 1 << 10) return `${Math.round(bytes / (1 << 10))} KB`;
+  return `${bytes} B`;
 }
 
 // checkEncodedImage refuses a re-encoded image coreban won't take: one the
@@ -204,6 +277,7 @@ export async function prepare(file: File): Promise<Prepared> {
   const plan = planFile(file);
   if (plan.action === "refuse") throw new Error(plan.reason);
   if (plan.action === "encode") return encodeImage(file);
+  if (plan.kind === "file") return { kind: "file", blob: file, contentType: plan.contentType };
   if (plan.kind === "image") return { kind: "image", blob: file, contentType: plan.contentType, ...(await imageSize(file)) };
   return { kind: "video", blob: file, contentType: plan.contentType, ...(await videoPoster(file)) };
 }

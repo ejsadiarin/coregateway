@@ -109,7 +109,7 @@ async function share(page: Page, fields: Record<string, string>, files: SharedFi
 
 const photo = (name: string, seed = 0): SharedFile => ({ name, type: "image/png", base64: png(seed) });
 
-test("the manifest takes shared images and videos as a multipart POST", async ({ page }) => {
+test("the manifest takes shared images, videos and documents as a multipart POST", async ({ page }) => {
   const manifest = await (await page.request.get("/manifest.webmanifest")).json();
   expect(manifest.share_target).toEqual({
     action: "/share",
@@ -119,9 +119,12 @@ test("the manifest takes shared images and videos as a multipart POST", async ({
       title: "title",
       text: "text",
       url: "url",
-      files: [{ name: "files", accept: ["image/*", "video/*"] }],
+      files: [{ name: "files", accept: expect.arrayContaining(["image/*", "video/*", "application/pdf"]) }],
     },
   });
+  // Nothing a browser would run is offered.
+  const accept: string[] = manifest.share_target.params.files[0].accept;
+  expect(accept.filter((t) => /html|svg|javascript/.test(t))).toEqual([]);
   // Android lists a share target only inside the app's scope.
   expect(manifest.share_target.action.startsWith(manifest.scope)).toBe(true);
 });
@@ -203,7 +206,7 @@ test("shared files that went missing say so instead of vanishing", async ({ page
   await login(page);
   await page.goto(`/share?${new URLSearchParams({ text: "lost caption", files: "0b6f3c3e-0000-4000-8000-000000000000" })}`);
   await page.waitForURL("**/dashboard/feed");
-  await expect(page.getByText("Couldn't open the shared images or videos; share them again.")).toBeVisible();
+  await expect(page.getByText("Couldn't open the shared files; share them again.")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "New note" })).toHaveText("lost caption", { useInnerText: true });
 });
 

@@ -58,7 +58,7 @@ const clip = { name: "clip.webm", mimeType: "video/webm", buffer: readFileSync(n
 
 async function attach(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach images or videos" }).click();
+  await page.getByRole("button", { name: "Attach images, videos or files" }).click();
   await (await chooser).setFiles(files);
 }
 
@@ -86,6 +86,44 @@ test.describe("as the owner", () => {
     await login(page);
     await page.goto("/dashboard/feed");
     await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+  });
+
+  test("a PDF and a spreadsheet go up as they are, show as files, and download under their names", async ({ page }) => {
+    const caption = unique("q3 papers");
+    const report = Buffer.from("%PDF-1.4\n% a quarterly report\n");
+    const sheet = Buffer.from("PK\u0003\u0004 a spreadsheet");
+    await postAttached(page, caption, [
+      image("chart.png"),
+      { name: "Q3 report.pdf", mimeType: "application/pdf", buffer: report },
+      {
+        name: "Budget (final).xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: sheet,
+      },
+    ]);
+    await page.reload();
+    const note = noteItem(page, caption);
+    // The image is in the grid on its own; the files are listed below it.
+    await expect(note.getByRole("button", { name: "Open image 1 of 1" })).toBeVisible();
+    const files = note.getByRole("list", { name: "Files" });
+    await expect(files.getByRole("listitem")).toHaveCount(2);
+    await expect(files.getByText("PDF · ")).toBeVisible();
+
+    const saved = page.waitForEvent("download");
+    await files.getByRole("button", { name: "Download Q3 report.pdf" }).click();
+    const d = await saved;
+    expect(d.suggestedFilename()).toBe("Q3 report.pdf");
+    expect(readFileSync((await d.path())!)).toEqual(report);
+    const savedSheet = page.waitForEvent("download");
+    await files.getByRole("button", { name: "Download Budget (final).xlsx" }).click();
+    expect((await savedSheet).suggestedFilename()).toBe("Budget (final).xlsx");
+
+    // A web page isn't taken.
+    await attach(page, [{ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<p>hi</p>") }]);
+    await expect(tray(page).getByRole("alert")).toContainText("Only images, videos and documents");
+    await tray(page).getByRole("button", { name: "Remove page.html" }).click();
+
+    await erase(page, note);
   });
 
   test("an image is stored as WebP, shows with its caption, opens full screen, and downloads", async ({ page }) => {
@@ -147,7 +185,7 @@ test.describe("as the owner", () => {
     const caption = unique("album");
     const files = Array.from({ length: 10 }, (_, i) => image(`p${i}.png`, i));
     await attach(page, files);
-    await expect(page.getByRole("button", { name: "Attach images or videos" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Attach images, videos or files" })).toBeDisabled();
     await expect(tray(page).getByText("Ready")).toHaveCount(10, { timeout: 30_000 });
     await page.getByRole("textbox", { name: "New note" }).fill(caption);
     await send(page).click();
@@ -248,5 +286,5 @@ test("a demo guest sees no attach button", async ({ page }) => {
   await page.waitForURL("**/dashboard");
   await page.goto("/dashboard/feed");
   await expect(page.getByRole("textbox", { name: "New note" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Attach images or videos" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Attach images, videos or files" })).toHaveCount(0);
 });

@@ -128,7 +128,7 @@ export default function SharePage() {
 function failureMessage(reason: string): string {
   switch (reason) {
     case "files":
-      return "The shared images or videos couldn't be kept on this phone (its storage may be full). Free some space and share them again.";
+      return "The shared files couldn't be kept on this phone (its storage may be full). Free some space and share them again.";
     case "no-worker":
       return "CORE wasn't ready to take a share yet. Open the app once, then share again.";
     default:

@@ -1116,7 +1116,7 @@ export default function FeedPage() {
   const opened = (location.state ?? {}) as { shared?: string; sharedFiles?: string; caption?: string };
   const shared = opened.shared;
 
-  // Images and videos shared from another app (the share route passes
+  // Images, videos and files shared from another app (the share route passes
   // where the service worker keeps them): they wait in the chat box as if
   // picked here, with the shared text as their caption. Taken once; the
   // state is then dropped, so a reload doesn't bring them back.
@@ -1138,12 +1138,12 @@ export default function FeedPage() {
     takenShare.current = sharedFiles;
     navigate(location.pathname, { replace: true, state: null });
     if (sharedCaption) setDraft(sharedCaption);
-    const lost = "Couldn't open the shared images or videos; share them again.";
+    const lost = "Couldn't open the shared files; share them again.";
     takeSharedFiles(sharedFiles).then(
       (files) => {
         if (!open.current) return;
         if (files.length === 0) return setActionError(lost);
-        if (isGuest) return setActionError("Demo accounts can't attach images or videos.");
+        if (isGuest) return setActionError("Demo accounts can't attach files.");
         addShared.current(files);
       },
       () => open.current && setActionError(lost),
@@ -1903,7 +1903,7 @@ export default function FeedPage() {
                 variant="outline"
                 size="icon"
                 className="h-11 w-11 shrink-0"
-                aria-label="Attach images or videos"
+                aria-label="Attach images, videos or files"
                 disabled={uploads.files.length >= MAX_ATTACHMENTS}
                 onClick={() => picker.current?.click()}
               >

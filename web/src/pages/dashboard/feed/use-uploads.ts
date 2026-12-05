@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { planFile, prepare, roomFor } from "@/lib/attachments";
+import { type AttachmentKind, planFile, prepare, roomFor } from "@/lib/attachments";
 import { type QueuedFile, queuedFile } from "@/lib/outbox-files";
 import { newId } from "@/lib/new-id";
 
@@ -9,8 +9,9 @@ import { newId } from "@/lib/new-id";
 export interface PendingFile {
   key: string;
   file: File;
-  kind: "image" | "video";
-  // An object URL to show it in the tray: the image, or a video's poster.
+  kind: AttachmentKind;
+  // An object URL to show it in the tray: the image, or a video's poster;
+  // a file shows its name instead.
   preview?: string;
   status: "preparing" | "ready" | "failed";
   error?: string;
@@ -81,8 +82,14 @@ export function useUploads() {
     const { take, dropped } = roomFor(files.length, picked.length);
     const added = picked.slice(0, take).map((file): PendingFile => {
       const plan = planFile(file);
-      const kind =
-        plan.action === "keep" ? plan.kind : plan.action === "refuse" && file.type.startsWith("video/") ? "video" : "image";
+      const kind: AttachmentKind =
+        plan.action === "keep"
+          ? plan.kind
+          : plan.action === "encode" || file.type.startsWith("image/")
+            ? "image"
+            : file.type.startsWith("video/")
+              ? "video"
+              : "file";
       const key = `f${nextKey++}`;
       live.current.add(key);
       const preview = kind === "image" && plan.action !== "refuse" ? showing(key, file) : undefined;
@@ -105,7 +112,7 @@ export function useUploads() {
       ...queued.map((q): PendingFile => {
         const key = `f${nextKey++}`;
         live.current.add(key);
-        const shown = q.kind === "video" ? q.poster : q.blob;
+        const shown = q.kind === "video" ? q.poster : q.kind === "image" ? q.blob : undefined;
         const file = new File([q.blob], q.name, { type: q.content_type });
         return {
           key,
