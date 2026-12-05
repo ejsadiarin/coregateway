@@ -1,4 +1,4 @@
-import { matchNavPath, navItems, sectionLabels, type NavItem, type NavSection } from "./sidebar-nav-items";
+import { matchNavPath, navItems, sectionLabels, type NavItem, type NavSection } from './sidebar-nav-items';
 
 // The phone's nav, built from the sidebar's list so the two never drift:
 // the main services are tabs (on the bar, and as the orb's quick row), and
@@ -7,11 +7,11 @@ export type BottomNavItem = NavItem;
 
 // The tabs, in bar order, with the shorter names a tab has room for.
 const TABS: { path: string; label?: string }[] = [
-  { path: "/dashboard", label: "Home" },
-  { path: "/dashboard/feed" },
-  { path: "/dashboard/draw" },
-  { path: "/dashboard/budget" },
-  { path: "/dashboard/kanban" },
+  { path: '/dashboard', label: 'Home' },
+  { path: '/dashboard/feed' },
+  { path: '/dashboard/draw' },
+  { path: '/dashboard/budget' },
+  { path: '/dashboard/kanban' }
 ];
 
 export const primaryItems: BottomNavItem[] = TABS.map(({ path, label }) => {
@@ -31,14 +31,17 @@ export function overflowGroups(isAdmin: boolean): { section: NavSection; label: 
   return sections.map((section) => ({
     section,
     label: sectionLabels[section],
-    items: items.filter((i) => i.section === section),
+    items: items.filter((i) => i.section === section)
   }));
 }
 
 // pageOf is the nav item that owns a page (its path), or null. It matches
 // against every nav path, so /dashboard/kanban is Kanban, not Home.
 export function pageOf(pathname: string): string | null {
-  return matchNavPath(pathname, navItems.map((i) => i.path));
+  return matchNavPath(
+    pathname,
+    navItems.map((i) => i.path)
+  );
 }
 
 // bottomTabOf is the tab a page sits under: its own, or its sidebar
@@ -51,4 +54,13 @@ export function bottomTabOf(pathname: string): string | null {
     path = navItems.find((i) => i.path === path)?.parent ?? null;
   }
   return null;
+}
+
+// subPagesOf is a tab's tray: the tab's own page, then the pages nested
+// under it in the sidebar (Feed, Pages). Empty for a tab with none, like
+// Draw, which then has no tray.
+export function subPagesOf(tab: string): BottomNavItem[] {
+  const children = navItems.filter((i) => i.parent === tab && !i.disabled);
+  if (children.length === 0) return [];
+  return [navItems.find((i) => i.path === tab)!, ...children];
 }
