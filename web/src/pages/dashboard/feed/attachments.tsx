@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Download, FileText, Film, ImageOff, Loader2, Play, RotateCw, X } from "lucide-react";
-import { download, fileSize, isMedia, type Attachment } from "@/lib/attachments";
+import { download, fileSize, isMedia, isPdf, type Attachment } from "@/lib/attachments";
+import { useSave } from "./use-save";
 import type { PendingFile } from "./use-uploads";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -121,41 +122,64 @@ const extensionOf = (name: string) => {
   return ext ? ext.toUpperCase() : "File";
 };
 
-// FileCard is one file in a note: its name, type and size, and tapping it
-// saves it under its name. Without a link (an admin reading someone
-// else's Feed) it can't be saved.
+// The PDF viewer (pdf.js) loads only when a PDF is first opened.
+const PdfViewer = lazy(() => import("./pdf-viewer"));
+
+// FileCard is one file in a note: its name, type and size. Tapping a PDF
+// opens it in the app's viewer, with Download beside it; tapping any other
+// file saves it under its name. Without a link (an admin reading someone
+// else's Feed) it can be neither.
 function FileCard({ a }: { a: Attachment }) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const { save, saving, error } = useSave();
+  const [viewing, setViewing] = useState(false);
+  const viewable = isPdf(a);
+  const saveIcon = saving ? (
+    <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
+  ) : (
+    <Download className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+  );
   return (
     <li>
-      <button
-        type="button"
-        disabled={!a.url || saving}
-        onClick={() => {
-          setSaving(true);
-          setError("");
-          download(a)
-            .catch(() => setError("Couldn't download this. Try again."))
-            .finally(() => setSaving(false));
-        }}
-        aria-label={`Download ${a.filename}`}
-        className="flex min-h-11 w-full items-center gap-3 rounded-lg bg-muted/60 px-3 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:hover:bg-muted/60"
-      >
-        <FileText className="h-6 w-6 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{a.filename}</span>
-          <span className="block font-mono text-[11px] tracking-wide text-muted-foreground">
-            {extensionOf(a.filename)} · {fileSize(a.size)}
+      <div className="flex items-center rounded-lg bg-muted/60 transition-colors has-[button.card:hover:enabled]:bg-muted">
+        <button
+          type="button"
+          disabled={!a.url || (!viewable && saving)}
+          onClick={() => (viewable ? setViewing(true) : save(a))}
+          aria-label={`${viewable ? "Open" : "Download"} ${a.filename}`}
+          className="card flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+        >
+          <FileText className="h-6 w-6 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{a.filename}</span>
+            <span className="block font-mono text-[11px] tracking-wide text-muted-foreground">
+              {extensionOf(a.filename)} · {fileSize(a.size)}
+            </span>
           </span>
-        </span>
-        {a.url &&
-          (saving ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden />
-          ) : (
-            <Download className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          ))}
-      </button>
+          {a.url && !viewable && saveIcon}
+        </button>
+        {a.url && viewable && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => save(a)}
+            aria-label={`Download ${a.filename}`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {saveIcon}
+          </button>
+        )}
+      </div>
+      {viewing && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-900" role="status" aria-label="Opening PDF">
+              <Loader2 className="h-6 w-6 animate-spin text-white/70" aria-hidden />
+            </div>
+          }
+        >
+          <PdfViewer attachment={a} onClose={() => setViewing(false)} />
+        </Suspense>
+      )}
       {error && (
         <p role="alert" className="px-1 pt-1 text-xs text-destructive">
           {error}

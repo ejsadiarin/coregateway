@@ -53,6 +53,35 @@ function png(width: number, height: number, seed = 0): Buffer {
   ]);
 }
 
+// pdfDoc makes a real PDF, one page per text, each line drawn in
+// Helvetica, with a correct cross-reference table.
+function pdfDoc(texts: string[]): Buffer {
+  const objects: string[] = [];
+  const add = (body: string) => objects.push(body) && objects.length;
+  const catalog = add("<< /Type /Catalog /Pages 2 0 R >>");
+  add(""); // the page tree, filled in once the pages are numbered
+  const font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  const kids = texts.map((t) => {
+    const draw = `BT /F1 36 Tf 72 700 Td (${t}) Tj ET`;
+    const content = add(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    return add(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R >>`,
+    );
+  });
+  objects[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;
+  let out = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
+  out += `trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
 const image = (name: string, seed = 0) => ({ name, mimeType: "image/png", buffer: png(120, 80, seed) });
 const clip = { name: "clip.webm", mimeType: "video/webm", buffer: readFileSync(new URL("./assets/clip.webm", import.meta.url)) };
 
@@ -122,6 +151,64 @@ test.describe("as the owner", () => {
     await attach(page, [{ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<p>hi</p>") }]);
     await expect(tray(page).getByRole("alert")).toContainText("Only images, videos and documents");
     await tray(page).getByRole("button", { name: "Remove page.html" }).click();
+
+    await erase(page, note);
+  });
+
+  test("a PDF opens in the app's viewer, page by page, zooms, and downloads from there", async ({ page }) => {
+    const caption = unique("handbook");
+    const doc = pdfDoc(["First page", "Second page"]);
+    await postAttached(page, caption, [
+      { name: "Handbook.pdf", mimeType: "application/pdf", buffer: doc },
+      { name: "Broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 not really a PDF") },
+    ]);
+    await page.reload();
+    const note = noteItem(page, caption);
+
+    await note.getByRole("button", { name: "Open Handbook.pdf" }).click();
+    const viewer = page.getByRole("dialog", { name: "Handbook.pdf" });
+    await expect(viewer.getByText("Page 1 of 2")).toBeVisible({ timeout: 20_000 });
+    const first = viewer.getByRole("img", { name: "Page 1" });
+    await expect(first.locator("canvas")).toBeAttached({ timeout: 20_000 });
+    // The page is drawn: its canvas isn't blank.
+    const inked = await first.locator("canvas").evaluate((c: HTMLCanvasElement) => {
+      const { data } = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < data.length; i += 4) if (data[i] < 128) return true;
+      return false;
+    });
+    expect(inked).toBe(true);
+
+    // Scrolling to the second page says so.
+    await viewer.getByRole("img", { name: "Page 2" }).scrollIntoViewIfNeeded();
+    await expect(viewer.getByText("Page 2 of 2")).toBeVisible();
+
+    // Zoom in makes the pages wider; Fit to width puts them back.
+    const fitted = (await first.boundingBox())!.width;
+    await viewer.getByRole("button", { name: "Zoom in" }).click();
+    await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(fitted * 1.4);
+    await viewer.getByRole("button", { name: "Fit to width" }).click();
+    await expect.poll(async () => (await first.boundingBox())!.width).toBeCloseTo(fitted, 0);
+
+    const saved = page.waitForEvent("download");
+    await viewer.getByRole("button", { name: "Download" }).click();
+    expect((await saved).suggestedFilename()).toBe("Handbook.pdf");
+    await viewer.getByRole("button", { name: "Close" }).click();
+    await expect(viewer).toHaveCount(0);
+
+    // A PDF that can't be read says so, and can still be downloaded.
+    await note.getByRole("button", { name: "Open Broken.pdf" }).click();
+    const broken = page.getByRole("dialog", { name: "Broken.pdf" });
+    await expect(broken.getByRole("alert")).toHaveText("This PDF couldn't be read. Download it to open it elsewhere.", {
+      timeout: 20_000,
+    });
+    await page.keyboard.press("Escape");
+    await expect(broken).toHaveCount(0);
+
+    // Download from the card saves it without opening the viewer.
+    const direct = page.waitForEvent("download");
+    await note.getByRole("button", { name: "Download Handbook.pdf" }).click();
+    expect((await direct).suggestedFilename()).toBe("Handbook.pdf");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     await erase(page, note);
   });

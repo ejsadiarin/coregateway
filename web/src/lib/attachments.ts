@@ -147,6 +147,10 @@ const fileNameOk = (name: string) => name.trim() !== "" && [...name].length <= M
 // video's poster) rather than as a file to download.
 export const isMedia = (a: { kind: AttachmentKind }) => a.kind !== "file";
 
+// isPdf says whether an attachment opens in the app's PDF viewer.
+export const isPdf = (a: { kind: AttachmentKind; content_type: string }) =>
+  a.kind === "file" && a.content_type === "application/pdf";
+
 // fileSize says how big a file is, as a person reads it.
 export function fileSize(bytes: number): string {
   if (bytes >= 1 << 20) return `${(bytes / (1 << 20)).toFixed(1)} MB`;
