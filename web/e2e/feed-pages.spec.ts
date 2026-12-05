@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, login, test } from "./fixtures";
 
 // A note made a page (#134) is read and edited on its own screen; the Feed
-// shows its title, a preview, and the way to open it.
+// shows what it says, up to a note's length, and the way to open it.
 
 const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -40,11 +40,12 @@ test("a note made a page opens on its own, edits there, and goes back to a note"
   const box = page.getByRole("textbox", { name: "Page text" });
   await expect(box).toContainText("Project Charter");
 
-  // Back in the Feed it is a link to the page, with its title.
+  // Back in the Feed it reads as the note did, with a link to the page.
   await page.getByRole("button", { name: "Back to the Feed" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
   const card = noteItem(page, title);
   await expect(card.getByText("**")).toHaveCount(0);
+  await expect(card.getByText("Pareto first")).toBeVisible();
   await card.getByRole("link", { name: `Open page: ${title}` }).click();
 
   // Edited in place, it saves by itself, and stays edited after a reload.
@@ -125,7 +126,7 @@ test("a page made offline opens at once and is a page once online", async ({ pag
 });
 
 // A page holds more than a note (#138): past a note's 4,000 characters it
-// stays a page, and the Feed holds only its link.
+// stays a page, and the Feed shows its start, cut with "…".
 test("a long page saves past a note's length and can't be a note again", async ({ page }) => {
   const title = unique("Handbook");
   await post(page, `${title}\nintro`);
@@ -141,7 +142,28 @@ test("a long page saves past a note's length and can't be a note again", async (
   await expect(box).toContainText("lorem ipsum dolor sit amet ".repeat(5).trim());
 
   await page.getByRole("button", { name: "Back to the Feed" }).click();
-  await expect(noteItem(page, title).getByRole("link", { name: `Open page: ${title}` })).toBeVisible();
+  const card = noteItem(page, title);
+  await expect(card.getByText(/lorem ipsum \S+( \S+)*…$/)).toBeVisible();
+  await expect(card.getByRole("link", { name: `Continue reading: ${title}` })).toBeVisible();
+});
+
+// A draft too long for a note says so, and can be sent as a page.
+test("a draft past a note's length warns, and sends as a page", async ({ page }) => {
+  const title = unique("Long draft");
+  const box = page.getByRole("textbox", { name: "New note" });
+  await box.fill(`${title}\n${"consectetur adipiscing elit ".repeat(160)}`);
+  const warning = page.getByRole("alert").filter({ hasText: "Too long for a note" });
+  await expect(warning).toContainText("/ 4,000 characters");
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+
+  await warning.getByRole("button", { name: "Send as a page" }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(box).toHaveText("");
+  const card = noteItem(page, title);
+  await card.getByRole("link", { name: `Continue reading: ${title}` }).click();
+  const text = page.getByRole("textbox", { name: "Page text" });
+  // All of it, past a note's length.
+  await expect(text).toContainText("consectetur adipiscing elit ".repeat(150).trim());
 });
 
 // Pages (#135): every page on a page of its own, each a way to it.

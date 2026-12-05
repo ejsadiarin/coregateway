@@ -68,3 +68,21 @@ export function keepLineBreaks(text: string): string {
 export function shownPages(pages: { notes: Note[] }[]): Note[] {
   return pages.flatMap((p) => [...p.notes].reverse()).filter((n) => n.page_made_at && !n.archived_at);
 }
+
+// feedExcerpt is as much of a page as the Feed shows: all of it up to
+// max characters (a note's limit), else its start, cut at the last line or
+// word break before max, ending in "…". A code fence left open is closed
+// so the "…" reads as text after it.
+export function feedExcerpt(text: string, max: number): { text: string; cut: boolean } {
+  const chars = [...text];
+  if (chars.length <= max) return { text, cut: false };
+  let head = chars.slice(0, max).join("");
+  const floor = Math.floor(head.length * 0.8);
+  const line = head.lastIndexOf("\n");
+  const word = head.search(/\s\S*$/);
+  if (line > floor) head = head.slice(0, line);
+  else if (word > floor) head = head.slice(0, word);
+  head = head.trimEnd();
+  const fences = head.split("\n").filter((l) => /^\s*(```|~~~)/.test(l)).length;
+  return { text: fences % 2 ? `${head}\n\`\`\`\n\n…` : `${head}…`, cut: true };
+}

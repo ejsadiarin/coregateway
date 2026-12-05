@@ -164,17 +164,21 @@ export function notePinnedItem({
 }
 
 // notePageItem makes a note a page, or a plain note again, after its
-// create if that is still in the queue.
+// create if that is still in the queue. text, when given, is set in the
+// same edit: a page may hold more than a note (coreban#53), so a draft
+// too long for a note posts its start and becomes a page with all of it.
 export function notePageItem({
   account,
   note,
   page,
+  text,
   now,
   seq,
 }: {
   account: string;
   note: Note;
   page: boolean;
+  text?: string;
   now: Date;
   seq: number;
 }): OutboxItem {
@@ -186,8 +190,15 @@ export function notePageItem({
     kind: "note-page",
     method: "PATCH",
     path: `${NOTES_PATH}/${note.id}`,
-    body: { page, edited_at: at },
-    shows: { note: { ...note, page_made_at: page ? (note.page_made_at ?? at) : null, updated_at: at } },
+    body: { page, ...(text !== undefined && { text }), edited_at: at },
+    shows: {
+      note: {
+        ...note,
+        ...(text !== undefined && { text }),
+        page_made_at: page ? (note.page_made_at ?? at) : null,
+        updated_at: at,
+      },
+    },
     after: [note.id],
     now,
     seq,

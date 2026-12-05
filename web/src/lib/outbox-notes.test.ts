@@ -158,6 +158,12 @@ describe("withQueuedEdits", () => {
 });
 
 describe("queuedNotes", () => {
+  it("a queued page with its text shows that text", () => {
+    const served = note("n1", "2026-11-28T00:00:00.000Z");
+    const edit = notePageItem({ account: "u1", note: served, page: true, text: "all of it", now, seq: 1 });
+    expect(withQueuedEdits(served, [edit])).toMatchObject({ text: "all of it", page_made_at: now.toISOString() });
+  });
+
   it("shows a queued pin on the waiting note it pins", () => {
     const post = noteItem({ account: "u1", id: "q1", text: "keep", now, seq: 1, queued: new Set() });
     const waiting = queuedNote(post);

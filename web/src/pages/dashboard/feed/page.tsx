@@ -55,6 +55,7 @@ import {
   linkKindName,
   linkSummary,
   MAX_NOTE_LENGTH,
+  MAX_PAGE_LENGTH,
   noteCopyText,
   notePreview,
   noteClock,
@@ -86,7 +87,16 @@ import { useTouchDevice } from "@/hooks/use-touch-device";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { primary, type OutboxItem } from "@/lib/outbox";
-import { NOTE_EDIT_KINDS, nextSeq, noteBody, noteItem, queuedNotes, reworded, withQueued } from "@/lib/outbox-notes";
+import {
+  NOTE_EDIT_KINDS,
+  nextSeq,
+  noteBody,
+  noteItem,
+  queuedNote,
+  queuedNotes,
+  reworded,
+  withQueued,
+} from "@/lib/outbox-notes";
 import { waitingRecordNotes } from "@/lib/outbox-records";
 import { uploadProgress } from "@/lib/outbox-files";
 import {
@@ -108,7 +118,7 @@ import { QuoteBlock, ReplyBar, SwipeToReply } from "./reply";
 import { ATTACH_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
 import { takeSharedFiles } from "@/lib/shared-files";
 import { cn } from "@/lib/utils";
-import { pagePreview, pageTitle } from "@/lib/note-page";
+import { feedExcerpt, pageTitle } from "@/lib/note-page";
 import { SelectionPill } from "@/components/ui/selection-pill";
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
@@ -149,35 +159,26 @@ function NoteText({ text, className }: { text: string; className?: string }) {
   return <NoteMarkdown text={text} className={className} />;
 }
 
-// PageCard is a note made a page (#134) as the Feed shows it: a link to it
-// with a page's icon, its title and a little of the rest (#138). However
-// long the page, the Feed holds only this.
+// PageCard is a note made a page (#134) as the Feed shows it: what it says,
+// as a note would, up to a note's 4,000 characters, a longer page cut
+// there with "…"; then the way to open it.
 function PageCard({ note, className }: { note: Note; className?: string }) {
+  const excerpt = feedExcerpt(note.text, MAX_NOTE_LENGTH);
   const title = pageTitle(note.text.slice(0, 2000));
-  const preview = pagePreview(note.text.slice(0, 2000));
   return (
-    <Link
-      to={`/dashboard/feed/pages/${note.id}`}
-      state={{ back: "Feed" }}
-      aria-label={`Open page: ${title}`}
-      className={cn(
-        "group/page -mx-1 flex items-start gap-3 rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        className,
-      )}
-    >
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-border bg-muted/40 text-primary">
+    <div className={cn("grid gap-1", className)}>
+      <NoteText text={excerpt.text} />
+      <Link
+        to={`/dashboard/feed/pages/${note.id}`}
+        state={{ back: "Feed" }}
+        aria-label={`${excerpt.cut ? "Continue reading" : "Open page"}: ${title}`}
+        className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
         <FileText className="h-4 w-4" aria-hidden />
-      </span>
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="break-words text-sm font-semibold leading-snug group-hover/page:underline">{title}</span>
-        {preview && (
-          <span className="line-clamp-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted-foreground">
-            {preview}
-          </span>
-        )}
-      </span>
-      <ChevronRight className="mt-2 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-    </Link>
+        {excerpt.cut ? "Continue reading" : "Open page"}
+        <ChevronRight className="h-4 w-4" aria-hidden />
+      </Link>
+    </div>
   );
 }
 
@@ -595,8 +596,22 @@ function LiveNote({
   const shares = (shared && sharesOf(shared)) ?? [];
   return (
     <div className="group flex items-start justify-end gap-1">
-      {note.pinned_at && (
-        <Pin className="mt-2.5 h-3.5 w-3.5 shrink-0 rotate-45 text-muted-foreground" role="img" aria-label="Pinned" />
+      {/* Beside the note, top down: pinned, then a page (#134). */}
+      {(note.pinned_at || (!link && note.page_made_at)) && (
+        <div className="mt-2 flex shrink-0 flex-col items-center gap-1.5">
+          {note.pinned_at && (
+            <Pin className="h-3.5 w-3.5 rotate-45 text-muted-foreground" role="img" aria-label="Pinned" />
+          )}
+          {!link && note.page_made_at && (
+            <span
+              className="grid h-5 w-5 place-items-center rounded-md border border-primary/60 text-primary"
+              role="img"
+              aria-label="Page"
+            >
+              <FileText className="h-3 w-3" aria-hidden />
+            </span>
+          )}
+        </div>
       )}
       {link ? (
         link.deleted && isBudgetLink(link) ? (
@@ -1177,7 +1192,12 @@ export default function FeedPage() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, pageCount]);
 
   const postMutation = useMutation({
-    mutationFn: (v: { text: string; replyTo?: string }) => postNote(v),
+    // A page posts its start as a note, then all of it as the page.
+    mutationFn: async ({ text, replyTo, asPage }: { text: string; replyTo?: string; asPage?: boolean }) => {
+      if (!asPage) return postNote({ text, replyTo });
+      const note = await postNote({ text: [...text].slice(0, MAX_NOTE_LENGTH).join("").trimEnd(), replyTo });
+      return setNotePage(note.id, true, text);
+    },
     onSuccess: (note) => {
       setDraft("");
       setReplyingTo(null);
@@ -1408,13 +1428,21 @@ export default function FeedPage() {
   // A note with attachments is queued once every one is prepared; its text
   // is their caption and may be blank.
   const canSend = !postMutation.isPending && !queueing && (pendingFiles ? uploads.ready : draft.trim() !== "");
-  const send = () => {
+  // A draft past a note's 4,000 characters can't be sent as a note; it may
+  // be sent as a page (#134), up to 100,000. It posts as a note holding its
+  // start, then becomes a page with all of it, in one queued edit.
+  const draftLength = useMemo(() => [...draft.trim()].length, [draft]);
+  const overNote = draftLength > MAX_NOTE_LENGTH;
+  const canPage = overNote && draftLength <= MAX_PAGE_LENGTH && !editingQueued;
+  const send = (asPage = false) => {
     const text = draft.trim();
     if (!canSend) return;
-    if ([...text].length > MAX_NOTE_LENGTH) {
-      setActionError(`A note holds at most ${MAX_NOTE_LENGTH} characters.`);
+    if (overNote && !(asPage && canPage)) {
+      setActionError(`A note holds at most ${MAX_NOTE_LENGTH.toLocaleString()} characters.`);
       return;
     }
+    // What the note posts with: all of it, or a page's start.
+    const posted = asPage ? [...text].slice(0, MAX_NOTE_LENGTH).join("").trimEnd() : text;
     setActionError("");
     // A note or reply goes through the Outbox queue, online or not, with
     // its photos and videos as prepared (ADR-0009). Demo guests post
@@ -1425,7 +1453,7 @@ export default function FeedPage() {
       const fresh = noteItem({
         account: user.id,
         id: newId(),
-        text,
+        text: posted,
         replyTo: replyingTo ?? undefined,
         now: new Date(),
         seq: nextSeq(),
@@ -1444,14 +1472,20 @@ export default function FeedPage() {
       setReplyingTo(null);
       setEditingQueued(null);
       toBottom.current = true;
-      outbox
-        .enqueue(item)
+      const queue = async () => {
+        await outbox.enqueue(item);
+        if (asPage) {
+          const note = queuedNote(item);
+          await outbox.enqueue(notePageItem({ account: user.id, note, page: true, text, now: new Date(), seq: nextSeq() }));
+        }
+      };
+      queue()
         .then(() => uploads.posted(keys))
         .catch((err: unknown) => {
           // Storage blocked (a private window) or full: online, a text note
           // posts straight away as before; otherwise the composer keeps it.
           if (navigator.onLine && !editing && files.length === 0) {
-            postMutation.mutate({ text, replyTo: replyTo ?? undefined });
+            postMutation.mutate({ text, replyTo: replyTo ?? undefined, asPage });
             return;
           }
           setDraft(text);
@@ -1468,7 +1502,7 @@ export default function FeedPage() {
       input.current?.focus();
       return;
     }
-    postMutation.mutate({ text, replyTo: replyingTo ?? undefined });
+    postMutation.mutate({ text, replyTo: replyingTo ?? undefined, asPage });
     input.current?.focus();
   };
   const queueActions: QueueActions = {
@@ -1883,6 +1917,35 @@ export default function FeedPage() {
           onRetry={uploads.retry}
           locked={queueing}
         />
+        {overNote && (
+          <div
+            role="alert"
+            className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm"
+          >
+            <p className="min-w-0 flex-1">
+              <span className="font-medium text-destructive">
+                {draftLength.toLocaleString()} / {MAX_NOTE_LENGTH.toLocaleString()} characters.
+              </span>{" "}
+              {draftLength > MAX_PAGE_LENGTH
+                ? `Too long even for a page, which holds ${MAX_PAGE_LENGTH.toLocaleString()}.`
+                : editingQueued
+                  ? "A note holds at most this many; shorten it to send."
+                  : "Too long for a note: send it as a page to keep all of it."}
+            </p>
+            {canPage && (
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11"
+                disabled={!canSend}
+                onClick={() => send(true)}
+              >
+                <FilePlus2 className="h-4 w-4" aria-hidden />
+                Send as a page
+              </Button>
+            )}
+          </div>
+        )}
         <div className="flex items-end gap-2">
           {!isGuest && (
             <>
@@ -1921,7 +1984,7 @@ export default function FeedPage() {
             className="min-h-11"
             contentClassName="max-h-40 overflow-auto"
           />
-          <Button type="submit" className="min-h-11 shrink-0" disabled={!canSend}>
+          <Button type="submit" className="min-h-11 shrink-0" disabled={!canSend || overNote}>
             <SendHorizontal className="h-4 w-4" aria-hidden />
             Send
           </Button>

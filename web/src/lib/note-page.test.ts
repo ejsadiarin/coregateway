@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepLineBreaks, pageBody, pagePreview, pageTitle, shownPages } from "@/lib/note-page";
+import { feedExcerpt, keepLineBreaks, pageBody, pagePreview, pageTitle, shownPages } from "@/lib/note-page";
 import type { Note } from "@/types/feed";
 
 describe("pageTitle", () => {
@@ -64,5 +64,32 @@ describe("shownPages", () => {
       { notes: [n("a"), n("gone", { archived_at: "2026-12-02T00:00:00.000Z" })] },
     ];
     expect(shownPages(read).map((p) => p.id)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("feedExcerpt", () => {
+  it("shows a page up to the limit whole", () => {
+    expect(feedExcerpt("Title\nbody", 10)).toEqual({ text: "Title\nbody", cut: false });
+  });
+
+  it("cuts a longer page at a line break near the limit, ending in …", () => {
+    const text = `${"a".repeat(90)}\n${"b".repeat(20)}`;
+    expect(feedExcerpt(text, 100)).toEqual({ text: `${"a".repeat(90)}…`, cut: true });
+  });
+
+  it("cuts at a word break when no line break is near", () => {
+    const text = `${"w ".repeat(50)}tail`;
+    const { text: shown, cut } = feedExcerpt(text, 101);
+    expect(cut).toBe(true);
+    expect(shown.endsWith("w…")).toBe(true);
+  });
+
+  it("counts characters, not UTF-16 units", () => {
+    expect(feedExcerpt("😀".repeat(10), 10).cut).toBe(false);
+  });
+
+  it("closes a code fence it cuts inside", () => {
+    const text = `Title\n\n\`\`\`\n${"x\n".repeat(60)}\`\`\``;
+    expect(feedExcerpt(text, 50).text).toMatch(/\n```\n\n…$/);
   });
 });

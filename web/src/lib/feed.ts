@@ -142,8 +142,14 @@ export const setNotePinned = (id: string, pinned: boolean) =>
 
 // setNotePage makes a note a page, read on its own screen, or a plain
 // note again (#134).
-export const setNotePage = (id: string, page: boolean) =>
-  send("PATCH", `${notesUrl}/${id}`, { page }, page ? "make this note a page" : "make this page a plain note");
+// text, when given, is set in the same edit.
+export const setNotePage = (id: string, page: boolean, text?: string) =>
+  send(
+    "PATCH",
+    `${notesUrl}/${id}`,
+    { page, ...(text !== undefined && { text }) },
+    page ? "make this note a page" : "make this page a plain note",
+  );
 
 // noteKey is one note's query, under the Feed's so a Feed refresh reads it
 // again; it holds a Note, not a Feed page, so Feed-wide updates pass it by.
