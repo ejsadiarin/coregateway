@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 
 export interface MarkdownEditorHandle {
   focus: () => void;
+  // Focuses the editor with all its text selected, to type over.
+  selectAll: () => void;
 }
 
 interface Props {
@@ -72,6 +74,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       if (!v) return;
       v.focus();
       v.dispatch({ selection: { anchor: v.state.doc.length } });
+    },
+    selectAll: () => {
+      const v = view.current;
+      if (!v) return;
+      v.focus();
+      v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
     },
   }));
 

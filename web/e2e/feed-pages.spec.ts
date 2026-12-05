@@ -188,3 +188,25 @@ test("Pages lists every page, finds one, and opens it", async ({ page }) => {
   await page.getByRole("button", { name: "Back to Pages" }).click();
   await expect(page).toHaveURL(/\/dashboard\/feed\/pages$/);
 });
+
+// New page (#143): a page started from Pages, written in, and in the Feed.
+test("New page on Pages starts a page that shows in the Feed", async ({ page }) => {
+  const title = unique("Fresh page");
+  await page.goto("/dashboard/feed/pages");
+  await page.getByRole("button", { name: "New page" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/feed\/pages\/[0-9a-f-]{36}$/);
+  const box = page.getByRole("textbox", { name: "Page text" });
+  await expect(box).toContainText("Untitled page");
+  // The placeholder title is selected: typing replaces it.
+  await page.keyboard.type(`${title}\nfirst thoughts`);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(box).not.toContainText("Untitled page");
+
+  await page.getByRole("button", { name: "Back to Pages" }).click();
+  await expect(page.getByRole("list", { name: "Pages" }).getByRole("link", { name: new RegExp(title) })).toBeVisible();
+  await page.goto("/dashboard/feed");
+  const card = noteItem(page, title);
+  await expect(card.getByText("first thoughts")).toBeVisible();
+  await expect(card.getByRole("img", { name: "Page" })).toBeVisible();
+});

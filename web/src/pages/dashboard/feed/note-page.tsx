@@ -16,7 +16,7 @@ import {
   type FeedData,
 } from "@/lib/feed";
 import { pageTitle } from "@/lib/note-page";
-import { MarkdownEditor } from "@/components/markdown/markdown-editor";
+import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
 import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
 import { AttachmentGrid, AttachmentViewer } from "./attachments";
@@ -62,6 +62,10 @@ export default function NotePage() {
   // Where the reader came from, when it was the Feed or Pages: Back returns
   // there as it was. Opened by its link, Back goes to the Feed.
   const cameFrom = (location.state as { back?: "Feed" | "Pages" } | null)?.back;
+  // A page just started from Pages (#143) opens with its placeholder title
+  // selected, to type over.
+  const fresh = !!(location.state as { fresh?: boolean } | null)?.fresh;
+  const editor = useRef<MarkdownEditorHandle>(null);
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const outbox = useOutbox();
@@ -99,6 +103,10 @@ export default function NotePage() {
     }
   }, [note, draft]);
   const text = draft ?? note?.text ?? "";
+  const shown = !!note && !note.link;
+  useEffect(() => {
+    if (fresh && shown) editor.current?.selectAll();
+  }, [fresh, shown]);
   usePageTitle(note ? pageTitle(text) : undefined);
 
   const back = () => (cameFrom ? navigate(-1) : navigate("/dashboard/feed"));
@@ -280,6 +288,7 @@ export default function NotePage() {
       ) : null}
 
       <MarkdownEditor
+        ref={editor}
         variant="page"
         value={text}
         onChange={change}

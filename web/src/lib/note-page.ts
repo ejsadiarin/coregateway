@@ -17,6 +17,10 @@ const clean = (line: string) =>
 // lines are the note's lines that have text, as written.
 const lines = (text: string) => text.split("\n").filter((l) => clean(l) !== "");
 
+// NEW_PAGE_TEXT is what a page started from Pages holds until it is
+// written in: a page needs text, its first line the title.
+export const NEW_PAGE_TEXT = "Untitled page";
+
 // pageTitle is the first line with text, without its markdown marks.
 export function pageTitle(text: string): string {
   const first = lines(text)[0];
