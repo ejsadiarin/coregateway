@@ -25,6 +25,16 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -78,6 +88,7 @@ export default function NotePage() {
   const outbox = useOutbox();
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<number | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const query = useQuery({
     queryKey: noteKey(noteId),
@@ -263,7 +274,9 @@ export default function NotePage() {
                   onSelect={() => {
                     setError("");
                     flush();
-                    setPage.mutate({ note, page: !note.page_made_at });
+                    // Removing asks first; making a page doesn't.
+                    if (note.page_made_at) setConfirmRemove(true);
+                    else setPage.mutate({ note, page: true });
                   }}
                 >
                   {note.page_made_at ? (
@@ -323,6 +336,27 @@ export default function NotePage() {
           />
         </div>
       ) : null}
+
+      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this page?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It goes back to being a plain note in the Feed, with all its text. You can make it a page again from
+              its menu.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => setPage.mutate({ note, page: false })}
+            >
+              Remove page
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <MarkdownEditor
         ref={editor}

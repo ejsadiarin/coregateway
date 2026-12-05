@@ -65,6 +65,13 @@ test("a note made a page opens on its own, edits there, and goes back to a note"
   // Remove page is behind the page's menu, not a stray tap away.
   await expect(page.getByRole("button", { name: "Remove page" })).toHaveCount(0);
   await pageAction(page, "Remove page");
+  // It asks first: Cancel keeps the page.
+  const confirm = page.getByRole("alertdialog", { name: "Remove this page?" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await pageAction(page, "Remove page");
+  await confirm.getByRole("button", { name: "Remove page" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
   await expect(noteItem(page, title).getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
   await expect(noteItem(page, title).getByRole("link", { name: "Open page" })).toHaveCount(0);
