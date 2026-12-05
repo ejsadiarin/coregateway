@@ -24,6 +24,11 @@ async function noteAction(page: Page, text: string, action: string) {
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 }
 
+async function pageAction(page: Page, action: string) {
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+}
+
 test.beforeEach(async ({ page }) => {
   await login(page);
   await page.goto("/dashboard/feed");
@@ -57,7 +62,9 @@ test("a note made a page opens on its own, edits there, and goes back to a note"
   await expect(page.getByRole("button", { name: "Edit" })).toHaveCount(0);
 
   // Removed as a page, it is a whole note in the Feed again.
-  await page.getByRole("button", { name: "Remove page" }).click();
+  // Remove page is behind the page's menu, not a stray tap away.
+  await expect(page.getByRole("button", { name: "Remove page" })).toHaveCount(0);
+  await pageAction(page, "Remove page");
   await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
   await expect(noteItem(page, title).getByRole("listitem").filter({ hasText: "top 20%" })).toBeVisible();
   await expect(noteItem(page, title).getByRole("link", { name: "Open page" })).toHaveCount(0);
@@ -137,7 +144,9 @@ test("a long page saves past a note's length and can't be a note again", async (
   const long = `${title}\n${"lorem ipsum dolor sit amet ".repeat(250)}`;
   await box.fill(long);
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove page" })).toBeDisabled();
+  await page.getByRole("button", { name: "Page actions" }).click();
+  await expect(page.getByRole("menuitem", { name: /Remove page/ })).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
   await page.reload();
   await expect(box).toContainText("lorem ipsum dolor sit amet ".repeat(5).trim());
 
@@ -209,4 +218,22 @@ test("New page on Pages starts a page that shows in the Feed", async ({ page }) 
   const card = noteItem(page, title);
   await expect(card.getByText("first thoughts")).toBeVisible();
   await expect(card.getByRole("img", { name: "Page" })).toBeVisible();
+});
+
+// Jump to Feed (#144): from a page to its note in the Feed, flashed there.
+test("Jump to Feed opens the Feed at the page's note", async ({ page }) => {
+  const title = unique("Jump page");
+  await post(page, `${title}\nbody`);
+  await noteAction(page, title, "Make a page");
+  await page.getByRole("button", { name: "Back to the Feed" }).click();
+  // Enough notes after it that the Feed opens away from it.
+  for (let i = 0; i < 12; i++) await post(page, unique(`after ${i}`) + "\n" + "line\n".repeat(4));
+  await noteItem(page, title).getByRole("link", { name: `Open page: ${title}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+
+  await pageAction(page, "Jump to Feed");
+  await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+  const item = noteItem(page, title);
+  await expect(item).toHaveClass(/feed-landed/);
+  await expect(item).toBeInViewport();
 });

@@ -1128,7 +1128,13 @@ export default function FeedPage() {
   const location = useLocation();
   // What opened the Feed: a note just shared (its id), or shared files
   // waiting with their caption.
-  const opened = (location.state ?? {}) as { shared?: string; sharedFiles?: string; caption?: string };
+  const opened = (location.state ?? {}) as {
+    shared?: string;
+    sharedFiles?: string;
+    caption?: string;
+    // A note to go to: a page's Jump to Feed (#144).
+    jumpTo?: Note;
+  };
   const shared = opened.shared;
 
   // Images, videos and files shared from another app (the share route passes
@@ -1164,6 +1170,18 @@ export default function FeedPage() {
       () => open.current && setActionError(lost),
     );
   }, [sharedFiles, sharedCaption, navigate, location.pathname, isGuest]);
+  // A page's Jump to Feed opens the Feed at its note, on its day, as a
+  // quote's jump does. Taken once; the state is then dropped.
+  const jumpFrom = opened.jumpTo;
+  const takenJump = useRef<string | null>(null);
+  const jumpRef = useRef(jumpToNote);
+  jumpRef.current = jumpToNote;
+  useEffect(() => {
+    if (!jumpFrom || takenJump.current === jumpFrom.id) return;
+    takenJump.current = jumpFrom.id;
+    navigate(location.pathname, { replace: true, state: null });
+    jumpRef.current(jumpFrom);
+  }, [jumpFrom, navigate, location.pathname]);
   useEffect(() => {
     if (!shared || !notes.some((n) => n.id === shared)) return;
     heldAtBottom.current = false;

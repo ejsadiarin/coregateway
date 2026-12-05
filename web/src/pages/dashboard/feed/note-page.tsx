@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Archive, FileMinus, FilePlus2 } from "lucide-react";
+import { ArrowLeft, Archive, FileMinus, FilePlus2, MessageSquareText, MoreHorizontal } from "lucide-react";
 import {
   editNoteText,
   feedKey,
@@ -24,6 +24,13 @@ import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import type { Note } from "@/types/feed";
 
@@ -227,26 +234,56 @@ export default function NotePage() {
     <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 md:px-8 md:pt-8">
       <div className="flex items-center justify-between gap-2">
         <BackButton onClick={back} label={backLabel} />
-        {!archived && (
-          <Button
-            variant="ghost"
-            className="min-h-11 gap-2 text-muted-foreground"
-            onClick={() => {
-              setError("");
-              flush();
-              setPage.mutate({ note, page: !note.page_made_at });
-            }}
-            disabled={setPage.isPending || (!note.page_made_at && !text.trim()) || tooLongForNote}
-            title={tooLongForNote ? `A note holds at most ${MAX_NOTE_LENGTH.toLocaleString()} characters` : undefined}
-          >
-            {note.page_made_at ? (
-              <FileMinus className="h-4 w-4" aria-hidden />
-            ) : (
-              <FilePlus2 className="h-4 w-4" aria-hidden />
+        {/* Behind a menu, so a page isn't removed by a stray tap. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-11 w-11 text-muted-foreground" aria-label="Page actions">
+              <MoreHorizontal className="h-5 w-5" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-48">
+            {/* Every page is a note in the Feed: this goes to it there, on
+                its day, and flashes it. */}
+            <DropdownMenuItem
+              className="min-h-11 gap-2"
+              onSelect={() => {
+                flush();
+                navigate("/dashboard/feed", { state: { jumpTo: note } });
+              }}
+            >
+              <MessageSquareText className="h-4 w-4" aria-hidden />
+              Jump to Feed
+            </DropdownMenuItem>
+            {!archived && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className={cn("min-h-11 gap-2", note.page_made_at && "text-destructive focus:text-destructive")}
+                  disabled={setPage.isPending || (!note.page_made_at && !text.trim()) || tooLongForNote}
+                  onSelect={() => {
+                    setError("");
+                    flush();
+                    setPage.mutate({ note, page: !note.page_made_at });
+                  }}
+                >
+                  {note.page_made_at ? (
+                    <FileMinus className="h-4 w-4" aria-hidden />
+                  ) : (
+                    <FilePlus2 className="h-4 w-4" aria-hidden />
+                  )}
+                  <span className="grid">
+                    {note.page_made_at ? "Remove page" : "Make a page"}
+                    {tooLongForNote && (
+                      <span className="text-xs text-muted-foreground">
+                        Over a note's {MAX_NOTE_LENGTH.toLocaleString()} characters
+                      </span>
+                    )}
+                  </span>
+                </DropdownMenuItem>
+              </>
             )}
-            {note.page_made_at ? "Remove page" : "Make a page"}
-          </Button>
-        )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {/* The title is the editor's first line; the page's heading names it
