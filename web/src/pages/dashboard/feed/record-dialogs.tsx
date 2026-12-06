@@ -6,6 +6,7 @@ import { fetchKanbanBoard, fetchKanbanBoards, fetchKanbanLabels, type FeedNote }
 import { useOutbox } from "@/contexts/outbox-context";
 import { withQueuedBoard, withQueuedBoards, withQueuedLabels } from "@/pages/dashboard/kanban/kanban-outbox";
 import { BoardMark } from "@/pages/dashboard/kanban/kanban-ui";
+import { defaultBoardOf } from "@/pages/dashboard/kanban/board-logic";
 import { NewCardForm } from "@/pages/dashboard/kanban/new-card";
 import type { Expense, Income } from "@/types/api";
 import { postBudgetNote } from "@/lib/feed";
@@ -78,7 +79,7 @@ function FeedCardComposer({
   const last = readLastBoard();
   const boardId =
     (has(chosenBoard) && chosenBoard) ||
-    boards.find((b) => b.default)?.id ||
+    defaultBoardOf(boards)?.id ||
     (has(last) && last) ||
     boards[0]?.id ||
     "";
@@ -128,7 +129,7 @@ function FeedCardComposer({
               <span className="flex min-w-0 items-center gap-2">
                 <BoardMark name={b.name} className="h-5 w-5 text-[10px]" />
                 <span className="truncate">{b.name}</span>
-                {b.default && <Star className="h-3 w-3 shrink-0 fill-primary text-primary" aria-label="default" />}
+                {b.id === defaultBoardOf(boards)?.id && <Star className="h-3 w-3 shrink-0 fill-primary text-primary" aria-label="default" />}
               </span>
             </SelectItem>
           ))}

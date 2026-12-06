@@ -1,22 +1,22 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CalendarDays, Inbox, Target } from "lucide-react";
+import { ArrowRight, CalendarDays, Inbox, Star, Target } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
-import { kanbanErrorText } from "@/lib/kanban";
+import { fetchKanbanBoards, kanbanErrorText } from "@/lib/kanban";
 import { cardDueLabel } from "@/lib/kanban-schedule";
 import { fetchKanbanThisWeek, thisWeekKey, type KanbanThisWeek } from "@/lib/kanban-weeks";
 import { weekLabel, weekRange, weekStatus } from "@/lib/weeks";
 import { BoardColumns } from "./columns";
-import { progressOf, progressText, readView, type Move } from "./board-logic";
+import { defaultBoardHint, defaultBoardOf, progressOf, progressText, readView, type Move } from "./board-logic";
 import { BoardMark, ProgressRing } from "./kanban-ui";
 import { BoardList } from "./list-view";
 import { moveCard } from "./drop";
-import { withQueuedBoard, withQueuedWeek } from "./kanban-outbox";
+import { withQueuedBoard, withQueuedBoards, withQueuedWeek } from "./kanban-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
 
 // This week: the current week of every weekly board, each under its own
@@ -27,6 +27,13 @@ export default function KanbanThisWeekPage() {
   usePageTitle("This week");
   const weekQuery = useQuery({ queryKey: thisWeekKey, queryFn: fetchKanbanThisWeek });
   const data = weekQuery.data;
+  // The default board (coreban doesn't say which on this page) leads.
+  const outbox = useOutbox();
+  const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
+  const defaultId = defaultBoardOf(withQueuedBoards(boardsQuery.data, outbox.items))?.id;
+  const weekBoards = data
+    ? [...data.boards.filter((b) => b.id === defaultId), ...data.boards.filter((b) => b.id !== defaultId)]
+    : [];
   const timezoneQuery = useUserTimezone();
   const tz = timezoneQuery.data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The board page's Board or List choice, kept on this device.
@@ -74,9 +81,10 @@ export default function KanbanThisWeekPage() {
           No board runs weekly yet. Open a board and turn on Weekly to plan its cards week by week.
         </p>
       )}
-      {data?.boards.map((b) => (
-        <WeekBoardSection key={b.id} board={b} week={data.week} list={list} />
-      ))}
+      {data &&
+        weekBoards.map((b) => (
+          <WeekBoardSection key={b.id} board={b} week={data.week} list={list} isDefault={b.id === defaultId} />
+        ))}
     </div>
   );
 }
@@ -86,10 +94,12 @@ function WeekBoardSection({
   board: fetched,
   week,
   list,
+  isDefault,
 }: {
   board: KanbanThisWeek["boards"][number];
   week: string;
   list: boolean;
+  isDefault: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -147,6 +157,15 @@ function WeekBoardSection({
           <h2 id={headingId} className="min-w-0 break-words text-[15px] font-semibold tracking-tight">
             {board.name}
           </h2>
+          {isDefault && (
+            <span
+              className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary"
+              title={defaultBoardHint}
+            >
+              <Star className="h-2.5 w-2.5 fill-current" aria-hidden />
+              Default
+            </span>
+          )}
           <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
             <ProgressRing done={doneCount} total={count} className="h-3.5 w-3.5" />
             {progressText(doneCount, count)}

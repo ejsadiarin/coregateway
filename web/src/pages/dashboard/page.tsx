@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { useAuth } from "@/contexts/auth-context";
 import { LatestNotesCard } from "@/components/home/latest-notes-card";
 import { DueTodayCard } from "@/components/home/due-today-card";
+import { DefaultBoardCard } from "@/components/home/default-board-card";
 import { QuickCaptureCard } from "@/components/home/quick-capture-card";
 import { BudgetGlanceCard } from "@/components/home/budget-glance-card";
 import { ServiceHealthLine } from "@/components/home/service-health-line";
@@ -33,6 +34,7 @@ export default function DashboardPage() {
       <div className="space-y-4">
         <BudgetGlanceCard />
         <QuickCaptureCard />
+        <DefaultBoardCard />
 
         <div className="grid gap-4 lg:grid-cols-2">
           <LatestNotesCard />

@@ -112,7 +112,21 @@ export function timeAgo(at: string, now: Date, short = false): string {
 }
 
 // defaultBoardHint says what being the default board does, wherever it's set.
-export const defaultBoardHint = "The Feed's New card picks this board first";
+export const defaultBoardHint = "Listed first, shown on Home, and the Feed's New card picks it first";
+
+// defaultBoardOf is the owner's default board: the one marked so, else the
+// only board when there is just one.
+export function defaultBoardOf<B extends { id: string; default?: boolean }>(boards: readonly B[] | undefined): B | undefined {
+  if (!boards) return undefined;
+  return boards.find((b) => b.default) ?? (boards.length === 1 ? boards[0] : undefined);
+}
+
+// defaultFirst puts the default board (by defaultBoardOf) at the top,
+// leaving the rest in their order.
+export function defaultFirst<B extends { id: string; default?: boolean }>(boards: readonly B[]): B[] {
+  const d = defaultBoardOf(boards);
+  return d ? [d, ...boards.filter((b) => b.id !== d.id)] : [...boards];
+}
 
 // A board is laid out as columns or as a list grouped by column; the choice
 // is kept on this device and This week follows it.

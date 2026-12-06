@@ -19,6 +19,7 @@ import { copyText } from "@/lib/feed";
 import {
   fetchKanbanBacklog,
   fetchKanbanBoard,
+  fetchKanbanBoards,
   fetchKanbanLabels,
   KanbanBoardNotFoundError,
   kanbanErrorText as errorText,
@@ -32,10 +33,10 @@ import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import type { KanbanBoard, KanbanCadence, KanbanCard, KanbanColumn } from "@/types/kanban";
 import { ArchivedDialog, ColumnDialog, ColumnMenu, LabelsDialog } from "./board-dialogs";
 import { CardEditor } from "./card-editor";
-import { defaultBoardHint, progressOf, readView, saveView, type DueLabel, type Move, type View } from "./board-logic";
+import { defaultBoardHint, defaultBoardOf, progressOf, readView, saveView, type DueLabel, type Move, type View } from "./board-logic";
 import { BoardColumns } from "./columns";
 import { fullIndex, moveCard } from "./drop";
-import { withQueuedBacklog, withQueuedBoard, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
+import { withQueuedBacklog, withQueuedBoard, withQueuedBoards, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
 import { BoardMark, Kbd, LabelDot } from "./kanban-ui";
 import { BoardList } from "./list-view";
 import { NewCardDialog } from "./new-card";
@@ -188,7 +189,11 @@ export default function KanbanBoardPage() {
     // Setting one clears the others, so every board reads again.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["kanban"] }),
   });
-  const isDefault = !!board?.default;
+  // The only board is the default, and stays so until another is made.
+  const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
+  const allBoards = withQueuedBoards(boardsQuery.data, outbox.items);
+  const lone = allBoards?.length === 1;
+  const isDefault = !!board?.default || defaultBoardOf(allBoards)?.id === boardId;
   const queued = primary(outbox.items).filter((i) => (i.shows as KanbanShows | undefined)?.board_id === boardId);
   // A label change shows on the board's cards as well as in the label list.
   const refreshLabels = () => queryClient.invalidateQueries({ queryKey: boardKey });
@@ -354,8 +359,14 @@ export default function KanbanBoardPage() {
             )}
             aria-pressed={isDefault}
             aria-label="Default board"
-            disabled={!board}
-            title={isDefault ? defaultBoardHint : "Pick this board first in the Feed's New card"}
+            disabled={!board || lone}
+            title={
+              lone
+                ? `The only board is the default. ${defaultBoardHint}`
+                : isDefault
+                  ? defaultBoardHint
+                  : "Make this the default board"
+            }
             // Not disabled while saving, which would dim the pill it just
             // lit; a second tap waits for the first instead.
             onClick={() => !defaultMutation.isPending && defaultMutation.mutate(!isDefault)}

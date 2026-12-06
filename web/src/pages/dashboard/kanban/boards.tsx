@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { useKanbanBoardsQueue } from "./use-kanban-queue";
 import { withQueuedBoards } from "./kanban-outbox";
-import { defaultBoardHint, timeAgo } from "./board-logic";
+import { defaultBoardHint, defaultBoardOf, defaultFirst, timeAgo } from "./board-logic";
 import { BoardMark, ProgressBar } from "./kanban-ui";
 import type { KanbanBoard } from "@/types/kanban";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,11 @@ export default function KanbanBoardsPage() {
   const fail = (fallback: string) => (err: unknown) => setActionError(err instanceof Error ? err.message : fallback);
 
   const createMutation = useMutation({
-    mutationFn: (name: string) => queue.create(name),
+    // A lone board is the default; it stays so once a second board joins it.
+    mutationFn: async (name: string) => {
+      if (boards?.length === 1 && !boards[0].default) await queue.setDefault(boards[0].id, true);
+      return queue.create(name);
+    },
     onSuccess: () => {
       setNewName("");
       refresh();
@@ -117,7 +121,11 @@ export default function KanbanBoardsPage() {
     renameMutation.mutate({ id, name });
   };
 
-  const boards = withQueuedBoards(boardsQuery.data, outbox.items);
+  const queuedBoards = withQueuedBoards(boardsQuery.data, outbox.items);
+  const boards = queuedBoards && defaultFirst(queuedBoards);
+  const defaultId = defaultBoardOf(boards)?.id;
+  // The only board is the default and can't be unset.
+  const lone = boards?.length === 1;
   const now = new Date();
   const isEmpty = boards !== undefined && boards.length === 0;
 
@@ -285,7 +293,7 @@ export default function KanbanBoardsPage() {
                     >
                       <BoardMark name={board.name} />
                       <span className="truncate">{board.name}</span>
-                      {board.default && (
+                      {board.id === defaultId && (
                         <span
                           className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-90"
                           title={defaultBoardHint}
@@ -314,11 +322,17 @@ export default function KanbanBoardsPage() {
                         size="icon"
                         variant="ghost"
                         className="h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
-                        aria-label={board.default ? `Remove ${board.name} as default` : `Set ${board.name} as default`}
-                        disabled={defaultMutation.isPending}
-                        onClick={() => defaultMutation.mutate({ id: board.id, on: !board.default })}
+                        aria-label={
+                          board.id === defaultId ? `Remove ${board.name} as default` : `Set ${board.name} as default`
+                        }
+                        title={lone ? "The only board is the default" : undefined}
+                        disabled={defaultMutation.isPending || lone}
+                        onClick={() => defaultMutation.mutate({ id: board.id, on: board.id !== defaultId })}
                       >
-                        <Star className={cn("h-4 w-4", board.default && "fill-primary text-primary")} aria-hidden />
+                        <Star
+                          className={cn("h-4 w-4", board.id === defaultId && "fill-primary text-primary")}
+                          aria-hidden
+                        />
                       </Button>
                       <Button
                         size="icon"
