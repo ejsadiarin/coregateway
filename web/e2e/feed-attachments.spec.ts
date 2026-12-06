@@ -117,6 +117,40 @@ test.describe("as the owner", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
   });
 
+  test("files dropped on the Feed go into the chat box, as if picked (#148)", async ({ page }) => {
+    const files = [
+      image("dropped.png"),
+      { name: "Dropped notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% dropped\n") },
+    ].map((f) => ({ name: f.name, type: f.mimeType, bytes: [...f.buffer] }));
+    const box = page.getByRole("textbox", { name: "New note" });
+    const dataTransfer = await page.evaluateHandle((fs) => {
+      const dt = new DataTransfer();
+      for (const f of fs) dt.items.add(new File([new Uint8Array(f.bytes)], f.name, { type: f.type }));
+      return dt;
+    }, files);
+
+    await box.dispatchEvent("dragenter", { dataTransfer });
+    await expect(page.getByText("Drop to attach")).toBeVisible();
+    // Dropped on the chat box, they attach; the editor doesn't paste them in.
+    await box.dispatchEvent("drop", { dataTransfer });
+    await expect(page.getByText("Drop to attach")).toHaveCount(0);
+    await expect(tray(page).getByText("Ready")).toHaveCount(2, { timeout: 20_000 });
+    await expect(box).toHaveText("");
+
+    // Dragging text isn't a drop of files: no overlay.
+    const text = await page.evaluateHandle(() => {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", "just words");
+      return dt;
+    });
+    await box.dispatchEvent("dragenter", { dataTransfer: text });
+    await expect(page.getByText("Drop to attach")).toHaveCount(0);
+
+    await tray(page).getByRole("button", { name: "Remove dropped.png" }).click();
+    await tray(page).getByRole("button", { name: "Remove Dropped notes.pdf" }).click();
+    await expect(tray(page)).toHaveCount(0);
+  });
+
   test("a PDF and a spreadsheet go up as they are, show as files, and download under their names", async ({ page }) => {
     const caption = unique("q3 papers");
     const report = Buffer.from("%PDF-1.4\n% a quarterly report\n");
@@ -417,4 +451,12 @@ test("a demo guest sees no attach button", async ({ page }) => {
   await page.goto("/dashboard/feed");
   await expect(page.getByRole("textbox", { name: "New note" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Attach images, videos or files" })).toHaveCount(0);
+  // Nor a drop zone.
+  const dataTransfer = await page.evaluateHandle(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], "x.txt", { type: "text/plain" }));
+    return dt;
+  });
+  await page.getByRole("textbox", { name: "New note" }).dispatchEvent("dragenter", { dataTransfer });
+  await expect(page.getByText("Drop to attach")).toHaveCount(0);
 });

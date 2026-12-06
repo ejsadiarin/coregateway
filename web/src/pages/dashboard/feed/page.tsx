@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
 import { canSkip, entryOf, sharesOf, shareTotals } from "@/lib/ledger";
 import { SharesChecklist } from "@/components/budget/ledger/shares-checklist";
@@ -1442,6 +1442,44 @@ export default function FeedPage() {
   };
   addShared.current = addFiles;
 
+  // Files dragged onto the Feed go into the chat box as if picked, like a
+  // chat app takes a drop (#148). Only a drag carrying files counts, so
+  // text and links drag as before; the handlers run in the capture phase
+  // so a drop on the chat box attaches rather than the editor pasting a
+  // file's text. Demo guests can't attach, so they get no drop zone.
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const carriesFiles = (e: DragEvent) => Array.from(e.dataTransfer.types).includes("Files");
+  const dropZone = isGuest
+    ? {}
+    : {
+        onDragEnterCapture: (e: DragEvent) => {
+          if (!carriesFiles(e)) return;
+          e.preventDefault();
+          dragDepth.current += 1;
+          setDragging(true);
+        },
+        onDragOverCapture: (e: DragEvent) => {
+          if (!carriesFiles(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        },
+        onDragLeaveCapture: (e: DragEvent) => {
+          if (!carriesFiles(e)) return;
+          dragDepth.current = Math.max(0, dragDepth.current - 1);
+          if (dragDepth.current === 0) setDragging(false);
+        },
+        onDropCapture: (e: DragEvent) => {
+          if (!carriesFiles(e)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          dragDepth.current = 0;
+          setDragging(false);
+          if (searchOpen) closeSearch();
+          addFiles(Array.from(e.dataTransfer.files));
+        },
+      };
+
   const pendingFiles = uploads.files.length > 0;
   // A note with attachments is queued once every one is prepared; its text
   // is their caption and may be blank.
@@ -1639,8 +1677,24 @@ export default function FeedPage() {
 
   return (
     // A wide screen gives the Feed two thirds and the rail the rest (#22).
-    <div className="mx-auto flex h-full w-full max-w-3xl gap-6 lg:max-w-[1400px] lg:pr-6">
-    <div className="flex min-w-0 flex-[2] flex-col">
+    <div className="mx-auto flex h-full w-full max-w-3xl gap-6 lg:max-w-[1400px] lg:pr-6" {...dropZone}>
+    <div className="relative flex min-w-0 flex-[2] flex-col">
+      {dragging && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-foreground/30 bg-background/85 text-center backdrop-blur-sm"
+        >
+          <Paperclip className="h-6 w-6 text-muted-foreground" />
+          <p className="text-sm font-medium">
+            {uploads.files.length >= MAX_ATTACHMENTS ? "This note is full" : "Drop to attach"}
+          </p>
+          <p className="max-w-[40ch] text-xs text-muted-foreground">
+            {uploads.files.length >= MAX_ATTACHMENTS
+              ? `A note holds at most ${MAX_ATTACHMENTS} attachments.`
+              : `Images, videos and files, up to ${MAX_ATTACHMENTS} a note.`}
+          </p>
+        </div>
+      )}
       {/* The list scrolls under a line, like the one above the composer,
           so a note never looks sliced into the filter chips. */}
       <div className="border-b border-border px-4 pt-3 pb-3 md:px-6 md:pt-6">
