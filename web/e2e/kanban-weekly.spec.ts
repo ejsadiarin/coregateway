@@ -204,10 +204,13 @@ test("a week's goal, review and retro note", async ({ page }) => {
   await review.getByRole("button", { name: "Save note" }).click();
   await expect(review.getByRole("status")).toHaveText("Saved.");
 
+  // The open review is in the URL: a reload opens it again, and Back
+  // closes it onto the board.
   await page.reload();
-  await main.getByRole("button", { name: "Review" }).click();
   await expect(review.getByRole("textbox", { name: "Retro note" })).toHaveValue("Docs slipped behind the badge.");
-  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(review).toBeHidden();
+  await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
 
   await deleteBoard(page, name);
 });

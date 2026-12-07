@@ -1,3 +1,6 @@
+// Panel names a board dialog held in the URL (?panel=…).
+type Panel = "backlog" | "review" | "archived" | "labels" | "templates" | "shortcuts" | "new";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -86,21 +89,26 @@ export default function KanbanBoardPage() {
   const editingId = searchParams.get("card");
   const location = useLocation();
   const navigate = useNavigate();
-  const cardEntry = (location.state as { cardEntry?: boolean } | null)?.cardEntry === true;
+  const entry = location.state as { cardEntry?: boolean; panelEntry?: boolean } | null;
+  const cardEntry = entry?.cardEntry === true;
+  // The board's dialogs are in the URL too, as ?panel=<name>, each its own
+  // history entry: a phone's Back closes the dialog and stays on the board.
+  // ?backlog (This week's link) is the Backlog's older spelling.
+  const panel = searchParams.get("panel") ?? (searchParams.has("backlog") ? "backlog" : null);
+  const panelEntry = entry?.panelEntry === true;
   // The column dialog: adding one ("new"), editing one, or closed.
   const [columnDialog, setColumnDialog] = useState<KanbanColumn | "new" | null>(null);
-  const [archivedOpen, setArchivedOpen] = useState(false);
-  const [labelsOpen, setLabelsOpen] = useState(false);
-  const [templatesOpen, setTemplatesOpen] = useState(false);
-  // ?backlog opens the Backlog, as This week links to it.
-  const [backlogOpen, setBacklogOpen] = useState(() => searchParams.has("backlog"));
-  const [reviewOpen, setReviewOpen] = useState(false);
+  const archivedOpen = panel === "archived";
+  const labelsOpen = panel === "labels";
+  const templatesOpen = panel === "templates";
+  const backlogOpen = panel === "backlog";
+  const reviewOpen = panel === "review";
   const [view, setViewState] = useState<View>(readView);
   const setView = (v: View) => {
     setViewState(v);
     saveView(v);
   };
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const shortcutsOpen = panel === "shortcuts";
   const [filter, setFilter] = useState<KanbanFilter>(noFilter);
   const filterRef = useRef<HTMLInputElement>(null);
   // Right after the board switches to weekly: offer its plan and review
@@ -175,6 +183,39 @@ export default function KanbanBoardPage() {
     navigate({ search: under.toString() }, { replace: true });
     navigate({ search: card.toString() }, { state: { cardEntry: true } });
   });
+  // openPanel opens one of the board's dialogs as a history entry over the
+  // board (in place of another dialog already open, so Back still lands on
+  // the board).
+  const openPanel = (name: Panel) => {
+    const next = new URLSearchParams(window.location.search);
+    next.delete("backlog");
+    next.set("panel", name);
+    if (panel !== null) navigate({ search: next.toString() }, { replace: true, state: location.state });
+    else navigate({ search: next.toString() }, { state: { ...entry, panelEntry: true } });
+  };
+  const openPanelRef = useRef(openPanel);
+  openPanelRef.current = openPanel;
+  // closePanel goes back past the dialog's entry, or, for one opened from a
+  // link, drops it from the URL.
+  const closePanel = () => {
+    if (panel === null) return;
+    if (panelEntry) navigate(-1);
+    else {
+      const next = new URLSearchParams(window.location.search);
+      next.delete("panel");
+      next.delete("backlog");
+      navigate({ search: next.toString() }, { replace: true, state: location.state });
+    }
+  };
+  // openCardFromPanel swaps the open dialog's entry for the card's, so Back
+  // from the card goes to the board.
+  const openCardFromPanel = (id: string) => {
+    const next = new URLSearchParams(window.location.search);
+    next.delete("panel");
+    next.delete("backlog");
+    next.set("card", id);
+    navigate({ search: next.toString() }, { replace: panelEntry, state: { cardEntry: true } });
+  };
   const showWeek = (week: string) => setParam("week", week === currentWeek ? null : week);
   const backlogQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "backlog"],
@@ -283,6 +324,7 @@ export default function KanbanBoardPage() {
   const startNewCard = (columnId?: string) => {
     setActionError("");
     setNewCard(columnId ? { columnId } : {});
+    openPanel("new");
   };
   const canAdd = columns.length > 0 && !pastWeek;
 
@@ -297,12 +339,13 @@ export default function KanbanBoardPage() {
         e.preventDefault();
         setActionError("");
         setNewCard({});
+        openPanelRef.current("new");
       } else if (e.key === "/") {
         e.preventDefault();
         filterRef.current?.focus();
       } else if (e.key === "?") {
         e.preventDefault();
-        setShortcutsOpen(true);
+        openPanelRef.current("shortcuts");
       }
     };
     window.addEventListener("keydown", onKey);
@@ -423,7 +466,7 @@ export default function KanbanBoardPage() {
             aria-label="Labels"
             title="Manage labels"
             className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
-            onClick={() => setLabelsOpen(true)}
+            onClick={() => openPanel("labels")}
           >
             <Tag className="h-4 w-4" aria-hidden />
             <span className="hidden lg:inline">Labels</span>
@@ -433,7 +476,7 @@ export default function KanbanBoardPage() {
             aria-label="Templates"
             title="Card templates"
             className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
-            onClick={() => setTemplatesOpen(true)}
+            onClick={() => openPanel("templates")}
           >
             <LayoutTemplate className="h-4 w-4" aria-hidden />
             <span className="hidden lg:inline">Templates</span>
@@ -443,7 +486,7 @@ export default function KanbanBoardPage() {
             aria-label="Archived"
             title="Archived cards"
             className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
-            onClick={() => setArchivedOpen(true)}
+            onClick={() => openPanel("archived")}
           >
             <Archive className="h-4 w-4" aria-hidden />
             <span className="hidden lg:inline">Archived</span>
@@ -454,7 +497,7 @@ export default function KanbanBoardPage() {
             aria-label="Keyboard shortcuts"
             title="Keyboard shortcuts (?)"
             className="hidden h-8 w-8 text-muted-foreground hover:text-foreground md:inline-flex"
-            onClick={() => setShortcutsOpen(true)}
+            onClick={() => openPanel("shortcuts")}
           >
             <Keyboard className="h-4 w-4" aria-hidden />
           </Button>
@@ -508,10 +551,8 @@ export default function KanbanBoardPage() {
               )}
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuLabel className="font-mono text-[10px] font-normal uppercase tracking-[0.18em] text-muted-foreground">
-              Cards with any of
-            </DropdownMenuLabel>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Cards with any of</DropdownMenuLabel>
             <DropdownMenuSeparator />
             {boardLabels.length === 0 ? (
               <p className="px-2 py-1.5 text-xs text-muted-foreground">This board has no labels yet.</p>
@@ -519,7 +560,7 @@ export default function KanbanBoardPage() {
               boardLabels.map((l) => (
                 <DropdownMenuCheckboxItem
                   key={l.id}
-                  className="min-h-11 md:min-h-8"
+                  className="min-h-11 gap-2.5 pr-3 md:min-h-8"
                   checked={filter.labels.includes(l.id)}
                   onSelect={(e) => e.preventDefault()}
                   onCheckedChange={(on) =>
@@ -530,7 +571,7 @@ export default function KanbanBoardPage() {
                   }
                 >
                   <LabelDot label={l} />
-                  {l.name}
+                  <span className="truncate">{l.name}</span>
                 </DropdownMenuCheckboxItem>
               ))
             )}
@@ -583,8 +624,8 @@ export default function KanbanBoardPage() {
           progress={progress}
           backlogCount={backlog?.length}
           onWeek={showWeek}
-          onBacklog={() => setBacklogOpen(true)}
-          onReview={() => setReviewOpen(true)}
+          onBacklog={() => openPanel("backlog")}
+          onReview={() => openPanel("review")}
         />
       )}
       {weekly && shownWeek && (
@@ -663,7 +704,7 @@ export default function KanbanBoardPage() {
         columns={columns}
         open={labelsOpen}
         labels={boardLabels}
-        onClose={() => setLabelsOpen(false)}
+        onClose={closePanel}
         onChanged={refreshLabels}
       />
 
@@ -671,14 +712,14 @@ export default function KanbanBoardPage() {
         boardId={boardId}
         open={templatesOpen}
         labels={boardLabels}
-        onClose={() => setTemplatesOpen(false)}
+        onClose={closePanel}
       />
 
       <ArchivedDialog
         boardId={boardId}
         open={archivedOpen}
         columns={columns}
-        onClose={() => setArchivedOpen(false)}
+        onClose={closePanel}
         onChanged={refresh}
       />
 
@@ -698,7 +739,7 @@ export default function KanbanBoardPage() {
           week={shownWeek}
           current={currentWeek}
           open={reviewOpen}
-          onClose={() => setReviewOpen(false)}
+          onClose={closePanel}
           onSaved={refresh}
         />
       )}
@@ -710,14 +751,8 @@ export default function KanbanBoardPage() {
           cards={backlog}
           week={pastWeek ? currentWeek : shownWeek}
           open={backlogOpen}
-          onClose={() => {
-            setBacklogOpen(false);
-            setParam("backlog", null);
-          }}
-          onOpenCard={(id) => {
-            setBacklogOpen(false);
-            openCard(id);
-          }}
+          onClose={closePanel}
+          onOpenCard={openCardFromPanel}
           onChanged={refresh}
         />
       )}
@@ -726,19 +761,19 @@ export default function KanbanBoardPage() {
         boardId={boardId}
         boardName={board?.name}
         week={weekly ? shownWeek : undefined}
-        state={newCard}
+        state={panel === "new" ? (newCard ?? {}) : null}
         columns={columns}
         labels={boardLabels}
-        onClose={() => setNewCard(null)}
+        onClose={closePanel}
         onCreated={(card, keepOpen) => {
-          if (!keepOpen) setNewCard(null);
+          if (!keepOpen) closePanel();
           // A card the filter would hide would seem lost: show everything.
           if (filtering && !cardMatches(card, filter)) setFilter(noFilter);
           refresh();
         }}
       />
 
-      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <ShortcutsDialog open={shortcutsOpen} onClose={closePanel} />
 
       <CardEditor
         key={`card-${editing?.id ?? "none"}`}

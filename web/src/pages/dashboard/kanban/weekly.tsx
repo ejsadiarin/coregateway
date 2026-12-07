@@ -45,7 +45,8 @@ export function WeekBar({
 }) {
   const past = isPastWeek(week, current);
   const pct = progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100);
-  const iconButton = "relative h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-auto md:gap-1.5 md:px-2.5 md:text-xs";
+  const iconButton =
+    "relative h-11 w-10 px-0 text-muted-foreground hover:text-foreground md:h-9 md:w-auto md:gap-1.5 md:px-2.5 md:text-xs [&_svg]:size-5 [&_svg]:shrink-0 md:[&_svg]:size-4";
   return (
     <div className="grid gap-1.5 border-b border-border px-2 pb-2.5 pt-1.5 md:px-4">
       <div className="flex items-center gap-1">
@@ -53,7 +54,7 @@ export function WeekBar({
           <Button
             variant="ghost"
             size="icon"
-            className="h-11 w-11 shrink-0 md:h-8 md:w-8"
+            className="h-11 w-9 shrink-0 sm:w-11 md:h-8 md:w-8"
             aria-label="Previous week"
             onClick={() => onWeek(addWeeks(week, -1))}
           >
@@ -63,7 +64,7 @@ export function WeekBar({
           <Button
             variant="ghost"
             size="icon"
-            className="h-11 w-11 shrink-0 md:h-8 md:w-8"
+            className="h-11 w-9 shrink-0 sm:w-11 md:h-8 md:w-8"
             aria-label="Next week"
             onClick={() => onWeek(addWeeks(week, 1))}
           >
@@ -89,19 +90,19 @@ export function WeekBar({
             title="Backlog"
             onClick={onBacklog}
           >
-            <Inbox className="h-4 w-4" aria-hidden />
+            <Inbox aria-hidden />
             <span className="hidden md:inline">Backlog</span>
             {!!backlogCount && (
               <span
                 aria-hidden
-                className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-[9px] tabular-nums text-foreground md:static md:h-auto md:min-w-0 md:bg-transparent md:px-0 md:text-xs md:text-muted-foreground"
+                className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-[9px] tabular-nums text-foreground md:static md:h-auto md:min-w-0 md:bg-transparent md:px-0 md:text-xs md:text-muted-foreground"
               >
                 {backlogCount}
               </span>
             )}
           </Button>
           <Button variant="ghost" className={iconButton} aria-label="Review" title="Week review" onClick={onReview}>
-            <ClipboardCheck className="h-4 w-4" aria-hidden />
+            <ClipboardCheck aria-hidden />
             <span className="hidden md:inline">Review</span>
           </Button>
         </div>
@@ -144,7 +145,7 @@ function WeekTitle({ week }: { week: string }) {
   if (shown.week !== week) setShown({ week, from: week > shown.week ? "right" : "left" });
   const iso = isoWeek(week);
   return (
-    <p className="w-40 overflow-hidden px-1 text-center leading-tight" aria-live="polite">
+    <p className="w-32 overflow-hidden text-center leading-tight sm:w-40 sm:px-1" aria-live="polite">
       <span
         key={week}
         className={cn(
@@ -162,7 +163,7 @@ function WeekTitle({ week }: { week: string }) {
           title={`Week ${iso.week} of ${iso.weeks}, ${iso.year}`}
         >
           W{iso.week}
-          <span className="relative h-1 w-12 overflow-hidden rounded-full bg-muted">
+          <span className="relative h-1 w-8 overflow-hidden rounded-full bg-muted sm:w-12">
             <span
               className="absolute inset-y-0 left-0 rounded-full bg-primary/80"
               style={{ width: `${(iso.week / iso.weeks) * 100}%` }}
@@ -181,11 +182,11 @@ function NowPill() {
   return (
     <span
       title="This week"
-      className="ml-0.5 inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-1.5 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 sm:px-2"
+      className="ml-0.5 inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
-      {/* A dot alone on a phone, where the bar is tight. */}
-      <span className="sr-only sm:not-sr-only">This week</span>
+      {/* Only the narrowest phones get the dot alone. */}
+      <span className="sr-only min-[380px]:not-sr-only">This week</span>
     </span>
   );
 }
