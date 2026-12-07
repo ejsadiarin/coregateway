@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
+  DropdownMenuLabel,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -336,27 +337,34 @@ export function NewCardForm({
                 className="h-11 max-w-56 gap-1.5 rounded-full px-3 text-xs font-normal text-muted-foreground hover:text-foreground md:h-8"
               >
                 <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="truncate">
-                  {chosen.length === 0
-                    ? "Labels"
-                    : labels
-                        .filter((l) => chosen.includes(l.id))
-                        .map((l) => l.name)
-                        .join(", ")}
-                </span>
+                {chosen.length === 0 ? (
+                  <span className="truncate">Labels</span>
+                ) : (
+                  <span className="flex min-w-0 items-center gap-1.5 truncate text-foreground">
+                    {labels
+                      .filter((l) => chosen.includes(l.id))
+                      .map((l) => (
+                        <span key={l.id} className="inline-flex min-w-0 items-center gap-1">
+                          <LabelDot label={l} className="h-1.5 w-1.5" />
+                          <span className="truncate">{l.name}</span>
+                        </span>
+                      ))}
+                  </span>
+                )}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Labels</DropdownMenuLabel>
               {labels.map((l) => (
                 <DropdownMenuCheckboxItem
                   key={l.id}
-                  className="min-h-11 md:min-h-8"
+                  className="min-h-11 gap-2.5 pr-3 md:min-h-8"
                   checked={chosen.includes(l.id)}
                   onSelect={(e) => e.preventDefault()}
                   onCheckedChange={(on) => setChosen((c) => (on ? [...c, l.id] : c.filter((x) => x !== l.id)))}
                 >
-                  <LabelDot name={l.name} />
-                  {l.name}
+                  <LabelDot label={l} />
+                  <span className="truncate">{l.name}</span>
                 </DropdownMenuCheckboxItem>
               ))}
             </DropdownMenuContent>

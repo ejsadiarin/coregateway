@@ -35,6 +35,17 @@ export interface KanbanCard {
 export interface KanbanLabel {
   id: string;
   name: string;
+  // One of the theme's swatches, or null/absent for automatic (the name
+  // hashed onto the chart colours, urgent-like names red).
+  color?: KanbanLabelColor | null;
+}
+
+export type KanbanLabelColor = "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5" | "danger" | "neutral";
+
+// KanbanLabelEdit is a partial label edit; color null makes it automatic.
+export interface KanbanLabelEdit {
+  name?: string;
+  color?: KanbanLabelColor | null;
 }
 
 // KanbanDue is when a card is expected to be finished: a calendar date, or

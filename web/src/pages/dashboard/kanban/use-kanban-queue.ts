@@ -14,7 +14,7 @@ import {
   moveKanbanCard,
   moveKanbanColumn,
   renameKanbanBoard,
-  renameKanbanLabel,
+  editKanbanLabel,
   setKanbanBoardCadence,
   setKanbanBoardDefault,
   setKanbanCardLabel,
@@ -33,6 +33,7 @@ import type {
   KanbanColumn,
   KanbanColumnEdit,
   KanbanLabel,
+  KanbanLabelEdit,
 } from "@/types/kanban";
 import {
   kanbanBoardCadenceItem,
@@ -205,11 +206,11 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
       return label;
     },
 
-    async renameLabel(label: KanbanLabel, name: string): Promise<KanbanLabel> {
-      if (!enabled) return renameKanbanLabel(boardId, label.id, name);
-      const updated = { ...label, name };
+    async editLabel(label: KanbanLabel, edit: KanbanLabelEdit): Promise<KanbanLabel> {
+      if (!enabled) return editKanbanLabel(boardId, label.id, edit);
+      const updated = { ...label, ...edit };
       await send(
-        kanbanLabelEditItem({ account: account!, boardId, label, name, now: now(), seq: nextSeq() }),
+        kanbanLabelEditItem({ account: account!, boardId, label, edit, now: now(), seq: nextSeq() }),
       );
       return updated;
     },

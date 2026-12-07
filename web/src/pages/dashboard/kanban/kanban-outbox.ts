@@ -8,6 +8,7 @@ import type {
   KanbanColumn,
   KanbanColumnEdit,
   KanbanLabel,
+  KanbanLabelEdit,
   KanbanStatus,
 } from "@/types/kanban";
 import { moveCard } from "./drop";
@@ -603,14 +604,14 @@ export function kanbanLabelEditItem({
   account,
   boardId,
   label,
-  name,
+  edit,
   now,
   seq,
 }: {
   account: string;
   boardId: string;
   label: KanbanLabel;
-  name: string;
+  edit: KanbanLabelEdit;
   now: Date;
   seq: number;
 }): OutboxItem {
@@ -621,8 +622,8 @@ export function kanbanLabelEditItem({
     kind: "kanban-label-edit",
     method: "PATCH",
     path: `${BOARDS_PATH}/${boardId}/labels/${label.id}`,
-    body: { name, edited_at: at(now) },
-    shows: { board_id: boardId, label_id: label.id, label: { ...label, name } },
+    body: { ...edit, edited_at: at(now) },
+    shows: { board_id: boardId, label_id: label.id, label: { ...label, ...edit } },
     after: [label.id, boardId],
     now,
     seq,

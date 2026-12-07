@@ -333,14 +333,14 @@ export function CardEditor({
                         aria-pressed={on}
                         disabled={labelMutation.isPending}
                         onClick={() => labelMutation.mutate({ label: l, on: !on })}
-                        style={on ? labelTint(l.name) : undefined}
+                        style={on ? labelTint(l) : undefined}
                         className={cn(
                           "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-60 md:min-h-7",
                           !on &&
                             "border-dashed border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground",
                         )}
                       >
-                        <LabelDot name={l.name} className={on ? undefined : "opacity-50"} />
+                        <LabelDot label={l} className={on ? undefined : "opacity-50"} />
                         {l.name}
                       </button>
                     );

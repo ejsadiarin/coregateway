@@ -44,12 +44,18 @@ export function StatusIcon({ status, className }: { status: KanbanStatus; classN
   );
 }
 
-export function LabelDot({ name, className }: { name: string; className?: string }) {
+export function LabelDot({
+  label,
+  className,
+}: {
+  label: Pick<KanbanLabel, "name" | "color">;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden
       className={cn("h-2 w-2 shrink-0 rounded-full", className)}
-      style={{ backgroundColor: labelColor(name) }}
+      style={{ backgroundColor: labelColor(label) }}
     />
   );
 }
@@ -63,9 +69,9 @@ export function LabelPill({ label, className }: { label: KanbanLabel; className?
         "inline-flex h-5 max-w-full items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium leading-none",
         className,
       )}
-      style={labelTint(label.name)}
+      style={labelTint(label)}
     >
-      <LabelDot name={label.name} className="h-1.5 w-1.5" />
+      <LabelDot label={label} className="h-1.5 w-1.5" />
       <span className="truncate">{label.name}</span>
     </span>
   );

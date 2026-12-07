@@ -6,6 +6,7 @@ import type {
   KanbanColumn,
   KanbanColumnEdit,
   KanbanLabel,
+  KanbanLabelEdit,
   KanbanReminder,
   KanbanReminderEdit,
   KanbanSettings,
@@ -292,14 +293,16 @@ export async function createKanbanLabel(boardId: string, name: string): Promise<
   return res.json();
 }
 
-export async function renameKanbanLabel(boardId: string, labelId: string, name: string): Promise<KanbanLabel> {
+// editKanbanLabel renames or recolours a label; a null color makes it
+// automatic again.
+export async function editKanbanLabel(boardId: string, labelId: string, edit: KanbanLabelEdit): Promise<KanbanLabel> {
   const res = await fetch(`${labelsUrl(boardId)}/${labelId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(edit),
   });
-  await throwIfError(res, "renaming label", labelNotFound);
+  await throwIfError(res, "editing label", labelNotFound);
   return res.json();
 }
 

@@ -1,7 +1,7 @@
 import type React from "react";
 
 import { statusLabel } from "@/lib/kanban-columns";
-import type { KanbanCard, KanbanColumn, KanbanStatus } from "@/types/kanban";
+import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanLabelColor, KanbanStatus } from "@/types/kanban";
 
 // The board views' plain logic, apart from their components: moves, a
 // card's accessible name, and the colours and words of its marks.
@@ -61,11 +61,30 @@ export const statusColor: Record<KanbanStatus, string> = {
 // so a label keeps its colour everywhere it shows.
 const labelColors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
-// Labels that mean "now" (urgent, blocker, ASAP…) take the danger colour
-// instead of a hashed one, so they stand out on a board at a glance.
+// Labels that mean "now" (urgent, blocker, ASAP…) are suggested the danger
+// colour instead of a hashed one, so they stand out on a board at a glance.
 const alarmLabel = /^(urgent|critical|blocker|blocking|asap|high[ -]?priority|p0|important)$/;
 
-export function labelColor(name: string): string {
+// swatchColor is the CSS colour of a label swatch, from the theme's tokens.
+export const swatchColor: Record<KanbanLabelColor, string> = {
+  "chart-1": "var(--chart-1)",
+  "chart-2": "var(--chart-2)",
+  "chart-3": "var(--chart-3)",
+  "chart-4": "var(--chart-4)",
+  "chart-5": "var(--chart-5)",
+  danger: "var(--destructive)",
+  neutral: "var(--muted-foreground)",
+};
+
+// labelColor is a label's colour: the swatch its owner picked, else
+// automatic (autoLabelColor).
+export function labelColor(label: Pick<KanbanLabel, "name" | "color">): string {
+  return label.color ? swatchColor[label.color] : autoLabelColor(label.name);
+}
+
+// autoLabelColor is a label's colour while it has none picked: red for
+// urgent-like names, else its name hashed onto the chart colours.
+export function autoLabelColor(name: string): string {
   if (alarmLabel.test(name.trim().toLowerCase())) return "var(--destructive)";
   let h = 0;
   for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -74,8 +93,8 @@ export function labelColor(name: string): string {
 
 // labelTint colours a label's pill by its colour: a faint fill, the colour
 // at about 40% for the border, and the colour itself for the text (DESIGN §4).
-export function labelTint(name: string): React.CSSProperties {
-  const c = labelColor(name);
+export function labelTint(label: Pick<KanbanLabel, "name" | "color">): React.CSSProperties {
+  const c = labelColor(label);
   return {
     color: c,
     borderColor: `color-mix(in srgb, ${c} 40%, transparent)`,

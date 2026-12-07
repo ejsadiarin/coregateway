@@ -28,6 +28,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -43,7 +44,16 @@ import {
 import { useOutbox } from "@/contexts/outbox-context";
 import { fetchKanbanArchivedCards, kanbanErrorText as errorText } from "@/lib/kanban";
 import { statusLabel } from "@/lib/kanban-columns";
-import type { KanbanCard, KanbanColumn, KanbanColumnEdit, KanbanLabel, KanbanStatus } from "@/types/kanban";
+import { cn } from "@/lib/utils";
+import type {
+  KanbanCard,
+  KanbanColumn,
+  KanbanColumnEdit,
+  KanbanLabel,
+  KanbanLabelColor,
+  KanbanStatus,
+} from "@/types/kanban";
+import { autoLabelColor, swatchColor } from "./board-logic";
 import { withQueuedArchived } from "./kanban-outbox";
 import { LabelDot, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
@@ -359,7 +369,78 @@ export function ColumnDialog({
   );
 }
 
-// LabelsDialog adds, renames, and deletes the board's labels.
+// The swatches a label can take, in the order the menu shows them. Their
+// colours come from the theme, so the names stay generic.
+const swatches: { color: KanbanLabelColor; name: string }[] = [
+  { color: "danger", name: "Red" },
+  { color: "chart-1", name: "Colour 1" },
+  { color: "chart-2", name: "Colour 2" },
+  { color: "chart-3", name: "Colour 3" },
+  { color: "chart-4", name: "Colour 4" },
+  { color: "chart-5", name: "Colour 5" },
+  { color: "neutral", name: "Grey" },
+];
+
+// LabelColorMenu is a label's dot as a button that picks its colour: a
+// swatch, or Automatic (its suggested colour, red for urgent-like names).
+function LabelColorMenu({
+  label,
+  disabled,
+  onPick,
+}: {
+  label: KanbanLabel;
+  disabled?: boolean;
+  onPick: (color: KanbanLabelColor | null) => void;
+}) {
+  const current = label.color ?? null;
+  const swatch = (color: KanbanLabelColor | null, name: string, css: string) => (
+    <DropdownMenuItem
+      key={color ?? "auto"}
+      aria-label={name}
+      title={name}
+      onSelect={() => color !== current && onPick(color)}
+      className="flex h-11 w-11 items-center justify-center p-0 md:h-8 md:w-8"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "flex h-6 w-6 items-center justify-center rounded-full md:h-5 md:w-5",
+          color === current && "ring-2 ring-foreground ring-offset-2 ring-offset-popover",
+        )}
+        style={{ backgroundColor: css }}
+      >
+        {color === null && <span className="text-[9px] font-semibold text-background">A</span>}
+      </span>
+    </DropdownMenuItem>
+  );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          disabled={disabled}
+          aria-label={`Colour of ${label.name}`}
+          className="h-11 w-11 shrink-0 md:h-8 md:w-8"
+        >
+          <LabelDot label={label} className="h-3 w-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-auto">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Colour</DropdownMenuLabel>
+        <div className="grid grid-cols-4 gap-1 p-1">
+          {swatch(null, "Automatic", autoLabelColor(label.name))}
+          {swatches.map((s) => swatch(s.color, s.name, swatchColor[s.color]))}
+        </div>
+        <p className="max-w-52 px-2 pb-1.5 text-[11px] leading-snug text-muted-foreground">
+          A is automatic: red for urgent-like names, else picked from the name.
+        </p>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+// LabelsDialog adds, renames, recolours, and deletes the board's labels.
 export function LabelsDialog({
   boardId,
   columns,
@@ -386,12 +467,14 @@ export function LabelsDialog({
       op:
         | { kind: "create"; name: string }
         | { kind: "rename"; id: string; name: string }
+        | { kind: "color"; label: KanbanLabel; color: KanbanLabelColor | null }
         | { kind: "delete"; id: string },
     ) => {
       if (op.kind === "create") await queue.createLabel(op.name);
       else if (op.kind === "rename") {
-        await queue.renameLabel(labels.find((l) => l.id === op.id) ?? { id: op.id, name: op.name }, op.name);
-      } else await queue.deleteLabel(op.id);
+        await queue.editLabel(labels.find((l) => l.id === op.id) ?? { id: op.id, name: op.name }, { name: op.name });
+      } else if (op.kind === "color") await queue.editLabel(op.label, { color: op.color });
+      else await queue.deleteLabel(op.id);
     },
     onMutate: () => setError(""),
     onSuccess: (_, op) => {
@@ -468,7 +551,11 @@ export function LabelsDialog({
                   </div>
                 ) : (
                   <>
-                    <LabelDot name={l.name} />
+                    <LabelColorMenu
+                      label={l}
+                      disabled={run.isPending}
+                      onPick={(color) => run.mutate({ kind: "color", label: l, color })}
+                    />
                     <span className="flex-1 truncate text-sm">{l.name}</span>
                     <Button
                       variant="ghost"

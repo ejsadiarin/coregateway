@@ -194,7 +194,7 @@ describe("labels", () => {
     let labels = withQueuedLabels(undefined, [addLabel], "b1");
     expect(labels).toEqual([label]);
 
-    const rename = build((s) => kanbanLabelEditItem({ account: "u1", boardId: "b1", label, name: "Kubernetes", now, seq: s }));
+    const rename = build((s) => kanbanLabelEditItem({ account: "u1", boardId: "b1", label, edit: { name: "Kubernetes" }, now, seq: s }));
     labels = withQueuedLabels(labels, [rename], "b1");
     expect(labels).toEqual([{ id: "l1", name: "Kubernetes" }]);
 

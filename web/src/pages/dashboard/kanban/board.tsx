@@ -502,7 +502,7 @@ export default function KanbanBoardPage() {
                     }))
                   }
                 >
-                  <LabelDot name={l.name} />
+                  <LabelDot label={l} />
                   {l.name}
                 </DropdownMenuCheckboxItem>
               ))

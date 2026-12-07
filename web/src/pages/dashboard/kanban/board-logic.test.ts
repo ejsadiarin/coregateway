@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultBoardOf, defaultFirst, initialView, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
+import { autoLabelColor, defaultBoardOf, defaultFirst, initialView, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
 
 describe("progressOf", () => {
   it("counts done and in progress among the cards", () => {
@@ -34,14 +34,20 @@ describe("timeAgo", () => {
 
 describe("labelColor", () => {
   it("gives a label the same colour whatever its case", () => {
-    expect(labelColor("Infra")).toBe(labelColor("infra"));
-    expect(labelColor("infra")).toMatch(/^var\(--chart-[1-5]\)$/);
+    expect(autoLabelColor("Infra")).toBe(autoLabelColor("infra"));
+    expect(autoLabelColor("infra")).toMatch(/^var\(--chart-[1-5]\)$/);
   });
 
-  it("gives urgent labels the danger colour", () => {
-    expect(labelColor("URGENT")).toBe("var(--destructive)");
-    expect(labelColor(" High priority ")).toBe("var(--destructive)");
-    expect(labelColor("urgently")).toMatch(/^var\(--chart-[1-5]\)$/);
+  it("suggests the danger colour for urgent labels", () => {
+    expect(autoLabelColor("URGENT")).toBe("var(--destructive)");
+    expect(autoLabelColor(" High priority ")).toBe("var(--destructive)");
+    expect(autoLabelColor("urgently")).toMatch(/^var\(--chart-[1-5]\)$/);
+  });
+
+  it("takes the colour its owner picked over the automatic one", () => {
+    expect(labelColor({ name: "URGENT", color: "chart-2" })).toBe("var(--chart-2)");
+    expect(labelColor({ name: "URGENT", color: null })).toBe("var(--destructive)");
+    expect(labelColor({ name: "infra", color: "neutral" })).toBe("var(--muted-foreground)");
   });
 });
 
