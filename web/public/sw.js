@@ -158,6 +158,8 @@ function outboxDo(db, mode, f) {
 
 const outboxOrder = (a, b) => (a.made_at < b.made_at ? -1 : a.made_at > b.made_at ? 1 : a.seq - b.seq);
 
+// sendOutbox sends what it can, and says "signed-out" when it stopped at a
+// session that has ended (the queue then waits for that account).
 async function sendOutbox() {
   const db = await outboxDb();
   try {
@@ -190,7 +192,7 @@ async function sendOutbox() {
         // Offline again: the browser retries the sync later.
         throw new Error("network");
       }
-      if (res.status === 401) return;
+      if (res.status === 401) return "signed-out";
       if (res.status === 408 || res.status === 429 || res.status >= 500) throw new Error("retry");
       // A delete of something already gone has done its job; a record's
       // note kept from the Feed (409) is left as it is.
@@ -293,30 +295,196 @@ self.addEventListener("push", (event) => {
       renotify: Boolean(p.tag),
       icon: "/icon-192.png",
       timestamp: Date.now(),
-      data: { url: p.url || "/dashboard/kanban/reminders" },
+      // Snooze, and Done for a reminder on a card (coreban#57). Android
+      // shows up to two; iOS shows none, so a tap there just opens it.
+      actions: [
+        { action: "snooze", title: "Snooze 10m" },
+        ...(p.card_id && p.done_column_id ? [{ action: "done", title: "Done" }] : []),
+      ],
+      data: { ...p, url: p.url || "/dashboard/kanban/reminders" },
     }),
   );
 });
 
-// A tap opens the reminder's card: in a CORE window already open if there
-// is one, else a new one.
+// A tap opens the reminder's card; Snooze and Done act without opening
+// anything (actOn).
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL((event.notification.data && event.notification.data.url) || "/dashboard/kanban/reminders", self.location.origin);
-  if (url.origin !== self.location.origin) return;
-  event.waitUntil(
-    (async () => {
-      const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const page = pages.find((c) => new URL(c.url).origin === self.location.origin);
-      if (page) {
-        await page.focus();
-        if ("navigate" in page) return page.navigate(url.href).catch(() => self.clients.openWindow(url.href));
-        return undefined;
-      }
-      return self.clients.openWindow(url.href);
-    })(),
-  );
+  const data = event.notification.data || {};
+  if (event.action === "snooze" || event.action === "done") {
+    event.waitUntil(actOn(event.action, data));
+    return;
+  }
+  event.waitUntil(openPage(data.url));
 });
+
+// openPage shows url in a CORE window already open if there is one, else
+// in a new one.
+async function openPage(path) {
+  const url = new URL(path || "/dashboard/kanban/reminders", self.location.origin);
+  if (url.origin !== self.location.origin) return undefined;
+  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const page = pages.find((c) => new URL(c.url).origin === self.location.origin);
+  if (page) {
+    await page.focus();
+    if ("navigate" in page) return page.navigate(url.href).catch(() => self.clients.openWindow(url.href));
+    return undefined;
+  }
+  return self.clients.openWindow(url.href);
+}
+
+const SNOOZE_MS = 10 * 60 * 1000;
+
+// snoozeItem is the Outbox item for Snooze: a new one-off reminder of the
+// same message (and card), ten minutes on. It mirrors reminderCreateItem
+// (src/pages/dashboard/kanban/reminders-outbox.ts); sw-actions.test.ts
+// keeps the two alike.
+function snoozeItem(account, p, now, id) {
+  const at = new Date(now.getTime() + SNOOZE_MS).toISOString();
+  const made = now.toISOString();
+  const card = p.card_id ? { id: p.card_id, board_id: p.board_id, title: "" } : null;
+  const schedule = { kind: "once", at };
+  return {
+    key: `${account}:${id}`,
+    id,
+    account,
+    kind: "kanban-reminder",
+    method: "POST",
+    path: "/api/coreban/reminders",
+    body: { id, message: p.message, schedule, ...(card && { card_id: card.id }), edited_at: made },
+    shows: {
+      reminder: {
+        id,
+        message: p.message,
+        schedule,
+        next_fire_at: at,
+        paused: null,
+        last_delivery: null,
+        card,
+        created_at: made,
+        updated_at: made,
+        queued: { state: "waiting" },
+      },
+    },
+    after: [],
+    made_at: made,
+    seq: 0,
+    state: "waiting",
+    attempts: 0,
+  };
+}
+
+// doneItem is the Outbox item for Done: the card moved to the end of its
+// board's first Done column, as the card editor moves it. It mirrors
+// kanbanCardMoveItem (src/pages/dashboard/kanban/kanban-outbox.ts).
+function doneItem(account, p, now, unique) {
+  const id = `${p.card_id}:move:0:${unique}`;
+  const index = Number.MAX_SAFE_INTEGER;
+  return {
+    key: `${account}:${id}`,
+    id,
+    account,
+    kind: "kanban-card-move",
+    method: "POST",
+    path: `/api/coreban/boards/${p.board_id}/cards/${p.card_id}/move`,
+    body: { column_id: p.done_column_id, index, edited_at: now.toISOString() },
+    shows: { board_id: p.board_id, card_id: p.card_id, column_id: p.done_column_id, index },
+    after: [],
+    made_at: now.toISOString(),
+    seq: 0,
+    state: "waiting",
+    attempts: 0,
+  };
+}
+
+// actOn queues a Snooze or Done as an Outbox write (ADR-0009) with this
+// device's session, sends it if it can, and replaces the notification with
+// how it went. Only for the account signed in here: for another, or with
+// the session ended, nothing is kept and the card opens to sign in there.
+async function actOn(action, p) {
+  const db = await outboxDb();
+  let item;
+  try {
+    const current = await outboxDo(db, "readonly", (s) => s.get("current-account"));
+    if (!current || current !== p.owner || (action === "done" && !(p.card_id && p.done_column_id))) {
+      return openPage(p.url);
+    }
+    const now = new Date();
+    item = action === "snooze" ? snoozeItem(current, p, now, crypto.randomUUID()) : doneItem(current, p, now, crypto.randomUUID());
+    await outboxDo(db, "readwrite", (s) => s.put(item, item.key));
+  } finally {
+    db.close();
+  }
+  const pages = await self.clients.matchAll({ type: "window" });
+  pages.forEach((c) => c.postMessage("changed"));
+
+  // A tab holding the queue's lock sends it itself.
+  let outcome;
+  try {
+    const locks = self.navigator && self.navigator.locks;
+    outcome = locks
+      ? await locks.request(OUTBOX_LOCK, { ifAvailable: true }, (lock) => (lock ? sendOutbox() : "tab"))
+      : await sendOutbox();
+  } catch {
+    outcome = "offline";
+  }
+  if (outcome === "signed-out") {
+    await forgetItem(item);
+    return openPage(p.url);
+  }
+  if (outcome === "offline" && self.registration.sync) {
+    await self.registration.sync.register("core-outbox").catch(() => {});
+  }
+  const kept = await readItem(item);
+  const what = action === "snooze" ? "snooze" : "mark done";
+  let body;
+  let sent = false;
+  if (kept && kept.state === "refused") {
+    body = `Couldn't ${what}: ${kept.reason || "the service refused it"}. Tap to open it.`;
+  } else if (kept && outcome !== "tab") {
+    body = `Will ${what} when back online.`;
+  } else {
+    sent = true;
+    body =
+      action === "snooze"
+        ? `Snoozed until ${new Date(item.body.schedule.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`
+        : "Card done.";
+  }
+  await self.registration.showNotification(p.message || p.title || "Reminder", {
+    body,
+    tag: p.tag || undefined,
+    silent: true,
+    icon: "/icon-192.png",
+    data: { url: p.url },
+  });
+  if (sent) {
+    // Out of the way once read.
+    await new Promise((r) => setTimeout(r, 4000));
+    const shown = await self.registration.getNotifications(p.tag ? { tag: p.tag } : undefined);
+    shown.forEach((n) => n.body === body && n.close());
+  }
+  return undefined;
+}
+
+async function readItem(item) {
+  const db = await outboxDb();
+  try {
+    return await outboxDo(db, "readonly", (s) => s.get(item.key));
+  } finally {
+    db.close();
+  }
+}
+
+async function forgetItem(item) {
+  const db = await outboxDb();
+  try {
+    await outboxDo(db, "readwrite", (s) => s.delete(item.key));
+  } finally {
+    db.close();
+  }
+  const pages = await self.clients.matchAll({ type: "window" });
+  pages.forEach((c) => c.postMessage("changed"));
+}
 
 // The browser renewed this device's subscription (Firefox does, now and
 // then): subscribe again with coreban's key and tell coreban, with this

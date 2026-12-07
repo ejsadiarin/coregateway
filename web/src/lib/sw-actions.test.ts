@@ -1,0 +1,90 @@
+// The service worker builds Snooze and Done Outbox items itself (it can't
+// import the app's builders: public/sw.js is a plain script). These tests
+// load it and check its items match what the app builds for the same
+// writes, so the page shows them and the queue sends them alike
+// (coreban#57).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import vm from "node:vm";
+import { describe, expect, it } from "vitest";
+import type { OutboxItem } from "@/lib/outbox";
+import { queuedReminder, reminderCreateItem } from "@/pages/dashboard/kanban/reminders-outbox";
+import { kanbanCardMoveItem } from "@/pages/dashboard/kanban/kanban-outbox";
+
+type Payload = Record<string, string>;
+type Builder = (account: string, p: Payload, now: Date, unique: string) => OutboxItem;
+
+function loadWorker(): { snoozeItem: Builder; doneItem: Builder } {
+  const source = readFileSync(resolve(__dirname, "../../public/sw.js"), "utf8");
+  const context = vm.createContext({
+    self: { addEventListener: () => {}, location: { origin: "https://core.test" } },
+    caches: {},
+    indexedDB: {},
+    URL,
+    URLSearchParams,
+    Response: class {},
+    console,
+  });
+  vm.runInContext(source, context);
+  return context as unknown as { snoozeItem: Builder; doneItem: Builder };
+}
+
+const { snoozeItem, doneItem } = loadWorker();
+const account = "11111111-1111-1111-1111-111111111111";
+const now = new Date("2026-12-07T04:00:00.000Z");
+const payload: Payload = {
+  owner: account,
+  reminder_id: "22222222-2222-2222-2222-222222222222",
+  message: "Fix the gate",
+  card_id: "33333333-3333-3333-3333-333333333333",
+  board_id: "44444444-4444-4444-4444-444444444444",
+  done_column_id: "55555555-5555-5555-5555-555555555555",
+};
+
+describe("the service worker's Snooze", () => {
+  it("queues a one-off reminder ten minutes on, as the app queues a new reminder", () => {
+    const id = "66666666-6666-6666-6666-666666666666";
+    const got = snoozeItem(account, payload, now, id);
+    const at = "2026-12-07T04:10:00.000Z";
+    const reminder = queuedReminder({
+      id,
+      message: payload.message,
+      schedule: { kind: "once", at },
+      card: { id: payload.card_id, board_id: payload.board_id, title: "" },
+      now,
+    });
+    const want = reminderCreateItem({ account, reminder, schedule: { kind: "once", at }, now, seq: 0 });
+    // The app waits for the card (made offline, it may not be sent yet);
+    // a card a reminder fired for is already in coreban.
+    expect(JSON.parse(JSON.stringify(got))).toEqual({ ...want, after: [] });
+  });
+
+  it("leaves the card out for a reminder on no card", () => {
+    const got = snoozeItem(account, { ...payload, card_id: "", board_id: "" }, now, "x");
+    expect(got.body).not.toHaveProperty("card_id");
+    expect((got.shows as { reminder: { card: unknown } }).reminder.card).toBeNull();
+  });
+});
+
+describe("the service worker's Done", () => {
+  it("queues the card's move to its board's Done column, as the card editor does", () => {
+    const got = doneItem(account, payload, now, "u");
+    const want = kanbanCardMoveItem({
+      account,
+      boardId: payload.board_id,
+      cardId: payload.card_id,
+      columnId: payload.done_column_id,
+      index: Number.MAX_SAFE_INTEGER,
+      now,
+      seq: 0,
+    });
+    // Record ids differ only in their random part.
+    const { key, id, after, ...rest } = JSON.parse(JSON.stringify(got));
+    const { key: wantKey, id: wantId, after: _, ...wantRest } = want;
+    expect(rest).toEqual(wantRest);
+    expect(id.split(":").slice(0, 2)).toEqual(wantId.split(":").slice(0, 2));
+    expect(key).toBe(`${account}:${id}`);
+    expect(wantKey.startsWith(`${account}:${payload.card_id}:move:`)).toBe(true);
+    expect(after).toEqual([]);
+  });
+});
