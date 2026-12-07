@@ -369,15 +369,17 @@ export function ColumnDialog({
   );
 }
 
-// The swatches a label can take, in the order the menu shows them. Their
-// colours come from the theme, so the names stay generic.
+// The colours the menu offers, around the colour wheel. Labels set to a
+// theme colour (chart-1..5) before these hues keep it, shown as it is.
 const swatches: { color: KanbanLabelColor; name: string }[] = [
   { color: "danger", name: "Red" },
-  { color: "chart-1", name: "Colour 1" },
-  { color: "chart-2", name: "Colour 2" },
-  { color: "chart-3", name: "Colour 3" },
-  { color: "chart-4", name: "Colour 4" },
-  { color: "chart-5", name: "Colour 5" },
+  { color: "orange", name: "Orange" },
+  { color: "yellow", name: "Yellow" },
+  { color: "green", name: "Green" },
+  { color: "teal", name: "Teal" },
+  { color: "blue", name: "Blue" },
+  { color: "purple", name: "Purple" },
+  { color: "pink", name: "Pink" },
   { color: "neutral", name: "Grey" },
 ];
 
@@ -428,7 +430,7 @@ function LabelColorMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-auto">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Colour</DropdownMenuLabel>
-        <div className="grid grid-cols-4 gap-1 p-1">
+        <div className="grid grid-cols-5 gap-1 p-1">
           {swatch(null, "Automatic", autoLabelColor(label.name))}
           {swatches.map((s) => swatch(s.color, s.name, swatchColor[s.color]))}
         </div>

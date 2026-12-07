@@ -40,7 +40,21 @@ export interface KanbanLabel {
   color?: KanbanLabelColor | null;
 }
 
-export type KanbanLabelColor = "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5" | "danger" | "neutral";
+export type KanbanLabelColor =
+  | "chart-1"
+  | "chart-2"
+  | "chart-3"
+  | "chart-4"
+  | "chart-5"
+  | "danger"
+  | "neutral"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "teal"
+  | "blue"
+  | "purple"
+  | "pink";
 
 // KanbanTemplate is a named starting point for a board's new cards
 // (coreban#58): a title and description to prefill and labels to apply.

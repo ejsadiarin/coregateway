@@ -48,6 +48,7 @@ describe("labelColor", () => {
     expect(labelColor({ name: "URGENT", color: "chart-2" })).toBe("var(--chart-2)");
     expect(labelColor({ name: "URGENT", color: null })).toBe("var(--destructive)");
     expect(labelColor({ name: "infra", color: "neutral" })).toBe("var(--muted-foreground)");
+    expect(labelColor({ name: "infra", color: "purple" })).toBe("var(--label-purple)");
   });
 });
 

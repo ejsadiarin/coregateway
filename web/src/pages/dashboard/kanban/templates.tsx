@@ -183,7 +183,7 @@ function TemplateForm({
           id={`${id}-name`}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="P&G email"
+          placeholder="Weekly report"
           maxLength={100}
           autoFocus
           className="min-h-11"
@@ -195,7 +195,7 @@ function TemplateForm({
           id={`${id}-title`}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder="[P&G] "
+          placeholder="[Work] "
           maxLength={500}
           className="min-h-11 font-mono text-sm"
         />
@@ -207,7 +207,7 @@ function TemplateForm({
           id={`${id}-description`}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder={"- [ ] Draft\n- [ ] Send"}
+          placeholder={"## Goal\n\n- [ ] First step\n- [ ] Next step"}
           spellCheck={false}
           className="max-h-[40vh] min-h-24 font-mono text-xs leading-relaxed [field-sizing:content]"
         />

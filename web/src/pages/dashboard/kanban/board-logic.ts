@@ -74,6 +74,13 @@ export const swatchColor: Record<KanbanLabelColor, string> = {
   "chart-5": "var(--chart-5)",
   danger: "var(--destructive)",
   neutral: "var(--muted-foreground)",
+  orange: "var(--label-orange)",
+  yellow: "var(--label-yellow)",
+  green: "var(--label-green)",
+  teal: "var(--label-teal)",
+  blue: "var(--label-blue)",
+  purple: "var(--label-purple)",
+  pink: "var(--label-pink)",
 };
 
 // labelColor is a label's colour: the swatch its owner picked, else
