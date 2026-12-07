@@ -231,7 +231,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   await page.keyboard.press("/");
   await expect(main.getByRole("searchbox", { name: "Filter cards" })).toBeFocused();
   await page.keyboard.type("runbook");
-  await expect(main.getByText("1 of 4 cards", { exact: true })).toBeVisible();
+  await expect(main.getByRole("status", { name: "1 of 4 cards" })).toBeVisible();
   await expect(main.getByText("Patch the router", { exact: true })).toHaveCount(0);
   await expect(main.getByText("Write the backup runbook", { exact: true })).toBeVisible();
 
@@ -241,7 +241,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   await main.getByRole("button", { name: "Filter by label" }).click();
   await page.getByRole("menuitemcheckbox", { name: "infra" }).click();
   await page.keyboard.press("Escape");
-  await expect(main.getByText("2 of 4 cards", { exact: true })).toBeVisible();
+  await expect(main.getByRole("status", { name: "2 of 4 cards" })).toBeVisible();
   await expect(column(page, "Todo", "Todo").getByText("Patch the router", { exact: true })).toBeVisible();
   await expect(main.getByText("Ship it", { exact: true })).toHaveCount(0);
   await main.getByRole("button", { name: "Clear" }).click();

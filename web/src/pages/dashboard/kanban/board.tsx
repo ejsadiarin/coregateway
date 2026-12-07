@@ -469,7 +469,7 @@ export default function KanbanBoardPage() {
       </div>
 
       {/* Filtering: words and labels; what doesn't match steps aside. */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-1.5 md:px-6">
+      <div className="flex items-center gap-1 border-b border-border px-2 py-1 md:gap-2 md:px-4">
         <label className="relative flex min-w-0 flex-1 items-center sm:max-w-xs">
           <span className="sr-only">Filter cards</span>
           <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
@@ -485,7 +485,7 @@ export default function KanbanBoardPage() {
                 e.currentTarget.blur();
               }
             }}
-            placeholder="Filter cards…"
+            placeholder="Filter…"
             className="h-11 w-full rounded-md border border-transparent bg-transparent pl-8 pr-8 text-[13px] outline-none placeholder:text-muted-foreground hover:border-border focus-visible:border-border focus-visible:bg-muted/30 md:h-8"
           />
           <Kbd className="pointer-events-none absolute right-2">/</Kbd>
@@ -494,13 +494,15 @@ export default function KanbanBoardPage() {
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
+              aria-label="Filter by label"
+              title="Filter by label"
               className={cn(
-                "h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8",
+                "h-11 min-w-11 shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8 md:min-w-0",
                 filter.labels.length > 0 && "bg-muted text-foreground",
               )}
             >
               <ListFilter className="h-4 w-4" aria-hidden />
-              Filter by label
+              <span className="hidden sm:inline">Labels</span>
               {filter.labels.length > 0 && (
                 <span className="font-mono tabular-nums text-muted-foreground">{filter.labels.length}</span>
               )}
@@ -537,22 +539,25 @@ export default function KanbanBoardPage() {
         {filtering && (
           <>
             <span
-              className="font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground"
+              className="shrink-0 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground"
               role="status"
+              aria-label={`${shownCount} of ${cards.length} cards`}
             >
-              {shownCount} of {cards.length} cards
+              {shownCount}/{cards.length}
             </span>
             <Button
               variant="ghost"
-              className="h-11 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground md:h-8"
+              aria-label="Clear"
+              title="Clear the filter"
+              className="h-11 min-w-11 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground md:h-8 md:min-w-0"
               onClick={() => setFilter(noFilter)}
             >
               <X className="h-3.5 w-3.5" aria-hidden />
-              Clear
+              <span className="hidden sm:inline">Clear</span>
             </Button>
           </>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto shrink-0">
           <OutboxCount
             items={queued}
             actions={{

@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { addWeeks, isPastWeek, isoWeek, weekLabel, weekRange } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
 import { progressText } from "./board-logic";
-import { LabelPill, ProgressRing, StatusIcon } from "./kanban-ui";
+import { LabelPill, ProgressBar, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
 
 // A weekly board's week switcher and Backlog (coreban ADR-0008): one week
@@ -44,60 +44,91 @@ export function WeekBar({
   onReview: () => void;
 }) {
   const past = isPastWeek(week, current);
+  const pct = progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100);
+  const iconButton = "relative h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-auto md:gap-1.5 md:px-2.5 md:text-xs";
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-2 md:px-6">
-      <nav aria-label="Weeks" className="flex items-center gap-0.5">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-11 w-11 md:h-8 md:w-8"
-          aria-label="Previous week"
-          onClick={() => onWeek(addWeeks(week, -1))}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
-        <WeekTitle week={week} />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-11 w-11 md:h-8 md:w-8"
-          aria-label="Next week"
-          onClick={() => onWeek(addWeeks(week, 1))}
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-        {week === current && <NowPill />}
-      </nav>
-      {current !== undefined && week !== current && (
-        <Button variant="outline" className="h-11 gap-1.5 text-xs md:h-8" onClick={() => onWeek(current)}>
-          <Undo2 className="h-3.5 w-3.5" aria-hidden />
-          This week
-        </Button>
-      )}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <ProgressRing done={progress.done} total={progress.total} />
-        <span className="tabular-nums">{progressText(progress.done, progress.total)}</span>
-        <span aria-hidden className="h-3 w-px bg-border" />
-        <span className="flex items-center gap-1 tabular-nums">
-          <Clock3 className="h-3.5 w-3.5" aria-hidden />
-          {status}
-        </span>
+    <div className="grid gap-1.5 border-b border-border px-2 pb-2.5 pt-1.5 md:px-4">
+      <div className="flex items-center gap-1">
+        <nav aria-label="Weeks" className="flex min-w-0 items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-11 w-11 shrink-0 md:h-8 md:w-8"
+            aria-label="Previous week"
+            onClick={() => onWeek(addWeeks(week, -1))}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <WeekTitle week={week} />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-11 w-11 shrink-0 md:h-8 md:w-8"
+            aria-label="Next week"
+            onClick={() => onWeek(addWeeks(week, 1))}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+          {week === current && <NowPill />}
+        </nav>
+        {current !== undefined && week !== current && (
+          <Button
+            variant="ghost"
+            className="h-11 gap-1.5 px-2 text-xs text-primary hover:text-primary md:h-8"
+            onClick={() => onWeek(current)}
+          >
+            <Undo2 className="h-3.5 w-3.5" aria-hidden />
+            This week
+          </Button>
+        )}
+        <div className="ml-auto flex shrink-0 items-center">
+          <Button
+            variant="ghost"
+            className={iconButton}
+            aria-label={backlogCount === undefined ? "Backlog" : `Backlog, ${backlogCount} ${backlogCount === 1 ? "card" : "cards"}`}
+            title="Backlog"
+            onClick={onBacklog}
+          >
+            <Inbox className="h-4 w-4" aria-hidden />
+            <span className="hidden md:inline">Backlog</span>
+            {!!backlogCount && (
+              <span
+                aria-hidden
+                className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-[9px] tabular-nums text-foreground md:static md:h-auto md:min-w-0 md:bg-transparent md:px-0 md:text-xs md:text-muted-foreground"
+              >
+                {backlogCount}
+              </span>
+            )}
+          </Button>
+          <Button variant="ghost" className={iconButton} aria-label="Review" title="Week review" onClick={onReview}>
+            <ClipboardCheck className="h-4 w-4" aria-hidden />
+            <span className="hidden md:inline">Review</span>
+          </Button>
+        </div>
       </div>
-      <div className="ml-auto flex items-center gap-1">
-        <Button variant="ghost" className="h-11 md:h-8" onClick={onBacklog}>
-          <Inbox className="h-4 w-4" aria-hidden />
-          Backlog
-          {backlogCount !== undefined && (
-            <span className="font-mono text-xs tabular-nums text-muted-foreground">{backlogCount}</span>
-          )}
-        </Button>
-        <Button variant="ghost" className="h-11 md:h-8" onClick={onReview}>
-          <ClipboardCheck className="h-4 w-4" aria-hidden />
-          Review
-        </Button>
+      {/* How far along the week is: a bar split into done and doing, then
+          the count and the time left as one quiet line. */}
+      <div className="flex items-center gap-3 px-2.5 md:px-2">
+        <ProgressBar
+          done={progress.done}
+          inProgress={progress.inProgress}
+          total={progress.total}
+          className="h-1.5 flex-1"
+        />
+        <p className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums text-muted-foreground">
+          <span title={progressText(progress.done, progress.total)}>
+            <span className="text-foreground">{progress.done}</span>/{progress.total}
+            <span className="hidden sm:inline"> done</span> · {pct}%
+          </span>
+          <span aria-hidden className="h-3 w-px bg-border" />
+          <span className="flex items-center gap-1">
+            <Clock3 className="h-3 w-3" aria-hidden />
+            {status}
+          </span>
+        </p>
       </div>
       {past && (
-        <p className="basis-full text-xs text-muted-foreground">
+        <p className="px-2.5 text-xs text-muted-foreground md:px-2">
           A past week is a record: cards can't be planned into or out of it.
         </p>
       )}
@@ -148,9 +179,13 @@ function WeekTitle({ week }: { week: string }) {
 // loop (DESIGN §7 keeps perpetual motion to live dots).
 function NowPill() {
   return (
-    <span className="ml-1 inline-flex h-6 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95">
+    <span
+      title="This week"
+      className="ml-0.5 inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-1.5 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 sm:px-2"
+    >
       <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
-      This week
+      {/* A dot alone on a phone, where the bar is tight. */}
+      <span className="sr-only sm:not-sr-only">This week</span>
     </span>
   );
 }
