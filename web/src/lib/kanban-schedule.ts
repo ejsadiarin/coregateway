@@ -64,12 +64,6 @@ export function wallNowIn(now: Date, timeZone: string): string {
   return `${v("year")}-${v("month")}-${v("day")}T${v("hour")}:${v("minute")}`;
 }
 
-// dueReminderTime is the time of day a reminder at a card's due defaults to:
-// a timed due's own time, else 09:00 (as coreban's "due" reminder).
-export function dueReminderTime(due: { kind: "date" | "at"; value: string }): string {
-  return due.kind === "at" && due.value.length >= 16 ? due.value.slice(11, 16) : "09:00";
-}
-
 // addDays moves a YYYY-MM-DD date by n calendar days.
 export function addDays(date: string, n: number): string {
   const [y, m, d] = date.split("-").map(Number);

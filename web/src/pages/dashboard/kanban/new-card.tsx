@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CalendarDays, ChevronRight, Clock, Tag } from "lucide-react";
+import { BellPlus, CalendarDays, ChevronRight, Clock, Tag, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -20,6 +20,11 @@ import { weekLabel } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
+import { useRemindersQueue } from "./use-reminders-queue";
+import { CustomOffsetForm, DueReminderMenu } from "./due-reminder-menu";
+import { describeOffset, maxNewCardReminders, reminderAt, sameOffset, type DueOffset, type EditorDue } from "@/lib/due-reminders";
+import { wallNowIn } from "@/lib/kanban-schedule";
+import { useUserTimezone } from "@/hooks/use-user-timezone";
 
 // NewCardDialog is the board's one create action, a composer: a title, an
 // optional description, and the column the card starts in (the one whose +
@@ -50,7 +55,7 @@ export function NewCardDialog({
     <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
         <DialogDescription className="sr-only">
-          A title, and if you like a description, a due day (and time), and labels. Reminders are on the card once it's made.
+          A title, and if you like a description, a due day (and time) with up to five reminders before it, and labels.
         </DialogDescription>
         {state && (
           <NewCardForm
@@ -113,6 +118,20 @@ export function NewCardForm({
   const [due, setDue] = useState("");
   // An optional time of day on the due; without one the due is the day.
   const [dueTime, setDueTime] = useState("");
+  // Reminders before the due, as a calendar event's notifications (at most
+  // maxNewCardReminders); made on the card once it is. They are of the
+  // due's kind, so changing between a day and a time clears them.
+  const [reminders, setReminders] = useState<DueOffset[]>([]);
+  const [customReminder, setCustomReminder] = useState(false);
+  const [reminderError, setReminderError] = useState("");
+  const editorDue: EditorDue | null = due ? (dueTime ? { kind: "at", value: `${due}T${dueTime}` } : { kind: "date", value: due }) : null;
+  const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const reminderQueue = useRemindersQueue();
+  const pickReminder = (o: DueOffset) => {
+    setReminderError("");
+    setCustomReminder(false);
+    setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
+  };
   const [chosen, setChosen] = useState<string[]>([]);
   // The card was made but its details didn't save: say so, and don't offer
   // a Create that would make it again.
@@ -132,6 +151,10 @@ export function NewCardForm({
             ...(description && { description }),
             ...(due && { due: dueTime ? { at: `${due}T${dueTime}` } : { date: due } }),
           });
+        }
+        for (const o of editorDue ? reminders : []) {
+          const at = reminderAt(editorDue!, o);
+          if (at) await reminderQueue.create({ message: "", schedule: { kind: "once", at }, card });
         }
         for (const label of labels.filter((l) => chosen.includes(l.id))) {
           await queue.setCardLabel(card, label, true);
@@ -155,6 +178,8 @@ export function NewCardForm({
         setDescription("");
         setDue("");
         setDueTime("");
+        setReminders([]);
+        setCustomReminder(false);
         setChosen([]);
         titleRef.current?.focus();
       }
@@ -165,6 +190,14 @@ export function NewCardForm({
     const t = title.trim();
     if (mutation.isPending) return;
     setMissingTitle(!t);
+    // A reminder whose moment has already passed would never send.
+    const now = wallNowIn(new Date(), zone);
+    const passed = editorDue ? reminders.filter((o) => (reminderAt(editorDue, o) ?? "") <= now) : [];
+    if (passed.length > 0) {
+      setReminderError(`“${describeOffset(passed[0])}” has already passed. Remove it, or move the due.`);
+      return;
+    }
+    setReminderError("");
     if (t) mutation.mutate({ title: t, description: description.trim() });
   };
 
@@ -252,7 +285,11 @@ export function NewCardForm({
             value={due}
             onChange={(e) => {
               setDue(e.target.value);
-              if (!e.target.value) setDueTime("");
+              if (!e.target.value) {
+                setDueTime("");
+                setReminders([]);
+                setCustomReminder(false);
+              }
             }}
             className={cn(
               "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
@@ -268,7 +305,14 @@ export function NewCardForm({
             <input
               type="time"
               value={dueTime}
-              onChange={(e) => setDueTime(e.target.value)}
+              onChange={(e) => {
+                // A day's reminders don't fit a timed due, nor the reverse.
+                if (!e.target.value !== !dueTime) {
+                  setReminders([]);
+                  setCustomReminder(false);
+                }
+                setDueTime(e.target.value);
+              }}
               className={cn(
                 "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
                 !dueTime && "text-muted-foreground",
@@ -313,6 +357,53 @@ export function NewCardForm({
           </DropdownMenu>
         )}
       </div>
+
+      {editorDue && (
+        <div className="grid gap-2 px-5 pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {reminders.map((o) => (
+              <span
+                key={describeOffset(o)}
+                className="inline-flex h-11 items-center gap-1 rounded-full border border-border pl-3 pr-1 text-xs md:h-8"
+              >
+                {describeOffset(o)}
+                <button
+                  type="button"
+                  aria-label={`Remove “${describeOffset(o)}”`}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:text-foreground md:h-6 md:w-6"
+                  onClick={() => {
+                    setReminderError("");
+                    setReminders((rs) => rs.filter((r) => !sameOffset(r, o)));
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              </span>
+            ))}
+            {reminders.length < maxNewCardReminders && !customReminder && (
+              <DueReminderMenu
+                due={editorDue}
+                chosen={reminders}
+                onPick={pickReminder}
+                onCustom={() => setCustomReminder(true)}
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 gap-1.5 rounded-full px-3 text-xs font-normal text-muted-foreground hover:text-foreground md:h-8"
+                >
+                  <BellPlus className="h-3.5 w-3.5" aria-hidden />
+                  {reminders.length === 0 ? "Add reminder" : "Another"}
+                </Button>
+              </DueReminderMenu>
+            )}
+          </div>
+          {customReminder && (
+            <CustomOffsetForm due={editorDue} onAdd={pickReminder} onCancel={() => setCustomReminder(false)} />
+          )}
+          {reminderError && <p className="text-sm text-destructive">{reminderError}</p>}
+        </div>
+      )}
 
       {detailsError && <p className="px-5 pb-3 text-sm text-destructive">{detailsError}</p>}
       {mutation.error && (
