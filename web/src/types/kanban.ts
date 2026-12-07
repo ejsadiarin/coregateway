@@ -95,12 +95,14 @@ export interface KanbanBoard {
   default?: boolean;
 }
 
-// KanbanSettings mirrors coreban's settings: the owner's notification
-// target (an ntfy topic name under coreban-, or null for none). saved is
-// false while these are coreban's defaults. The timezone isn't here: the
-// gateway owns it (useUserTimezone, ADR-0005).
+// KanbanSettings mirrors coreban's settings: the owner's ntfy notification
+// target (a topic name under coreban-, or null for none) and how many of
+// their devices take Web Push (lib/web-push.ts). saved is false while these
+// are coreban's defaults. The timezone isn't here: the gateway owns it
+// (useUserTimezone, ADR-0005).
 export interface KanbanSettings {
   ntfy_topic: string | null;
+  push_devices: number;
   saved: boolean;
 }
 

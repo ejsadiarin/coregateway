@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellOff, BellRing } from "lucide-react";
+import { BellOff, BellRing, Smartphone } from "lucide-react";
 import { fetchKanbanSettings, saveKanbanSettings, KanbanRequestError } from "@/lib/kanban";
 import type { KanbanSettings } from "@/types/kanban";
 import { useAuth } from "@/contexts/auth-context";
 import { useUserTimezone, userTimezoneKey } from "@/hooks/use-user-timezone";
 import { saveUserTimezone, type UserTimezone } from "@/lib/user-timezone";
 import { zoneLabel } from "@/lib/kanban-schedule";
+import { pushAvailability, registerDevice, thisDevice, turnOffPush, turnOnPush } from "@/lib/web-push";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,7 +51,8 @@ const previewTopicName = (input: string) => {
 };
 
 // ReminderSettings is the Reminders section of the Settings page: where
-// reminders are pushed, and the timezone their times are read in.
+// reminders are pushed (this device, an ntfy topic), and the timezone their
+// times are read in.
 export function ReminderSettings() {
   const settingsQuery = useQuery({ queryKey: settingsKey, queryFn: fetchKanbanSettings });
   const timezoneQuery = useUserTimezone();
@@ -145,21 +147,29 @@ function SettingsForm({ saved, savedTimezone }: { saved: KanbanSettings; savedTi
     saveMutation.mutate({ ntfy_topic: name ? topicPrefix + name : null, timezone });
   };
 
+  const devices = saved.push_devices ?? 0;
+  const deviceText = devices === 1 ? "1 device" : `${devices} devices`;
+
   return (
     <form onSubmit={handleSubmit} className="grid gap-6">
-      {saved.ntfy_topic ? (
+      {saved.ntfy_topic || devices > 0 ? (
         <p className="flex items-start gap-2 text-sm leading-relaxed text-muted-foreground">
           <BellRing className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
-            Reminders go to <span className="font-mono text-foreground">{saved.ntfy_topic}</span>.
+            Reminders go to{" "}
+            {saved.ntfy_topic && <span className="font-mono text-foreground">{saved.ntfy_topic}</span>}
+            {saved.ntfy_topic && devices > 0 && " and "}
+            {devices > 0 && <span className="text-foreground">{deviceText}</span>}.
           </span>
         </p>
       ) : (
         <p className="flex items-start gap-2 rounded-xl border border-border p-4 text-sm leading-relaxed">
           <BellOff className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-          <span>No notification target yet, so reminders won't be sent. Set one below.</span>
+          <span>No notification target yet, so reminders won't be sent. Turn on this device or set an ntfy topic below.</span>
         </p>
       )}
+
+      {!isGuest && <ThisDevice />}
 
       <div className="grid gap-2">
         <Label htmlFor="kanban-topic">Notification target</Label>
@@ -224,5 +234,82 @@ function SettingsForm({ saved, savedTimezone }: { saved: KanbanSettings; savedTi
         {otherError && <p className="text-sm text-destructive">{otherError}</p>}
       </div>
     </form>
+  );
+}
+
+type DeviceState = "loading" | "on" | "off" | "install-first" | "blocked" | "unsupported";
+
+// ThisDevice turns Web Push on or off for this browser, so reminders show
+// here as CORE notifications (coreban#56). It renews the device with
+// coreban whenever it finds it on, in case coreban forgot it.
+function ThisDevice() {
+  const queryClient = useQueryClient();
+  const [state, setState] = useState<DeviceState>("loading");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const availability = await pushAvailability();
+      if (availability !== "ready") return availability;
+      const sub = await thisDevice();
+      if (sub && Notification.permission === "granted") {
+        await registerDevice(sub).catch(() => {});
+        return "on";
+      }
+      return "off";
+    })()
+      .then((next) => live && setState(next))
+      .catch(() => live && setState("unsupported"));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const toggle = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      if (state === "on") {
+        await turnOffPush();
+        setState("off");
+      } else {
+        await turnOnPush();
+        setState("on");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't change notifications on this device.");
+      if (typeof Notification !== "undefined" && Notification.permission === "denied") setState("blocked");
+    } finally {
+      setBusy(false);
+      void queryClient.invalidateQueries({ queryKey: settingsKey });
+    }
+  };
+
+  const help: Record<DeviceState, string> = {
+    loading: "",
+    on: "Reminders show here as CORE notifications. Tapping one opens its card.",
+    off: "Show reminders here as CORE notifications, beside any ntfy topic. Each device you use is turned on separately.",
+    "install-first": "On an iPhone or iPad, add CORE to your Home Screen (Share, then Add to Home Screen), open it from there, and turn this on.",
+    blocked: "Notifications are blocked for CORE. Allow them in this browser's site settings, then come back here.",
+    unsupported: "This browser can't show notifications from CORE.",
+  };
+
+  return (
+    <div className="grid gap-2">
+      <Label>This device</Label>
+      <div className="flex flex-wrap items-center gap-3">
+        {(state === "on" || state === "off") && (
+          <Button type="button" variant={state === "on" ? "outline" : "default"} className="min-h-11" onClick={toggle} disabled={busy}>
+            <Smartphone className="h-4 w-4" aria-hidden />
+            {state === "on" ? "Stop notifying this device" : "Notify this device"}
+          </Button>
+        )}
+        {state === "loading" && <div className="h-11 w-48 animate-pulse rounded bg-muted" aria-busy="true" />}
+      </div>
+      {help[state] && <p className="text-xs leading-relaxed text-muted-foreground">{help[state]}</p>}
+      {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
   );
 }

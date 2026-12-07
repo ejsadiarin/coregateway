@@ -328,7 +328,7 @@ export async function fetchKanbanSettings(): Promise<KanbanSettings> {
   return res.json();
 }
 
-export async function saveKanbanSettings(settings: Omit<KanbanSettings, "saved">): Promise<KanbanSettings> {
+export async function saveKanbanSettings(settings: Pick<KanbanSettings, "ntfy_topic">): Promise<KanbanSettings> {
   const res = await fetch(settingsUrl, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },

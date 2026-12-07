@@ -272,3 +272,75 @@ self.addEventListener("fetch", (event) => {
   }
   event.respondWith(staleWhileRevalidate(event));
 });
+
+// Web Push (coreban#56): coreban sends each Kanban reminder to every device
+// the owner turned on (src/lib/web-push.ts), and this shows it as a CORE
+// notification. The payload is coreban's push.Payload: title, body, tag
+// (one per reminder, so a newer one replaces it), url (the reminder's card,
+// else the reminders), and the reminder's ids.
+self.addEventListener("push", (event) => {
+  let p = {};
+  try {
+    p = event.data ? event.data.json() : {};
+  } catch {
+    p = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(p.title || "Reminder", {
+      body: p.body || "",
+      tag: p.tag || undefined,
+      // A replaced reminder still alerts, as a new one would.
+      renotify: Boolean(p.tag),
+      icon: "/icon-192.png",
+      timestamp: Date.now(),
+      data: { url: p.url || "/dashboard/kanban/reminders" },
+    }),
+  );
+});
+
+// A tap opens the reminder's card: in a CORE window already open if there
+// is one, else a new one.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL((event.notification.data && event.notification.data.url) || "/dashboard/kanban/reminders", self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(
+    (async () => {
+      const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const page = pages.find((c) => new URL(c.url).origin === self.location.origin);
+      if (page) {
+        await page.focus();
+        if ("navigate" in page) return page.navigate(url.href).catch(() => self.clients.openWindow(url.href));
+        return undefined;
+      }
+      return self.clients.openWindow(url.href);
+    })(),
+  );
+});
+
+// The browser renewed this device's subscription (Firefox does, now and
+// then): subscribe again with coreban's key and tell coreban, with this
+// device's session. coreban forgets the old one when its service answers
+// 410. Signed out, it waits for the next visit to Settings.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const old = event.oldSubscription;
+      const sub =
+        event.newSubscription ||
+        (old && old.options.applicationServerKey
+          ? await self.registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: old.options.applicationServerKey,
+            })
+          : null);
+      if (!sub) return;
+      await fetch("/api/coreban/push/devices", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(sub.toJSON()),
+      }).catch(() => {});
+    })(),
+  );
+});

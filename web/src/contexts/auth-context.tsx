@@ -11,6 +11,7 @@ import {
     signedInOnDevice,
 } from "@/lib/last-seen";
 import { forgetLastSeen, queryClient, setAsideLastSeen } from "@/contexts/query-context";
+import { turnOffPush } from "@/lib/web-push";
 
 interface AuthContextType {
     user: User | null;
@@ -99,9 +100,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signedIn(await api.register({ email, password }));
     };
 
-    // logout ends the session, then clears this account's last-seen data
-    // from the device and from memory.
+    // logout stops this device getting the account's reminders (while the
+    // session can still say so), ends the session, then clears this
+    // account's last-seen data from the device and from memory.
     const logout = async (): Promise<void> => {
+        await turnOffPush().catch(() => {});
         await api.logout();
         const id = user?.id ?? owner.current;
         forgetSignedIn();

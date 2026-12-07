@@ -112,7 +112,8 @@ export default function KanbanRemindersPage() {
 
   // Reminder times read in the timezone the gateway keeps (ADR-0005).
   const timezone = useUserTimezone().data?.timezone;
-  const noTarget = settingsQuery.data !== undefined && settingsQuery.data.ntfy_topic === null;
+  const noTarget =
+    settingsQuery.data !== undefined && settingsQuery.data.ntfy_topic === null && !settingsQuery.data.push_devices;
   const reminders = withQueuedReminders(remindersQuery.data, outbox.items);
   const queued = primary(outbox.items).filter((i) => i.kind.startsWith("kanban-reminder"));
   const zone = timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
