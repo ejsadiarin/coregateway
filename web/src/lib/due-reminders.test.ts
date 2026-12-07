@@ -67,3 +67,21 @@ describe("sameOffset", () => {
     expect(sameOffset({ minutes: 0 }, { days: 0, time: "09:00" })).toBe(false);
   });
 });
+
+describe("a picked date and time", () => {
+  const pick = { at: "2026-12-09T15:30" };
+
+  it("is its own moment, whatever the due", () => {
+    expect(reminderAt({ kind: "at", value: "2026-12-08T10:00" }, pick)).toBe("2026-12-09T15:30");
+    expect(reminderAt({ kind: "date", value: "2026-12-08" }, pick)).toBe("2026-12-09T15:30");
+    expect(fits({ kind: "date", value: "2026-12-08" }, pick)).toBe(true);
+  });
+
+  it("is named by its date and time, and told apart from others", () => {
+    expect(describeOffset(pick, 2026)).toBe("Wed 9 Dec, 3:30 PM");
+    expect(sameOffset(pick, { at: "2026-12-09T15:30" })).toBe(true);
+    expect(sameOffset(pick, { at: "2026-12-09T15:45" })).toBe(false);
+    expect(sameOffset(pick, { minutes: 0 })).toBe(false);
+    expect(sameOffset({ minutes: 0 }, pick)).toBe(false);
+  });
+});

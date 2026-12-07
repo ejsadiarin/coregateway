@@ -1,3 +1,5 @@
+import { formatWall } from "@/lib/kanban-schedule";
+
 // Reminders before a card's due, as a calendar sets an event's
 // notifications: "1 hour before", "The day before at 09:00". Each becomes a
 // one-off reminder on the card at that moment, worked out here as a
@@ -10,8 +12,9 @@
 export type EditorDue = { kind: "date" | "at"; value: string };
 
 // DueOffset is how long before the due a reminder is: minutes before a
-// timed due, or whole days before a day's due at a time of day.
-export type DueOffset = { minutes: number } | { days: number; time: string };
+// timed due, or whole days before a day's due at a time of day; or, picked
+// outright, a date and time of its own (wall-clock, YYYY-MM-DDTHH:MM).
+export type DueOffset = { minutes: number } | { days: number; time: string } | { at: string };
 
 // maxNewCardReminders is how many a new card takes, as a calendar event's
 // notifications.
@@ -34,16 +37,22 @@ export const dayPresets: DueOffset[] = [
 
 export const presetsFor = (due: EditorDue): DueOffset[] => (due.kind === "at" ? timedPresets : dayPresets);
 
-// fits says offset is the kind due takes.
-export const fits = (due: EditorDue, offset: DueOffset): boolean => ("minutes" in offset) === (due.kind === "at");
+// fits says offset is the kind due takes; a picked time fits any due.
+export const fits = (due: EditorDue, offset: DueOffset): boolean =>
+  "at" in offset || ("minutes" in offset) === (due.kind === "at");
 
-export const sameOffset = (a: DueOffset, b: DueOffset): boolean =>
-  "minutes" in a ? "minutes" in b && a.minutes === b.minutes : "days" in b && a.days === b.days && a.time === b.time;
+export function sameOffset(a: DueOffset, b: DueOffset): boolean {
+  if ("at" in a) return "at" in b && a.at === b.at;
+  if ("minutes" in a) return "minutes" in b && a.minutes === b.minutes;
+  return "days" in b && a.days === b.days && a.time === b.time;
+}
 
 const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
 
-// describeOffset names an offset as a calendar would.
-export function describeOffset(offset: DueOffset): string {
+// describeOffset names an offset as a calendar would; a picked time by its
+// date and time.
+export function describeOffset(offset: DueOffset, currentYear = new Date().getFullYear()): string {
+  if ("at" in offset) return formatWall(offset.at, currentYear);
   if ("minutes" in offset) {
     const m = offset.minutes;
     if (m === 0) return "At due";
@@ -74,6 +83,7 @@ function shift(wall: string, minutes: number): string {
 // or null when the two don't fit (minutes before a day's due).
 export function reminderAt(due: EditorDue, offset: DueOffset): string | null {
   if (!fits(due, offset)) return null;
+  if ("at" in offset) return offset.at.slice(0, 16);
   if ("minutes" in offset) return shift(due.value.slice(0, 16), offset.minutes);
   return shift(`${due.value.slice(0, 10)}T${offset.time}`, offset.days * 1440);
 }

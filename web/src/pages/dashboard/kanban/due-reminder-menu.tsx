@@ -26,6 +26,7 @@ export function DueReminderMenu({
   chosen = [],
   onPick,
   onCustom,
+  onPickTime,
   onOther,
   children,
 }: {
@@ -33,6 +34,7 @@ export function DueReminderMenu({
   chosen?: DueOffset[];
   onPick: (offset: DueOffset) => void;
   onCustom: () => void;
+  onPickTime: () => void;
   onOther?: () => void;
   children: ReactNode;
 }) {
@@ -54,9 +56,12 @@ export function DueReminderMenu({
         <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={onCustom}>
           Custom…
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={onPickTime}>
+          Pick a date and time…
+        </DropdownMenuItem>
         {onOther && (
           <>
-            <DropdownMenuSeparator />
             <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={onOther}>
               Another time or repeating…
             </DropdownMenuItem>
@@ -154,6 +159,63 @@ export function CustomOffsetForm({
           />
         </>
       )}
+      <div className="ml-auto flex gap-1">
+        <Button type="button" variant="ghost" className="min-h-11 text-xs md:min-h-8" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" className="min-h-11 text-xs md:min-h-8" disabled={!valid || pending} onClick={add}>
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// PickTimeForm picks a reminder's date and time outright, starting from the
+// due (its moment, or 09:00 on its day). A group, not a form, for the same
+// reason as CustomOffsetForm.
+export function PickTimeForm({
+  due,
+  onAdd,
+  onCancel,
+  pending = false,
+}: {
+  due: EditorDue;
+  onAdd: (offset: DueOffset) => void;
+  onCancel: () => void;
+  pending?: boolean;
+}) {
+  const id = useId();
+  const [at, setAt] = useState(due.kind === "at" ? due.value.slice(0, 16) : `${due.value.slice(0, 10)}T09:00`);
+  const valid = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(at);
+  const add = () => {
+    if (valid && !pending) onAdd({ at });
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Reminder at a date and time"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2 pl-3"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+          e.preventDefault();
+          e.stopPropagation();
+          add();
+        }
+      }}
+    >
+      <label htmlFor={`${id}-at`} className="text-sm text-muted-foreground">
+        Remind at
+      </label>
+      <Input
+        id={`${id}-at`}
+        type="datetime-local"
+        required
+        value={at}
+        onChange={(e) => setAt(e.target.value)}
+        className="min-h-11 w-auto font-mono tabular-nums md:min-h-8"
+      />
       <div className="ml-auto flex gap-1">
         <Button type="button" variant="ghost" className="min-h-11 text-xs md:min-h-8" onClick={onCancel}>
           Cancel

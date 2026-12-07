@@ -21,7 +21,7 @@ import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
-import { CustomOffsetForm, DueReminderMenu } from "./due-reminder-menu";
+import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
 import { describeOffset, maxNewCardReminders, reminderAt, sameOffset, type DueOffset, type EditorDue } from "@/lib/due-reminders";
 import { wallNowIn } from "@/lib/kanban-schedule";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
@@ -119,10 +119,12 @@ export function NewCardForm({
   // An optional time of day on the due; without one the due is the day.
   const [dueTime, setDueTime] = useState("");
   // Reminders before the due, as a calendar event's notifications (at most
-  // maxNewCardReminders); made on the card once it is. They are of the
-  // due's kind, so changing between a day and a time clears them.
+  // maxNewCardReminders); made on the card once it is. Those before the due
+  // are of its kind, so changing between a day and a time clears them; a
+  // picked date and time stays.
   const [reminders, setReminders] = useState<DueOffset[]>([]);
   const [customReminder, setCustomReminder] = useState(false);
+  const [pickingTime, setPickingTime] = useState(false);
   const [reminderError, setReminderError] = useState("");
   const editorDue: EditorDue | null = due ? (dueTime ? { kind: "at", value: `${due}T${dueTime}` } : { kind: "date", value: due }) : null;
   const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -130,6 +132,7 @@ export function NewCardForm({
   const pickReminder = (o: DueOffset) => {
     setReminderError("");
     setCustomReminder(false);
+    setPickingTime(false);
     setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
   };
   const [chosen, setChosen] = useState<string[]>([]);
@@ -180,6 +183,7 @@ export function NewCardForm({
         setDueTime("");
         setReminders([]);
         setCustomReminder(false);
+        setPickingTime(false);
         setChosen([]);
         titleRef.current?.focus();
       }
@@ -289,6 +293,7 @@ export function NewCardForm({
                 setDueTime("");
                 setReminders([]);
                 setCustomReminder(false);
+                setPickingTime(false);
               }
             }}
             className={cn(
@@ -306,9 +311,10 @@ export function NewCardForm({
               type="time"
               value={dueTime}
               onChange={(e) => {
-                // A day's reminders don't fit a timed due, nor the reverse.
+                // A day's reminders don't fit a timed due, nor the reverse;
+                // a picked date and time fits either.
                 if (!e.target.value !== !dueTime) {
-                  setReminders([]);
+                  setReminders((rs) => rs.filter((r) => "at" in r));
                   setCustomReminder(false);
                 }
                 setDueTime(e.target.value);
@@ -380,12 +386,13 @@ export function NewCardForm({
                 </button>
               </span>
             ))}
-            {reminders.length < maxNewCardReminders && !customReminder && (
+            {reminders.length < maxNewCardReminders && !customReminder && !pickingTime && (
               <DueReminderMenu
                 due={editorDue}
                 chosen={reminders}
                 onPick={pickReminder}
                 onCustom={() => setCustomReminder(true)}
+                onPickTime={() => setPickingTime(true)}
               >
                 <Button
                   type="button"
@@ -398,6 +405,7 @@ export function NewCardForm({
               </DueReminderMenu>
             )}
           </div>
+          {pickingTime && <PickTimeForm due={editorDue} onAdd={pickReminder} onCancel={() => setPickingTime(false)} />}
           {customReminder && (
             <CustomOffsetForm due={editorDue} onAdd={pickReminder} onCancel={() => setCustomReminder(false)} />
           )}

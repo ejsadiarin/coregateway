@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { isPastWeek, weekLabel, weekOptions } from "@/lib/weeks";
 import type { KanbanCard, KanbanCardEdit, KanbanColumn, KanbanDue, KanbanLabel, KanbanReminder } from "@/types/kanban";
 import { ReminderForm } from "./reminders";
-import { CustomOffsetForm, DueReminderMenu } from "./due-reminder-menu";
+import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
 import { withQueuedReminders } from "./reminders-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
@@ -431,6 +431,8 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
   const [adding, setAdding] = useState(false);
   // The custom "before the due" row, while it's open.
   const [custom, setCustom] = useState(false);
+  // The "pick a date and time" row, while it's open.
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
   const headingId = useId();
   const remindersQuery = useQuery({
@@ -446,6 +448,7 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
     onMutate: () => setError(""),
     onSuccess: () => {
       setCustom(false);
+      setPicking(false);
       refresh();
     },
     onError: (err) => setError(kanbanErrorText(err, "Couldn't add the reminder")),
@@ -477,13 +480,17 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
         <h3 id={headingId} className="text-sm text-muted-foreground">
           Reminders
         </h3>
-        {!adding && !custom && due && (
+        {!adding && !custom && !picking && due && (
           <DueReminderMenu
             due={due}
             onPick={addBeforeDue}
             onCustom={() => {
               setError("");
               setCustom(true);
+            }}
+            onPickTime={() => {
+              setError("");
+              setPicking(true);
             }}
             onOther={() => setAdding(true)}
           >
@@ -493,13 +500,24 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
             </Button>
           </DueReminderMenu>
         )}
-        {!adding && !custom && !due && (
+        {!adding && !custom && !picking && !due && (
           <Button type="button" variant="ghost" className="min-h-11 text-xs md:min-h-8" onClick={() => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" aria-hidden />
             Add reminder
           </Button>
         )}
       </div>
+      {due && picking && (
+        <PickTimeForm
+          due={due}
+          pending={beforeDueMutation.isPending}
+          onAdd={addBeforeDue}
+          onCancel={() => {
+            setPicking(false);
+            setError("");
+          }}
+        />
+      )}
       {due && custom && (
         <CustomOffsetForm
           due={due}
@@ -536,7 +554,7 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
           ))}
         </ul>
       )}
-      {remindersQuery.data && reminders.length === 0 && !adding && !custom && (
+      {remindersQuery.data && reminders.length === 0 && !adding && !custom && !picking && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           None yet. Reminders on a card stay quiet while it's Done or archived.
         </p>
