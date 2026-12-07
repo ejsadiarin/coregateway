@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BellPlus, CalendarDays, ChevronRight, Clock, LayoutTemplate, Tag, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { feedKey } from "@/lib/feed";
 import { kanbanErrorText, type FeedNote } from "@/lib/kanban";
 import { columnOption, newCardColumn } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,9 @@ export function NewCardDialog({
         {state && (
           <NewCardForm
             boardId={boardId}
+            // A card made on its board posts its note in the Feed too, as
+            // one made from the Feed does.
+            note="new"
             boardName={boardName}
             week={week}
             columns={columns}
@@ -165,6 +169,7 @@ export function NewCardForm({
   const id = useId();
   const columnId = newCardColumn(columns, chosenColumnId);
   const queue = useKanbanQueue(boardId, columns);
+  const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async ({ title, description }: { title: string; description: string }) => {
       let card = await queue.createCard(columnId, title, note, week);
@@ -192,6 +197,8 @@ export function NewCardForm({
     },
     onMutate: () => setDetailsError(""),
     onSuccess: ({ card, failed }) => {
+      // The card's note is new in the Feed.
+      if (note) void queryClient.invalidateQueries({ queryKey: feedKey });
       onCreated(card, more || failed !== null);
       if (failed !== null) {
         setDetailsError(

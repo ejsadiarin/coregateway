@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Inbox, Plus, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { feedKey } from "@/lib/feed";
 import { kanbanErrorText } from "@/lib/kanban";
 import { newCardColumn } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
@@ -213,6 +214,7 @@ export function BacklogDialog({
   onChanged: () => void;
 }) {
   const queue = useKanbanQueue(boardId, columns);
+  const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const plan = useMutation({
@@ -222,11 +224,13 @@ export function BacklogDialog({
     onError: (err) => setError(kanbanErrorText(err, "Couldn't plan this card")),
   });
   const add = useMutation({
-    mutationFn: (t: string) => queue.createCard(newCardColumn(columns), t, undefined, null),
+    // Its note goes in the Feed, as any card made on a board's page.
+    mutationFn: (t: string) => queue.createCard(newCardColumn(columns), t, "new", null),
     onMutate: () => setError(""),
     onSuccess: () => {
       setTitle("");
       onChanged();
+      void queryClient.invalidateQueries({ queryKey: feedKey });
     },
     onError: (err) => setError(kanbanErrorText(err, "Couldn't add this card")),
   });

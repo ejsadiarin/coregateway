@@ -472,8 +472,8 @@ export function kanbanCardCreateItem({
     },
     shows: { board_id: boardId, card_id: card.id, column_id: card.column_id, card },
     // A card waits for its column (and the board that column waits for),
-    // and for a note it links by id.
-    after: [card.column_id, boardId, ...(typeof note === "string" ? [note] : [])],
+    // and for a note it links by id ("new" is a note made with it).
+    after: [card.column_id, boardId, ...(note && note !== "new" ? [note] : [])],
     now,
     seq,
   });

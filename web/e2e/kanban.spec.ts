@@ -420,3 +420,16 @@ test("Back from a card goes to its board", async ({ page }) => {
 
   await deleteBoard(page, name);
 });
+
+// A card made on its board's page posts a note in the Feed linking it, as
+// one made from the Feed does.
+test("a card made on its board shows in the Feed", async ({ page }) => {
+  const name = await newBoard(page, "Feed link");
+  const title = `Linked from the board ${Date.now()}`;
+  await addCard(page, title);
+
+  await page.goto("/dashboard/feed");
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toBeVisible();
+
+  await deleteBoard(page, name);
+});
