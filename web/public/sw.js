@@ -17,6 +17,7 @@ const APP_SHELL = [
   "/icon.svg",
   "/icon-192.png",
   "/apple-touch-icon.png",
+  "/badge-96.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -294,6 +295,9 @@ self.addEventListener("push", (event) => {
       // A replaced reminder still alerts, as a new one would.
       renotify: Boolean(p.tag),
       icon: "/icon-192.png",
+      // The status bar's small icon: Android draws it white from the
+      // alpha, so it is CORE's mark alone (without it, a generic bell).
+      badge: "/badge-96.png",
       timestamp: Date.now(),
       // Snooze, and Done for a reminder on a card (coreban#57). Android
       // shows up to two; iOS shows none, so a tap there just opens it.
@@ -455,6 +459,7 @@ async function actOn(action, p) {
     tag: p.tag || undefined,
     silent: true,
     icon: "/icon-192.png",
+    badge: "/badge-96.png",
     data: { url: p.url },
   });
   if (sent) {
