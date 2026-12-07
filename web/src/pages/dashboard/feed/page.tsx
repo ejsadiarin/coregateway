@@ -150,6 +150,9 @@ import {
   type CardDialogState,
 } from "./record-dialogs";
 import { ReminderDialog, type ReminderDialogState } from "@/pages/dashboard/kanban/reminders";
+import { DueChip, LabelPill } from "@/pages/dashboard/kanban/kanban-ui";
+import { formatDue, isOverdue, wallNowIn } from "@/lib/kanban-schedule";
+import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { newId } from "@/lib/new-id";
 
 
@@ -198,6 +201,39 @@ function LinkLine({ link, categoryName, className }: { link: NoteLink; categoryN
           <span className="block font-mono text-[11px] tabular-nums tracking-wide text-muted-foreground">{detail}</span>
         )}
       </span>
+    </span>
+  );
+}
+
+// A live card on its note: where it is, then its labels, due and the
+// first line of its description, as it shows on its board.
+function CardLine({ link, categoryName }: { link: NoteLink; categoryName?: CategoryName }) {
+  const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const c = link.kind === "card" && !link.deleted ? link.card : undefined;
+  const labels = c?.labels ?? [];
+  // A timed due comes in UTC: shown on the owner's wall clock.
+  const due = c?.due && ("at" in c.due ? { at: wallNowIn(new Date(c.due.at), zone) } : c.due);
+  const now = new Date();
+  const dueLabel =
+    c?.due && due
+      ? {
+          text: `Due ${formatDue(due, now.getFullYear())}`,
+          overdue: c.status !== "done" && isOverdue(c.due, now, zone),
+        }
+      : null;
+  const firstLine = c?.description?.trim().split("\n")[0];
+  return (
+    <span className="grid min-w-0 gap-1.5">
+      <LinkLine link={link} categoryName={categoryName} />
+      {(labels.length > 0 || dueLabel) && (
+        <span className="flex flex-wrap items-center gap-1 pl-6" aria-hidden>
+          {labels.map((l) => (
+            <LabelPill key={l.id} label={l} />
+          ))}
+          {dueLabel && <DueChip text={dueLabel.text} overdue={dueLabel.overdue} />}
+        </span>
+      )}
+      {firstLine && <span className="line-clamp-2 pl-6 text-left text-xs text-muted-foreground">{firstLine}</span>}
     </span>
   );
 }
@@ -577,6 +613,8 @@ function LiveNote({
     link &&
     (isBudgetLink(link) ? (
       <BudgetLine link={link} categoryName={categoryName} />
+    ) : link.kind === "card" ? (
+      <CardLine link={link} categoryName={categoryName} />
     ) : (
       <LinkLine link={link} categoryName={categoryName} />
     ));

@@ -1,4 +1,4 @@
-import type { KanbanReminder, KanbanStatus } from "@/types/kanban";
+import type { KanbanDue, KanbanLabel, KanbanReminder, KanbanStatus } from "@/types/kanban";
 import type { Expense, Income } from "@/types/api";
 import type { Attachment } from "@/lib/attachments";
 
@@ -82,4 +82,9 @@ export interface NoteCard {
   status: KanbanStatus;
   title: string;
   archived_at: string | null;
+  // The live card's labels, due (an instant in UTC, or a day) and
+  // description; absent for a deleted card.
+  labels?: KanbanLabel[];
+  due?: KanbanDue;
+  description?: string;
 }
