@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, CalendarDays, Columns3, Keyboard, ListFilter, Plus, Rows3, Search, Star, Tag, X } from "lucide-react";
+import {
+  Archive,
+  CalendarDays,
+  Columns3,
+  Keyboard,
+  LayoutTemplate,
+  ListFilter,
+  Plus,
+  Rows3,
+  Search,
+  Star,
+  Tag,
+  X,
+} from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
@@ -33,6 +46,7 @@ import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import type { KanbanBoard, KanbanCadence, KanbanCard, KanbanColumn } from "@/types/kanban";
 import { ArchivedDialog, ColumnDialog, ColumnMenu, LabelsDialog } from "./board-dialogs";
 import { CardEditor } from "./card-editor";
+import { TemplatesDialog } from "./templates";
 import { defaultBoardHint, defaultBoardOf, progressOf, readView, saveView, type DueLabel, type Move, type View } from "./board-logic";
 import { BoardColumns } from "./columns";
 import { fullIndex, moveCard } from "./drop";
@@ -77,6 +91,7 @@ export default function KanbanBoardPage() {
   const [columnDialog, setColumnDialog] = useState<KanbanColumn | "new" | null>(null);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   // ?backlog opens the Backlog, as This week links to it.
   const [backlogOpen, setBacklogOpen] = useState(() => searchParams.has("backlog"));
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -415,6 +430,16 @@ export default function KanbanBoardPage() {
           </Button>
           <Button
             variant="ghost"
+            aria-label="Templates"
+            title="Card templates"
+            className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
+            onClick={() => setTemplatesOpen(true)}
+          >
+            <LayoutTemplate className="h-4 w-4" aria-hidden />
+            <span className="hidden lg:inline">Templates</span>
+          </Button>
+          <Button
+            variant="ghost"
             aria-label="Archived"
             title="Archived cards"
             className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
@@ -635,6 +660,13 @@ export default function KanbanBoardPage() {
         labels={boardLabels}
         onClose={() => setLabelsOpen(false)}
         onChanged={refreshLabels}
+      />
+
+      <TemplatesDialog
+        boardId={boardId}
+        open={templatesOpen}
+        labels={boardLabels}
+        onClose={() => setTemplatesOpen(false)}
       />
 
       <ArchivedDialog

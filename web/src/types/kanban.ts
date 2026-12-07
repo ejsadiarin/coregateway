@@ -42,6 +42,25 @@ export interface KanbanLabel {
 
 export type KanbanLabelColor = "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5" | "danger" | "neutral";
 
+// KanbanTemplate is a named starting point for a board's new cards
+// (coreban#58): a title and description to prefill and labels to apply.
+export interface KanbanTemplate {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  labels: KanbanLabel[];
+}
+
+// KanbanTemplateInput is a template create (name required) or partial edit;
+// label_ids replaces the labels.
+export interface KanbanTemplateInput {
+  name?: string;
+  title?: string;
+  description?: string;
+  label_ids?: string[];
+}
+
 // KanbanLabelEdit is a partial label edit; color null makes it automatic.
 export interface KanbanLabelEdit {
   name?: string;

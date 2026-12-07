@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { BellPlus, CalendarDays, ChevronRight, Clock, Tag, X } from "lucide-react";
+import { BellPlus, CalendarDays, ChevronRight, Clock, LayoutTemplate, Tag, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuLabel,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,8 @@ import { cn } from "@/lib/utils";
 import { weekLabel } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
+import { applyTemplate, useBoardTemplates } from "./template-logic";
+import { TemplateSummary } from "./templates";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
@@ -137,6 +140,24 @@ export function NewCardForm({
     setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
   };
   const [chosen, setChosen] = useState<string[]>([]);
+  // The board's card templates (coreban#58); picking one fills the composer.
+  const templates = useBoardTemplates(boardId).data ?? [];
+  const [template, setTemplate] = useState("");
+  const pickTemplate = (t: (typeof templates)[number]) => {
+    const next = applyTemplate(t, { title, description, labelIds: chosen });
+    setTitle(next.title);
+    setDescription(next.description);
+    setChosen(next.labelIds.filter((l) => labels.some((b) => b.id === l)));
+    setTemplate(t.name);
+    setMissingTitle(false);
+    // Back to the title, the cursor after the template's start.
+    requestAnimationFrame(() => {
+      const el = titleRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.title.length, next.title.length);
+    });
+  };
   // The card was made but its details didn't save: say so, and don't offer
   // a Create that would make it again.
   const [detailsError, setDetailsError] = useState("");
@@ -186,6 +207,7 @@ export function NewCardForm({
         setCustomReminder(false);
         setPickingTime(false);
         setChosen([]);
+        setTemplate("");
         titleRef.current?.focus();
       }
     },
@@ -263,6 +285,35 @@ export function NewCardForm({
 
       <div className="flex flex-wrap items-center gap-2 px-5 pb-4">
         {boardPicker}
+        {templates.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                className={cn(
+                  "h-11 max-w-48 gap-1.5 rounded-full px-3 text-xs font-normal md:h-8",
+                  template ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <LayoutTemplate className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{template || "Template"}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-72">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start from a template</DropdownMenuLabel>
+              {templates.map((t) => (
+                <DropdownMenuItem key={t.id} className="min-h-11 items-start gap-2.5 py-2 md:min-h-8" onSelect={() => pickTemplate(t)}>
+                  <LayoutTemplate className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="grid min-w-0 gap-1">
+                    <span className="truncate text-sm">{t.name}</span>
+                    <TemplateSummary template={t} />
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <Label htmlFor={`${id}-column`} className="sr-only">
           Column
         </Label>

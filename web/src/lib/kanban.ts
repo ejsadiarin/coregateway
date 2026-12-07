@@ -10,6 +10,8 @@ import type {
   KanbanReminder,
   KanbanReminderEdit,
   KanbanSettings,
+  KanbanTemplate,
+  KanbanTemplateInput,
 } from "@/types/kanban";
 import { apiBaseUrl } from "@/lib/api";
 
@@ -267,6 +269,48 @@ export async function moveKanbanColumn(boardId: string, columnId: string, index:
 export async function deleteKanbanColumn(boardId: string, columnId: string): Promise<void> {
   const res = await fetch(`${columnsUrl(boardId)}/${columnId}`, { method: "DELETE", credentials: "include" });
   await throwIfError(res, "deleting column", columnNotFound);
+}
+
+const templatesUrl = (boardId: string) => `${boardsUrl}/${boardId}/templates`;
+
+const templateNotFound = () => new Error("Template not found — it may have been deleted on another device");
+
+// fetchKanbanTemplates lists the board's card templates by name.
+export async function fetchKanbanTemplates(boardId: string): Promise<KanbanTemplate[]> {
+  const res = await fetch(templatesUrl(boardId), { credentials: "include" });
+  await throwIfError(res, "fetching templates");
+  return res.json();
+}
+
+export async function createKanbanTemplate(boardId: string, input: KanbanTemplateInput): Promise<KanbanTemplate> {
+  const res = await fetch(templatesUrl(boardId), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  await throwIfError(res, "creating template");
+  return res.json();
+}
+
+export async function editKanbanTemplate(
+  boardId: string,
+  templateId: string,
+  input: KanbanTemplateInput,
+): Promise<KanbanTemplate> {
+  const res = await fetch(`${templatesUrl(boardId)}/${templateId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(input),
+  });
+  await throwIfError(res, "editing template", templateNotFound);
+  return res.json();
+}
+
+export async function deleteKanbanTemplate(boardId: string, templateId: string): Promise<void> {
+  const res = await fetch(`${templatesUrl(boardId)}/${templateId}`, { method: "DELETE", credentials: "include" });
+  await throwIfError(res, "deleting template", templateNotFound);
 }
 
 const labelsUrl = (boardId: string) => `${boardsUrl}/${boardId}/labels`;
