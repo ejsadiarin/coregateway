@@ -177,6 +177,8 @@ function Row({
 }) {
   const { attributes, listeners, setNodeRef } = useDraggable({ id: card.id });
   const carried = carriedOver(card);
+  const facts =
+    card.labels.length > 0 || due || carried > 0 || card.description.trim() !== "" || card.column_gone;
   return (
     <li data-card-id={card.id} className="border-b border-border">
       <button
@@ -192,17 +194,22 @@ function Row({
           dragged && "opacity-40",
         )}
       >
-        <StatusIcon status={card.status} />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{card.title}</span>
-        <span className="hidden shrink-0 items-center gap-1 sm:flex" aria-hidden>
-          {card.labels.slice(0, 3).map((l) => (
-            <LabelPill key={l.id} label={l} />
-          ))}
-          {card.labels.length > 3 && (
-            <span className="font-mono text-[10px] text-muted-foreground">+{card.labels.length - 3}</span>
+        <StatusIcon status={card.status} className="mt-[3px] self-start sm:mt-0 sm:self-center" />
+        {/* On phones the facts drop to a second line, so labels show there too. */}
+        <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+          <span className="min-w-0 truncate text-[13px] font-medium sm:flex-1">{card.title}</span>
+          {facts && (
+            <span className="flex min-w-0 flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap" aria-hidden>
+              {card.labels.slice(0, 3).map((l) => (
+                <LabelPill key={l.id} label={l} />
+              ))}
+              {card.labels.length > 3 && (
+                <span className="font-mono text-[10px] text-muted-foreground">+{card.labels.length - 3}</span>
+              )}
+              <CardChips card={card} due={due} carried={carried} labels={false} className="contents" />
+            </span>
           )}
         </span>
-        <CardChips card={card} due={due} carried={carried} labels={false} className="shrink-0" />
         <span
           className="hidden w-16 shrink-0 text-right font-mono text-[10px] tabular-nums text-muted-foreground lg:inline"
           aria-hidden

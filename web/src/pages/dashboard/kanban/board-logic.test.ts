@@ -37,6 +37,12 @@ describe("labelColor", () => {
     expect(labelColor("Infra")).toBe(labelColor("infra"));
     expect(labelColor("infra")).toMatch(/^var\(--chart-[1-5]\)$/);
   });
+
+  it("gives urgent labels the danger colour", () => {
+    expect(labelColor("URGENT")).toBe("var(--destructive)");
+    expect(labelColor(" High priority ")).toBe("var(--destructive)");
+    expect(labelColor("urgently")).toMatch(/^var\(--chart-[1-5]\)$/);
+  });
 });
 
 describe("initialView", () => {

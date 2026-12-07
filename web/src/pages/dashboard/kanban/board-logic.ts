@@ -61,10 +61,26 @@ export const statusColor: Record<KanbanStatus, string> = {
 // so a label keeps its colour everywhere it shows.
 const labelColors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
+// Labels that mean "now" (urgent, blocker, ASAP…) take the danger colour
+// instead of a hashed one, so they stand out on a board at a glance.
+const alarmLabel = /^(urgent|critical|blocker|blocking|asap|high[ -]?priority|p0|important)$/;
+
 export function labelColor(name: string): string {
+  if (alarmLabel.test(name.trim().toLowerCase())) return "var(--destructive)";
   let h = 0;
   for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return labelColors[h % labelColors.length];
+}
+
+// labelTint colours a label's pill by its colour: a faint fill, the colour
+// at about 40% for the border, and the colour itself for the text (DESIGN §4).
+export function labelTint(name: string): React.CSSProperties {
+  const c = labelColor(name);
+  return {
+    color: c,
+    borderColor: `color-mix(in srgb, ${c} 40%, transparent)`,
+    backgroundColor: `color-mix(in srgb, ${c} 12%, transparent)`,
+  };
 }
 
 // progressText says how far along: "3 of 8 done · 38%".
