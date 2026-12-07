@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { CalendarDays, ChevronRight, Tag } from "lucide-react";
+import { CalendarDays, ChevronRight, Clock, Tag } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -50,7 +50,7 @@ export function NewCardDialog({
     <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
         <DialogDescription className="sr-only">
-          A title, and if you like a description, a due day, and labels. Reminders are on the card once it's made.
+          A title, and if you like a description, a due day (and time), and labels. Reminders are on the card once it's made.
         </DialogDescription>
         {state && (
           <NewCardForm
@@ -111,6 +111,8 @@ export function NewCardForm({
   const [more, setMore] = useState(false);
   const [made, setMade] = useState("");
   const [due, setDue] = useState("");
+  // An optional time of day on the due; without one the due is the day.
+  const [dueTime, setDueTime] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
   // The card was made but its details didn't save: say so, and don't offer
   // a Create that would make it again.
@@ -128,7 +130,7 @@ export function NewCardForm({
         if (description || due) {
           card = await queue.editCard(card, {
             ...(description && { description }),
-            ...(due && { due: { date: due } }),
+            ...(due && { due: dueTime ? { at: `${due}T${dueTime}` } : { date: due } }),
           });
         }
         for (const label of labels.filter((l) => chosen.includes(l.id))) {
@@ -152,6 +154,7 @@ export function NewCardForm({
         setTitle("");
         setDescription("");
         setDue("");
+        setDueTime("");
         setChosen([]);
         titleRef.current?.focus();
       }
@@ -247,13 +250,32 @@ export function NewCardForm({
           <input
             type="date"
             value={due}
-            onChange={(e) => setDue(e.target.value)}
+            onChange={(e) => {
+              setDue(e.target.value);
+              if (!e.target.value) setDueTime("");
+            }}
             className={cn(
               "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
               !due && "text-muted-foreground",
             )}
           />
         </label>
+
+        {due && (
+          <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-xs text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:text-foreground md:h-8">
+            <Clock className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">Due time (optional)</span>
+            <input
+              type="time"
+              value={dueTime}
+              onChange={(e) => setDueTime(e.target.value)}
+              className={cn(
+                "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
+                !dueTime && "text-muted-foreground",
+              )}
+            />
+          </label>
+        )}
 
         {labels.length > 0 && (
           <DropdownMenu>

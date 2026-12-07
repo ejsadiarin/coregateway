@@ -48,6 +48,28 @@ export function todayIn(now: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+// wallNowIn is now as a wall-clock time (YYYY-MM-DDTHH:MM) in timeZone,
+// which compares as a string against a datetime-local value.
+export function wallNowIn(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const v = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${v("year")}-${v("month")}-${v("day")}T${v("hour")}:${v("minute")}`;
+}
+
+// dueReminderTime is the time of day a reminder at a card's due defaults to:
+// a timed due's own time, else 09:00 (as coreban's "due" reminder).
+export function dueReminderTime(due: { kind: "date" | "at"; value: string }): string {
+  return due.kind === "at" && due.value.length >= 16 ? due.value.slice(11, 16) : "09:00";
+}
+
 // addDays moves a YYYY-MM-DD date by n calendar days.
 export function addDays(date: string, n: number): string {
   const [y, m, d] = date.split("-").map(Number);

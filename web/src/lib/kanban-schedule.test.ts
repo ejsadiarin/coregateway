@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel } from "@/lib/kanban-schedule";
+import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel, wallNowIn, dueReminderTime } from "@/lib/kanban-schedule";
 import type { KanbanReminder, KanbanSchedule } from "@/types/kanban";
 
 // coreban renders reminder times in the owner's timezone, so the wall
@@ -326,5 +326,27 @@ describe("reminderNote", () => {
       text: "Couldn't send: ntfy 403",
     });
     expect(reminderNote(reminder({}))).toEqual({ tone: "done", text: "Nothing left to send" });
+  });
+});
+
+describe("wallNowIn", () => {
+  it("is now as a wall-clock time in the owner's zone, comparable with a picked time", () => {
+    const now = new Date("2026-12-07T04:37:00Z");
+    expect(wallNowIn(now, "Asia/Manila")).toBe("2026-12-07T12:37");
+    expect(wallNowIn(now, "America/Los_Angeles")).toBe("2026-12-06T20:37");
+    // 09:00 today in Manila has passed at 12:37; 09:00 tomorrow hasn't.
+    expect("2026-12-07T09:00" <= wallNowIn(now, "Asia/Manila")).toBe(true);
+    expect("2026-12-08T09:00" <= wallNowIn(now, "Asia/Manila")).toBe(false);
+  });
+
+  it("writes midnight as 00, not 24", () => {
+    expect(wallNowIn(new Date("2026-12-07T16:05:00Z"), "Asia/Manila")).toBe("2026-12-08T00:05");
+  });
+});
+
+describe("dueReminderTime", () => {
+  it("is a timed due's own time, else 09:00", () => {
+    expect(dueReminderTime({ kind: "at", value: "2026-12-08T17:30" })).toBe("17:30");
+    expect(dueReminderTime({ kind: "date", value: "2026-12-08" })).toBe("09:00");
   });
 });

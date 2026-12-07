@@ -15,7 +15,7 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
 import { columnOption, statusLabel } from "@/lib/kanban-columns";
-import { describeSchedule, reminderStatus, toInputValue } from "@/lib/kanban-schedule";
+import { describeSchedule, dueReminderTime, formatDay, reminderStatus, toInputValue, wallNowIn } from "@/lib/kanban-schedule";
 import { markdownProseClass } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { isPastWeek, weekLabel, weekOptions } from "@/lib/weeks";
@@ -236,7 +236,12 @@ export function CardEditor({
             </Tabs>
 
             {error && <p className="text-sm text-destructive">{error}</p>}
-            {card && <CardReminders card={card} />}
+            {card && (
+              <CardReminders
+                card={card}
+                due={dueKind === "none" || !dueValue ? null : { kind: dueKind, value: dueValue }}
+              />
+            )}
           </div>
 
           <aside
@@ -412,14 +417,21 @@ function dueFields(due: KanbanDue | null): { kind: DueKind; value: string } {
   return "at" in due ? { kind: "at", value: toInputValue(due.at) } : { kind: "date", value: due.date };
 }
 
+// EditorDue is the due as the editor shows it, saved or not.
+type EditorDue = { kind: "date" | "at"; value: string };
+
 // CardReminders is the card's reminders: those on it, "remind me at due",
 // and adding one. It sits apart from the card's Save, which it doesn't wait
-// for.
-function CardReminders({ card }: { card: KanbanCard }) {
+// for. A reminder at due is on the due as the editor shows it (even before
+// Save), on its day at a time the owner picks: the due's own time, or 09:00
+// for a day.
+function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null }) {
   const queryClient = useQueryClient();
   const outbox = useOutbox();
   const queue = useRemindersQueue();
   const [adding, setAdding] = useState(false);
+  // The time picked for a reminder at due, while that row is open.
+  const [dueTime, setDueTime] = useState<string | null>(null);
   const [error, setError] = useState("");
   const headingId = useId();
   const remindersQuery = useQuery({
@@ -431,11 +443,26 @@ function CardReminders({ card }: { card: KanbanCard }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
 
   const atDueMutation = useMutation({
-    mutationFn: () => queue.create({ message: "", schedule: { kind: "due" }, card, due: card.due }),
+    mutationFn: (at: string) => queue.create({ message: "", schedule: { kind: "once", at }, card }),
     onMutate: () => setError(""),
-    onSuccess: refresh,
+    onSuccess: () => {
+      setDueTime(null);
+      refresh();
+    },
     onError: (err) => setError(kanbanErrorText(err, "Couldn't add the reminder")),
   });
+  const dueDay = due?.value.slice(0, 10) ?? "";
+  const remindAt = due && dueTime ? `${dueDay}T${dueTime}` : "";
+  const zone = timezoneQuery.data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const remindAtPassed = remindAt !== "" && remindAt <= wallNowIn(new Date(), zone);
+  const addAtDue = () => {
+    if (!remindAt) return;
+    if (remindAtPassed) {
+      setError("That time on the due day has passed. Pick a later time.");
+      return;
+    }
+    atDueMutation.mutate(remindAt);
+  };
   const detachMutation = useMutation({
     mutationFn: (reminder: KanbanReminder) => queue.edit(reminder, { card_id: null }),
     onMutate: () => setError(""),
@@ -451,15 +478,17 @@ function CardReminders({ card }: { card: KanbanCard }) {
         <h3 id={headingId} className="text-sm text-muted-foreground">
           Reminders
         </h3>
-        {!adding && (
+        {!adding && dueTime === null && (
           <div className="flex gap-1">
-            {card.due && (
+            {due && (
               <Button
                 type="button"
                 variant="ghost"
                 className="min-h-11 text-xs md:min-h-8"
-                disabled={atDueMutation.isPending}
-                onClick={() => atDueMutation.mutate()}
+                onClick={() => {
+                  setError("");
+                  setDueTime(dueReminderTime(due));
+                }}
               >
                 <BellPlus className="h-3.5 w-3.5" aria-hidden />
                 Due reminder
@@ -477,6 +506,47 @@ function CardReminders({ card }: { card: KanbanCard }) {
           </div>
         )}
       </div>
+      {due && dueTime !== null && (
+        <form
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-2 pl-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            addAtDue();
+          }}
+        >
+          <Label htmlFor={`${headingId}-due-time`} className="text-sm font-normal">
+            Remind on {formatDay(dueDay, year)} at
+          </Label>
+          <Input
+            id={`${headingId}-due-time`}
+            type="time"
+            required
+            value={dueTime}
+            onChange={(e) => {
+              setDueTime(e.target.value);
+              setError("");
+            }}
+            aria-invalid={remindAtPassed ? true : undefined}
+            className="min-h-11 w-32 font-mono tabular-nums md:min-h-8"
+          />
+          <div className="ml-auto flex gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 text-xs md:min-h-8"
+              onClick={() => {
+                setDueTime(null);
+                setError("");
+              }}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" className="min-h-11 text-xs md:min-h-8" disabled={atDueMutation.isPending || !dueTime}>
+              Add
+            </Button>
+          </div>
+        </form>
+      )}
       {remindersQuery.isLoading && <div className="h-11 animate-pulse rounded bg-muted" aria-busy="true" />}
       {reminders.length > 0 && (
         <ul className="divide-y divide-border rounded-lg border border-border">
@@ -502,7 +572,7 @@ function CardReminders({ card }: { card: KanbanCard }) {
           ))}
         </ul>
       )}
-      {remindersQuery.data && reminders.length === 0 && !adding && (
+      {remindersQuery.data && reminders.length === 0 && !adding && dueTime === null && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           None yet. Reminders on a card stay quiet while it's Done or archived.
         </p>
