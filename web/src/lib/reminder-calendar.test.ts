@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthGrid, occurrenceNote, occurrencesInMonth, shiftMonth } from "@/lib/reminder-calendar";
+import { monthGrid, occurrenceNote, occurrencesInMonth, shiftMonth, weekGrid } from "@/lib/reminder-calendar";
 import type { KanbanReminder } from "@/types/kanban";
 
 function reminder(over: Partial<KanbanReminder>): KanbanReminder {
@@ -29,6 +29,22 @@ describe("monthGrid", () => {
     expect(grid.at(-1)).toBeNull();
     expect(grid.length % 7).toBe(0);
     expect(grid.filter(Boolean)).toHaveLength(30);
+  });
+});
+
+describe("weekGrid", () => {
+  it("is the Monday-first week holding the day, across a month's end", () => {
+    // 1 Nov 2026 is a Sunday.
+    expect(weekGrid("2026-11-01")).toEqual([
+      "2026-10-26",
+      "2026-10-27",
+      "2026-10-28",
+      "2026-10-29",
+      "2026-10-30",
+      "2026-10-31",
+      "2026-11-01",
+    ]);
+    expect(weekGrid("2026-11-02")[0]).toBe("2026-11-02");
   });
 });
 

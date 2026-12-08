@@ -38,6 +38,12 @@ export function monthGrid(month: string): (string | null)[] {
   return cells;
 }
 
+// weekGrid is the Monday-first week holding date.
+export function weekGrid(date: string): string[] {
+  const monday = addDays(date, -((new Date(utc(date)).getUTCDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+}
+
 // fallsOn says a recurring schedule fires on date.
 function fallsOn(r: KanbanReminder, date: string): boolean {
   const s = r.schedule;

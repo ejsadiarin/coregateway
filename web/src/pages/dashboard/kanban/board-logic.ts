@@ -220,6 +220,27 @@ export function saveView(view: View) {
   }
 }
 
+// The calendars show a month or one week (coregateway#151): a choice kept
+// on this device, a month until changed.
+export type CalendarMode = "month" | "week";
+const calendarModeKey = "calendar-mode";
+
+export function readCalendarMode(): CalendarMode {
+  try {
+    return localStorage.getItem(calendarModeKey) === "week" ? "week" : "month";
+  } catch {
+    return "month";
+  }
+}
+
+export function saveCalendarMode(mode: CalendarMode) {
+  try {
+    localStorage.setItem(calendarModeKey, mode);
+  } catch {
+    // A private window may refuse storage; the mode still changes.
+  }
+}
+
 // Going to Kanban can open the default board straight away instead of the
 // list of boards: a choice kept on this device, off until turned on.
 const openDefaultKey = "kanban-open-default";

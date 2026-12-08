@@ -1,7 +1,6 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { CalendarRange, ChevronLeft, ChevronRight, Clock, MapPin } from "lucide-react";
+import { CalendarRange, Clock, MapPin } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
@@ -9,6 +8,7 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import {
   calendarEventsKey,
   calendarFeedsKey,
+  eventDays,
   eventsByDay,
   eventTime,
   fetchCalendarEvents,
@@ -20,33 +20,15 @@ import { byDueDay, dueCards, isLate, type DueCard } from "@/lib/due-calendar";
 import { clockLabel } from "@/lib/format";
 import { fetchKanbanBoards, fetchKanbanCards, kanbanErrorText } from "@/lib/kanban";
 import { formatDay, wallNowIn } from "@/lib/kanban-schedule";
-import { monthGrid, shiftMonth } from "@/lib/reminder-calendar";
 import { cn } from "@/lib/utils";
 import { feedColor, labelColor } from "./board-logic";
+import { CalendarGrid, CalendarHeader, type DayChip } from "./calendar-ui";
+import { useCalendarNav } from "./use-calendar-nav";
 import { BoardMark, LabelPill, StatusIcon } from "./kanban-ui";
 
 // Calendar: every board's unarchived cards on the day they're due, a month
 // at a time (coregateway#149). Cards are changed on their board; this page
 // only tracks when they're due.
-
-const monthNames = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-const weekdayHeads = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const monthTitle = (month: string) => `${monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
-// How many titles a wide day cell shows before "+N more".
-const cellTitles = 3;
 
 const cardLink = (c: DueCard) => `/dashboard/kanban/${c.board.id}?card=${encodeURIComponent(c.card.id)}`;
 
@@ -126,128 +108,92 @@ export function DueCalendar({
   const today = wallNow.slice(0, 10);
   const year = Number(today.slice(0, 4));
   const days = byDueDay(all);
+  const nav = useCalendarNav(today);
+  const { selected, first, last } = nav;
 
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [selected, setSelected] = useState(today);
-  const goTo = (m: string) => {
-    setMonth(m);
-    setSelected(m === today.slice(0, 7) ? today : `${m}-01`);
-  };
-
-  // The month's grid days, and the calendar events on them.
-  const grid = monthGrid(month);
-  const gridDays = grid.filter((d): d is string => d !== null);
+  // The calendar events on the days on show.
   const eventsQuery = useQuery({
-    queryKey: [...calendarEventsKey, month],
-    queryFn: () => fetchCalendarEvents(gridDays[0], gridDays[gridDays.length - 1]),
+    queryKey: [...calendarEventsKey, first, last],
+    queryFn: () => fetchCalendarEvents(first, last),
     enabled: !!showFeeds,
   });
   const feedsQuery = useQuery({ queryKey: calendarFeedsKey, queryFn: fetchCalendarFeeds, enabled: !!showFeeds });
   const feeds = new Map((feedsQuery.data ?? []).map((f) => [f.id, f]));
-  const eventDays = eventsByDay(eventsQuery.data ?? []);
-  const eventsInMonth = (eventsQuery.data ?? []).filter((e) => e.start.slice(0, 7) <= month && e.end.slice(0, 7) >= month);
+  const eventsOn = eventsByDay(eventsQuery.data ?? []);
+  const eventsShown = (eventsQuery.data ?? []).filter(
+    (e) => eventDays(e).some((d) => d >= first && d <= last),
+  );
 
-  const inMonth = all.filter((c) => c.day.startsWith(month));
+  const shown = all.filter((c) => c.day >= first && c.day <= last);
   const late = all.filter((c) => isLate(c, wallNow));
   const chosen = days.get(selected) ?? [];
-  const chosenEvents = eventDays.get(selected) ?? [];
+  const chosenEvents = eventsOn.get(selected) ?? [];
+  const eventColor = (e: CalendarEvent) => {
+    const f = feeds.get(e.feed_id);
+    return f ? feedColor(f) : "var(--muted-foreground)";
+  };
+
+  // A day's chips: its cards, then its events.
+  const chipsOn = (date: string): DayChip[] => [
+    ...(days.get(date) ?? []).map((c) => ({
+      key: c.card.id,
+      title: c.card.title,
+      color: c.card.labels[0] ? labelColor(c.card.labels[0]) : "var(--primary)",
+      time: c.time,
+      late: isLate(c, wallNow),
+      quiet: c.card.status === "done",
+      struck: c.card.status === "done",
+    })),
+    ...(eventsOn.get(date) ?? []).map((e) => ({
+      key: `${e.feed_id}|${e.uid}|${e.start}`,
+      title: e.title,
+      color: eventColor(e),
+      time: eventTime(e, date),
+    })),
+  ];
+  const describe = (date: string) => {
+    const cards = days.get(date) ?? [];
+    const events = eventsOn.get(date) ?? [];
+    return `${cards.length ? `, ${cards.length} due` : ""}${cards.some((c) => isLate(c, wallNow)) ? ", overdue" : ""}${
+      events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""
+    }`;
+  };
 
   return (
     <div className={className}>
-      <div className="flex flex-wrap items-center gap-1">
-        <h2 className="text-base font-semibold tracking-tight" aria-live="polite">
-          {monthTitle(month)}
-        </h2>
-        {!loading && (
-          <span className="ml-2 flex flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground">
-            <span>{inMonth.length} due</span>
-            {showFeeds && eventsInMonth.length > 0 && (
-              <>
-                <span aria-hidden className="h-3 w-px bg-border" />
-                <span>
-                  {eventsInMonth.length} {eventsInMonth.length === 1 ? "event" : "events"}
-                </span>
-              </>
-            )}
-            {late.length > 0 && (
-              <>
-                <span aria-hidden className="h-3 w-px bg-border" />
-                <button
-                  type="button"
-                  className="min-h-11 text-destructive hover:underline md:min-h-0"
-                  onClick={() => {
-                    const first = late.reduce((a, b) => (b.day < a.day ? b : a));
-                    setMonth(first.day.slice(0, 7));
-                    setSelected(first.day);
-                  }}
-                >
-                  {late.length} overdue
-                </button>
-              </>
-            )}
-          </span>
-        )}
-        <span className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" className="min-h-11" disabled={selected === today} onClick={() => goTo(today.slice(0, 7))}>
-            Today
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="min-h-11 min-w-11"
-            aria-label="Previous month"
-            onClick={() => goTo(shiftMonth(month, -1))}
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="min-h-11 min-w-11"
-            aria-label="Next month"
-            onClick={() => goTo(shiftMonth(month, 1))}
-          >
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </span>
-      </div>
+      <CalendarHeader
+        nav={nav}
+        today={today}
+        summary={
+          !loading && (
+            <>
+              <span>{shown.length} due</span>
+              {showFeeds && eventsShown.length > 0 && (
+                <>
+                  <span aria-hidden className="h-3 w-px bg-border" />
+                  <span>
+                    {eventsShown.length} {eventsShown.length === 1 ? "event" : "events"}
+                  </span>
+                </>
+              )}
+              {late.length > 0 && (
+                <>
+                  <span aria-hidden className="h-3 w-px bg-border" />
+                  <button
+                    type="button"
+                    className="min-h-11 text-destructive hover:underline md:min-h-0"
+                    onClick={() => nav.setSelected(late.reduce((a, b) => (b.day < a.day ? b : a)).day)}
+                  >
+                    {late.length} overdue
+                  </button>
+                </>
+              )}
+            </>
+          )
+        }
+      />
 
-      <div
-        className={cn("mt-2 grid grid-cols-7 gap-1", loading && "animate-pulse")}
-        role="group"
-        aria-label={`Days of ${monthTitle(month)}`}
-        aria-busy={loading}
-      >
-        {weekdayHeads.map((d) => (
-          <div
-            key={d}
-            aria-hidden
-            className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
-          >
-            <span className="md:hidden">{d.charAt(0)}</span>
-            <span className="hidden md:inline">{d}</span>
-          </div>
-        ))}
-        {grid.map((date, i) =>
-          date ? (
-            <DayCell
-              key={date}
-              date={date}
-              cards={days.get(date) ?? []}
-              events={eventDays.get(date) ?? []}
-              feeds={feeds}
-              wallNow={wallNow}
-              today={date === today}
-              past={date < today}
-              selected={date === selected}
-              label={formatDay(date, year)}
-              onSelect={() => setSelected(date)}
-            />
-          ) : (
-            <div key={`pad-${i}`} aria-hidden />
-          ),
-        )}
-      </div>
+      <CalendarGrid nav={nav} today={today} year={year} loading={loading} chipsOn={chipsOn} describe={describe} />
 
       <section aria-labelledby="calendar-day" className="mt-6">
         <h2 id="calendar-day" className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
@@ -323,114 +269,6 @@ function EventRow({ event: e, day, feed }: { event: CalendarEvent; day: string; 
         {firstLine && <span className="truncate text-xs text-muted-foreground" title={e.description}>{firstLine}</span>}
       </span>
     </div>
-  );
-}
-
-// DayCell is one day of the month: on a phone its date and a dot per due
-// card, wider its date and the first few titles.
-function DayCell({
-  date,
-  cards,
-  events,
-  feeds,
-  wallNow,
-  today,
-  past,
-  selected,
-  label,
-  onSelect,
-}: {
-  date: string;
-  cards: DueCard[];
-  events: CalendarEvent[];
-  feeds: Map<string, CalendarFeed>;
-  wallNow: string;
-  today: boolean;
-  past: boolean;
-  selected: boolean;
-  label: string;
-  onSelect: () => void;
-}) {
-  const count = cards.length;
-  const anyLate = cards.some((c) => isLate(c, wallNow));
-  // Events fill what room the cards leave.
-  const eventColor = (e: CalendarEvent) => {
-    const f = feeds.get(e.feed_id);
-    return f ? feedColor(f) : "var(--muted-foreground)";
-  };
-  const shownEvents = events.slice(0, Math.max(0, cellTitles - count));
-  const more = count + events.length - Math.min(count, cellTitles) - shownEvents.length;
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      aria-label={`${label}${count ? `, ${count} due` : ""}${anyLate ? ", overdue" : ""}${
-        events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""
-      }`}
-      onClick={onSelect}
-      className={cn(
-        "flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-lg border border-transparent py-1 text-left font-mono text-sm tabular-nums transition-colors hover:bg-muted md:min-h-24 md:items-stretch md:border-border md:p-1.5",
-        past && "text-muted-foreground",
-        today && "font-semibold text-primary md:border-primary/50",
-        selected && "bg-primary/10 ring-2 ring-primary hover:bg-primary/15",
-      )}
-    >
-      <span aria-hidden className="md:text-xs">
-        {Number(date.slice(8))}
-      </span>
-      {/* A phone has room for dots only. */}
-      <span aria-hidden className="flex h-1.5 items-center gap-0.5 md:hidden">
-        {cards.slice(0, 3).map((c) => (
-          <span
-            key={c.card.id}
-            className={cn(
-              "h-1.5 w-1.5 rounded-full",
-              isLate(c, wallNow) ? "bg-destructive" : c.card.status === "done" ? "bg-muted-foreground/60" : "bg-primary",
-            )}
-          />
-        ))}
-        {events.slice(0, Math.max(0, 3 - Math.min(count, 3))).map((e) => (
-          <span
-            key={`${e.feed_id}|${e.uid}|${e.start}`}
-            className="h-1.5 w-1.5 rounded-full ring-1 ring-inset ring-background"
-            style={{ backgroundColor: eventColor(e) }}
-          />
-        ))}
-      </span>
-      <span aria-hidden className="hidden min-w-0 flex-col gap-0.5 md:flex">
-        {cards.slice(0, cellTitles).map((c) => (
-          <span
-            key={c.card.id}
-            className={cn(
-              "flex min-w-0 items-center gap-1 rounded px-1 py-0.5 font-sans text-[11px] font-normal leading-tight text-foreground",
-              isLate(c, wallNow) ? "bg-destructive/10 text-destructive" : "bg-muted",
-              c.card.status === "done" && "text-muted-foreground line-through",
-            )}
-          >
-            <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full"
-              style={{ backgroundColor: c.card.labels[0] ? labelColor(c.card.labels[0]) : "var(--muted-foreground)" }}
-            />
-            <span className="truncate">{c.card.title}</span>
-          </span>
-        ))}
-        {shownEvents.map((e) => {
-          const time = eventTime(e, date);
-          return (
-            <span
-              key={`${e.feed_id}|${e.uid}|${e.start}`}
-              className="flex min-w-0 items-center gap-1 rounded px-1 py-0.5 font-sans text-[11px] font-normal leading-tight text-foreground"
-              style={{ backgroundColor: `color-mix(in srgb, ${eventColor(e)} 14%, transparent)` }}
-            >
-              <span className="h-2.5 w-0.5 shrink-0 rounded-full" style={{ backgroundColor: eventColor(e) }} />
-              {time && <span className="shrink-0 font-mono tabular-nums text-muted-foreground">{time}</span>}
-              <span className="truncate">{e.title}</span>
-            </span>
-          );
-        })}
-        {more > 0 && <span className="px-1 font-sans text-[11px] font-normal text-muted-foreground">+{more} more</span>}
-      </span>
-    </button>
   );
 }
 
