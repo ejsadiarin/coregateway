@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellRing, CalendarDays, Pencil, Plus, Settings, SquareKanban, Star, Trash2 } from "lucide-react";
+import { BellRing, CalendarDays, CalendarRange, Pencil, Plus, Settings, SquareKanban, Star, Trash2 } from "lucide-react";
 import { fetchKanbanBoards } from "@/lib/kanban";
 import { useOutbox } from "@/contexts/outbox-context";
 import { primary } from "@/lib/outbox";
@@ -172,6 +172,16 @@ export default function KanbanBoardsPage() {
             <Link to="/dashboard/kanban/this-week" aria-label="This week">
               <CalendarDays className="h-4 w-4" aria-hidden />
               <span className="hidden sm:inline">This week</span>
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="ghost"
+            className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
+          >
+            <Link to="/dashboard/kanban/calendar" aria-label="Calendar">
+              <CalendarRange className="h-4 w-4" aria-hidden />
+              <span className="hidden sm:inline">Calendar</span>
             </Link>
           </Button>
           <Button

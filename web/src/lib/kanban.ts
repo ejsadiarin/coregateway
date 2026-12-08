@@ -184,6 +184,14 @@ export async function editKanbanCard(
   return res.json();
 }
 
+// fetchKanbanCards lists a board's unarchived cards in priority order: on
+// a weekly board, those of every week and its Backlog.
+export async function fetchKanbanCards(boardId: string): Promise<KanbanCard[]> {
+  const res = await fetch(cardsUrl(boardId), { credentials: "include" });
+  await throwIfError(res, "fetching cards");
+  return res.json();
+}
+
 // fetchKanbanArchivedCards lists a board's archived cards, most recently
 // archived first.
 export async function fetchKanbanArchivedCards(boardId: string): Promise<KanbanCard[]> {

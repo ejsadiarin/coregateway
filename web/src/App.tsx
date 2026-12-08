@@ -20,6 +20,7 @@ import KanbanBoardsPage from "@/pages/dashboard/kanban/boards";
 import KanbanBoardPage from "@/pages/dashboard/kanban/board";
 import KanbanRemindersPage from "@/pages/dashboard/kanban/reminders";
 import KanbanThisWeekPage from "@/pages/dashboard/kanban/this-week";
+import KanbanCalendarPage from "@/pages/dashboard/kanban/calendar";
 import FeedPage from "@/pages/dashboard/feed/page";
 import NotePage from "@/pages/dashboard/feed/note-page";
 import PagesPage from "@/pages/dashboard/feed/pages";
@@ -101,6 +102,7 @@ export default function App() {
         <Route path="settings" element={<SettingsPage />} />
         <Route path="kanban/reminders" element={<KanbanRemindersPage />} />
         <Route path="kanban/this-week" element={<KanbanThisWeekPage />} />
+        <Route path="kanban/calendar" element={<KanbanCalendarPage />} />
         <Route path="kanban/:boardId" element={<KanbanBoardPage />} />
         <Route
           path="draw"

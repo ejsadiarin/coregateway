@@ -16,6 +16,7 @@ import {
   Bell,
   type LucideIcon,
   CalendarDays,
+  CalendarRange,
 } from "lucide-react";
 
 export type NavSection = "overview" | "finance" | "system" | "admin";
@@ -89,6 +90,13 @@ export const navItems: NavItem[] = [
     label: "This week",
     icon: CalendarDays,
     path: "/dashboard/kanban/this-week",
+    section: "overview",
+    parent: "/dashboard/kanban",
+  },
+  {
+    label: "Calendar",
+    icon: CalendarRange,
+    path: "/dashboard/kanban/calendar",
     section: "overview",
     parent: "/dashboard/kanban",
   },
