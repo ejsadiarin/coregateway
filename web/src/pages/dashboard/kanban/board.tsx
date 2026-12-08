@@ -415,7 +415,9 @@ export default function KanbanBoardPage() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    // Board and List fill the page and scroll inside it; the Calendar runs
+    // as long as it needs, so the page scrolls it past the bottom nav.
+    <div className={cn("flex min-h-0 flex-col", view === "calendar" ? "min-h-full pb-6" : "h-full")}>
       {/* The board's header: what it is, how it runs, how it's laid out. */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 md:px-6">
         <div className="flex w-full min-w-0 items-center gap-2.5 md:w-auto md:flex-1">
