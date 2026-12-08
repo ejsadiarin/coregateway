@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { THEMES, useTheme } from "@/lib/theme";
 import { revealTheme } from "@/lib/theme-reveal";
 import { ReminderSettings } from "@/pages/dashboard/kanban/settings";
+import { KanbanSettings } from "@/pages/dashboard/kanban/kanban-settings";
 import { BudgetSettings } from "@/pages/dashboard/budget/settings";
 import { DataSettings } from "@/pages/dashboard/data-settings";
 import { NeedsConnection } from "@/components/layout/needs-connection";
@@ -13,6 +14,7 @@ import { useOnline } from "@/hooks/use-online";
 // The sections of the one Settings page, in page order. Each service's own
 // settings live in its section; Draw and Services have none to set.
 const SECTIONS = [
+  { id: "kanban", label: "Kanban" },
   { id: "reminders", label: "Reminders" },
   { id: "budget", label: "Budget" },
   { id: "data", label: "Data" },
@@ -53,6 +55,9 @@ export default function SettingsPage() {
         ))}
       </nav>
 
+      <Section id="kanban" title="Kanban" blurb="How Kanban opens on this device.">
+        <KanbanSettings />
+      </Section>
       <Section id="reminders" title="Reminders" blurb="Where Kanban reminders are pushed, and the timezone every service reads your times in.">
         {online ? <ReminderSettings /> : offline("Reminder settings")}
       </Section>

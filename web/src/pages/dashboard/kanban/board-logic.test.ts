@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { autoLabelColor, defaultBoardOf, defaultFirst, initialView, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
+import { autoLabelColor, defaultBoardOf, defaultFirst, initialView, opensDefault, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
 
 describe("progressOf", () => {
   it("counts done and in progress among the cards", () => {
@@ -84,5 +84,24 @@ describe("defaultFirst", () => {
   });
   it("keeps the order when no board is the default", () => {
     expect(defaultFirst([{ id: "a" }, { id: "b" }]).map((b) => b.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("initialView calendar", () => {
+  it("keeps a saved Calendar view", () => {
+    expect(initialView("calendar", true)).toBe("calendar");
+  });
+});
+
+describe("opensDefault", () => {
+  const boards = [{ id: "a" }, { id: "q", default: true }];
+  it("opens the default board when turned on", () => {
+    expect(opensDefault(true, null, boards)).toBe("q");
+  });
+  it("stays on the list when off, asked for, or with no default", () => {
+    expect(opensDefault(false, null, boards)).toBeNull();
+    expect(opensDefault(true, { allBoards: true }, boards)).toBeNull();
+    expect(opensDefault(true, null, [{ id: "a" }, { id: "b" }])).toBeNull();
+    expect(opensDefault(true, null, undefined)).toBeNull();
   });
 });

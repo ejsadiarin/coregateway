@@ -170,16 +170,17 @@ export function defaultFirst<B extends { id: string; default?: boolean }>(boards
   return d ? [d, ...boards.filter((b) => b.id !== d.id)] : [...boards];
 }
 
-// A board is laid out as columns or as a list grouped by column; the choice
-// is kept on this device and This week follows it.
-export type View = "board" | "list";
+// A board is laid out as columns, as a list grouped by column, or as a
+// calendar of its cards by due date; the choice is kept on this device and
+// This week follows it (a calendar there reads as Board).
+export type View = "board" | "list" | "calendar";
 const viewKey = "kanban-view";
 
 // initialView is the view a board opens in: the one the user last picked
 // on this device, else List on a phone (narrower than Tailwind's md) and
 // Board on anything wider.
 export function initialView(saved: string | null, phone: boolean): View {
-  if (saved === "list" || saved === "board") return saved;
+  if (saved === "list" || saved === "board" || saved === "calendar") return saved;
   return phone ? "list" : "board";
 }
 
@@ -198,4 +199,38 @@ export function saveView(view: View) {
   } catch {
     // A private window may refuse storage; the view still changes.
   }
+}
+
+// Going to Kanban can open the default board straight away instead of the
+// list of boards: a choice kept on this device, off until turned on.
+const openDefaultKey = "kanban-open-default";
+
+export function readOpenDefault(): boolean {
+  try {
+    return localStorage.getItem(openDefaultKey) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function saveOpenDefault(on: boolean) {
+  try {
+    if (on) localStorage.setItem(openDefaultKey, "on");
+    else localStorage.removeItem(openDefaultKey);
+  } catch {
+    // A private window may refuse storage; the choice lasts this visit.
+  }
+}
+
+// opensDefault is the board going to Kanban opens instead of the list: the
+// default board, when that's turned on and the way here didn't ask for the
+// list. A link that means the list itself (a breadcrumb, Back to boards)
+// carries the navigation state { allBoards: true }.
+export function opensDefault(
+  on: boolean,
+  state: unknown,
+  boards: readonly { id: string; default?: boolean }[] | undefined,
+): string | null {
+  if (!on || (state as { allBoards?: boolean } | null)?.allBoards) return null;
+  return (boards && defaultBoardOf(boards)?.id) ?? null;
 }

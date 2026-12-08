@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { BellRing, CalendarDays, CalendarRange, Pencil, Plus, Settings, SquareKanban, Star, Trash2 } from "lucide-react";
 import { fetchKanbanBoards } from "@/lib/kanban";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
 import { useKanbanBoardsQueue } from "./use-kanban-queue";
 import { withQueuedBoards } from "./kanban-outbox";
-import { defaultBoardHint, defaultBoardOf, defaultFirst, timeAgo } from "./board-logic";
+import { defaultBoardHint, defaultBoardOf, defaultFirst, opensDefault, readOpenDefault, timeAgo } from "./board-logic";
 import { BoardMark, ProgressBar } from "./kanban-ui";
 import type { KanbanBoard } from "@/types/kanban";
 import { Button } from "@/components/ui/button";
@@ -128,6 +128,11 @@ export default function KanbanBoardsPage() {
   const lone = boards?.length === 1;
   const now = new Date();
   const isEmpty = boards !== undefined && boards.length === 0;
+  // Settings' "Open the default board": Kanban goes straight to it, unless
+  // the way here asked for the list.
+  const location = useLocation();
+  const [openDefault] = useState(readOpenDefault);
+  const straightTo = opensDefault(openDefault, location.state, boards);
 
   // The view's one create action: a row atop the table, or inside the empty
   // state when there are no boards yet.
@@ -154,6 +159,8 @@ export default function KanbanBoardsPage() {
       </Button>
     </form>
   );
+
+  if (straightTo) return <Navigate to={`/dashboard/kanban/${straightTo}`} replace />;
 
   return (
     <div className="flex flex-col">
@@ -199,7 +206,7 @@ export default function KanbanBoardsPage() {
             variant="ghost"
             className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
           >
-            <Link to="/dashboard/settings#reminders" aria-label="Settings">
+            <Link to="/dashboard/settings#kanban" aria-label="Settings">
               <Settings className="h-4 w-4" aria-hidden />
               <span className="hidden sm:inline">Settings</span>
             </Link>

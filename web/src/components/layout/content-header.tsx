@@ -95,7 +95,7 @@ export function ContentHeader() {
     >
       {/* left: breadcrumb */}
       <div className="flex items-center gap-3 min-w-0">
-        <nav className="flex items-center gap-1 text-xs text-muted-foreground min-w-0">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-xs text-muted-foreground min-w-0">
           {breadcrumbs.map((crumb, idx) => (
             <div key={crumb.path} className="flex items-center gap-1 min-w-0">
               {idx > 0 && (
@@ -107,7 +107,7 @@ export function ContentHeader() {
                 </span>
               ) : (
                 <button
-                  onClick={() => navigate(crumb.path)}
+                  onClick={() => navigate(crumb.path, { state: { allBoards: true } })}
                   className="truncate hover:text-primary transition-colors"
                 >
                   {crumb.label}

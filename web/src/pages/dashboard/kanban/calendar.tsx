@@ -51,24 +51,7 @@ export default function KanbanCalendarPage() {
       queryFn: () => fetchKanbanCards(b.id),
     })),
   });
-  const timezone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const wallNow = wallNowIn(new Date(), timezone);
-  const today = wallNow.slice(0, 10);
-  const year = Number(today.slice(0, 4));
-
   const all = dueCards(cardQueries.map((q, i) => ({ board: boards[i], cards: q.data ?? [] })));
-  const days = byDueDay(all);
-
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [selected, setSelected] = useState(today);
-  const goTo = (m: string) => {
-    setMonth(m);
-    setSelected(m === today.slice(0, 7) ? today : `${m}-01`);
-  };
-
-  const inMonth = all.filter((c) => c.day.startsWith(month));
-  const late = all.filter((c) => isLate(c, wallNow));
-  const chosen = days.get(selected) ?? [];
   const loading = boardsQuery.isLoading || cardQueries.some((q) => q.isLoading);
   const failed = boardsQuery.error ?? cardQueries.find((q) => q.error)?.error;
 
@@ -79,29 +62,6 @@ export default function KanbanCalendarPage() {
           <CalendarRange className="h-5 w-5 text-muted-foreground" aria-hidden />
           <h1 className="text-base font-semibold tracking-tight md:text-lg">Calendar</h1>
         </div>
-        {!loading && (
-          <div className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground md:ml-auto">
-            <span>
-              {inMonth.length} due in {monthNames[Number(month.slice(5)) - 1]}
-            </span>
-            {late.length > 0 && (
-              <>
-                <span aria-hidden className="h-3 w-px bg-border" />
-                <button
-                  type="button"
-                  className="min-h-11 text-destructive hover:underline md:min-h-0"
-                  onClick={() => {
-                    const first = late.reduce((a, b) => (b.day < a.day ? b : a));
-                    setMonth(first.day.slice(0, 7));
-                    setSelected(first.day);
-                  }}
-                >
-                  {late.length} overdue
-                </button>
-              </>
-            )}
-          </div>
-        )}
         <p className="basis-full text-xs text-muted-foreground">
           Every board's cards on the day they're due. Open a card to change it on its board.
         </p>
@@ -123,11 +83,72 @@ export default function KanbanCalendarPage() {
         </div>
       )}
 
-      <div className="mt-4 px-4 md:px-6">
-        <div className="flex items-center gap-1">
-          <h2 className="flex-1 text-base font-semibold tracking-tight" aria-live="polite">
-            {monthTitle(month)}
-          </h2>
+      <DueCalendar className="mt-4 px-4 md:px-6" cards={all} loading={loading} showBoard />
+    </div>
+  );
+}
+
+// DueCalendar is a month of due cards: a grid with each day's cards, and
+// the chosen day's listed below it. A card opens through onOpen, or else
+// on its board; showBoard names each card's board.
+export function DueCalendar({
+  cards: all,
+  loading,
+  showBoard,
+  onOpen,
+  className,
+}: {
+  cards: DueCard[];
+  loading?: boolean;
+  showBoard?: boolean;
+  onOpen?: (c: DueCard) => void;
+  className?: string;
+}) {
+  const timezone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const wallNow = wallNowIn(new Date(), timezone);
+  const today = wallNow.slice(0, 10);
+  const year = Number(today.slice(0, 4));
+  const days = byDueDay(all);
+
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [selected, setSelected] = useState(today);
+  const goTo = (m: string) => {
+    setMonth(m);
+    setSelected(m === today.slice(0, 7) ? today : `${m}-01`);
+  };
+
+  const inMonth = all.filter((c) => c.day.startsWith(month));
+  const late = all.filter((c) => isLate(c, wallNow));
+  const chosen = days.get(selected) ?? [];
+
+  return (
+    <div className={className}>
+      <div className="flex flex-wrap items-center gap-1">
+        <h2 className="text-base font-semibold tracking-tight" aria-live="polite">
+          {monthTitle(month)}
+        </h2>
+        {!loading && (
+          <span className="ml-2 flex flex-1 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+            <span>{inMonth.length} due</span>
+            {late.length > 0 && (
+              <>
+                <span aria-hidden className="h-3 w-px bg-border" />
+                <button
+                  type="button"
+                  className="min-h-11 text-destructive hover:underline md:min-h-0"
+                  onClick={() => {
+                    const first = late.reduce((a, b) => (b.day < a.day ? b : a));
+                    setMonth(first.day.slice(0, 7));
+                    setSelected(first.day);
+                  }}
+                >
+                  {late.length} overdue
+                </button>
+              </>
+            )}
+          </span>
+        )}
+        <span className="ml-auto flex items-center gap-1">
           <Button variant="ghost" className="min-h-11" disabled={selected === today} onClick={() => goTo(today.slice(0, 7))}>
             Today
           </Button>
@@ -149,61 +170,61 @@ export default function KanbanCalendarPage() {
           >
             <ChevronRight className="h-4 w-4" />
           </Button>
-        </div>
-
-        <div
-          className={cn("mt-2 grid grid-cols-7 gap-1", loading && "animate-pulse")}
-          role="group"
-          aria-label={`Days of ${monthTitle(month)}`}
-          aria-busy={loading}
-        >
-          {weekdayHeads.map((d) => (
-            <div
-              key={d}
-              aria-hidden
-              className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
-            >
-              <span className="md:hidden">{d.charAt(0)}</span>
-              <span className="hidden md:inline">{d}</span>
-            </div>
-          ))}
-          {monthGrid(month).map((date, i) =>
-            date ? (
-              <DayCell
-                key={date}
-                date={date}
-                cards={days.get(date) ?? []}
-                wallNow={wallNow}
-                today={date === today}
-                past={date < today}
-                selected={date === selected}
-                label={formatDay(date, year)}
-                onSelect={() => setSelected(date)}
-              />
-            ) : (
-              <div key={`pad-${i}`} aria-hidden />
-            ),
-          )}
-        </div>
-
-        <section aria-labelledby="calendar-day" className="mt-6">
-          <h2 id="calendar-day" className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-            {formatDay(selected, year)}
-            {selected === today && " · Today"}
-          </h2>
-          {chosen.length === 0 ? (
-            <p className="mt-2 border-y border-border py-6 text-sm text-muted-foreground">Nothing due this day.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-border border-y border-border" aria-label={`Due ${formatDay(selected, year)}`}>
-              {chosen.map((c) => (
-                <li key={c.card.id}>
-                  <DueRow due={c} late={isLate(c, wallNow)} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        </span>
       </div>
+
+      <div
+        className={cn("mt-2 grid grid-cols-7 gap-1", loading && "animate-pulse")}
+        role="group"
+        aria-label={`Days of ${monthTitle(month)}`}
+        aria-busy={loading}
+      >
+        {weekdayHeads.map((d) => (
+          <div
+            key={d}
+            aria-hidden
+            className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+          >
+            <span className="md:hidden">{d.charAt(0)}</span>
+            <span className="hidden md:inline">{d}</span>
+          </div>
+        ))}
+        {monthGrid(month).map((date, i) =>
+          date ? (
+            <DayCell
+              key={date}
+              date={date}
+              cards={days.get(date) ?? []}
+              wallNow={wallNow}
+              today={date === today}
+              past={date < today}
+              selected={date === selected}
+              label={formatDay(date, year)}
+              onSelect={() => setSelected(date)}
+            />
+          ) : (
+            <div key={`pad-${i}`} aria-hidden />
+          ),
+        )}
+      </div>
+
+      <section aria-labelledby="calendar-day" className="mt-6">
+        <h2 id="calendar-day" className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          {formatDay(selected, year)}
+          {selected === today && " · Today"}
+        </h2>
+        {chosen.length === 0 ? (
+          <p className="mt-2 border-y border-border py-6 text-sm text-muted-foreground">Nothing due this day.</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border border-y border-border" aria-label={`Due ${formatDay(selected, year)}`}>
+            {chosen.map((c) => (
+              <li key={c.card.id}>
+                <DueRow due={c} late={isLate(c, wallNow)} showBoard={showBoard} onOpen={onOpen} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -284,14 +305,24 @@ function DayCell({
   );
 }
 
-// DueRow is one card due on the chosen day, opening it on its board.
-function DueRow({ due, late }: { due: DueCard; late: boolean }) {
+// DueRow is one card due on the chosen day: a button through onOpen, else
+// a link to the card on its board.
+function DueRow({
+  due,
+  late,
+  showBoard,
+  onOpen,
+}: {
+  due: DueCard;
+  late: boolean;
+  showBoard?: boolean;
+  onOpen?: (c: DueCard) => void;
+}) {
   const { card, board } = due;
-  return (
-    <Link
-      to={cardLink(due)}
-      className="flex min-h-11 items-start gap-3 px-1 py-2.5 transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
-    >
+  const rowClass =
+    "flex min-h-11 w-full items-start gap-3 px-1 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60";
+  const body = (
+    <>
       <StatusIcon status={card.status} className="mt-0.5" />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
@@ -303,8 +334,12 @@ function DueRow({ due, late }: { due: DueCard; late: boolean }) {
           {card.title}
         </span>
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <BoardMark name={board.name} className="h-4 w-4 text-[9px]" />
-          <span>{board.name}</span>
+          {showBoard && (
+            <>
+              <BoardMark name={board.name} className="h-4 w-4 text-[9px]" />
+              <span>{board.name}</span>
+            </>
+          )}
           {due.time && (
             <span className="inline-flex items-center gap-1 font-mono tabular-nums">
               <Clock className="h-3 w-3" aria-hidden />
@@ -317,6 +352,15 @@ function DueRow({ due, late }: { due: DueCard; late: boolean }) {
           ))}
         </span>
       </span>
+    </>
+  );
+  return onOpen ? (
+    <button type="button" className={rowClass} onClick={() => onOpen(due)}>
+      {body}
+    </button>
+  ) : (
+    <Link to={cardLink(due)} className={rowClass}>
+      {body}
     </Link>
   );
 }

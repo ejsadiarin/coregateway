@@ -45,7 +45,7 @@ export function DefaultBoardCard({ className }: { className?: string }) {
             ) : (
               <p className="text-sm text-muted-foreground">
                 {boards?.length ? "Star a board to show it here. " : "No boards yet. "}
-                <Link to="/dashboard/kanban" className="text-primary hover:underline">
+                <Link to="/dashboard/kanban" state={{ allBoards: true }} className="text-primary hover:underline">
                   Boards
                 </Link>
               </p>

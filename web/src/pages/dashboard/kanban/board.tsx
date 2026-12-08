@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   CalendarDays,
+  CalendarRange,
   Columns3,
   Keyboard,
   LayoutTemplate,
@@ -36,12 +37,14 @@ import {
   fetchKanbanBacklog,
   fetchKanbanBoard,
   fetchKanbanBoards,
+  fetchKanbanCards,
   fetchKanbanLabels,
   KanbanBoardNotFoundError,
   kanbanErrorText as errorText,
 } from "@/lib/kanban";
 import { cardMatches, filterColumns, isFiltering, noFilter, type KanbanFilter } from "@/lib/kanban-filter";
 import { cardDueLabel } from "@/lib/kanban-schedule";
+import { dueCards } from "@/lib/due-calendar";
 import { primary } from "@/lib/outbox";
 import { cn } from "@/lib/utils";
 import { dueThisWeek, isPastWeek, mondayOf, weekStatus } from "@/lib/weeks";
@@ -56,6 +59,7 @@ import { fullIndex, moveCard } from "./drop";
 import { withQueuedBacklog, withQueuedBoard, withQueuedBoards, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
 import { BoardMark, Kbd, LabelDot } from "./kanban-ui";
 import { BoardList } from "./list-view";
+import { DueCalendar } from "./calendar";
 import { NewCardDialog } from "./new-card";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { DueStrip } from "./week-flags";
@@ -216,6 +220,19 @@ export default function KanbanBoardPage() {
     next.set("card", id);
     navigate({ search: next.toString() }, { replace: panelEntry, state: { cardEntry: true } });
   };
+  // The Calendar view's cards: all the board's, every week's and the
+  // Backlog's on a weekly board, under the filter.
+  const allCardsQuery = useQuery({
+    queryKey: ["kanban", "board", boardId, "cards"],
+    queryFn: () => fetchKanbanCards(boardId),
+    enabled: view === "calendar",
+  });
+  const calendarCards = dueCards([
+    {
+      board: { id: boardId, name: board?.name ?? "" },
+      cards: (allCardsQuery.data ?? []).filter((k) => cardMatches(k, filter)),
+    },
+  ]);
   const showWeek = (week: string) => setParam("week", week === currentWeek ? null : week);
   const backlogQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "backlog"],
@@ -355,6 +372,7 @@ export default function KanbanBoardPage() {
   const editing =
     columns.flatMap((c) => c.cards ?? []).find((k) => k.id === editingId) ??
     backlog?.find((k) => k.id === editingId) ??
+    allCardsQuery.data?.find((k) => k.id === editingId) ??
     null;
 
   if (boardQuery.error instanceof KanbanBoardNotFoundError && !board) {
@@ -362,7 +380,7 @@ export default function KanbanBoardPage() {
       <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
         <p className="text-sm text-muted-foreground">{boardQuery.error.message}.</p>
         <Button asChild variant="outline" className="mt-3 min-h-11">
-          <Link to="/dashboard/kanban">Back to boards</Link>
+          <Link to="/dashboard/kanban" state={{ allBoards: true }}>Back to boards</Link>
         </Button>
       </div>
     );
@@ -442,6 +460,7 @@ export default function KanbanBoardPage() {
               [
                 ["board", "Board", Columns3],
                 ["list", "List", Rows3],
+                ["calendar", "Calendar", CalendarRange],
               ] as const
             ).map(([v, name, Icon]) => (
               <Button
@@ -656,7 +675,14 @@ export default function KanbanBoardPage() {
         </div>
       )}
 
-      {view === "list" ? (
+      {view === "calendar" ? (
+        <DueCalendar
+          className="mt-4 px-4 md:px-6"
+          cards={calendarCards}
+          loading={allCardsQuery.isLoading}
+          onOpen={(c) => openCard(c.card.id)}
+        />
+      ) : view === "list" ? (
         <BoardList
           columns={shown}
           loading={boardQuery.isLoading}

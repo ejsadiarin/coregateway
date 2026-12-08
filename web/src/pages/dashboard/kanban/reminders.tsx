@@ -142,6 +142,7 @@ export default function KanbanRemindersPage() {
     <div className="mx-auto max-w-3xl px-4 py-6 md:px-6 lg:max-w-6xl">
       <Link
         to="/dashboard/kanban"
+        state={{ allBoards: true }}
         className="inline-flex min-h-11 items-center gap-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-3 w-3" aria-hidden />
