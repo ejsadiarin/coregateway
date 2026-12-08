@@ -2,6 +2,7 @@
 # admin's pages as Markdown files, both ways, in a folder on one node's
 # disk, which Syncthing on that node carries to other devices.
 #
+# The runbook, with the steps and sync intervals: docs/deploy/coreban-vault.md.
 # A template: copy it to core-infra as apps/coregateway/coreban-vault-worker.yaml.
 # The same image as coreban-api, run with `vault`, reading the same Secret
 # (DATABASE_URL and the S3_* settings; it needs no JWT settings).

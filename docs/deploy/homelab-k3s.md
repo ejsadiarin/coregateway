@@ -1881,7 +1881,9 @@ the Deployment pins the pod to that node, mounts the folder as a `hostPath`
 of type `Directory`, runs as the folder's owner (`1000:1000`), and keeps one
 replica with the `Recreate` strategy. The template, with the reasons, is
 [`deploy/coreban-vault-worker.yaml`](../../deploy/coreban-vault-worker.yaml).
-Syncthing stays on that node, outside the cluster, as it is now.
+Syncthing stays on that node, outside the cluster, as it is now. The steps,
+the sync intervals and troubleshooting are in the runbook,
+[`coreban-vault.md`](./coreban-vault.md).
 
 ### 15.5 Routes
 

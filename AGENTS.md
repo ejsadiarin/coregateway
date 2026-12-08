@@ -14,7 +14,7 @@ Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. Directories under `
 
 ### Homelab vault: `~/vault/core` only
 
-The page vault (coreban's `coreban-vault-worker`) mirrors an admin's pages as Markdown files on the homelab disk at `~/vault/core`, which Syncthing already syncs to other devices. Agents may read and write **only inside `~/vault/core`** (`/home/ejs/vault/core`). Everything else under `~/vault` (its other folders, Syncthing's `.stfolder`, `.stversions` and config) is strictly off-limits: don't list, read or write it. Don't change Syncthing's setup. The worker runs as uid:gid `1000:1000`, which owns that folder; in compose it's a bind mount to `/vault`, and in k3s a `hostPath` volume on the node holding the folder, with one replica and the `Recreate` strategy.
+The page vault (coreban's `coreban-vault-worker`) mirrors an admin's pages as Markdown files on the homelab disk at `~/vault/core`, which Syncthing already syncs to other devices. Agents may read and write **only inside `~/vault/core`** (`/home/ejs/vault/core`). Everything else under `~/vault` (its other folders, Syncthing's `.stfolder`, `.stversions` and config) is strictly off-limits: don't list, read or write it. Don't change Syncthing's setup. The worker runs as uid:gid `1000:1000`, which owns that folder; in compose it's a bind mount to `/vault`, and in k3s a `hostPath` volume on the node holding the folder, with one replica and the `Recreate` strategy. How it works, when it syncs (every 5 s) and how to move it are in `docs/deploy/coreban-vault.md`.
 
 ### Redeploy after every push
 
