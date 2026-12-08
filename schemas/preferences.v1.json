@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/ejsadiarin/coregateway/main/schemas/preferences.v1.json",
+  "title": "coregateway device preferences, version 1",
+  "description": "Settings the web keeps on one device (theme, how Kanban opens, views and the like), by their storage key, exported with the rest (coregateway ADR-0008 amendment, 2026-12-08). The gateway stores none of it: an import hands it back to the web, which applies the keys it knows to the device that imports.",
+  "type": "object",
+  "required": ["format", "version", "data"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "coregateway.preferences" },
+    "version": { "const": 1 },
+    "exported_at": { "type": "string", "format": "date-time" },
+    "source": { "type": "object" },
+    "data": {
+      "type": "object",
+      "maxProperties": 200,
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

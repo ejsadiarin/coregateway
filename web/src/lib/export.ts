@@ -1,5 +1,6 @@
 import { apiBaseUrl as url, ApiError } from "@/lib/api";
 import { isZip, listZip, readZipText, ZipError } from "@/lib/zip";
+import { readPreferences } from "@/lib/preferences";
 import type { FilePart, ImportResponse } from "@/types/export";
 
 // The parts this gateway offers, in its export order. Adding a service's
@@ -9,7 +10,32 @@ export const EXPORT_PARTS = [
   { name: "kanban", format: "coregateway.kanban", label: "Kanban and Feed", blurb: "Boards, cards, reminders and notes" },
   { name: "draw", format: "coregateway.draw", label: "Draw", blurb: "Whiteboards with their side docs" },
   { name: "account", format: "coregateway.account", label: "Account", blurb: "Your email, role and timezone, for reference", exportOnly: true },
+  {
+    name: "preferences",
+    format: "coregateway.preferences",
+    label: "This device's preferences",
+    blurb: "Theme, how Kanban opens, views and the like; an import applies them to the device it runs on",
+  },
 ] as const;
+
+// The part an export fills from this device, not a service.
+export const PREFERENCES_PART = "preferences";
+
+// The passphrase header an encrypted import sends; every age file opens
+// with AGE_HEADER.
+const PASSPHRASE_HEADER = "X-Export-Passphrase";
+const AGE_HEADER = "age-encryption.org/v1\n";
+export const MIN_PASSPHRASE = 8;
+
+// exportOptions is the body of a POST export: the passphrase that encrypts
+// it (and lets it carry calendar addresses), and this device's preferences
+// when that part is chosen.
+function exportOptions(parts: string[], passphrase: string): { passphrase?: string; preferences?: string } {
+  const out: { passphrase?: string; preferences?: string } = {};
+  if (passphrase) out.passphrase = passphrase;
+  if (parts.includes(PREFERENCES_PART)) out.preferences = JSON.stringify(readPreferences());
+  return out;
+}
 
 // isExportOnly is a part an import reads but never applies.
 export function isExportOnly(name: string): boolean {
@@ -43,10 +69,19 @@ function exportUrl(parts: string[], media: boolean): string {
   return `${url}/api/export${query ? `?${query}` : ""}`;
 }
 
-// downloadExport saves the chosen parts as one JSON file (at most 25 MB)
-// as the gateway names it, and returns that name.
-export async function downloadExport(parts: string[]): Promise<string> {
-  const res = await fetch(exportUrl(parts, false), { credentials: "include" });
+// downloadExport saves the chosen parts as one JSON file (at most 25 MB),
+// encrypted when a passphrase is given, as the gateway names it, and
+// returns that name.
+export async function downloadExport({ parts, passphrase = "" }: { parts: string[]; passphrase?: string }): Promise<string> {
+  const res = await fetch(exportUrl(parts, false), {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      passphrase: passphrase || undefined,
+      preferences: parts.includes(PREFERENCES_PART) ? readPreferences() : undefined,
+    }),
+  });
   if (!res.ok) await failure(res, "Export failed");
   const name = /filename="?([^";]+)"?/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "coregateway-export.json";
   const href = URL.createObjectURL(await res.blob());
@@ -65,17 +100,39 @@ export async function downloadExport(parts: string[]): Promise<string> {
 // to the browser's own download manager, which streams the zip to disk as
 // it arrives, so the page never holds it. A zip download loads nothing into
 // the iframe; a failure before the zip starts is the gateway's JSON error,
-// which does, and onError gets its message.
-export function startMediaExport(parts: string[], onError: (message: string) => void): void {
+// which does, and onError gets its message. The request is a form post, so
+// a passphrase never sits in a URL.
+export function startMediaExport(parts: string[], passphrase: string, onError: (message: string) => void): void {
   document.getElementById(MEDIA_FRAME)?.remove();
+  document.getElementById(MEDIA_FORM)?.remove();
   const frame = document.createElement("iframe");
   frame.id = MEDIA_FRAME;
+  frame.name = MEDIA_FRAME;
   frame.hidden = true;
   frame.title = "Export download";
   document.body.appendChild(frame);
   frame.addEventListener("load", () => onError(frameError(frame)));
-  frame.src = exportUrl(parts, true);
+
+  const form = document.createElement("form");
+  form.id = MEDIA_FORM;
+  form.method = "POST";
+  form.action = exportUrl(parts, true);
+  form.target = MEDIA_FRAME;
+  form.hidden = true;
+  for (const [name, value] of Object.entries(exportOptions(parts, passphrase))) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  document.body.appendChild(form);
+  form.submit();
+  // The passphrase leaves the page with the request.
+  form.remove();
 }
+
+const MEDIA_FORM = "coregateway-media-export-form";
 
 const MEDIA_FRAME = "coregateway-media-export";
 
@@ -141,6 +198,9 @@ function sortParts(parts: FilePart[]): FilePart[] {
 // no part with media is imported).
 export interface ExportFile {
   body: string | Blob;
+  // An encrypted export: its parts are known only once the gateway opens
+  // it with the passphrase (a check), so parts starts empty.
+  encrypted?: boolean;
   // The export file's own text: the JSON, or a zip's export.json.
   json: string;
   zip: boolean;
@@ -152,6 +212,10 @@ export interface ExportFile {
 // openExportFile reads a chosen file: a JSON export, or a zip whose
 // export.json lists its parts.
 export async function openExportFile(file: Blob): Promise<ExportFile> {
+  if ((await file.slice(0, AGE_HEADER.length).text()) === AGE_HEADER) {
+    // A zip or JSON inside; the gateway reads it with the passphrase.
+    return { body: file, json: "", zip: false, encrypted: true, parts: [], mediaFiles: 0 };
+  }
   if (!(await isZip(file))) {
     if (file.size > MAX_IMPORT_BYTES) throw new ExportFileError("This file is larger than 25 MB.");
     const text = await file.text();
@@ -176,8 +240,25 @@ export async function openExportFile(file: Blob): Promise<ExportFile> {
 
 // importExport sends the file as it is, with the parts to bring in. A dry
 // run reports what would happen and writes nothing.
-export async function importExport(file: ExportFile, parts: string[], inFile: string[], dryRun: boolean): Promise<ImportResponse> {
+export async function importExport(
+  file: ExportFile,
+  parts: string[],
+  inFile: string[],
+  dryRun: boolean,
+  passphrase = "",
+): Promise<ImportResponse> {
   const query = [partsQuery(parts, inFile), dryRun ? "dry_run=true" : ""].filter(Boolean).join("&");
+  if (file.encrypted) {
+    // Sent as it is; the gateway decrypts it as it arrives.
+    const res = await fetch(`${url}/api/import${query ? `?${query}` : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream", [PASSPHRASE_HEADER]: passphrase },
+      credentials: "include",
+      body: file.body,
+    });
+    if (!res.ok) await failure(res, "Import failed");
+    return res.json();
+  }
   // The media go only with the part they belong to.
   const zip = file.zip && parts.includes(MEDIA_PART);
   const res = await fetch(`${url}/api/import${query ? `?${query}` : ""}`, {

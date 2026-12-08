@@ -24,6 +24,8 @@ export interface PartResult {
   errors: PartError[];
   // What an import left out, such as a photo whose file isn't stored.
   warnings?: PartError[];
+  // The preferences part's settings, handed back for the web to apply.
+  data?: Record<string, string>;
 }
 
 export interface ImportResponse {

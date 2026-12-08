@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Download, FileCheck2, Upload } from "lucide-react";
+import { Download, FileCheck2, KeyRound, LockKeyhole, RotateCw, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,6 +10,8 @@ import {
   EXPORT_PARTS,
   ExportFileError,
   MEDIA_PART,
+  MIN_PASSPHRASE,
+  PREFERENCES_PART,
   downloadExport,
   importExport,
   isExportOnly,
@@ -17,7 +19,8 @@ import {
   startMediaExport,
   type ExportFile,
 } from "@/lib/export";
-import type { ImportResponse, PartResult } from "@/types/export";
+import { applyPreferences } from "@/lib/preferences";
+import type { FilePart, ImportResponse, PartResult } from "@/types/export";
 
 // DataSettings is the Data section of the Settings page: export your data
 // as one file with a part per service (a zip when it carries photos and
@@ -83,8 +86,19 @@ function toggle(list: string[], name: string, on: boolean): string[] {
 function ExportPanel() {
   const [chosen, setChosen] = useState<string[]>(EXPORT_PARTS.map((p) => p.name));
   const [media, setMedia] = useState(true);
+  const [encrypt, setEncrypt] = useState(false);
+  const [passphrase, setPassphrase] = useState("");
+  const [repeat, setRepeat] = useState("");
   const exporting = useMutation({ mutationFn: downloadExport });
   const canMedia = chosen.includes(MEDIA_PART);
+  const passphraseProblem = !encrypt
+    ? null
+    : passphrase.length < MIN_PASSPHRASE
+      ? `At least ${MIN_PASSPHRASE} characters`
+      : repeat !== passphrase
+        ? "The two don't match"
+        : null;
+  const secret = encrypt ? passphrase : "";
   // A zip is the browser's own download: the page knows only that it
   // started, or the error if it never did.
   const [zip, setZip] = useState<{ state: "started" } | { state: "failed"; message: string } | null>(null);
@@ -93,9 +107,9 @@ function ExportPanel() {
     setZip(null);
     if (canMedia && media) {
       setZip({ state: "started" });
-      startMediaExport(chosen, (message) => setZip({ state: "failed", message }));
+      startMediaExport(chosen, secret, (message) => setZip({ state: "failed", message }));
     } else {
-      exporting.mutate(chosen);
+      exporting.mutate({ parts: chosen, passphrase: secret });
     }
   };
 
@@ -127,10 +141,52 @@ function ExportPanel() {
           disabled={!canMedia}
           onChange={setMedia}
         />
+        <PartCheckbox
+          id="export-encrypt"
+          label="Encrypt with a passphrase"
+          detail="Also carries your calendars' secret addresses. Without the passphrase the file can't be opened, and Core can't recover it."
+          checked={encrypt}
+          onChange={setEncrypt}
+        />
       </div>
-      <Button className="mt-4 min-h-11" disabled={!chosen.length || exporting.isPending} onClick={start}>
+      {encrypt && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-1.5">
+            <Label htmlFor="export-passphrase">Passphrase</Label>
+            <Input
+              id="export-passphrase"
+              type="password"
+              autoComplete="new-password"
+              value={passphrase}
+              onChange={(e) => setPassphrase(e.target.value)}
+              className="min-h-11"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="export-passphrase-repeat">Repeat it</Label>
+            <Input
+              id="export-passphrase-repeat"
+              type="password"
+              autoComplete="new-password"
+              value={repeat}
+              onChange={(e) => setRepeat(e.target.value)}
+              className="min-h-11"
+              aria-describedby="export-passphrase-hint"
+            />
+          </div>
+          <p id="export-passphrase-hint" className="text-xs text-muted-foreground sm:col-span-2">
+            {passphraseProblem ?? "The file is in the open age format: `age -d` opens it too."}
+          </p>
+        </div>
+      )}
+      <Button
+        className="mt-4 min-h-11"
+        disabled={!chosen.length || exporting.isPending || passphraseProblem !== null}
+        onClick={start}
+      >
         <Download className="h-4 w-4" aria-hidden />
-        {exporting.isPending ? "Exporting…" : "Export"}
+        {encrypt && <LockKeyhole className="h-4 w-4" aria-hidden />}
+        {exporting.isPending ? "Exporting…" : encrypt ? "Export encrypted" : "Export"}
       </Button>
       <p className="mt-2 min-h-5 text-sm" aria-live="polite">
         {exporting.isSuccess && <span className="text-muted-foreground">Saved {exporting.data}</span>}
@@ -155,16 +211,29 @@ function ImportPanel() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [result, setResult] = useState<ImportResponse | null>(null);
+  const [passphrase, setPassphrase] = useState("");
+  // How many preferences the last import applied to this device.
+  const [applied, setApplied] = useState<number | null>(null);
 
   const run = useMutation({
-    mutationFn: ({ dryRun }: { dryRun: boolean }) => {
+    mutationFn: ({ dryRun, unlock }: { dryRun: boolean; unlock?: boolean }) => {
+      // Unlocking checks every part, which also lists them.
+      if (unlock) return importExport(file!, [], [], true, passphrase);
       const inFile = file!.parts.filter((p) => p.known && !isExportOnly(p.name)).map((p) => p.name);
-      return importExport(file!, chosen, inFile, dryRun);
+      return importExport(file!, chosen, inFile, dryRun, passphrase);
     },
-    onSuccess: (res) => {
+    onSuccess: (res, { unlock }) => {
       setResult(res);
+      if (unlock && file) {
+        const parts = partsOf(res);
+        setFile({ ...file, parts });
+        setChosen(parts.filter((p) => p.known && !isExportOnly(p.name)).map((p) => p.name));
+      }
+      if (res.dry_run) return;
       // A real import changes data every page reads.
-      if (!res.dry_run) queryClient.invalidateQueries();
+      queryClient.invalidateQueries();
+      const prefs = res.parts[PREFERENCES_PART];
+      setApplied(prefs?.data ? applyPreferences(prefs.data) : null);
     },
     onError: () => setResult(null),
   });
@@ -174,6 +243,8 @@ function ImportPanel() {
     setFile(null);
     setResult(null);
     setFileError(null);
+    setPassphrase("");
+    setApplied(null);
     run.reset();
     if (!picked) return;
     try {
@@ -209,7 +280,37 @@ function ImportPanel() {
           </div>
           {fileError && <p className="mt-2 text-sm text-destructive">{fileError}</p>}
 
-          {file && (
+          {file?.encrypted && file.parts.length === 0 && (
+            <form
+              className="mt-3 grid gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                run.mutate({ dryRun: true, unlock: true });
+              }}
+            >
+              <Label htmlFor="import-passphrase">This export is encrypted. Its passphrase:</Label>
+              <div className="flex flex-wrap gap-2">
+                <Input
+                  id="import-passphrase"
+                  type="password"
+                  autoComplete="current-password"
+                  value={passphrase}
+                  onChange={(e) => setPassphrase(e.target.value)}
+                  className="min-h-11 max-w-xs"
+                  disabled={busy}
+                />
+                <Button type="submit" variant="outline" className="min-h-11" disabled={!passphrase || busy}>
+                  <KeyRound className="h-4 w-4" aria-hidden />
+                  {busy ? "Opening…" : "Open"}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Opening checks every part without writing anything, so a large export takes a while to upload.
+              </p>
+            </form>
+          )}
+
+          {file && file.parts.length > 0 && (
             <>
               <div className="mt-3" role="group" aria-label="Parts to import">
                 {file.parts.map((p) => {
@@ -253,6 +354,15 @@ function ImportPanel() {
             </>
           )}
           {run.isError && <p className="mt-2 text-sm text-destructive">{run.error.message}</p>}
+          {applied !== null && (
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm" aria-live="polite">
+              Applied {applied} {applied === 1 ? "preference" : "preferences"} to this device.
+              <Button variant="outline" className="min-h-11" onClick={() => window.location.reload()}>
+                <RotateCw className="h-4 w-4" aria-hidden />
+                Reload to see them
+              </Button>
+            </p>
+          )}
           {result && <ImportResults result={result} />}
         </>
       )}
@@ -266,7 +376,23 @@ const STATUS_STYLE: Record<PartResult["status"], string> = {
   failed: "text-destructive",
 };
 
-function statusLabel(r: PartResult): string {
+// partsOf lists the parts an encrypted export holds, from the check that
+// opened it.
+function partsOf(res: ImportResponse): FilePart[] {
+  const known = (name: string) => EXPORT_PARTS.some((p) => p.name === name);
+  return Object.entries(res.parts)
+    .map(([name, r]) => ({ name, format: r.format ?? "", version: r.version ?? 1, known: known(name) }))
+    .sort((a, b) => {
+      const order = (n: string) => {
+        const i = EXPORT_PARTS.findIndex((p) => p.name === n);
+        return i < 0 ? EXPORT_PARTS.length : i;
+      };
+      return order(a.name) - order(b.name) || a.name.localeCompare(b.name);
+    });
+}
+
+function statusLabel(r: PartResult, name: string): string {
+  if (name === PREFERENCES_PART && r.data) return r.dry_run ? "Would apply to this device" : "Applied to this device";
   if (r.status === "imported") return r.dry_run ? "Would import" : "Imported";
   if (r.status === "skipped") return "Skipped";
   return r.dry_run ? "Would fail" : "Failed";
@@ -286,7 +412,14 @@ function ImportResults({ result }: { result: ImportResponse }) {
             <li key={name} className="border-b border-border py-3 last:border-b-0" data-testid={`import-result-${name}`}>
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-sm font-medium">{label}</span>
-                <span className={cn("font-mono text-[11px] uppercase tracking-[0.18em]", STATUS_STYLE[r.status])}>● {statusLabel(r)}</span>
+                <span
+                  className={cn(
+                    "font-mono text-[11px] uppercase tracking-[0.18em]",
+                    name === PREFERENCES_PART && r.data ? STATUS_STYLE.imported : STATUS_STYLE[r.status],
+                  )}
+                >
+                  ● {statusLabel(r, name)}
+                </span>
               </div>
               {r.status === "imported" && counts.length > 0 && (
                 <dl className="mt-2 grid grid-cols-[1fr_auto_auto] gap-x-4 gap-y-1 text-sm">
@@ -307,7 +440,7 @@ function ImportResults({ result }: { result: ImportResponse }) {
                   {r.warnings!.length > 1 && " (and others like it)"}
                 </p>
               )}
-              {r.errors?.length > 0 && (
+              {r.errors?.length > 0 && !(name === PREFERENCES_PART && r.data) && (
                 <ul className="mt-2 space-y-1 text-sm">
                   {r.errors.slice(0, 5).map((e, i) => (
                     <li key={i} className={r.status === "failed" ? "text-destructive" : "text-muted-foreground"}>

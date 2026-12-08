@@ -241,6 +241,28 @@ export function saveOpenDefault(on: boolean) {
   }
 }
 
+// The default board's Calendar view can show the calendar feeds' events
+// beside its cards (coreban#59): a choice kept on this device, off until
+// turned on. The all-boards Calendar always shows them.
+const defaultBoardCalendarsKey = "kanban-default-board-calendars";
+
+export function readDefaultBoardCalendars(): boolean {
+  try {
+    return localStorage.getItem(defaultBoardCalendarsKey) === "on";
+  } catch {
+    return false;
+  }
+}
+
+export function saveDefaultBoardCalendars(on: boolean) {
+  try {
+    if (on) localStorage.setItem(defaultBoardCalendarsKey, "on");
+    else localStorage.removeItem(defaultBoardCalendarsKey);
+  } catch {
+    // A private window may refuse storage; the choice lasts this visit.
+  }
+}
+
 // opensDefault is the board going to Kanban opens instead of the list: the
 // default board, when that's turned on and the way here didn't ask for the
 // list. A link that means the list itself (a breadcrumb, Back to boards)

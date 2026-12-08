@@ -460,7 +460,8 @@ func validate(t *testing.T, file []byte) {
 	t.Helper()
 	c := jsonschema.NewCompiler()
 	c.AssertFormat()
-	for name, id := range map[string]string{"export.v1.json": export.Schema, "account.v1.json": export.AccountSchema} {
+	for name, id := range map[string]string{"export.v1.json": export.Schema, "account.v1.json": export.AccountSchema,
+		"preferences.v1.json": export.PreferencesSchema} {
 		raw, err := os.ReadFile("../../schemas/" + name)
 		if err != nil {
 			t.Fatal(err)

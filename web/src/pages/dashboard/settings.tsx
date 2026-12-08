@@ -57,7 +57,7 @@ export default function SettingsPage() {
         ))}
       </nav>
 
-      <Section id="kanban" title="Kanban" blurb="How Kanban opens on this device.">
+      <Section id="kanban" title="Kanban" blurb="How Kanban opens on this device, and whether the default board shows your calendars.">
         <KanbanSettings />
       </Section>
       <Section

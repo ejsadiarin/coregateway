@@ -86,6 +86,15 @@ export async function syncCalendarFeed(id: string): Promise<CalendarFeed> {
   return res.json();
 }
 
+// revealCalendarAddress fetches one of your calendars' secret address, to
+// show when you ask for it. Never cached.
+export async function revealCalendarAddress(id: string): Promise<string> {
+  const res = await fetch(`${calendarsUrl}/${id}/address`, { credentials: "include", cache: "no-store" });
+  await throwIfError(res, "reading the address");
+  const body = (await res.json()) as { address: string };
+  return body.address;
+}
+
 export async function deleteCalendarFeed(id: string): Promise<void> {
   const res = await fetch(`${calendarsUrl}/${id}`, send("DELETE"));
   await throwIfError(res, "removing the calendar");

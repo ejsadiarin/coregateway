@@ -93,7 +93,7 @@ func kanbanFiles(part json.RawMessage) ([]mediaFile, error) {
 // zip, each file streamed from its service into the zip as it arrives. A
 // file its service can't give is left out, as an import would leave out
 // one it can't find; the import then reports it.
-func (h *Handler) exportZip(w http.ResponseWriter, r *http.Request, name string, body any, parts []Part, files map[string]json.RawMessage) {
+func (h *Handler) exportZip(w http.ResponseWriter, r *http.Request, name string, body any, parts []Part, files map[string]json.RawMessage, passphrase string) {
 	file, err := json.Marshal(body)
 	if err != nil {
 		slog.Error("export: encoding the file failed", "error", err)
@@ -103,10 +103,30 @@ func (h *Handler) exportZip(w http.ResponseWriter, r *http.Request, name string,
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Now().Add(transferTime))
 
-	w.Header().Set("Content-Type", "application/zip")
+	// Encrypted, the zip streams through age as it is written.
+	var out io.Writer = w
+	if passphrase != "" {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		name += ".age"
+	} else {
+		w.Header().Set("Content-Type", "application/zip")
+	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.WriteHeader(http.StatusOK)
-	zw := zip.NewWriter(w)
+	if passphrase != "" {
+		enc, err := encrypter(w, passphrase)
+		if err != nil {
+			slog.Warn("export: encryption failed", "error", err)
+			return
+		}
+		out = enc
+		defer func() {
+			if err := enc.Close(); err != nil {
+				slog.Warn("export: encrypted zip close failed", "error", err)
+			}
+		}()
+	}
+	zw := zip.NewWriter(out)
 	modified := h.now().UTC()
 	if err := writeEntry(zw, zipEntry, zip.Deflate, modified, file); err != nil {
 		slog.Warn("export: zip write stopped", "error", err)

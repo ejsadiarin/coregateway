@@ -111,6 +111,9 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 		r.Use(auth.RequireIdentity(s.AuthService, s.KeysService))
 		r.Use(auth.RequireAuth())
 		r.Get("/api/export", exports.Export)
+		// The same export with a passphrase (encrypting it, with secrets)
+		// and the device's preferences in its body.
+		r.Post("/api/export", exports.Export)
 		r.Post("/api/import", exports.Import)
 		r.Get("/api/account/export", export.AccountExport(func(ctx context.Context, id uuid.UUID) (export.AccountData, bool, error) {
 			user, err := s.AuthService.GetUser(ctx, id)
@@ -211,7 +214,7 @@ func corsMiddleware(allowedOriginsCSV string) func(http.Handler) http.Handler {
 	return cors.Handler(cors.Options{
 		AllowedOrigins: allowedOrigins,
 		AllowedMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Request-ID", "X-User-ID"},
+		AllowedHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Request-ID", "X-User-ID", export.PassphraseHeader},
 		// An export names its file; cross-origin the browser hides that
 		// header unless it is exposed.
 		ExposedHeaders:   []string{"Content-Disposition"},

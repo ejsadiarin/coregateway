@@ -53,7 +53,17 @@ import type { KanbanBoard, KanbanCadence, KanbanCard, KanbanColumn } from "@/typ
 import { ArchivedDialog, ColumnDialog, ColumnMenu, LabelsDialog } from "./board-dialogs";
 import { CardEditor } from "./card-editor";
 import { TemplatesDialog } from "./templates";
-import { defaultBoardHint, defaultBoardOf, progressOf, readView, saveView, type DueLabel, type Move, type View } from "./board-logic";
+import {
+  defaultBoardHint,
+  defaultBoardOf,
+  progressOf,
+  readDefaultBoardCalendars,
+  readView,
+  saveView,
+  type DueLabel,
+  type Move,
+  type View,
+} from "./board-logic";
 import { BoardColumns } from "./columns";
 import { fullIndex, moveCard } from "./drop";
 import { withQueuedBacklog, withQueuedBoard, withQueuedBoards, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
@@ -680,6 +690,7 @@ export default function KanbanBoardPage() {
           className="mt-4 px-4 md:px-6"
           cards={calendarCards}
           loading={allCardsQuery.isLoading}
+          showFeeds={isDefault && readDefaultBoardCalendars()}
           onOpen={(c) => openCard(c.card.id)}
         />
       ) : view === "list" ? (

@@ -44,3 +44,20 @@ describe("readExportFile", () => {
     expect(() => readExportFile(text)).toThrow(message);
   });
 });
+
+describe("openExportFile", () => {
+  it("spots an encrypted export, whose parts the gateway lists once opened", async () => {
+    const { openExportFile } = await import("./export");
+    const file = new Blob(["age-encryption.org/v1\n-> scrypt abc 18\n..."]);
+    const opened = await openExportFile(file);
+    expect(opened.encrypted).toBe(true);
+    expect(opened.parts).toEqual([]);
+    expect(opened.body).toBe(file);
+  });
+
+  it("offers the preferences part", () => {
+    expect(readExportFile(JSON.stringify({ format: "coregateway.preferences", version: 1, data: {} }))).toEqual([
+      { name: "preferences", format: "coregateway.preferences", version: 1, known: true },
+    ]);
+  });
+});

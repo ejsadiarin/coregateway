@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CalendarPlus, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { AlertCircle, CalendarPlus, Copy, Eye, EyeOff, Pencil, RefreshCw, Trash2 } from "lucide-react";
 
 import {
   calendarEventsKey,
@@ -9,6 +9,7 @@ import {
   deleteCalendarFeed,
   editCalendarFeed,
   fetchCalendarFeeds,
+  revealCalendarAddress,
   syncCalendarFeed,
   type CalendarFeed,
   type CalendarFeedInput,
@@ -343,6 +344,7 @@ function FeedForm({ feed, onDone, onCancel }: { feed?: CalendarFeed; onDone: () 
             Now reading {feed.address_hint}. Leave this empty to keep it.
           </p>
         )}
+        {feed && <RevealAddress feedId={feed.id} />}
       </div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${idBase}-name`}>Name</Label>
@@ -397,5 +399,79 @@ function FeedForm({ feed, onDone, onCancel }: { feed?: CalendarFeed; onDone: () 
         </Button>
       </div>
     </form>
+  );
+}
+
+// RevealAddress shows a calendar's secret address when asked, with a way to
+// copy it. It is fetched each time and forgotten when hidden.
+function RevealAddress({ feedId }: { feedId: string }) {
+  const [address, setAddress] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const reveal = useMutation({
+    mutationFn: () => revealCalendarAddress(feedId),
+    onSuccess: setAddress,
+  });
+
+  if (address === null) {
+    return (
+      <div>
+        <Button
+          type="button"
+          variant="ghost"
+          className="min-h-11 px-2 text-xs md:min-h-8"
+          disabled={reveal.isPending}
+          onClick={() => reveal.mutate()}
+        >
+          <Eye className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+          {reveal.isPending ? "Fetching…" : "Show address"}
+        </Button>
+        {reveal.error && (
+          <p className="text-xs text-destructive">{kanbanErrorText(reveal.error, "Couldn't read the address")}</p>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={`feed-${feedId}-secret`} className="text-xs text-muted-foreground">
+        Secret address: anyone who has it can read this calendar
+      </Label>
+      <div className="flex gap-1">
+        <Input
+          id={`feed-${feedId}-secret`}
+          readOnly
+          value={address}
+          onFocus={(e) => e.currentTarget.select()}
+          className="min-h-11 font-mono text-xs"
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 shrink-0"
+          aria-label={copied ? "Copied" : "Copy address"}
+          title={copied ? "Copied" : "Copy"}
+          onClick={() => {
+            void navigator.clipboard?.writeText(address).then(() => setCopied(true));
+          }}
+        >
+          <Copy className="h-4 w-4" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-11 w-11 shrink-0"
+          aria-label="Hide address"
+          title="Hide"
+          onClick={() => {
+            setAddress(null);
+            setCopied(false);
+          }}
+        >
+          <EyeOff className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
   );
 }

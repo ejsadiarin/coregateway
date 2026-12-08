@@ -59,6 +59,12 @@ type Part struct {
 	// part without files.
 	Files     func(part json.RawMessage) ([]mediaFile, error)
 	MediaPath string
+	// Secrets says the part carries secrets (?secrets=true) when its
+	// export is encrypted, and only then.
+	Secrets bool
+	// FromClient parts come from the export request itself, not a
+	// service: the device's preferences. Import hands them back.
+	FromClient bool
 }
 
 // Budget is corefinance's part.
@@ -73,6 +79,8 @@ var Kanban = Part{
 	Name: "kanban", Format: "coregateway.kanban", Downstream: "coreban",
 	ExportPath: "/api/coreban/export", ImportPath: "/api/coreban/import",
 	Files: kanbanFiles, MediaPath: "/api/coreban/export/media/",
+	// An encrypted export carries the calendar feeds' secret addresses.
+	Secrets: true,
 }
 
 // Draw is coredraw's part: whiteboards, each saved whole.
@@ -82,7 +90,7 @@ var Draw = Part{
 }
 
 // Parts is every part this gateway offers, in export order.
-var Parts = []Part{Budget, Kanban, Draw, Account}
+var Parts = []Part{Budget, Kanban, Draw, Account, Preferences}
 
 // Bundle is the export file.
 type Bundle struct {
@@ -136,7 +144,16 @@ func (h *Handler) Mount(router http.Handler) { h.router = router }
 // bundle, unless ?parts= names one part: then it is that part's own file.
 // Without ?parts= a key gets every part its scopes can read. With
 // ?media=true it is a zip of that file and the parts' files.
+//
+// POST /api/export takes the same query, and a body (JSON or a form) with
+// a passphrase, which encrypts the file and lets it carry secrets, and the
+// device's preferences, which become the preferences part.
 func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
+	opts, err := readOptions(w, r)
+	if err != nil {
+		h.refuse(w, err)
+		return
+	}
 	media := r.URL.Query().Get("media") == "true"
 	if media && r.URL.Query().Get("user_id") != "" {
 		helper.RespondErrorJSON(w, http.StatusForbidden, "an export of another user leaves out their photos and videos")
@@ -153,7 +170,17 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 
 	files := map[string]json.RawMessage{}
 	for _, p := range parts {
-		rec := h.sub(r, http.MethodGet, p.ExportPath, query, nil)
+		if p.FromClient {
+			if opts.Preferences != nil {
+				files[p.Name] = preferencesPart(opts.Preferences, h.now())
+			}
+			continue
+		}
+		q := query
+		if p.Secrets && opts.Passphrase != "" && query.Get("user_id") == "" {
+			q = url.Values{"secrets": {"true"}}
+		}
+		rec := h.sub(r, http.MethodGet, p.ExportPath, q, nil)
 		if rec.Code == http.StatusNotFound && r.URL.Query().Get("parts") == "" && !errorSays(rec, "target user not found") {
 			// A service not yet deployed with its part: export the rest,
 			// so services and the gateway deploy in any order.
@@ -182,11 +209,39 @@ func (h *Handler) Export(w http.ResponseWriter, r *http.Request) {
 		body = files[parts[0].Name]
 	}
 	if media {
-		h.exportZip(w, r, strings.TrimSuffix(name, ".json")+".zip", body, parts, files)
+		h.exportZip(w, r, strings.TrimSuffix(name, ".json")+".zip", body, parts, files, opts.Passphrase)
+		return
+	}
+	if opts.Passphrase != "" {
+		h.exportEncrypted(w, name, body, opts.Passphrase)
 		return
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	helper.RespondJSON(w, http.StatusOK, body)
+}
+
+// exportEncrypted writes the export file encrypted to passphrase, named
+// with .age after its own name.
+func (h *Handler) exportEncrypted(w http.ResponseWriter, name string, body any, passphrase string) {
+	file, err := json.Marshal(body)
+	if err != nil {
+		slog.Error("export: encoding the file failed", "error", err)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, "couldn't export your data")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.age"`)
+	w.WriteHeader(http.StatusOK)
+	enc, err := encrypter(w, passphrase)
+	if err == nil {
+		_, err = enc.Write(file)
+	}
+	if err == nil {
+		err = enc.Close()
+	}
+	if err != nil {
+		slog.Warn("export: encrypted write stopped", "error", err)
+	}
 }
 
 // Import serves POST /api/import?parts=a,b&dry_run=true. The body is a
@@ -200,6 +255,14 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := bufio.NewReader(r.Body)
+	if isEncrypted(body) {
+		plain, err := decrypter(body, r.Header.Get(PassphraseHeader))
+		if err != nil {
+			h.refuse(w, err)
+			return
+		}
+		body = bufio.NewReader(plain)
+	}
 	if sig, _ := body.Peek(4); bytes.Equal(sig, zipSignature) {
 		h.importZip(w, r, body)
 		return
@@ -259,6 +322,10 @@ func (h *Handler) importFile(w http.ResponseWriter, r *http.Request, raw []byte,
 	}
 	results := map[string]json.RawMessage{}
 	for _, p := range parts {
+		if p.FromClient {
+			results[p.Name] = preferencesResult(inFile[p.Name], dryRun)
+			continue
+		}
 		if p.ExportOnly {
 			results[p.Name] = mustJSON(PartResult{Part: p.Name, Format: p.Format, DryRun: dryRun, Status: StatusSkipped,
 				Errors: []PartError{{Entity: "part", Reason: "the " + p.Name + " part is for reference; importing it changes nothing"}}})

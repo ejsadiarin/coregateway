@@ -30,3 +30,14 @@ A round trip into a new account matched field for field except for two things, n
 
 **Considered options**: files base64-encoded inside the JSON (rejected: a third larger, and a few videos pass any sane JSON cap); copying files between accounts inside the bucket on import (rejected: a crafted file naming another user's attachment ids would copy their photos); a separate media endpoint the web calls file by file (rejected: an export should be one file a script can fetch with a key).
 
+
+## Amendment (2026-12-08): encrypted exports carry secrets, and every export can carry the device's preferences
+
+Two things the first version left out now travel, each under its own rule:
+
+- **Secrets, only encrypted.** `POST /api/export` takes the same query as the GET and a body (JSON, or a form so the browser can stream a zip to disk) with an optional `passphrase`. With one, the whole response (the JSON, or the zip with its media) is encrypted as it is written, in the age format with a scrypt-wrapped key, named `….json.age` or `….zip.age`; `age -d` opens it too. Only then does the gateway ask a part for its secrets (`?secrets=true`, today the kanban part's calendar feeds with their secret iCal addresses, coreban#59), and never on a targeted read. A plain export never carries them. `POST /api/import` reads an age file as it arrives with the passphrase in `X-Export-Passphrase`; a missing or wrong one is a 400, before any part is sent.
+- **The device's preferences.** Settings the web keeps in one browser (theme, how Kanban opens, views) become the `preferences` part (`coregateway.preferences`, `schemas/preferences.v1.json`): the web sends them in the export's body and the gateway writes them into the file as they came. The gateway stores none of it. On import it reports the part skipped and hands its `data` back, and the web applies the keys it knows to the browser that imports. A script exporting with a key gets no preferences part unless it sends one.
+
+**Consequences**: credentials still stay out of every plain export. An encrypted file is only as strong as its passphrase (at least 8 characters), and a lost passphrase loses the file: nothing on the server can open it. The web learns an encrypted file's parts by opening it with a dry run, which uploads it whole. Preferences stay per device: importing on a phone sets the phone's, and nothing follows the account.
+
+**Considered options**: encrypting in the browser (rejected: a zip with media is streamed to disk by the browser and never held by the page, so the page can't encrypt it); keeping preferences on the account (rejected: it would need a table and would make per-device choices such as the theme follow every device); carrying calendar addresses in plain exports (rejected: a plain export is meant to be safe to keep anywhere).

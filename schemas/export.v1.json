@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/ejsadiarin/coregateway/main/schemas/export.v1.json",
   "title": "coregateway export, version 1",
-  "description": "A user's own data as one file with a part per service (coregateway ADR-0008). Each part is its own format and version, is valid as a file on its own, and is checked against its own schema, which its $schema names.",
+  "description": "A user's own data as one file with a part per service (coregateway ADR-0008). An export may be encrypted with a passphrase (the age format); only an encrypted one carries secrets, such as calendar feeds' addresses in the kanban part. Each part is its own format and version, is valid as a file on its own, and is checked against its own schema, which its $schema names.",
   "type": "object",
   "required": ["format", "version", "exported_at", "parts"],
   "additionalProperties": false,
@@ -33,6 +33,10 @@
         "account": {
           "$ref": "account.v1.json",
           "description": "The gateway's own, export-only part: who the data belongs to."
+        },
+        "preferences": {
+          "$ref": "preferences.v1.json",
+          "description": "The device's preferences, sent by the web with the export; an import hands them back for the web to apply."
         }
       },
       "additionalProperties": { "$ref": "#/$defs/part" }
