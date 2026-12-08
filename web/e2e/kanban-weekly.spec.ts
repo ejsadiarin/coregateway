@@ -153,10 +153,9 @@ test("a backlog card due this week is flagged and pulled in", async ({ page }) =
   // Opening a backlog card gives it a due today.
   await backlog.getByRole("button", { name: "Renew passport", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("combobox", { name: "Due" }).click();
-  await page.getByRole("option", { name: "Date", exact: true }).click();
+  await editor.getByRole("button", { name: "Add a date" }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
-  await editor.getByLabel("Day").fill(today);
+  await editor.getByLabel("Due", { exact: true }).fill(today);
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
 

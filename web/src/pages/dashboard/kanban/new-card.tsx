@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellPlus, CalendarDays, ChevronRight, Clock, LayoutTemplate, Tag, X } from "lucide-react";
+import { BellPlus, ChevronRight, LayoutTemplate, Tag, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -27,8 +27,10 @@ import { TemplateSummary } from "./templates";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
-import { describeOffset, maxNewCardReminders, reminderAt, sameOffset, type DueOffset, type EditorDue } from "@/lib/due-reminders";
-import { wallNowIn } from "@/lib/kanban-schedule";
+import { dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
+import { describeOffset, maxNewCardReminders, reminderAt, sameOffset, type DueOffset } from "@/lib/due-reminders";
+import { todayIn, wallNowIn } from "@/lib/kanban-schedule";
+import { CardDatesField } from "./card-dates";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 
 // NewCardDialog is the board's one create action, a composer: a title, an
@@ -60,7 +62,7 @@ export function NewCardDialog({
     <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
         <DialogDescription className="sr-only">
-          A title, and if you like a description, a due day (and time) with up to five reminders before it, and labels.
+          A title, and if you like a description, a date (a day, a time, or a range of days) with up to five reminders before it, and labels.
         </DialogDescription>
         {state && (
           <NewCardForm
@@ -123,12 +125,8 @@ export function NewCardForm({
   const [missingTitle, setMissingTitle] = useState(false);
   const [more, setMore] = useState(false);
   const [made, setMade] = useState("");
-  const [due, setDue] = useState("");
-  // An optional time of day on the due; without one the due is the day.
-  const [dueTime, setDueTime] = useState("");
-  // An optional earlier day the card runs from to its due (coreban#62).
-  const [dueStart, setDueStart] = useState("");
-  const start = due && dueStart && dueStart < due ? dueStart : "";
+  // The card's due: none, a day (with a time), or a range (coreban#62).
+  const [dates, setDatesState] = useState<CardDates | null>(null);
   // Reminders before the due, as a calendar event's notifications (at most
   // maxNewCardReminders); made on the card once it is. Those before the due
   // are of its kind, so changing between a day and a time clears them; a
@@ -137,8 +135,21 @@ export function NewCardForm({
   const [customReminder, setCustomReminder] = useState(false);
   const [pickingTime, setPickingTime] = useState(false);
   const [reminderError, setReminderError] = useState("");
-  const editorDue: EditorDue | null = due ? (dueTime ? { kind: "at", value: `${due}T${dueTime}` } : { kind: "date", value: due }) : null;
+  const editorDue = editorDueOf(dates);
   const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const setDates = (next: CardDates | null) => {
+    // A day's reminders don't fit a timed due, nor the reverse; a picked
+    // date and time fits either. No date takes them all.
+    if (!next) {
+      setReminders([]);
+      setCustomReminder(false);
+      setPickingTime(false);
+    } else if (!next.time !== !dates?.time) {
+      setReminders((rs) => rs.filter((r) => "at" in r));
+      setCustomReminder(false);
+    }
+    setDatesState(next);
+  };
   const reminderQueue = useRemindersQueue();
   const pickReminder = (o: DueOffset) => {
     setReminderError("");
@@ -179,10 +190,11 @@ export function NewCardForm({
       // The rest are edits on the card just made, each its own write (and
       // Outbox item offline), as if made in its editor.
       try {
+        const due = dueOf(dates);
         if (description || due) {
           card = await queue.editCard(card, {
             ...(description && { description }),
-            ...(due && { due: { ...(dueTime ? { at: `${due}T${dueTime}` } : { date: due }), ...(start && { start }) } }),
+            ...(due && { due }),
           });
         }
         for (const o of editorDue ? reminders : []) {
@@ -211,9 +223,7 @@ export function NewCardForm({
       if (more || failed !== null) {
         setTitle("");
         setDescription("");
-        setDue("");
-        setDueTime("");
-        setDueStart("");
+        setDatesState(null);
         setReminders([]);
         setCustomReminder(false);
         setPickingTime(false);
@@ -344,71 +354,7 @@ export function NewCardForm({
           </SelectContent>
         </Select>
 
-        <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-xs text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:text-foreground md:h-8">
-          <CalendarDays className="h-3.5 w-3.5" aria-hidden />
-          <span className="sr-only">Due</span>
-          <input
-            type="date"
-            value={due}
-            onChange={(e) => {
-              setDue(e.target.value);
-              if (!e.target.value) {
-                setDueTime("");
-                setDueStart("");
-                setReminders([]);
-                setCustomReminder(false);
-                setPickingTime(false);
-              }
-            }}
-            className={cn(
-              "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
-              !due && "text-muted-foreground",
-            )}
-          />
-        </label>
-
-        {due && (
-          <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-xs text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:text-foreground md:h-8">
-            <Clock className="h-3.5 w-3.5" aria-hidden />
-            <span className="sr-only">Due time (optional)</span>
-            <input
-              type="time"
-              value={dueTime}
-              onChange={(e) => {
-                // A day's reminders don't fit a timed due, nor the reverse;
-                // a picked date and time fits either.
-                if (!e.target.value !== !dueTime) {
-                  setReminders((rs) => rs.filter((r) => "at" in r));
-                  setCustomReminder(false);
-                }
-                setDueTime(e.target.value);
-              }}
-              className={cn(
-                "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
-                !dueTime && "text-muted-foreground",
-              )}
-            />
-          </label>
-        )}
-
-        {due && (
-          <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-xs text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:text-foreground md:h-8">
-            <span aria-hidden className="font-mono text-[10px] uppercase tracking-[0.18em]">
-              Starts
-            </span>
-            <span className="sr-only">Starts on (optional, before the due)</span>
-            <input
-              type="date"
-              value={dueStart}
-              max={due}
-              onChange={(e) => setDueStart(e.target.value)}
-              className={cn(
-                "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
-                !start && "text-muted-foreground",
-              )}
-            />
-          </label>
-        )}
+        {!dates && <CardDatesField value={null} onChange={setDates} today={todayIn(new Date(), zone)} />}
 
         {labels.length > 0 && (
           <DropdownMenu>
@@ -453,6 +399,15 @@ export function NewCardForm({
           </DropdownMenu>
         )}
       </div>
+
+      {dates && (
+        <CardDatesField
+          value={dates}
+          onChange={setDates}
+          today={todayIn(new Date(), zone)}
+          className="mx-5 mb-3 rounded-lg border border-border px-3 py-1.5"
+        />
+      )}
 
       {editorDue && (
         <div className="grid gap-2 px-5 pb-3">

@@ -15,10 +15,9 @@ test("the Calendar shows a card on its due day and opens it on its board", async
   // Give the first card a due today.
   await main.getByRole("button", { name: /^File the taxes/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("combobox", { name: "Due" }).click();
-  await page.getByRole("option", { name: "Date", exact: true }).click();
+  await editor.getByRole("button", { name: "Add a date" }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
-  await editor.getByLabel("Day").fill(today);
+  await editor.getByLabel("Due", { exact: true }).fill(today);
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
 
@@ -55,10 +54,9 @@ test("a board shows its cards in a Calendar view", async ({ page, consoleErrors 
   await addCard(page, "Water the plants");
   await main.getByRole("button", { name: /^Water the plants/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("combobox", { name: "Due" }).click();
-  await page.getByRole("option", { name: "Date", exact: true }).click();
+  await editor.getByRole("button", { name: "Add a date" }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
-  await editor.getByLabel("Day").fill(today);
+  await editor.getByLabel("Due", { exact: true }).fill(today);
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
 
@@ -125,14 +123,15 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
 
   await main.getByRole("button", { name: /^La Union trip/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("combobox", { name: "Due" }).click();
-  await page.getByRole("option", { name: "Date", exact: true }).click();
-  await editor.getByLabel("Day").fill(thu);
-  // A start after the due is refused with a reason.
-  await editor.getByRole("button", { name: "Add a start" }).click();
-  await editor.getByLabel("Starts").fill(thu.slice(0, 8) + "28");
-  await editor.getByRole("button", { name: "Save" }).click();
-  await expect(editor).toContainText("The start is after the due.");
+  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByLabel("Due", { exact: true }).fill(tue);
+  // A range starts on the day picked and is due the day after.
+  await editor.getByRole("switch", { name: "Date range" }).click();
+  await expect(editor.getByLabel("Starts")).toHaveValue(tue);
+  await expect(editor.getByLabel("Due", { exact: true })).toHaveValue(wed);
+  // The days keep in order: a start past the due takes the due with it.
+  await editor.getByLabel("Starts").fill(thu);
+  await expect(editor.getByLabel("Due", { exact: true })).toHaveValue(thu);
   await editor.getByLabel("Starts").fill(tue);
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
@@ -148,10 +147,11 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
   await middle.click();
   await expect(main.getByRole("list", { name: /^Due / })).toContainText("La Union trip");
 
-  // Opened again, the editor has the start; removing it leaves the due.
+  // Opened again, the editor has the range; turning it off leaves the due.
   await main.getByRole("list", { name: /^Due / }).getByRole("button", { name: /La Union trip/ }).click();
   await expect(editor.getByLabel("Starts")).toHaveValue(tue);
-  await editor.getByRole("button", { name: "Remove the start" }).click();
+  await expect(editor.getByRole("switch", { name: "Date range" })).toBeChecked();
+  await editor.getByRole("switch", { name: "Date range" }).click();
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
   await expect(days.getByRole("button", { name: new RegExp(`^\\w+ ${Number(wed.slice(8))} \\w+( \\d+)?$`) })).toBeVisible();

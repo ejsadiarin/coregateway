@@ -29,9 +29,10 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("textbox", { name: "Title" }).fill("Renew TLS cert for gateway");
   await editor.getByRole("textbox", { name: "Description" }).fill("check expiry: `openssl x509 -enddate -noout`");
-  await editor.getByRole("combobox", { name: "Due" }).click();
-  await page.getByRole("option", { name: "Date and time" }).click();
-  await editor.getByLabel("Day and time, in your timezone").fill("2026-12-01T09:30");
+  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("switch", { name: "Time" }).click();
+  await editor.getByLabel("Due", { exact: true }).fill("2026-12-01");
+  await editor.getByLabel("At (due time, in your timezone)").fill("09:30");
   await editor.getByRole("tab", { name: "Preview" }).click();
   await expect(editor.getByRole("tabpanel").locator("code")).toHaveText("openssl x509 -enddate -noout");
   await editor.getByRole("button", { name: "Save" }).click();
@@ -46,8 +47,7 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
 
   // Clearing the due drops it from the card.
   await page.getByRole("main").getByText("Renew TLS cert for gateway", { exact: true }).click();
-  await editor.getByRole("combobox", { name: "Due" }).click();
-  await page.getByRole("option", { name: "No due" }).click();
+  await editor.getByRole("button", { name: "Remove the date" }).click();
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
   await expect(todo.getByRole("button", { name: /Due/ })).toHaveCount(0);
@@ -205,7 +205,8 @@ test("the List view groups cards by column and the filter narrows both views", a
   await page.keyboard.press("c");
   const composer = page.getByRole("dialog", { name: "New card" });
   await composer.getByRole("textbox", { name: "Title" }).fill("Order cables");
-  await composer.getByLabel("Due").fill("2026-12-24");
+  await composer.getByRole("button", { name: "Add a date" }).click();
+  await composer.getByLabel("Due", { exact: true }).fill("2026-12-24");
   await composer.getByRole("button", { name: "Labels" }).click();
   await page.getByRole("menuitemcheckbox", { name: "infra" }).click();
   await page.keyboard.press("Escape");
