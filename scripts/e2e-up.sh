@@ -11,6 +11,7 @@
 #                                user "owner" reads coreban-e2e
 #   gateway   127.0.0.1:18080   COREBAN_URL -> :16972
 #   coreban   127.0.0.1:16972   REMINDER_CAP=5 (low, so the cap is testable)
+#   coreban-vault-worker         keeps .e2e/vault, the page vault (coreban#60)
 #   corefinance 127.0.0.1:16969 (the Feed's expense and income notes)
 #   coredraw  127.0.0.1:16971   (the Draw editor's board storage)
 #   rates      127.0.0.1:16970   fake ECB rates for corefinance (corefinance ADR-0003)
@@ -166,6 +167,12 @@ ATTACHMENT_QUOTA=1GB
 ENV
 env -i PATH="$PATH" HOME="$HOME" $(cat "$E2E/coreban.env") "$E2E/bin/coreban" > "$E2E/coreban.log" 2>&1 &
 echo "coreban $!" >> "$E2E/pids"
+
+# The page vault worker (coreban#60), keeping .e2e/vault: e2e specs read
+# and write that folder as the homelab's ~/vault/core would be.
+rm -rf "$E2E/vault" && mkdir -p "$E2E/vault"
+env -i PATH="$PATH" HOME="$HOME" $(cat "$E2E/coreban.env") VAULT_DIR="$E2E/vault" "$E2E/bin/coreban" vault > "$E2E/coreban-vault.log" 2>&1 &
+echo "coreban-vault $!" >> "$E2E/pids"
 wait_for coreban 30 curl -sf http://localhost:16972/health
 
 log "starting corefinance :16969"

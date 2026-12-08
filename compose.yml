@@ -200,6 +200,35 @@ services:
       coregateway-api:
         condition: service_healthy
 
+  # The page vault (coreban#60, coreban ADR-0009): keeps one admin's pages
+  # as Markdown files in ~/vault/core, both ways, for Syncthing to carry.
+  # Same image as coreban-api; one replica only. It runs as the folder's
+  # owner (1000:1000) and fails to start rather than create the folder.
+  coreban-vault-worker:
+    build:
+      context: ./services/coreban
+      dockerfile: Dockerfile.coreban-api
+      target: api
+    command: ["./coreban-api", "vault"]
+    user: "1000:1000"
+    env_file:
+      - ./services/coreban/.env
+    environment:
+      - GODEBUG=netdns=go
+      - VAULT_DIR=/vault
+    volumes:
+      - type: bind
+        source: ~/vault/core
+        target: /vault
+        bind:
+          create_host_path: false
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   corefinance-cron-worker:
     build:
       context: ./services/corefinance

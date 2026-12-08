@@ -81,17 +81,21 @@ export function KanbanSettings() {
   );
 }
 
-function SwitchRow({
+// SwitchRow is one setting that is on or off: its label and what it
+// does, and the switch.
+export function SwitchRow({
   id,
   label,
   on,
   onToggle,
+  disabled,
   children,
 }: {
   id: string;
   label: string;
   on: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -111,7 +115,8 @@ function SwitchRow({
         aria-labelledby={`${id}-label`}
         aria-describedby={`${id}-hint`}
         onClick={onToggle}
-        className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center"
+        disabled={disabled}
+        className="relative inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center disabled:opacity-50"
       >
         <span
           aria-hidden

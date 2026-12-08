@@ -9,6 +9,8 @@ import { KanbanSettings } from "@/pages/dashboard/kanban/kanban-settings";
 import { CalendarFeedSettings } from "@/pages/dashboard/kanban/calendar-feeds-settings";
 import { BudgetSettings } from "@/pages/dashboard/budget/settings";
 import { DataSettings } from "@/pages/dashboard/data-settings";
+import { VaultSettings } from "@/pages/dashboard/vault-settings";
+import { useAuth } from "@/contexts/auth-context";
 import { NeedsConnection } from "@/components/layout/needs-connection";
 import { useOnline } from "@/hooks/use-online";
 
@@ -20,6 +22,7 @@ const SECTIONS = [
   { id: "reminders", label: "Reminders" },
   { id: "budget", label: "Budget" },
   { id: "data", label: "Data" },
+  { id: "vault", label: "Vault", admin: true },
   { id: "appearance", label: "Appearance" },
 ] as const;
 
@@ -28,6 +31,8 @@ export default function SettingsPage() {
   // Settings are read and saved on the server: offline only the device's
   // own appearance can change (ADR-0009 decision 7).
   const online = useOnline();
+  // The vault is for admins only (coreban#60).
+  const { isAdmin } = useAuth();
   const offline = (what: string) => <NeedsConnection what={what} className="flex flex-col items-start gap-3" />;
 
   // A link to a section (#budget, or an old settings URL redirected here)
@@ -43,7 +48,7 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-4xl px-4 py-6 md:px-6">
       <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">Settings</h1>
       <nav aria-label="Settings sections" className="mt-4 flex flex-wrap gap-2">
-        {SECTIONS.map((s) => (
+        {SECTIONS.filter((s) => isAdmin || !("admin" in s)).map((s) => (
           <a
             key={s.id}
             href={`#${s.id}`}
@@ -76,6 +81,15 @@ export default function SettingsPage() {
       <Section id="data" title="Data" blurb="Export your data as one file, and import an export back. Imports keep every record's id, so nothing is doubled.">
         {online ? <DataSettings /> : offline("Export and import")}
       </Section>
+      {isAdmin && (
+        <Section
+          id="vault"
+          title="Vault"
+          blurb="Your pages as plain Markdown files on the homelab's disk, which Syncthing carries to your other devices: open them in Obsidian or any editor. Only one admin account mirrors at a time."
+        >
+          {online ? <VaultSettings /> : offline("The vault")}
+        </Section>
+      )}
       <Section id="appearance" title="Appearance" blurb="The color scheme on this device.">
         <ThemePicker />
       </Section>

@@ -19,6 +19,7 @@ Order matters. Each step ends with a check; do not continue until it passes.
 |---|---|---|
 | `gateway-deployment-patch.yaml` | Mounts `gateway-jwt-keys` into the gateway | Fold into `apps/coregateway/coregateway-api.yaml` (homelab guide 15.3 already has it folded in) |
 | `cilium-networkpolicy.yaml` | Downstreams accept ingress only from the gateway | `apps/coregateway/`, applied last |
+| `coreban-vault-worker.yaml` | The page vault worker, pinned to the node holding `~/vault/core` | `apps/coregateway/`, beside `coreban-api` |
 | `sops-rotation-cronjob.yaml` | Rotation jobs that open pull requests | `apps/coregateway/`, once the platform is stable |
 | `examples/sops-dot-sops.yaml` | The `.sops.yaml` creation rule | `core-infra/.sops.yaml` (homelab guide section 7) |
 | `examples/sops-age-secret.yaml` | Shape of the `sops-age` Secret | Created with `kubectl`, never committed |

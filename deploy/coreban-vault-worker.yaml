@@ -1,0 +1,69 @@
+# coreban-vault-worker on k3s (coreban#60, coreban ADR-0009): keeps one
+# admin's pages as Markdown files, both ways, in a folder on one node's
+# disk, which Syncthing on that node carries to other devices.
+#
+# A template: copy it to core-infra as apps/coregateway/coreban-vault-worker.yaml.
+# The same image as coreban-api, run with `vault`, reading the same Secret
+# (DATABASE_URL and the S3_* settings; it needs no JWT settings).
+#
+# The folder lives on one node, so:
+# - the pod is pinned to that node (set the hostname below);
+# - the folder is a hostPath of type Directory: the pod waits rather than
+#   create an empty folder (an empty folder would look like a vault whose
+#   files were all deleted; the worker refuses to archive pages for that
+#   and writes them again instead);
+# - it runs as the folder's owner, 1000:1000. fsGroup doesn't change a
+#   hostPath's ownership, so the uid and gid must match the folder's;
+# - one replica, replaced with Recreate, so two never write at once. The
+#   worker also holds a Postgres advisory lock: a second one only waits.
+#
+# It serves nothing, so it needs no Service, and the downstream network
+# policy (cilium-networkpolicy.yaml) needs nothing for it beyond egress to
+# Postgres and the attachment bucket, which coreban-api already has.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coreban-vault-worker
+  namespace: coregateway
+  labels:
+    app: coreban-vault-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: coreban-vault-worker
+  template:
+    metadata:
+      labels:
+        app: coreban-vault-worker
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: <node-with-the-vault>
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+      containers:
+        - name: worker
+          image: ghcr.io/ejsadiarin/coreban-api:sha-<short>
+          args: ["./coreban-api", "vault"]
+          envFrom:
+            - secretRef: {name: coreban-api}
+          env:
+            - {name: VAULT_DIR, value: /vault}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: vault, mountPath: /vault}
+      volumes:
+        - name: vault
+          hostPath:
+            path: /home/ejs/vault/core
+            type: Directory

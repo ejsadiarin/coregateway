@@ -1519,6 +1519,7 @@ Six workloads in one namespace, as plain manifests under
 | `coredraw-api` | Deployment | `ghcr.io/ejsadiarin/coredraw-api` | 6971 |
 | `coreban-api` | Deployment | `ghcr.io/ejsadiarin/coreban-api` | 6972 |
 | `corefinance-worker` | CronJob (`--once`) | `ghcr.io/ejsadiarin/corefinance-cron-worker` | none |
+| `coreban-vault-worker` | Deployment (`vault`, one replica, pinned to a node) | `ghcr.io/ejsadiarin/coreban-api` | none |
 
 Service names are part of a contract: keep the Service named
 `coregateway-api`. The templates in `deploy/` use the same names. The `web`
@@ -1872,6 +1873,15 @@ spec:
               envFrom:
                 - secretRef: {name: corefinance}
 ```
+
+The page vault worker keeps one admin's pages as Markdown files in a folder on
+one node's disk, both ways (coreban#60). It is coreban's image run with
+`vault`, reading the `coreban-api` Secret. Because the folder is on one node,
+the Deployment pins the pod to that node, mounts the folder as a `hostPath`
+of type `Directory`, runs as the folder's owner (`1000:1000`), and keeps one
+replica with the `Recreate` strategy. The template, with the reasons, is
+[`deploy/coreban-vault-worker.yaml`](../../deploy/coreban-vault-worker.yaml).
+Syncthing stays on that node, outside the cluster, as it is now.
 
 ### 15.5 Routes
 
