@@ -1,8 +1,8 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { CalendarDays, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { CardDates } from "@/lib/card-dates";
+import { summary, type CardDates } from "@/lib/card-dates";
 import { addDays } from "@/lib/kanban-schedule";
 import { cn } from "@/lib/utils";
 
@@ -10,9 +10,9 @@ import { cn } from "@/lib/utils";
 const defaultTime = "09:00";
 
 // CardDatesField edits a card's dates: Add a date fills in today, then a
-// day (and a time, with Time on), or a start and a due with Date range on.
-// The days keep in order as they change: a start moved past the due moves
-// the due with it, and a due moved before the start moves the start.
+// Due day (and a time, with Time on), or a Start and an End with Date range
+// on (the end is the card's due). The days keep in order as they change: a
+// start moved past the end moves the end with it, and the reverse.
 export function CardDatesField({
   value,
   onChange,
@@ -40,8 +40,16 @@ export function CardDatesField({
   }
   const range = value.start !== null;
   const input =
-    "h-11 min-w-0 rounded-md border border-border bg-transparent px-2.5 font-mono text-sm tabular-nums outline-none [color-scheme:inherit] focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:text-xs";
+    "h-11 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2.5 font-mono text-sm tabular-nums outline-none [color-scheme:inherit] focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:text-xs";
   const label = "w-12 shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground";
+  const setDue = (due: string) =>
+    due && onChange({ ...value, due, start: value.start !== null && value.start > due ? due : value.start });
+  // One-tap days for a single due, from today.
+  const picks = [
+    { label: "Today", day: today },
+    { label: "Tomorrow", day: addDays(today, 1) },
+    { label: "In a week", day: addDays(today, 7) },
+  ];
   return (
     <div className={cn("grid gap-2", className)}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -51,9 +59,10 @@ export function CardDatesField({
           onChange={(on) =>
             onChange(
               on
-                ? // The day picked becomes the start, the due the day after.
+                ? // The day picked becomes the start, and it ends the day after.
                   { ...value, start: value.due, due: addDays(value.due, 1) }
-                : { ...value, start: null },
+                : // Back to one day: the end stays as the due.
+                  { ...value, start: null },
             )
           }
         />
@@ -69,57 +78,106 @@ export function CardDatesField({
           <X className="h-4 w-4" aria-hidden />
         </Button>
       </div>
-      {range && (
-        <div className="flex min-w-0 items-center gap-2">
-          <label htmlFor={`${id}-start`} className={label}>
-            Starts
-          </label>
-          <input
-            id={`${id}-start`}
-            type="date"
-            required
-            value={value.start ?? ""}
-            onChange={(e) => {
-              const start = e.target.value;
-              if (!start) return;
-              onChange({ ...value, start, due: start > value.due ? start : value.due });
-            }}
-            className={cn(input, "flex-1")}
-          />
-        </div>
+
+      {range ? (
+        <>
+          <Row id={`${id}-start`} label="Start" labelClass={label}>
+            <input
+              id={`${id}-start`}
+              type="date"
+              required
+              value={value.start ?? ""}
+              onChange={(e) => {
+                const start = e.target.value;
+                if (start) onChange({ ...value, start, due: start > value.due ? start : value.due });
+              }}
+              className={input}
+            />
+          </Row>
+          <Row id={`${id}-end`} label="End" labelClass={label}>
+            <input
+              id={`${id}-end`}
+              type="date"
+              required
+              min={value.start ?? undefined}
+              value={value.due}
+              onChange={(e) => setDue(e.target.value)}
+              className={input}
+            />
+          </Row>
+        </>
+      ) : (
+        <>
+          <Row id={`${id}-due`} label="Due" labelClass={label}>
+            <input
+              id={`${id}-due`}
+              type="date"
+              required
+              value={value.due}
+              onChange={(e) => setDue(e.target.value)}
+              className={input}
+            />
+          </Row>
+          <div className="flex flex-wrap gap-1.5 pl-14" role="group" aria-label="Quick days">
+            {picks.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                aria-pressed={value.due === p.day}
+                onClick={() => setDue(p.day)}
+                className={cn(
+                  "min-h-9 rounded-full border border-border px-3 text-xs text-muted-foreground transition-colors hover:text-foreground md:min-h-7",
+                  value.due === p.day && "border-primary/60 bg-primary/10 text-foreground",
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </>
       )}
-      <div className="flex min-w-0 items-center gap-2">
-        <label htmlFor={`${id}-due`} className={label}>
-          Due
-        </label>
-        <input
-          id={`${id}-due`}
-          type="date"
-          required
-          value={value.due}
-          onChange={(e) => {
-            const due = e.target.value;
-            if (!due) return;
-            onChange({ ...value, due, start: value.start !== null && value.start > due ? due : value.start });
-          }}
-          className={cn(input, "flex-1")}
-        />
-      </div>
+
       {value.time !== "" && (
-        <div className="flex min-w-0 items-center gap-2">
-          <label htmlFor={`${id}-time`} className={label}>
-            At<span className="sr-only"> (due time, in your timezone)</span>
-          </label>
+        <Row id={`${id}-time`} label="At" srLabel={range ? " (end time, in your timezone)" : " (due time, in your timezone)"} labelClass={label}>
           <input
             id={`${id}-time`}
             type="time"
             required
             value={value.time}
             onChange={(e) => e.target.value && onChange({ ...value, time: e.target.value })}
-            className={cn(input, "flex-1")}
+            className={input}
           />
-        </div>
+        </Row>
       )}
+
+      <p className="pl-14 text-xs text-muted-foreground" aria-live="polite">
+        {summary(value, today)}
+      </p>
+    </div>
+  );
+}
+
+// Row is one labelled field of the panel.
+function Row({
+  id,
+  label,
+  srLabel,
+  labelClass,
+  children,
+}: {
+  id: string;
+  label: string;
+  srLabel?: string;
+  labelClass: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <label htmlFor={id} className={labelClass}>
+        {label}
+        {srLabel && <span className="sr-only">{srLabel}</span>}
+      </label>
+      {children}
     </div>
   );
 }

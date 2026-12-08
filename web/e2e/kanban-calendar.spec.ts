@@ -125,14 +125,17 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("button", { name: "Add a date" }).click();
   await editor.getByLabel("Due", { exact: true }).fill(tue);
-  // A range starts on the day picked and is due the day after.
+  // A range starts on the day picked and ends the day after: Start and
+  // End, no Due.
   await editor.getByRole("switch", { name: "Date range" }).click();
-  await expect(editor.getByLabel("Starts")).toHaveValue(tue);
-  await expect(editor.getByLabel("Due", { exact: true })).toHaveValue(wed);
-  // The days keep in order: a start past the due takes the due with it.
-  await editor.getByLabel("Starts").fill(thu);
-  await expect(editor.getByLabel("Due", { exact: true })).toHaveValue(thu);
-  await editor.getByLabel("Starts").fill(tue);
+  await expect(editor.getByLabel("Start", { exact: true })).toHaveValue(tue);
+  await expect(editor.getByLabel("End", { exact: true })).toHaveValue(wed);
+  await expect(editor.getByLabel("Due", { exact: true })).toHaveCount(0);
+  await expect(editor).toContainText("· 2 days");
+  // The days keep in order: a start past the end takes the end with it.
+  await editor.getByLabel("Start", { exact: true }).fill(thu);
+  await expect(editor.getByLabel("End", { exact: true })).toHaveValue(thu);
+  await editor.getByLabel("Start", { exact: true }).fill(tue);
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
   // The board's card shows the span.
@@ -149,9 +152,10 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
 
   // Opened again, the editor has the range; turning it off leaves the due.
   await main.getByRole("list", { name: /^Due / }).getByRole("button", { name: /La Union trip/ }).click();
-  await expect(editor.getByLabel("Starts")).toHaveValue(tue);
+  await expect(editor.getByLabel("Start", { exact: true })).toHaveValue(tue);
   await expect(editor.getByRole("switch", { name: "Date range" })).toBeChecked();
   await editor.getByRole("switch", { name: "Date range" }).click();
+  await expect(editor.getByLabel("Due", { exact: true })).toHaveValue(thu);
   await editor.getByRole("button", { name: "Save" }).click();
   await expect(editor).toBeHidden();
   await expect(days.getByRole("button", { name: new RegExp(`^\\w+ ${Number(wed.slice(8))} \\w+( \\d+)?$`) })).toBeVisible();

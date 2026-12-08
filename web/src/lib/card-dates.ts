@@ -1,5 +1,6 @@
 import type { EditorDue } from "@/lib/due-reminders";
-import { toInputValue } from "@/lib/kanban-schedule";
+import { clockLabel } from "@/lib/format";
+import { formatDay, toInputValue } from "@/lib/kanban-schedule";
 import type { KanbanDue } from "@/types/kanban";
 
 // A card's dates as New card and the card editor edit them: its due day,
@@ -34,4 +35,21 @@ export function dueOf(d: CardDates | null): KanbanDue | null {
 export function editorDueOf(d: CardDates | null): EditorDue | null {
   if (!d) return null;
   return d.time ? { kind: "at", value: `${d.due}T${d.time}` } : { kind: "date", value: d.due };
+}
+
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00Z`) - Date.parse(`${b}T00:00Z`)) / 86_400_000);
+
+// summary says the dates in words: "Due tomorrow, Thu 10 Dec at 9:00 AM",
+// "Wed 9 Dec – Fri 11 Dec · 3 days".
+export function summary(d: CardDates, today: string): string {
+  const year = Number(today.slice(0, 4));
+  const at = d.time ? ` at ${clockLabel(d.time)}` : "";
+  if (d.start !== null && d.start < d.due) {
+    const days = dayDiff(d.due, d.start) + 1;
+    return `${formatDay(d.start, year)} – ${formatDay(d.due, year)}${at} · ${days} days`;
+  }
+  const n = dayDiff(d.due, today);
+  const when =
+    n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 0 ? `in ${n} days` : `${-n} days ago`;
+  return `Due ${when}, ${formatDay(d.due, year)}${at}`;
 }
