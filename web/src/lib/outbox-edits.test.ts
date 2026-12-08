@@ -43,7 +43,7 @@ describe("note writes", () => {
       kind: "note-edit",
       method: "PATCH",
       path: "/api/coreban/notes/n1",
-      body: { text: "new", edited_at: at },
+      body: { text: "new", base: "old", edited_at: at },
       after: ["n1"],
       state: "waiting",
     });
@@ -84,7 +84,7 @@ describe("note writes", () => {
 
   it("a page made with its text sets both in one edit, showing all of it", () => {
     const item = notePageItem({ account: "u1", note, page: true, text: "Long\n\nall of it", now, seq: 1 });
-    expect(item.body).toEqual({ page: true, text: "Long\n\nall of it", edited_at: at });
+    expect(item.body).toEqual({ page: true, text: "Long\n\nall of it", base: "old", edited_at: at });
     expect(item.shows).toMatchObject({ note: { text: "Long\n\nall of it", page_made_at: at } });
   });
 

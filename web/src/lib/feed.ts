@@ -122,8 +122,10 @@ export const postNote = ({ text, attachments, replyTo }: { text: string; attachm
     "post this note",
   );
 
-export const editNoteText = (id: string, text: string) =>
-  send("PATCH", `${notesUrl}/${id}`, { text }, "edit this note");
+// editNoteText changes a note's text, edited from base: an edit made over a
+// newer text is merged with it, or kept as a conflict copy (coreban#61).
+export const editNoteText = (id: string, text: string, base: string) =>
+  send("PATCH", `${notesUrl}/${id}`, { text, base }, "edit this note");
 
 // setNoteArchived archives or restores a note. Archiving an expense or
 // income note sends the content it last showed as its snapshot: the record

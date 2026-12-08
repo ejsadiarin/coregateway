@@ -17,7 +17,7 @@ syncs, how it runs on compose today, and how to move it to k3s.
 |---|---|
 | `~/vault/core` on the host | The vault folder: pages as `*.md`, attachments in `attachments/`, archived pages in `archive/`. Owned by `ejs` (1000:1000). Syncthing shares the whole `~/vault`, and was set up outside this repo. |
 | `coreban-vault-worker` | coreban's image (`coreban-api`) run with the argument `vault`. Serves nothing, so it has no port and no Service. Reads `DATABASE_URL`, the `S3_*` settings, and `VAULT_DIR` (default `/vault`). |
-| Postgres (coreban schema) | The source of truth for pages. The vault's bookkeeping is the `vault`, `vault_pages` and `vault_attachments` tables (migration `00035_page_vault`). |
+| Postgres (coreban schema) | The source of truth for pages. The vault's bookkeeping is the `vault`, `vault_pages` and `vault_attachments` tables (migrations `00035_page_vault` and `00036_conflict_copies`, which adds `vault_pages.base` and `note_conflicts`). |
 | Attachment bucket (S3/R2) | The source of truth for attachment files. The worker copies them into `attachments/` and uploads files that pages in the vault link. |
 | `coreban-api` | Serves Settings → Vault (`GET`/`PUT /api/coreban/vault`: admins turn it on; anyone may turn their own off) and `POST /notes/{id}/attachments`. Its attachment cleaner also sweeps uploads the worker reserved but never attached. |
 | `coregateway-api` | Before an admin is demoted or deleted, it turns their vault off, as them (`PUT /api/coreban/vault {"mirror":false}` with their internal token). If coreban can't be reached, the role change or deletion is refused with a 503, so the vault is never left with an account that isn't an admin. |
@@ -82,7 +82,8 @@ keep it awake: raise `Every` there.
 
 | On disk | In Core |
 |---|---|
-| A file the vault knows changed (its hash differs from what the worker last wrote or read) | Edits its page's text. The change applies by the file's modification time, so a later edit in Core wins and is written back. |
+| A file the vault knows changed (its hash differs from what the worker last wrote or read) | Edits its page's text, from the text the file was last in step with (`vault_pages.base`). If Core's text hasn't changed since, the file's text applies. If it has, the two merge line by line; where both changed the same lines, the newer edit (the file's modification time against Core's edit time) becomes the text, and the other is kept as a **conflict copy** page (section 3.3). The page's text is written back to the file. |
+| A Syncthing conflict file of a page (`Title.sync-conflict-<date>-<device>.md`) | Becomes a conflict copy of the page named by its `core_id`, or a new page if there is none, and the Syncthing file is removed. One holding the page's own text, or nothing, is just removed. |
 | A new `*.md` without `core_id` | Becomes a page. The worker writes `core_id` into its front matter. An empty file waits until it has text. |
 | A file whose `core_id` the vault knows at another path | Moved or renamed: the page keeps the file at its new path. If the old path still exists too, the file is a copy and becomes a new page. |
 | A file whose `core_id` is one of the owner's pages the vault didn't hold | Restored: the page is made a page again and un-archived. |
@@ -108,7 +109,8 @@ keep it awake: raise `Every` there.
 
 **Ignored:** hidden files and folders (`.obsidian`, `.trash`, `.stversions`,
 the worker's own `.core-*.tmp`), names starting or ending with `~`, `*.tmp`,
-Syncthing's `*.sync-conflict-*` copies, symbolic links, and a top-level
+Syncthing's `*.sync-conflict-*` copies of anything but a page's `.md`
+file, symbolic links, and a top-level
 `README.md` with no `core_id`.
 
 ### 3.1 Upload limits
@@ -137,6 +139,24 @@ file.
 
 **Problems** don't stop a pass. The first five are stored in
 `vault.last_error`, which Settings → Vault shows. A clean pass clears it.
+
+### 3.3 Edits from both sides: merge, or a conflict copy
+
+coreban ADR-0010. Every text edit can say what text it started from (its
+base): the web's queue sends the text the device showed, and the worker
+sends `vault_pages.base`, the text Core last wrote to the file or read
+from it.
+
+| Case | Result |
+|---|---|
+| The base is the page's text now | The edit applies, whatever its time. |
+| Both sides changed since the base, on different lines | Both changes stay. The merged text is written back to the file. |
+| Both changed the same lines, or lines next to each other | The newer edit becomes the text. The other becomes a conflict copy: a page titled `Title (conflict copy, 8 Dec 2026 10:00 UTC)`, written to the vault like any page. Settings → Vault lists the copies, and each page shows its copies. Archive a copy once it's dealt with. |
+| No base (an older client) | The newer edit wins whole, as before. |
+
+Conflict copies live in `note_conflicts` (migration `00036`). Nothing is
+dropped silently any more, so the only way to lose an edit is to archive
+or delete its copy.
 
 ## 4. The file format
 
@@ -196,7 +216,7 @@ The folder lives on one node's disk, so the worker is pinned there.
 
 ### 6.1 Before
 
-- [ ] Migration `00035_page_vault` is applied to the database the cluster
+- [ ] Migrations `00035_page_vault` and `00036_conflict_copies` are applied to the database the cluster
       uses (`make migrate-up`, run by the user). Without it the worker logs
       `relation "vault" does not exist` every 5 s.
 - [ ] `coreban-api` already runs on k3s with its `coreban-api` Secret, which
@@ -283,6 +303,8 @@ node with the folder. Nothing in the vault depends on where the worker runs.
 | Symptom | Cause, and what to do |
 |---|---|
 | Logs repeat `relation "vault" does not exist` | Migration `00035` isn't applied: `make migrate-up` (the user runs it). |
+| Logs repeat `column "base" does not exist` or `relation "note_conflicts" does not exist` | Migration `00036` isn't applied: `make migrate-up`. |
+| Pages titled `… (conflict copy, …)` appear | Two edits of a page clashed (section 3.3). Copy what you need into the page, then archive the copy. |
 | Container or pod won't start, the mount is missing | The folder doesn't exist on that host or node. Create it (owned 1000:1000), or fix the path or node. |
 | Settings: "The vault worker isn't running" | No heartbeat for 3 min. Check the worker is up and its logs. |
 | Settings shows "…went missing from the vault at once; they were written again" | The folder looked wiped or unmounted. Check the mount. If you really meant to delete many pages, archive them in Core instead. |

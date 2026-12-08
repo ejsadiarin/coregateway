@@ -68,8 +68,8 @@ function item({
   };
 }
 
-// noteTextItem is an edit of a note's text. It waits for the note's create
-// if that is still in the queue.
+// noteTextItem is an edit of a note's text, from the text note shows. It
+// waits for the note's create if that is still in the queue.
 export function noteTextItem({
   account,
   note,
@@ -91,7 +91,10 @@ export function noteTextItem({
     kind: "note-edit",
     method: "PATCH",
     path: `${NOTES_PATH}/${note.id}`,
-    body: { text, edited_at: at },
+    // base is the text this edit started from: an edit made over a newer
+    // one from elsewhere is merged with it, or kept as a conflict copy
+    // (coreban#61).
+    body: { text, base: note.text, edited_at: at },
     shows: { note: { ...note, text, updated_at: at } },
     after: [note.id],
     now,
@@ -190,7 +193,7 @@ export function notePageItem({
     kind: "note-page",
     method: "PATCH",
     path: `${NOTES_PATH}/${note.id}`,
-    body: { page, ...(text !== undefined && { text }), edited_at: at },
+    body: { page, ...(text !== undefined && { text, base: note.text }), edited_at: at },
     shows: {
       note: {
         ...note,

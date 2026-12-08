@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
+import { Link } from "react-router-dom";
 
+import { fetchNoteConflicts, noteConflictsKey } from "@/lib/note-conflicts";
+import { pageTitle } from "@/lib/note-page";
 import { fetchPageVault, pageVaultKey, setPageVault, type PageVaultStatus } from "@/lib/page-vault";
 import { SwitchRow } from "@/pages/dashboard/kanban/kanban-settings";
 
@@ -55,6 +58,10 @@ export function VaultSettings() {
 }
 
 function VaultState({ status: s }: { status: PageVaultStatus }) {
+  // Edits made in Core and in the vault at once that changed the same
+  // lines (coreban#61): the one that lost is a conflict copy to look at.
+  const conflicts = useQuery({ queryKey: noteConflictsKey, queryFn: fetchNoteConflicts, refetchInterval: 30_000 });
+  const copies = conflicts.data ?? [];
   return (
     <div className="flex flex-col gap-2 text-sm" data-testid="vault-state">
       {s.worker_running ? (
@@ -66,6 +73,26 @@ function VaultState({ status: s }: { status: PageVaultStatus }) {
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           The vault worker isn't running, so nothing is mirrored until it is back.
         </p>
+      )}
+      {copies.length > 0 && (
+        <div role="status" className="rounded-lg border border-dashed border-amber-500/50 px-3 py-2">
+          <p className="font-medium">
+            {copies.length === 1 ? "1 conflict copy" : `${copies.length} conflict copies`} to look at
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            A page was edited here and in the vault at once, on the same lines. The edit that lost is kept as a page of
+            its own: copy what you need from it, then archive it.
+          </p>
+          <ul className="mt-1 grid gap-0.5">
+            {copies.map((c) => (
+              <li key={c.copy_id}>
+                <Link to={`/dashboard/feed/pages/${c.copy_id}`} className="underline underline-offset-2">
+                  {pageTitle(c.first_line) || "Conflict copy"}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {s.last_error && (
         <div role="status" className="rounded-lg border border-dashed border-border px-3 py-2">

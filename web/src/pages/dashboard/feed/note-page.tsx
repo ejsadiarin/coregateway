@@ -20,6 +20,7 @@ import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown
 import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
 import { AttachmentGrid, AttachmentViewer } from "./attachments";
+import { ConflictNotice } from "./conflict-notice";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
@@ -134,7 +135,7 @@ export default function NotePage() {
   // coreban without one, and shows it wherever the note is.
   const sendText = async (note: Note, text: string): Promise<Note> => {
     let done: Note;
-    if (!outbox.enabled || !user) done = await editNoteText(note.id, text);
+    if (!outbox.enabled || !user) done = await editNoteText(note.id, text, note.text);
     else {
       const now = new Date();
       await outbox.enqueue(noteTextItem({ account: user.id, note, text, now, seq: nextSeq() }));
@@ -320,6 +321,7 @@ export default function NotePage() {
           This note is archived. Restore it from the Feed's Archived view to edit it.
         </p>
       )}
+      <ConflictNotice noteId={note.id} />
       {error && (
         <p role="alert" className="mt-4 text-sm text-destructive">
           {error}

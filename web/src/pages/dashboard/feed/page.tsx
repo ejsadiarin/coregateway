@@ -1267,7 +1267,7 @@ export default function FeedPage() {
 
   const editMutation = useMutation({
     mutationFn: async ({ note, text }: { note: Note; text: string; done: () => void }) => {
-      if (!outbox.enabled || !user) return editNoteText(note.id, text);
+      if (!outbox.enabled || !user) return editNoteText(note.id, text, note.text);
       const now = new Date();
       await outbox.enqueue(noteTextItem({ account: user.id, note, text, now, seq: nextSeq() }));
       return { ...note, text, updated_at: now.toISOString() };

@@ -74,6 +74,47 @@ test("a new file in the vault becomes a page", async ({ page }) => {
   expect((await page.request.patch(`${api}/api/coreban/notes/${id}`, { data: { archived: true } })).ok()).toBe(true);
 });
 
+test("a queued Core edit that lands after the vault's edit of the same line is kept as a conflict copy", async ({ page }) => {
+  expect((await page.request.put(`${api}/api/coreban/vault`, { data: { mirror: true } })).ok()).toBe(true);
+  const title = `Clash ${Date.now().toString(36)}`;
+  const base = `${title}\ndraft`;
+  const posted = await page.request.post(`${api}/api/coreban/notes`, { data: { text: base } });
+  const id = ((await posted.json()) as { id: string }).id;
+  expect((await page.request.patch(`${api}/api/coreban/notes/${id}`, { data: { page: true } })).ok()).toBe(true);
+  const file = path.join(vault, `${title}.md`);
+  await expect.poll(async () => readFile(file, "utf8").catch(() => ""), { timeout: 20_000 }).toContain(`core_id: ${id}`);
+
+  // Obsidian's edit reaches Core first.
+  await writeFile(file, (await readFile(file, "utf8")).replace("draft", "from the vault"));
+  const text = async (n: string) =>
+    ((await (await page.request.get(`${api}/api/coreban/notes/${n}`)).json()) as { text: string }).text;
+  await expect.poll(() => text(id), { timeout: 20_000 }).toBe(`${title}\nfrom the vault`);
+
+  // Then the edit Core's queue held, made earlier from the old text.
+  const late = await page.request.patch(`${api}/api/coreban/notes/${id}`, {
+    data: { text: `${title}\nfrom Core`, base, edited_at: new Date(Date.now() - 60_000).toISOString() },
+  });
+  expect(late.ok(), await late.text()).toBe(true);
+  expect(await text(id)).toBe(`${title}\nfrom the vault`);
+
+  // It isn't lost: the page points to its conflict copy, which holds it.
+  await page.goto(`/dashboard/feed/pages/${id}`);
+  const notice = page.getByTestId("conflict-notice");
+  await expect(notice).toContainText("edited in two places at once");
+  await notice.getByRole("link", { name: /conflict copy/ }).click();
+  await expect(page.getByTestId("conflict-notice")).toContainText("This is a conflict copy of");
+  await expect(page.getByText("from Core")).toBeVisible();
+  const copy = page.url().split("/").pop()!;
+
+  // The copy is a page with a file of its own in the vault.
+  await expect
+    .poll(async () => (await readdir(vault)).some((f) => f.startsWith(`${title} (conflict copy`)), { timeout: 20_000 })
+    .toBe(true);
+  for (const n of [copy, id]) {
+    expect((await page.request.patch(`${api}/api/coreban/notes/${n}`, { data: { archived: true } })).ok()).toBe(true);
+  }
+});
+
 test("an admin who stops being one lets go of the vault", async ({ page }) => {
   // A second admin takes the vault, then is made a plain user.
   const email = `vault-admin-${Date.now().toString(36)}@e2e.local`;
