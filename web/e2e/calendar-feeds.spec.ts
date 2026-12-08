@@ -1,0 +1,100 @@
+import { expect, login, test } from "./fixtures";
+
+// Calendar feeds (coreban#59): Google calendars read in by their secret
+// iCal address and shown on Kanban → Calendar. The e2e stack can't reach
+// Google, so adding one is checked against the real coreban (which refuses
+// private addresses), and the Calendar's events are served by the test.
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+});
+
+test("a calendar is added in Settings, says why it can't be read, and is removed", async ({ page }) => {
+  await page.goto("/dashboard/settings#calendars");
+  const section = page.locator("section#calendars");
+  await section.getByRole("button", { name: "Add a calendar" }).click();
+
+  const form = section.getByRole("form", { name: "Add a calendar" });
+  await form.getByLabel("Secret address in iCal format").fill("https://127.0.0.1/calendar/ical/me%40gmail.com/private-s3cret/basic.ics");
+  await form.getByLabel("Name").fill("E2E private");
+  await form.getByRole("radio", { name: "Teal" }).click();
+  await form.getByRole("button", { name: "Add calendar" }).click();
+  await expect(form).toBeHidden();
+
+  const list = section.getByRole("list", { name: "Your calendars" });
+  const row = list.getByRole("listitem").filter({ hasText: "E2E private" });
+  await expect(row).toContainText("private network");
+  // The secret never comes back; only what names the calendar.
+  await expect(row).toContainText("127.0.0.1");
+  await expect(page.getByText("s3cret")).toHaveCount(0);
+
+  // Hidden and shown again.
+  const show = row.getByRole("switch", { name: "Show E2E private on the calendar" });
+  await expect(show).toHaveAttribute("aria-checked", "true");
+  await show.click();
+  await expect(show).toHaveAttribute("aria-checked", "false");
+
+  // Renamed through Edit, keeping its address.
+  await row.getByRole("button", { name: "Edit E2E private" }).click();
+  const edit = section.getByRole("form", { name: "Edit E2E private" });
+  await expect(edit).toContainText("Now reading 127.0.0.1");
+  await edit.getByLabel("Name").fill("E2E renamed");
+  await edit.getByRole("button", { name: "Save" }).click();
+  const renamed = list.getByRole("listitem").filter({ hasText: "E2E renamed" });
+  await expect(renamed).toBeVisible();
+
+  await renamed.getByRole("button", { name: "Remove E2E renamed" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(section.getByText("E2E renamed")).toHaveCount(0);
+});
+
+test("the Calendar shows the shown calendars' events on their days", async ({ page }) => {
+  const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
+  const feed = {
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "Work (Google)",
+    color: "blue",
+    shown: true,
+    address_hint: "calendar.google.com · me@work.example",
+    last_synced_at: new Date().toISOString(),
+    last_error: null,
+    events: 2,
+  };
+  await page.route("**/api/coreban/calendars", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify([feed]) }),
+  );
+  await page.route("**/api/coreban/calendars/events*", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          feed_id: feed.id,
+          uid: "standup",
+          title: "Team standup",
+          location: "Room 4",
+          description: "Join: https://meet.example/abc",
+          all_day: false,
+          start: `${today}T09:00:00+08:00`,
+          end: `${today}T09:30:00+08:00`,
+        },
+        { feed_id: feed.id, uid: "trip", title: "Offsite", location: "", description: "", all_day: true, start: today, end: today },
+      ]),
+    }),
+  );
+
+  await page.goto("/dashboard/kanban/calendar");
+  const main = page.getByRole("main");
+  const days = main.getByRole("group", { name: /^Days of / });
+  await expect(days.getByRole("button", { pressed: true })).toHaveAccessibleName(/2 events/);
+
+  const events = main.getByRole("list", { name: /^Events / });
+  await expect(events.getByRole("listitem")).toHaveCount(2);
+  // All-day first, then by time, each naming its calendar.
+  await expect(events.getByRole("listitem").first()).toContainText("Offsite");
+  await expect(events.getByRole("listitem").first()).toContainText("All day");
+  const standup = events.getByRole("listitem").nth(1);
+  await expect(standup).toContainText("Team standup");
+  await expect(standup).toContainText("9:00");
+  await expect(standup).toContainText("Room 4");
+  await expect(standup).toContainText("Work (Google)");
+});

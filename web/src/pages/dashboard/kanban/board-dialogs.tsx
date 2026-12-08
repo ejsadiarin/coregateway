@@ -53,7 +53,7 @@ import type {
   KanbanLabelColor,
   KanbanStatus,
 } from "@/types/kanban";
-import { autoLabelColor, swatchColor } from "./board-logic";
+import { autoLabelColor, swatchColor, swatches } from "./board-logic";
 import { withQueuedArchived } from "./kanban-outbox";
 import { LabelDot, StatusIcon } from "./kanban-ui";
 import { useKanbanQueue } from "./use-kanban-queue";
@@ -368,20 +368,6 @@ export function ColumnDialog({
     </Dialog>
   );
 }
-
-// The colours the menu offers, around the colour wheel. Labels set to a
-// theme colour (chart-1..5) before these hues keep it, shown as it is.
-const swatches: { color: KanbanLabelColor; name: string }[] = [
-  { color: "danger", name: "Red" },
-  { color: "orange", name: "Orange" },
-  { color: "yellow", name: "Yellow" },
-  { color: "green", name: "Green" },
-  { color: "teal", name: "Teal" },
-  { color: "blue", name: "Blue" },
-  { color: "purple", name: "Purple" },
-  { color: "pink", name: "Pink" },
-  { color: "neutral", name: "Grey" },
-];
 
 // LabelColorMenu is a label's dot as a button that picks its colour: a
 // swatch, or Automatic (its suggested colour, red for urgent-like names).

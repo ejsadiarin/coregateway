@@ -98,6 +98,25 @@ export function autoLabelColor(name: string): string {
   return labelColors[h % labelColors.length];
 }
 
+// The colours the menu offers, around the colour wheel. Labels set to a
+// theme colour (chart-1..5) before these hues keep it, shown as it is.
+export const swatches: { color: KanbanLabelColor; name: string }[] = [
+  { color: "danger", name: "Red" },
+  { color: "orange", name: "Orange" },
+  { color: "yellow", name: "Yellow" },
+  { color: "green", name: "Green" },
+  { color: "teal", name: "Teal" },
+  { color: "blue", name: "Blue" },
+  { color: "purple", name: "Purple" },
+  { color: "pink", name: "Pink" },
+  { color: "neutral", name: "Grey" },
+];
+
+// feedColor is a calendar feed's colour: the one picked, else one from its
+// name, the way an unpicked label's is.
+export const feedColor = (f: { name: string; color?: KanbanLabelColor | null }) =>
+  f.color ? swatchColor[f.color] : autoLabelColor(f.name);
+
 // labelTint colours a label's pill by its colour: a faint fill, the colour
 // at about 40% for the border, and the colour itself for the text (DESIGN §4).
 export function labelTint(label: Pick<KanbanLabel, "name" | "color">): React.CSSProperties {
