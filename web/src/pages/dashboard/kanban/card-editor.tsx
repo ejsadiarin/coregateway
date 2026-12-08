@@ -12,9 +12,11 @@ import {
   Columns3,
   Eye,
   Pencil,
+  Plus,
   Tag,
   Trash2,
   Unlink,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -78,7 +80,11 @@ export function CardEditor({
   const initialDue = dueFields(card?.due ?? null);
   const [dueKind, setDueKind] = useState(initialDue.kind);
   const [dueValue, setDueValue] = useState(initialDue.value);
+  // The day the card runs from to its due, or "" (coreban#62).
+  const [startValue, setStartValue] = useState(initialDue.start);
   const [dueError, setDueError] = useState("");
+  // Add a start was pressed: its empty field shows.
+  const [startOpen, setStartOpen] = useState(false);
   const [error, setError] = useState("");
   const formId = useId();
 
@@ -113,19 +119,28 @@ export function CardEditor({
     if (!card) return null;
     const t = title.trim();
     setError(t ? "" : "A card needs a title.");
+    const dueDay = dueValue.slice(0, 10);
+    // Starting on the due's own day is no span: it's dropped.
+    const start = dueKind !== "none" && startValue && startValue < dueDay ? startValue : "";
+    const startLate = dueKind !== "none" && !!dueValue && startValue > dueDay;
     setDueError(
       dueKind === "none" || dueValue
-        ? ""
+        ? startLate
+          ? "The start is after the due. Pick an earlier day, or remove it."
+          : ""
         : dueKind === "date"
           ? "Pick a day, or choose No due."
           : "Pick a day and time, or choose No due.",
     );
-    if (!t || (dueKind !== "none" && !dueValue)) return null;
+    if (!t || (dueKind !== "none" && !dueValue) || startLate) return null;
     const edit: KanbanCardEdit = {};
     if (t !== card.title) edit.title = t;
     if (description !== card.description) edit.description = description;
-    if (dueKind !== initialDue.kind || dueValue !== initialDue.value) {
-      edit.due = dueKind === "none" ? null : dueKind === "date" ? { date: dueValue } : { at: dueValue };
+    if (dueKind !== initialDue.kind || dueValue !== initialDue.value || start !== initialDue.start) {
+      edit.due =
+        dueKind === "none"
+          ? null
+          : { ...(dueKind === "date" ? { date: dueValue } : { at: dueValue }), ...(start && { start }) };
     }
     if (currentWeek && plan !== initialPlan) edit.week = plan === "backlog" ? null : plan;
     return edit;
@@ -314,6 +329,53 @@ export function CardEditor({
                   </>
                 )}
               </div>
+              {/* A due can start on an earlier day: the card then runs from it. */}
+              {dueKind !== "none" &&
+                (startValue !== "" || startOpen ? (
+                  <div className="flex min-w-0 items-center gap-1">
+                    <Label
+                      htmlFor={`${formId}-due-start`}
+                      className="shrink-0 px-2 font-mono text-[10px] font-normal uppercase tracking-[0.18em] text-muted-foreground"
+                    >
+                      Starts
+                    </Label>
+                    <Input
+                      id={`${formId}-due-start`}
+                      type="date"
+                      value={startValue}
+                      max={dueValue.slice(0, 10) || undefined}
+                      onChange={(e) => {
+                        setStartValue(e.target.value);
+                        setDueError("");
+                      }}
+                      aria-invalid={dueError ? true : undefined}
+                      className={cn(ghost, "min-w-0 flex-1 font-mono text-xs tabular-nums dark:bg-transparent")}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-11 w-11 shrink-0 text-muted-foreground md:h-8 md:w-8"
+                      aria-label="Remove the start"
+                      onClick={() => {
+                        setStartValue("");
+                        setStartOpen(false);
+                        setDueError("");
+                      }}
+                    >
+                      <X className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="flex min-h-11 items-center gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
+                    onClick={() => setStartOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden />
+                    Add a start
+                  </button>
+                ))}
               {dueError && <p className="px-2 pb-1 text-xs text-destructive">{dueError}</p>}
             </Property>
 
@@ -467,10 +529,11 @@ const short = (at: string) => {
 
 type DueKind = "none" | "date" | "at";
 
-// dueFields splits a due into the editor's kind and input value.
-function dueFields(due: KanbanDue | null): { kind: DueKind; value: string } {
-  if (!due) return { kind: "none", value: "" };
-  return "at" in due ? { kind: "at", value: toInputValue(due.at) } : { kind: "date", value: due.date };
+// dueFields splits a due into the editor's kind, input value and start.
+function dueFields(due: KanbanDue | null): { kind: DueKind; value: string; start: string } {
+  if (!due) return { kind: "none", value: "", start: "" };
+  const start = due.start ?? "";
+  return "at" in due ? { kind: "at", value: toInputValue(due.at), start } : { kind: "date", value: due.date, start };
 }
 
 // CardReminders is the card's reminders: those on it, "remind me at due",

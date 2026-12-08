@@ -125,6 +125,7 @@ describe("zoneLabel", () => {
 describe("formatDue", () => {
   it("shows a date due without a time", () => {
     expect(formatDue({ date: "2026-11-14" }, 2026)).toBe("Sat 14 Nov");
+    expect(formatDue({ date: "2026-11-14", start: "2026-11-12" }, 2026)).toBe("Thu 12 Nov – Sat 14 Nov");
     expect(formatDue({ date: "2027-01-01" }, 2026)).toBe("Fri 1 Jan 2027");
   });
 

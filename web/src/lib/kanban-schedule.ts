@@ -37,9 +37,11 @@ export function formatDay(date: string, currentYear: number): string {
 }
 
 // formatDue shows a card's due: "Sat 14 Nov" for a date, "Sat 14 Nov, 17:00"
-// for a moment (in the owner's zone, as coreban renders it).
+// for a moment (in the owner's zone, as coreban renders it), after its
+// start when it has one: "Thu 12 Nov – Sat 14 Nov".
 export function formatDue(due: KanbanDue, currentYear: number): string {
-  return "at" in due ? formatWall(due.at, currentYear) : formatDay(due.date, currentYear);
+  const end = "at" in due ? formatWall(due.at, currentYear) : formatDay(due.date, currentYear);
+  return due.start ? `${formatDay(due.start, currentYear)} – ${end}` : end;
 }
 
 // todayIn is today's date (YYYY-MM-DD) in timeZone.
@@ -329,7 +331,7 @@ export function cardDueLabel(
 ): { text: string; overdue: boolean } | null {
   if (!card.due) return null;
   return {
-    text: `Due ${formatDue(card.due, now.getFullYear())}`,
+    text: card.due.start ? formatDue(card.due, now.getFullYear()) : `Due ${formatDue(card.due, now.getFullYear())}`,
     overdue: card.status !== "done" && timeZone !== undefined && isOverdue(card.due, now, timeZone),
   };
 }

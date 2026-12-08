@@ -212,12 +212,12 @@ function CardLine({ link, categoryName }: { link: NoteLink; categoryName?: Categ
   const c = link.kind === "card" && !link.deleted ? link.card : undefined;
   const labels = c?.labels ?? [];
   // A timed due comes in UTC: shown on the owner's wall clock.
-  const due = c?.due && ("at" in c.due ? { at: wallNowIn(new Date(c.due.at), zone) } : c.due);
+  const due = c?.due && ("at" in c.due ? { at: wallNowIn(new Date(c.due.at), zone), start: c.due.start } : c.due);
   const now = new Date();
   const dueLabel =
     c?.due && due
       ? {
-          text: `Due ${formatDue(due, now.getFullYear())}`,
+          text: due.start ? formatDue(due, now.getFullYear()) : `Due ${formatDue(due, now.getFullYear())}`,
           overdue: c.status !== "done" && isOverdue(c.due, now, zone),
         }
       : null;

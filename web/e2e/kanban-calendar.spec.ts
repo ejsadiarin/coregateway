@@ -106,3 +106,57 @@ test("Kanban can open the default board straight away", async ({ page, consoleEr
   await deleteBoard(page, name);
   expect(consoleErrors).toEqual([]);
 });
+
+// A due can start earlier (coreban#62): the card then runs as one bar from
+// its start to its due (coregateway#152), and is on each day between.
+test("a card with a start runs as one bar from its start to its due", async ({ page, consoleErrors }) => {
+  const name = await newBoard(page, "Cal span");
+  const main = page.getByRole("main");
+  await addCard(page, "La Union trip");
+
+  // A Tuesday to Thursday next month, one week row.
+  const { tue, wed, thu } = await page.evaluate(() => {
+    const now = new Date();
+    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 8));
+    while (d.getUTCDay() !== 2) d.setUTCDate(d.getUTCDate() + 1);
+    const at = (n: number) => new Date(d.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+    return { tue: at(0), wed: at(1), thu: at(2) };
+  });
+
+  await main.getByRole("button", { name: /^La Union trip/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await editor.getByRole("combobox", { name: "Due" }).click();
+  await page.getByRole("option", { name: "Date", exact: true }).click();
+  await editor.getByLabel("Day").fill(thu);
+  // A start after the due is refused with a reason.
+  await editor.getByRole("button", { name: "Add a start" }).click();
+  await editor.getByLabel("Starts").fill(thu.slice(0, 8) + "28");
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toContainText("The start is after the due.");
+  await editor.getByLabel("Starts").fill(tue);
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+  // The board's card shows the span.
+  await expect(main.getByRole("button", { name: /^La Union trip/ })).toContainText(/– /);
+
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "Calendar" }).click();
+  await main.getByRole("button", { name: "Next month" }).click();
+  const days = main.getByRole("group", { name: /^Days of / });
+  // One bar, not one per day.
+  await expect(days.getByText("La Union trip", { exact: true })).toHaveCount(1);
+  const middle = days.getByRole("button", { name: new RegExp(`^\\w+ ${Number(wed.slice(8))} \\w+( \\d+)?, 1 running`) });
+  await middle.click();
+  await expect(main.getByRole("list", { name: /^Due / })).toContainText("La Union trip");
+
+  // Opened again, the editor has the start; removing it leaves the due.
+  await main.getByRole("list", { name: /^Due / }).getByRole("button", { name: /La Union trip/ }).click();
+  await expect(editor.getByLabel("Starts")).toHaveValue(tue);
+  await editor.getByRole("button", { name: "Remove the start" }).click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+  await expect(days.getByRole("button", { name: new RegExp(`^\\w+ ${Number(wed.slice(8))} \\w+( \\d+)?$`) })).toBeVisible();
+
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "Board" }).click();
+  await deleteBoard(page, name);
+  expect(consoleErrors).toEqual([]);
+});

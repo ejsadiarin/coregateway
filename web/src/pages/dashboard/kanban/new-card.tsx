@@ -126,6 +126,9 @@ export function NewCardForm({
   const [due, setDue] = useState("");
   // An optional time of day on the due; without one the due is the day.
   const [dueTime, setDueTime] = useState("");
+  // An optional earlier day the card runs from to its due (coreban#62).
+  const [dueStart, setDueStart] = useState("");
+  const start = due && dueStart && dueStart < due ? dueStart : "";
   // Reminders before the due, as a calendar event's notifications (at most
   // maxNewCardReminders); made on the card once it is. Those before the due
   // are of its kind, so changing between a day and a time clears them; a
@@ -179,7 +182,7 @@ export function NewCardForm({
         if (description || due) {
           card = await queue.editCard(card, {
             ...(description && { description }),
-            ...(due && { due: dueTime ? { at: `${due}T${dueTime}` } : { date: due } }),
+            ...(due && { due: { ...(dueTime ? { at: `${due}T${dueTime}` } : { date: due }), ...(start && { start }) } }),
           });
         }
         for (const o of editorDue ? reminders : []) {
@@ -210,6 +213,7 @@ export function NewCardForm({
         setDescription("");
         setDue("");
         setDueTime("");
+        setDueStart("");
         setReminders([]);
         setCustomReminder(false);
         setPickingTime(false);
@@ -350,6 +354,7 @@ export function NewCardForm({
               setDue(e.target.value);
               if (!e.target.value) {
                 setDueTime("");
+                setDueStart("");
                 setReminders([]);
                 setCustomReminder(false);
                 setPickingTime(false);
@@ -381,6 +386,25 @@ export function NewCardForm({
               className={cn(
                 "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
                 !dueTime && "text-muted-foreground",
+              )}
+            />
+          </label>
+        )}
+
+        {due && (
+          <label className="inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 text-xs text-muted-foreground focus-within:ring-2 focus-within:ring-ring hover:text-foreground md:h-8">
+            <span aria-hidden className="font-mono text-[10px] uppercase tracking-[0.18em]">
+              Starts
+            </span>
+            <span className="sr-only">Starts on (optional, before the due)</span>
+            <input
+              type="date"
+              value={dueStart}
+              max={due}
+              onChange={(e) => setDueStart(e.target.value)}
+              className={cn(
+                "bg-transparent font-mono text-xs tabular-nums outline-none [color-scheme:inherit]",
+                !start && "text-muted-foreground",
               )}
             />
           </label>

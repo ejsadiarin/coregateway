@@ -62,6 +62,24 @@ describe("byDueDay", () => {
   });
 });
 
+describe("a card with a start", () => {
+  it("runs from its start to its due, on every day between", () => {
+    const [span, same] = dueCards([
+      {
+        board,
+        cards: [
+          card({ id: "trip", due: { date: "2026-12-19", start: "2026-12-17" } }),
+          card({ id: "one", due: { at: "2026-12-19T09:00:00+08:00", start: "2026-12-19" } }),
+        ],
+      },
+    ]);
+    expect([span.start, span.day]).toEqual(["2026-12-17", "2026-12-19"]);
+    expect(same.start).toBe("2026-12-19");
+    const days = byDueDay([span]);
+    expect([...days.keys()]).toEqual(["2026-12-17", "2026-12-18", "2026-12-19"]);
+  });
+});
+
 describe("isLate", () => {
   const [dated, timed, done] = dueCards([
     {

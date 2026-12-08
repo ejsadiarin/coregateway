@@ -1,13 +1,16 @@
+import { nextDay } from "@/lib/calendar-feeds";
 import type { KanbanBoard, KanbanCard, KanbanStatus } from "@/types/kanban";
 
 // A due card is one card on the Kanban calendar: the card, the board it is
 // on, and the day (YYYY-MM-DD, the owner's) and time (HH:MM, or null for a
-// date-only due) it is due.
+// date-only due) it is due. start is the day it runs from: its due's start,
+// else its due day.
 export interface DueCard {
   card: KanbanCard;
   board: Pick<KanbanBoard, "id" | "name">;
   day: string;
   time: string | null;
+  start: string;
 }
 
 const statusOrder: Record<KanbanStatus, number> = { in_progress: 0, todo: 1, done: 2 };
@@ -19,18 +22,21 @@ export function dueCards(boards: { board: Pick<KanbanBoard, "id" | "name">; card
   for (const { board, cards } of boards) {
     for (const card of cards) {
       if (!card.due || card.archived_at) continue;
-      if ("at" in card.due) out.push({ card, board, day: card.due.at.slice(0, 10), time: card.due.at.slice(11, 16) });
-      else out.push({ card, board, day: card.due.date, time: null });
+      const [day, time] = "at" in card.due ? [card.due.at.slice(0, 10), card.due.at.slice(11, 16)] : [card.due.date, null];
+      out.push({ card, board, day, time, start: card.due.start && card.due.start < day ? card.due.start : day });
     }
   }
   return out;
 }
 
-// byDueDay maps each day to its due cards: date-only dues first, then by
-// time, unfinished before Done, then by title.
+// byDueDay maps each day to the cards on it, from each one's start to its
+// due: date-only dues first, then by time, unfinished before Done, then by
+// title.
 export function byDueDay(cards: DueCard[]): Map<string, DueCard[]> {
   const days = new Map<string, DueCard[]>();
-  for (const c of cards) days.set(c.day, [...(days.get(c.day) ?? []), c]);
+  for (const c of cards) {
+    for (let d = c.start; d <= c.day; d = nextDay(d)) days.set(d, [...(days.get(d) ?? []), c]);
+  }
   for (const list of days.values()) {
     list.sort(
       (a, b) =>

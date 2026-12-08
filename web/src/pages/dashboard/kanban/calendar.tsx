@@ -136,9 +136,9 @@ export function DueCalendar({
   // A day's chips: its cards, then its events.
   // Every chip on show: the cards due, then the events, each across its days.
   const chips: DayChip[] = [
-    ...shown.map((c) => ({
+    ...all.filter((c) => c.start <= last && c.day >= first).map((c) => ({
       key: c.card.id,
-      start: c.day,
+      start: c.start,
       end: c.day,
       title: c.card.title,
       color: c.card.labels[0] ? labelColor(c.card.labels[0]) : "var(--primary)",
@@ -161,10 +161,12 @@ export function DueCalendar({
   ];
   const describe = (date: string) => {
     const cards = days.get(date) ?? [];
+    const due = cards.filter((c) => c.day === date);
+    const running = cards.length - due.length;
     const events = eventsOn.get(date) ?? [];
-    return `${cards.length ? `, ${cards.length} due` : ""}${cards.some((c) => isLate(c, wallNow)) ? ", overdue" : ""}${
-      events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""
-    }`;
+    return `${due.length ? `, ${due.length} due` : ""}${running ? `, ${running} running` : ""}${
+      due.some((c) => isLate(c, wallNow)) ? ", overdue" : ""
+    }${events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""}`;
   };
 
   return (
@@ -314,6 +316,11 @@ function DueRow({
               <BoardMark name={board.name} className="h-4 w-4 text-[9px]" />
               <span>{board.name}</span>
             </>
+          )}
+          {due.start < due.day && (
+            <span className="font-mono tabular-nums">
+              {formatDay(due.start, Number(due.day.slice(0, 4)))} – {formatDay(due.day, Number(due.day.slice(0, 4)))}
+            </span>
           )}
           {due.time && (
             <span className="inline-flex items-center gap-1 font-mono tabular-nums">

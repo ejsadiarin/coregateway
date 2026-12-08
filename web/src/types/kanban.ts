@@ -83,8 +83,10 @@ export interface KanbanLabelEdit {
 
 // KanbanDue is when a card is expected to be finished: a calendar date, or
 // an instant (RFC 3339 in the owner's timezone). Requests may send at as a
-// wall-clock time with no offset, read in the owner's timezone.
-export type KanbanDue = { date: string } | { at: string };
+// wall-clock time with no offset, read in the owner's timezone. start, when
+// set, is an earlier day (YYYY-MM-DD) the card runs from to its due
+// (coreban#62).
+export type KanbanDue = ({ date: string } | { at: string }) & { start?: string };
 
 // KanbanCardEdit is a partial card edit: fields left out stay as they are.
 // due: null clears it; archived: false restores the card to the bottom of
