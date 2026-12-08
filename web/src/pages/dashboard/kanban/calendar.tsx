@@ -134,9 +134,12 @@ export function DueCalendar({
   };
 
   // A day's chips: its cards, then its events.
-  const chipsOn = (date: string): DayChip[] => [
-    ...(days.get(date) ?? []).map((c) => ({
+  // Every chip on show: the cards due, then the events, each across its days.
+  const chips: DayChip[] = [
+    ...shown.map((c) => ({
       key: c.card.id,
+      start: c.day,
+      end: c.day,
       title: c.card.title,
       color: c.card.labels[0] ? labelColor(c.card.labels[0]) : "var(--primary)",
       time: c.time,
@@ -144,12 +147,17 @@ export function DueCalendar({
       quiet: c.card.status === "done",
       struck: c.card.status === "done",
     })),
-    ...(eventsOn.get(date) ?? []).map((e) => ({
-      key: `${e.feed_id}|${e.uid}|${e.start}`,
-      title: e.title,
-      color: eventColor(e),
-      time: eventTime(e, date),
-    })),
+    ...(eventsQuery.data ?? []).map((e) => {
+      const on = eventDays(e);
+      return {
+        key: `${e.feed_id}|${e.uid}|${e.start}`,
+        start: on[0],
+        end: on[on.length - 1],
+        title: e.title,
+        color: eventColor(e),
+        time: eventTime(e, on[0]),
+      };
+    }),
   ];
   const describe = (date: string) => {
     const cards = days.get(date) ?? [];
@@ -193,7 +201,7 @@ export function DueCalendar({
         }
       />
 
-      <CalendarGrid nav={nav} today={today} year={year} loading={loading} chipsOn={chipsOn} describe={describe} />
+      <CalendarGrid nav={nav} today={today} year={year} loading={loading} chips={chips} describe={describe} />
 
       <section aria-labelledby="calendar-day" className="mt-6">
         <h2 id="calendar-day" className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">

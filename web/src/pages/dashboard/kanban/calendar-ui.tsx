@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { hiddenPerDay, layoutWeek, type Span } from "@/lib/calendar-lanes";
 import { formatDay } from "@/lib/kanban-schedule";
 import { cn } from "@/lib/utils";
 import type { CalendarNav } from "./use-calendar-nav";
@@ -53,9 +54,10 @@ export function CalendarHeader({ nav, today, summary }: { nav: CalendarNav; toda
   );
 }
 
-// A chip is one thing on a day, as its cell shows it: a title on its
-// colour (a CSS colour), with a time where there's room.
-export interface DayChip {
+// A chip is one thing on the calendar, as a day cell shows it: a title on
+// its colour (a CSS colour), with a time where there's room, from its
+// first day to its last (YYYY-MM-DD, inclusive; the same for one day).
+export interface DayChip extends Span {
   key: string;
   title: string;
   color: string;
@@ -66,151 +68,234 @@ export interface DayChip {
   struck?: boolean;
 }
 
-// How many chips a month's day cell shows before "+N more". A week's
-// cells show them all.
-const monthChips = 3;
+// How many lanes a month's week row shows before "+N". A week shows them all.
+const monthLanes = 3;
 
-// CalendarGrid lays out the nav's days: a month as a 7-column grid of
-// cells with a few titles each; a week as one row of 7 tall cells on a
-// wide screen and 7 rows on a phone, every title in full.
+// covers says a chip is on date.
+const covers = (c: DayChip, date: string) => c.start <= date && date <= c.end;
+
+// CalendarGrid lays out the nav's days in week rows, each chip one bar
+// across the days it covers in the row (coregateway#152): a month with a
+// few lanes a row, a week with all of them in one tall row. A phone's week
+// is instead a list of its days, every title in full.
 export function CalendarGrid({
   nav,
   today,
   year,
   loading,
-  chipsOn,
+  chips,
   describe,
 }: {
   nav: CalendarNav;
   today: string;
   year: number;
   loading?: boolean;
-  chipsOn: (date: string) => DayChip[];
+  chips: DayChip[];
   // describe is what a day's button says to a screen reader beyond its date.
   describe: (date: string) => string;
 }) {
   const week = nav.mode === "week";
+  const rows: (string | null)[][] = [];
+  for (let i = 0; i < nav.grid.length; i += 7) rows.push(nav.grid.slice(i, i + 7));
+  const day = (date: string) => ({
+    today: date === today,
+    past: date < today,
+    selected: date === nav.selected,
+    label: `${formatDay(date, year)}${describe(date)}`,
+    onSelect: () => nav.setSelected(date),
+  });
   return (
     <div
-      className={cn("mt-2 grid gap-0.5 md:gap-1", week ? "grid-cols-1 md:grid-cols-7" : "grid-cols-7", loading && "animate-pulse")}
+      className={cn("mt-2", loading && "animate-pulse")}
       role="group"
       aria-label={`Days of ${nav.title}`}
       aria-busy={loading}
     >
-      {weekdayHeads.map((d) => (
-        <div
-          key={d}
-          aria-hidden
-          className={cn(
-            "pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground",
-            week && "hidden md:block",
-          )}
-        >
-          <span className="md:hidden">{d.charAt(0)}</span>
-          <span className="hidden md:inline">{d}</span>
+      <div className={cn("grid grid-cols-7 gap-0.5 md:gap-1", week && "hidden md:grid")}>
+        {weekdayHeads.map((d) => (
+          <div
+            key={d}
+            aria-hidden
+            className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+          >
+            <span className="md:hidden">{d.charAt(0)}</span>
+            <span className="hidden md:inline">{d}</span>
+          </div>
+        ))}
+      </div>
+      <div className={cn("flex flex-col gap-0.5 md:gap-1", week && "hidden md:flex")}>
+        {rows.map((row) => (
+          <WeekRow key={row.find(Boolean)} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
+        ))}
+      </div>
+      {week && (
+        <div className="flex flex-col gap-0.5 md:hidden">
+          {nav.days.map((date) => (
+            <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
+          ))}
         </div>
-      ))}
-      {nav.grid.map((date, i) =>
-        date ? (
-          <DayCell
-            key={date}
-            date={date}
-            chips={chipsOn(date)}
-            week={week}
-            today={date === today}
-            past={date < today}
-            selected={date === nav.selected}
-            label={`${formatDay(date, year)}${describe(date)}`}
-            onSelect={() => nav.setSelected(date)}
-          />
-        ) : (
-          <div key={`pad-${i}`} aria-hidden />
-        ),
       )}
     </div>
   );
 }
 
-function DayCell({
-  date,
+type DayState = { today: boolean; past: boolean; selected: boolean; label: string; onSelect: () => void };
+
+const cellClass = (d: DayState) =>
+  cn(
+    "rounded-md border border-border/60 font-mono text-sm tabular-nums transition-colors hover:bg-muted md:rounded-lg",
+    d.past && "text-muted-foreground",
+    d.today && "border-primary/50 font-semibold text-primary",
+    d.selected && "bg-primary/10 ring-2 ring-primary hover:bg-primary/15",
+  );
+
+// WeekRow is one week of day cells with its chips laid over them as bars
+// in lanes. The cells are the buttons; the bars let taps through to them.
+function WeekRow({
+  days,
   chips,
-  week,
-  today,
-  past,
-  selected,
-  label,
-  onSelect,
+  lanes,
+  tall,
+  day,
 }: {
-  date: string;
+  days: (string | null)[];
   chips: DayChip[];
-  week: boolean;
-  today: boolean;
-  past: boolean;
-  selected: boolean;
-  label: string;
-  onSelect: () => void;
+  lanes: number;
+  tall: boolean;
+  day: (date: string) => DayState;
 }) {
-  const shown = week ? chips : chips.slice(0, monthChips);
-  const more = chips.length - shown.length;
-  const weekday = formatDay(date, 0).slice(0, 3);
+  const segs = layoutWeek(days, chips);
+  const used = Math.min(lanes, segs.reduce((n, s) => Math.max(n, s.lane + 1), 0));
+  const hidden = hiddenPerDay(segs, days.length, lanes);
+  const more = hidden.some((n) => n > 0);
+  // The dates' row, a row per lane shown, one for "+N", then the rest.
+  const rows = 1 + used + (more ? 1 : 0);
+  return (
+    <div
+      className={cn("grid grid-cols-7 gap-x-0.5 gap-y-px md:gap-x-1 md:gap-y-0.5", tall ? "min-h-48" : "min-h-20 md:min-h-24")}
+      style={{ gridTemplateRows: `repeat(${rows}, auto) 1fr` }}
+    >
+      {days.map((date, i) =>
+        date ? (
+          <button
+            key={date}
+            type="button"
+            aria-pressed={day(date).selected}
+            aria-label={day(date).label}
+            onClick={day(date).onSelect}
+            className={cellClass(day(date))}
+            style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
+          />
+        ) : (
+          <div key={`pad-${i}`} aria-hidden style={{ gridColumn: i + 1, gridRow: "1 / -1" }} />
+        ),
+      )}
+      {days.map(
+        (date, i) =>
+          date && (
+            <span
+              key={`n-${date}`}
+              aria-hidden
+              className={cn(
+                "pointer-events-none px-1 pt-0.5 text-center font-mono text-xs tabular-nums md:px-1.5 md:pt-1 md:text-left",
+                day(date).past && "text-muted-foreground",
+                day(date).today && "font-semibold text-primary",
+              )}
+              style={{ gridColumn: i + 1, gridRow: 1 }}
+            >
+              {Number(date.slice(8))}
+            </span>
+          ),
+      )}
+      {segs
+        .filter((s) => s.lane < lanes)
+        .map((s) => (
+          <Chip
+            key={s.item.key}
+            chip={s.item}
+            wrap={false}
+            startsHere={s.startsHere}
+            endsHere={s.endsHere}
+            style={{ gridColumn: `${s.col + 1} / span ${s.span}`, gridRow: s.lane + 2 }}
+          />
+        ))}
+      {hidden.map(
+        (n, i) =>
+          n > 0 && (
+            <span
+              key={`more-${i}`}
+              aria-hidden
+              className="pointer-events-none z-10 px-1 font-sans text-[10px] font-normal leading-tight text-muted-foreground md:px-1.5 md:text-[11px]"
+              style={{ gridColumn: i + 1, gridRow: used + 2 }}
+            >
+              +{n}
+              <span className="hidden md:inline"> more</span>
+            </span>
+          ),
+      )}
+    </div>
+  );
+}
+
+// DayRow is one day of a phone's week: its weekday and date beside every
+// chip on it, whole.
+function DayRow({ date, chips, ...d }: DayState & { date: string; chips: DayChip[] }) {
   return (
     <button
       type="button"
-      aria-pressed={selected}
-      aria-label={label}
-      onClick={onSelect}
-      className={cn(
-        "flex min-w-0 rounded-md border border-border/60 p-0.5 text-left font-mono text-sm tabular-nums transition-colors hover:bg-muted md:rounded-lg md:p-1.5",
-        week
-          ? "min-h-14 flex-row items-start gap-2 p-1.5 md:min-h-48 md:flex-col md:items-stretch md:gap-1"
-          : "min-h-20 flex-col items-stretch gap-0.5 md:min-h-24",
-        past && "text-muted-foreground",
-        today && "border-primary/50 font-semibold text-primary",
-        selected && "bg-primary/10 ring-2 ring-primary hover:bg-primary/15",
-      )}
+      aria-pressed={d.selected}
+      aria-label={d.label}
+      onClick={d.onSelect}
+      className={cn(cellClass(d), "flex min-h-14 min-w-0 items-start gap-2 p-1.5 text-left")}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "shrink-0 md:text-left md:text-xs",
-          week ? "flex w-10 flex-col items-center leading-tight md:w-auto md:flex-row md:gap-1" : "text-center text-xs",
-        )}
-      >
-        {week && <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground md:hidden">{weekday}</span>}
+      <span aria-hidden className="flex w-10 shrink-0 flex-col items-center text-xs leading-tight">
+        <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{formatDay(date, 0).slice(0, 3)}</span>
         <span>{Number(date.slice(8))}</span>
       </span>
-      <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-0.5 self-stretch">
-        {shown.map((c) => (
-          <Chip key={c.key} chip={c} wrap={week} />
+      <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {chips.map((c) => (
+          <Chip key={c.key} chip={c} wrap startsHere={c.start === date} endsHere={c.end === date} />
         ))}
-        {more > 0 && (
-          <span className="px-0.5 font-sans text-[10px] font-normal leading-tight text-muted-foreground md:px-1 md:text-[11px]">
-            +{more}
-            <span className="hidden md:inline"> more</span>
-          </span>
-        )}
       </span>
     </button>
   );
 }
 
-// Chip is one title in a day cell, cut to fit in a month and whole in a week.
-function Chip({ chip: c, wrap }: { chip: DayChip; wrap: boolean }) {
+// Chip is one title: a bar across its days in a week row, cut to fit, or
+// whole in a phone's week. Its rounded ends are its own first and last
+// days; a chip that carries on past its row runs square to the edge.
+function Chip({
+  chip: c,
+  wrap,
+  startsHere,
+  endsHere,
+  style,
+}: {
+  chip: DayChip;
+  wrap: boolean;
+  startsHere: boolean;
+  endsHere: boolean;
+  style?: CSSProperties;
+}) {
   const color = c.late ? "var(--destructive)" : c.color;
   return (
     <span
       className={cn(
-        "flex min-w-0 items-baseline gap-1 rounded-sm py-px pl-1 pr-0.5 font-sans text-[10px] font-normal leading-tight text-foreground md:rounded md:py-0.5 md:pr-1 md:text-[11px]",
+        "pointer-events-none z-10 flex min-w-0 items-baseline gap-1 py-px pl-1 pr-0.5 font-sans text-[10px] font-normal leading-tight text-foreground md:py-0.5 md:pr-1 md:text-[11px]",
+        !wrap && (startsHere ? "ml-0.5 rounded-l-sm md:ml-1 md:rounded-l" : "-ml-px"),
+        !wrap && (endsHere ? "mr-0.5 rounded-r-sm md:mr-1 md:rounded-r" : "-mr-px"),
+        wrap && "rounded-sm",
         c.late && "text-destructive",
         c.quiet && !c.late && "text-muted-foreground",
         c.struck && "line-through",
       )}
       style={{
+        ...style,
         backgroundColor: `color-mix(in srgb, ${color} ${c.quiet ? 8 : 18}%, transparent)`,
-        boxShadow: `inset 2px 0 0 ${color}`,
+        boxShadow: startsHere ? `inset 2px 0 0 ${color}` : undefined,
       }}
     >
-      {c.time && (
+      {c.time && startsHere && (
         <span className={cn("shrink-0 font-mono tabular-nums text-muted-foreground", !wrap && "hidden md:inline")}>
           {c.time}
         </span>

@@ -35,19 +35,20 @@ export function RemindersCalendar({
   );
   const chosen = byDay.get(selected) ?? [];
 
-  const chipsOn = (date: string): DayChip[] =>
-    (byDay.get(date) ?? []).map((o) => {
-      const failed = o.sent && !!o.reminder.last_delivery?.error;
-      return {
-        key: `${o.reminder.id}-${o.at}-${o.sent}`,
-        title: o.reminder.message.split("\n").find((l) => l.trim()) ?? o.reminder.message,
-        color: failed ? "var(--destructive)" : "var(--primary)",
-        time: o.at.slice(11, 16),
-        late: failed,
-        // Sent already, or held while paused.
-        quiet: o.sent || !!o.reminder.paused,
-      };
-    });
+  const chips: DayChip[] = [...byDay.values()].flat().map((o) => {
+    const failed = o.sent && !!o.reminder.last_delivery?.error;
+    return {
+      key: `${o.reminder.id}-${o.at}-${o.sent}`,
+      start: o.at.slice(0, 10),
+      end: o.at.slice(0, 10),
+      title: o.reminder.message.split("\n").find((l) => l.trim()) ?? o.reminder.message,
+      color: failed ? "var(--destructive)" : "var(--primary)",
+      time: o.at.slice(11, 16),
+      late: failed,
+      // Sent already, or held while paused.
+      quiet: o.sent || !!o.reminder.paused,
+    };
+  });
   const describe = (date: string) => {
     const count = byDay.get(date)?.length ?? 0;
     return count ? `, ${count} ${count === 1 ? "reminder" : "reminders"}` : "";
@@ -56,7 +57,7 @@ export function RemindersCalendar({
   return (
     <div className="mt-6">
       <CalendarHeader nav={nav} today={today} />
-      <CalendarGrid nav={nav} today={today} year={year} chipsOn={chipsOn} describe={describe} />
+      <CalendarGrid nav={nav} today={today} year={year} chips={chips} describe={describe} />
 
       <section aria-labelledby="reminders-day" className="mt-6">
         <div className="flex items-center justify-between gap-3">
