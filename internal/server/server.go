@@ -16,6 +16,7 @@ import (
 	"github.com/ejsadiarin/coregateway/internal/services/corefinance"
 	"github.com/ejsadiarin/coregateway/internal/token"
 	"github.com/ejsadiarin/coregateway/internal/user"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	db "github.com/ejsadiarin/coregateway/internal/db/sqlc"
@@ -73,14 +74,22 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 	s.AuthHandler = auth.NewHandler(s.AuthService)
 	s.KeysService = auth.NewKeysService(queries)
 	s.KeysHandler = auth.NewKeysHandler(s.KeysService)
-	s.UserHandler = user.NewHandler(user.NewService(queries))
+	s.CorebanClient = coreban.New(cfg.CorebanURL)
+	users := user.NewService(queries)
+	// An admin who stops being one, or is deleted, first lets go of the
+	// page vault, as themselves (coreban#60).
+	users.LeftAdmin = func(ctx context.Context, id uuid.UUID) error {
+		return s.CorebanClient.ReleaseVault(ctx, id, func(id uuid.UUID) (string, error) {
+			return issuer.CreateUserToken(id, "gateway", nil, "coreban")
+		})
+	}
+	s.UserHandler = user.NewHandler(users)
 	s.Statuses = statuses
 	s.ServiceHandler = monitor.NewHandler(monitor.NewService(queries, statuses))
 	folder := backupFolder(cfg, pool)
 	s.BackupHandler = backup.NewHandler(folder)
 	s.CorefinanceClient = corefinance.New(cfg.CorefinanceURL)
 	s.CoredrawClient = coredraw.New(cfg.CoredrawURL)
-	s.CorebanClient = coreban.New(cfg.CorebanURL)
 	s.TokenIssuer = issuer
 
 	srv := &http.Server{

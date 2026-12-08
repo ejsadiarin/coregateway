@@ -154,6 +154,8 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 			helper.RespondErrorJSON(w, http.StatusForbidden, err.Error())
 		case "user not found":
 			helper.RespondErrorJSON(w, http.StatusNotFound, err.Error())
+		case ErrAdminRelease.Error():
+			helper.RespondErrorJSON(w, http.StatusServiceUnavailable, err.Error())
 		default:
 			helper.RespondErrorJSON(w, http.StatusInternalServerError, "Failed to update user")
 		}
@@ -185,6 +187,8 @@ func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 			helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
 		case "user not found":
 			helper.RespondErrorJSON(w, http.StatusNotFound, err.Error())
+		case ErrAdminRelease.Error():
+			helper.RespondErrorJSON(w, http.StatusServiceUnavailable, err.Error())
 		default:
 			helper.RespondErrorJSON(w, http.StatusInternalServerError, "Failed to delete user")
 		}

@@ -1,6 +1,7 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { request as playwrightRequest } from "@playwright/test";
 import { API_URL as api, expect, login, test } from "./fixtures";
 
 // The page vault (coreban#60): scripts/e2e-up.sh runs the
@@ -52,9 +53,12 @@ test("an admin's pages go to the vault and come back edited", async ({ page }) =
   await expect(section.getByTestId("vault-state")).toContainText(/\d+ pages? (is|are) in the vault/);
   await expect(section.getByText("The vault worker isn't running")).toHaveCount(0);
 
-  // Archived in Core, its file goes.
+  // Archived in Core, its file moves to the archive folder.
   expect((await page.request.patch(`${api}/api/coreban/notes/${id}`, { data: { archived: true } })).ok()).toBe(true);
-  await expect.poll(async () => (await readdir(vault)).includes(`${title}.md`), { timeout: 20_000 }).toBe(false);
+  await expect
+    .poll(async () => (await readdir(path.join(vault, "archive")).catch(() => [] as string[])).includes(`${title}.md`), { timeout: 20_000 })
+    .toBe(true);
+  expect((await readdir(vault)).includes(`${title}.md`)).toBe(false);
 });
 
 test("a new file in the vault becomes a page", async ({ page }) => {
@@ -68,4 +72,25 @@ test("a new file in the vault becomes a page", async ({ page }) => {
   await page.goto(`/dashboard/feed/pages/${id}`);
   await expect(page.getByText("written outside Core")).toBeVisible();
   expect((await page.request.patch(`${api}/api/coreban/notes/${id}`, { data: { archived: true } })).ok()).toBe(true);
+});
+
+test("an admin who stops being one lets go of the vault", async ({ page }) => {
+  // A second admin takes the vault, then is made a plain user.
+  const email = `vault-admin-${Date.now().toString(36)}@e2e.local`;
+  const password = "vault-admin-pass-123";
+  const created = await page.request.post(`${api}/api/users`, { data: { email, password, role: "admin" } });
+  expect(created.ok(), await created.text()).toBe(true);
+  const id = ((await created.json()) as { id: string }).id;
+  const other = await playwrightRequest.newContext({ baseURL: api });
+  expect((await other.post("/api/auth/login", { data: { email, password } })).ok()).toBe(true);
+  const took = await other.put("/api/coreban/vault", { data: { mirror: true } });
+  expect(took.ok(), await took.text()).toBe(true);
+  const held = (await (await page.request.get(`${api}/api/coreban/vault`)).json()) as { held_elsewhere: boolean };
+  expect(held.held_elsewhere).toBe(true);
+
+  const demoted = await page.request.put(`${api}/api/users/${id}`, { data: { role: "user" } });
+  expect(demoted.ok(), await demoted.text()).toBe(true);
+  const after = (await (await page.request.get(`${api}/api/coreban/vault`)).json()) as { held_elsewhere: boolean };
+  expect(after.held_elsewhere).toBe(false);
+  await other.dispose();
 });

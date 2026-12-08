@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/ejsadiarin/coregateway/internal/auth"
 	"github.com/ejsadiarin/coregateway/internal/crypto"
 	sqlc "github.com/ejsadiarin/coregateway/internal/db/sqlc"
-	"github.com/ejsadiarin/coregateway/internal/auth"
 	usertypes "github.com/ejsadiarin/coregateway/internal/user/v1"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,6 +23,26 @@ type UpdateParams struct {
 
 type Service struct {
 	db sqlc.Querier
+	// LeftAdmin lets go of what only an admin may hold, before an admin's
+	// role changes or the admin is deleted: today, coreban's page vault
+	// (coreban#60). If it fails, the change doesn't happen. nil: nothing.
+	LeftAdmin func(ctx context.Context, id uuid.UUID) error
+}
+
+// ErrAdminRelease is returned when what an admin holds couldn't be let go
+// of, so their role change or deletion didn't happen.
+var ErrAdminRelease = errors.New("couldn't release what this admin holds (the page vault); try again")
+
+// leaveAdmin runs LeftAdmin for an admin about to stop being one.
+func (s *Service) leaveAdmin(ctx context.Context, id uuid.UUID) error {
+	if s.LeftAdmin == nil {
+		return nil
+	}
+	if err := s.LeftAdmin(ctx, id); err != nil {
+		slog.Error("user.Service: releasing what an admin holds failed", "error", err, "id", id)
+		return ErrAdminRelease
+	}
+	return nil
 }
 
 func NewService(db sqlc.Querier) *Service {
@@ -106,12 +126,17 @@ func (s *Service) UpdateUser(ctx context.Context, id uuid.UUID, params UpdatePar
 		return nil, errors.New("only administrators can change user roles")
 	}
 
-	_, err := s.db.GetUser(ctx, id)
+	current, err := s.db.GetUser(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errors.New("user not found")
 		}
 		return nil, err
+	}
+	if params.Role != nil && current.Role == auth.RoleAdmin && *params.Role != auth.RoleAdmin {
+		if err := s.leaveAdmin(ctx, id); err != nil {
+			return nil, err
+		}
 	}
 
 	updateParams := sqlc.UpdateUserParams{ID: id}
@@ -163,6 +188,12 @@ func (s *Service) DeleteUser(ctx context.Context, id, callerID uuid.UUID, caller
 
 	if user.Email == auth.DemoUserEmail {
 		return errors.New("cannot delete demo user")
+	}
+
+	if user.Role == auth.RoleAdmin {
+		if err := s.leaveAdmin(ctx, id); err != nil {
+			return err
+		}
 	}
 
 	if err := s.db.DeleteUserSessions(ctx, id); err != nil {

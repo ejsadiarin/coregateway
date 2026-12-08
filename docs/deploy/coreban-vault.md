@@ -15,11 +15,12 @@ syncs, how it runs on compose today, and how to move it to k3s.
 
 | Piece | What it is |
 |---|---|
-| `~/vault/core` on the host | The vault folder: pages as `*.md`, attachments in `attachments/`. Owned by `ejs` (1000:1000). Syncthing shares the whole `~/vault`, and was set up outside this repo. |
+| `~/vault/core` on the host | The vault folder: pages as `*.md`, attachments in `attachments/`, archived pages in `archive/`. Owned by `ejs` (1000:1000). Syncthing shares the whole `~/vault`, and was set up outside this repo. |
 | `coreban-vault-worker` | coreban's image (`coreban-api`) run with the argument `vault`. Serves nothing, so it has no port and no Service. Reads `DATABASE_URL`, the `S3_*` settings, and `VAULT_DIR` (default `/vault`). |
 | Postgres (coreban schema) | The source of truth for pages. The vault's bookkeeping is the `vault`, `vault_pages` and `vault_attachments` tables (migration `00035_page_vault`). |
 | Attachment bucket (S3/R2) | The source of truth for attachment files. The worker copies them into `attachments/` and uploads files that pages in the vault link. |
-| `coreban-api` | Serves Settings → Vault (`GET`/`PUT /api/coreban/vault`, admins only) and `POST /notes/{id}/attachments`. Its attachment cleaner also sweeps uploads the worker reserved but never attached. |
+| `coreban-api` | Serves Settings → Vault (`GET`/`PUT /api/coreban/vault`: admins turn it on; anyone may turn their own off) and `POST /notes/{id}/attachments`. Its attachment cleaner also sweeps uploads the worker reserved but never attached. |
+| `coregateway-api` | Before an admin is demoted or deleted, it turns their vault off, as them (`PUT /api/coreban/vault {"mirror":false}` with their internal token). If coreban can't be reached, the role change or deletion is refused with a 503, so the vault is never left with an account that isn't an admin. |
 
 The worker is the only thing that touches the folder. The API never does.
 
@@ -31,6 +32,7 @@ The worker is the only thing that touches the folder. The API never does.
 | Worker heartbeat (`vault.worker_seen_at`) | at most once a minute | `Pass` |
 | Settings says "The vault worker isn't running" | after 3 min with no heartbeat | `workerGone` in `internal/vault/handler.go` |
 | Settings → Vault refreshes its status | every 30 s while open | `refetchInterval` in `web/src/pages/dashboard/vault-settings.tsx` |
+| The running worker checks it still holds the lock | every 5 s; a pass stops at once if not | `lockCheck` in `internal/vault/worker.go` |
 | A second worker waiting for the lock retries | every 30 s | `Run` |
 | Lost database connection: the worker takes the lock again | after 30 s | `Run` |
 | Reserved but unattached uploads (an attach that failed) are swept | after 24 h; the sweep runs hourly | `attachment.UploadTTL`, `sweepEvery` (in `coreban-api`) |
@@ -39,8 +41,40 @@ The worker is the only thing that touches the folder. The API never does.
 So an edit takes up to about 5 s to cross between Core and the folder, plus
 Syncthing's own delay to reach another device. Polling is deliberate: it
 works the same on a bind mount, a `hostPath`, or NFS (where file events
-don't arrive). A pass reads only files whose size or modification time
-changed, so a quiet vault costs a directory walk and a few small queries.
+don't arrive).
+
+### What a quiet pass costs
+
+A pass over a vault where nothing changed:
+- walks the folder's directory entries (a `stat` per file, no reads);
+- runs about six small queries: who holds the vault, the vault's file and
+  attachment records, each live page's id and change time (never its text),
+  and one query for every page's attachments.
+
+A page's text is read only when its file must be written, and a file is
+read only when its size or time changed. Memory is a map of the files'
+sizes, times and hashes. At a few hundred pages that is well under a
+millisecond of database time per pass, about 100,000 tiny queries a day.
+That's nothing for the compose Postgres. On a database billed by compute
+time that never idles (Neon, which this repo used before), a 5 s poll would
+keep it awake: raise `Every` there.
+
+### Passes are idempotent, and only one worker runs
+
+- A pass over an unchanged vault changes nothing.
+- A pass cut short (crash, restart, lost lock) is finished by the next one:
+  - a new file gets its `core_id` written **before** its page is created,
+    so it never becomes two pages;
+  - a renamed page's file is moved **before** it is rewritten, so the next
+    pass finds it as moved;
+  - an upload reserved but not attached is swept by `coreban-api` after
+    24 h, and the file is uploaded again on the next pass.
+- Two or three workers (compose and k3s both up, or `replicas: 3`): one
+  holds a Postgres advisory lock and syncs. The others log "another worker
+  keeps the vault; waiting" and try again every 30 s. If the first one dies,
+  its lock goes with its connection, and another takes over within 30 s.
+  The running one checks every 5 s that it still holds the lock, and stops
+  mid-pass if it doesn't. Extra replicas add nothing but standby.
 
 ## 3. What one pass does
 
@@ -53,9 +87,13 @@ changed, so a quiet vault costs a directory walk and a few small queries.
 | A file whose `core_id` the vault knows at another path | Moved or renamed: the page keeps the file at its new path. If the old path still exists too, the file is a copy and becomes a new page. |
 | A file whose `core_id` is one of the owner's pages the vault didn't hold | Restored: the page is made a page again and un-archived. |
 | A file whose `core_id` is another account's | Left alone, and reported as a problem. |
-| A known file gone | Its page is **archived**, never deleted. |
+| A known file gone | Its page is **archived**, never deleted, and the vault stops keeping a file for it. |
+| A file moved into `archive/` | Its page is archived. Edits to it there wait. |
+| A file moved out of `archive/` | Its page is restored, with any edits made while it was archived. |
+| A new file dropped into `archive/` | Becomes an archived page. |
+| A file deleted from `archive/` | The page stays archived in Core, and the vault stops keeping it. |
 | More than half of the known files gone at once (and more than 3) | Nothing is archived. The files are written again and a problem is reported: an unmounted or wiped folder looks like this. |
-| A link or embed in a page's text (`![](attachments/x.png)`, `![[x.png]]`) to a vault file Core doesn't hold yet | Uploaded to the bucket and attached to the page, under the file's name. |
+| A link or embed in a page's text (`![](attachments/x.png)`, `![[x.png]]`) to a vault file Core doesn't hold yet | Uploaded to the bucket and attached to the page, under the file's name, within the upload limits (section 3.1). |
 
 **Core to disk (outbound), second:**
 
@@ -63,13 +101,35 @@ changed, so a quiet vault costs a directory walk and a few small queries.
 |---|---|
 | A live page whose file is missing, or whose `updated_at` moved since the last write | Written as `Title.md` (the title is the first line), with its attachments in `attachments/`. Attachments the text doesn't embed are linked in the footer below `<!-- core:attachments -->`, which Core rewrites itself. |
 | A page's title changed in Core | The file is renamed in its folder. A rename made in the vault is kept until the title changes in Core. |
-| A page archived, deleted, or made a plain note | Its file and its attachments' files are removed, unless the file changed since Core last wrote it, which is reported instead. |
+| A page archived | Its file moves to `archive/`, and its attachments stay. |
+| A page restored | Its file moves back to the top of the vault. |
+| A page deleted for good, or made a plain note | Its file and its attachments' files are removed, unless the file changed since Core last wrote it, which is reported instead. |
 | An attachment's file deleted from the vault | Written again: an attachment leaves a page only with the page. |
 
 **Ignored:** hidden files and folders (`.obsidian`, `.trash`, `.stversions`,
 the worker's own `.core-*.tmp`), names starting or ending with `~`, `*.tmp`,
 Syncthing's `*.sync-conflict-*` copies, symbolic links, and a top-level
 `README.md` with no `core_id`.
+
+### 3.1 Upload limits
+
+Every device Syncthing shares the folder with can add files to it, and an
+admin has no attachment quota. So the vault caps what it uploads:
+
+| Limit | Value | What happens past it |
+|---|---|---|
+| Size of one file | the Feed's own: images 5 MB, videos and files 25 MB | Refused by the file's size before a byte is read, and reported. |
+| Uploaded in one pass | 256 MB (`MaxUploadPerPass`) | The rest wait for the next pass, 5 s later. A burst trickles in instead of flooding the bucket. |
+| The holder's attachments in all | 10 GB (`MaxVaultStorage`) | The vault stops uploading, and reports it. Attachments uploaded from the web aren't affected. |
+
+Both limits are constants in `internal/vault/worker.go`.
+
+### 3.2 Staying inside the folder
+
+Every file operation goes through Go's `os.Root` on the vault folder. A
+symbolic link in the vault, even one swapped in for `attachments/`, can't
+lead the worker to read or write outside it: the operation fails with
+"path escapes from parent", and the problem is reported.
 
 **Writes** go to a hidden temporary file in the same folder, which is then
 renamed over the target. Neither Obsidian nor Syncthing ever sees half a
@@ -229,5 +289,8 @@ node with the folder. Nothing in the vault depends on where the worker runs.
 | Settings shows "…changed since Core last wrote it, so it was kept" | A page was archived or deleted in Core while its file had unsynced edits. Bring the edits back by hand, or delete the file. |
 | Settings shows "…names another account's page; left alone" | A file from the previous holder. Delete it, or remove its `core_id` to adopt it as a new page. |
 | Settings shows "…links …, but attachments aren't set up" | The worker has no `S3_ENDPOINT`: pages sync, attachments don't. |
+| Settings shows "…stops uploading once your attachments reach 10 GB" | The holder's attachments hit `MaxVaultStorage`. Delete attachments you don't need, or raise the constant. |
+| Settings shows "…path escapes from parent" | Something in the vault is a symbolic link to outside it. Replace it with a real folder. |
+| Demoting or deleting an admin answers 503 "couldn't release what this admin holds" | The gateway couldn't reach coreban to turn their vault off. Bring coreban up and try again. |
 | A `permission denied` writing a file | Something in the folder isn't owned by 1000:1000 (for example, created by root). `chown -R 1000:1000 ~/vault/core`. |
 | Obsidian shows `.core-*.tmp` files briefly, or Syncthing syncs them | Harmless. They are renamed within milliseconds. To keep Syncthing from ever seeing them, the owner can add `.core-*.tmp` to `~/vault/.stignore`. Agents don't edit that file. |
