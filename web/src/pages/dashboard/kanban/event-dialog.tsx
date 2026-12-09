@@ -22,7 +22,7 @@ export function EventDialog({
 }) {
   return (
     <Dialog open={e !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl lg:max-w-3xl">
         {e && <Details event={e} feed={feed} year={year} />}
       </DialogContent>
     </Dialog>
@@ -83,7 +83,7 @@ function Details({ event: e, feed, year }: { event: CalendarEvent; feed?: Calend
 
       {text && (
         <section aria-label="Description" className="border-t border-border pt-3">
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+          <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere] leading-relaxed text-muted-foreground">
             {linkParts(text).map((p, i) =>
               p.href ? (
                 <a key={i} href={p.href} target="_blank" rel="noopener noreferrer" className={linkClass}>

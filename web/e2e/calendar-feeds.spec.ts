@@ -72,7 +72,10 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
           uid: "standup",
           title: "Team standup",
           location: "Room 4",
-          description: "Hi all,<br>Agenda: <a href=\"https://docs.example/agenda\">the doc</a>",
+          description:
+            "Hi all,<br>Agenda: <a href=\"https://docs.example/agenda\">the doc</a><br>" +
+            "-".repeat(160) +
+            "<br>Join: https://teams.microsoft.com/meet/" + "x".repeat(200),
           link: "https://meet.google.com/abc-defg-hij",
           all_day: false,
           start: `${today}T09:00:00+08:00`,
@@ -111,6 +114,8 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
   );
   await expect(details.getByRole("link", { name: "https://docs.example/agenda" })).toBeVisible();
   await expect(details).toContainText("Hi all,");
+  // A long line or link wraps inside it rather than running off its side.
+  expect(await details.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await page.goBack();
   await expect(details).toBeHidden();
   await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
