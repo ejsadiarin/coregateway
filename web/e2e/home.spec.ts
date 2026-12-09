@@ -180,10 +180,18 @@ test("the old mock endpoints are gone", async ({ page }) => {
   }
 });
 
-// Home shows the Calendar to take in the month at a glance (coregateway#157).
-test("home shows the Calendar and opens the full one", async ({ page, consoleErrors }) => {
+// Home shows the Calendar to take in the month at a glance (coregateway#157),
+// in the default board's place when switched to (coregateway#158).
+test("home switches between the board and the Calendar", async ({ page, consoleErrors }) => {
   await login(page);
   await page.goto("/dashboard");
+  const shows = page.getByRole("group", { name: "Show on Home" });
+  await expect(shows.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: /^Days of / })).toHaveCount(0);
+  await shows.getByRole("button", { name: "Calendar" }).click();
+  // Home remembers it.
+  await page.reload();
+  await expect(shows.getByRole("button", { name: "Calendar" })).toHaveAttribute("aria-pressed", "true");
   const days = page.getByRole("group", { name: /^Days of / });
   await expect(days).toBeVisible();
   await expect(days.getByRole("button", { pressed: true })).toBeVisible();

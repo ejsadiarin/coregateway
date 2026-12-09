@@ -6,7 +6,7 @@ import { kanbanErrorText } from "@/lib/kanban";
 import { DueCalendar } from "@/pages/dashboard/kanban/calendar";
 import { useAllDueCards } from "@/pages/dashboard/kanban/use-all-due-cards";
 
-// CalendarCard is the Calendar on Home (coregateway#157): every board's
+// CalendarCard is the Calendar on Home (coregateway#157), switched with the default board: every board's
 // dated cards and the shown calendars' events, a month or a week at a
 // time, to take in the schedule at a glance.
 export function CalendarCard({ className }: { className?: string }) {
