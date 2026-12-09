@@ -1,10 +1,10 @@
-import { useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { hiddenPerDay, layoutWeek, type Span } from "@/lib/calendar-lanes";
 import { formatDay } from "@/lib/kanban-schedule";
-import { pageSwipe } from "@/lib/page-swipe";
+import { fromEdge, swipeAxis, swipeTo } from "@/lib/page-swipe";
 import { cn } from "@/lib/utils";
 import type { CalendarNav } from "./use-calendar-nav";
 
@@ -78,9 +78,12 @@ const covers = (c: DayChip, date: string) => c.start <= date && date <= c.end;
 // CalendarGrid lays out the nav's days in week rows, each chip one bar
 // across the days it covers in the row (coregateway#152): a month with a
 // few lanes a row, a week with all of them in one tall row. A phone's week
-// is instead a list of its days, every title in full. On a touch screen a
-// swipe left or right moves to the next or previous month or week
-// (coregateway#154), which slides in from that side.
+// is instead a list of its days, every title in full.
+//
+// On a touch screen the page follows a sideways drag, the month or week
+// before or after it showing beside it, and lands on whichever the finger
+// lets go towards (coregateway#154). The arrows and Today slide a new page
+// in from its side.
 export function CalendarGrid({
   nav,
   today,
@@ -98,33 +101,102 @@ export function CalendarGrid({
   describe: (date: string) => string;
 }) {
   const week = nav.mode === "week";
-  // Where a finger went down.
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const drag = useRef<Drag | null>(null);
+  // What a landing or spring-back does once it's over, and its timer.
+  const pending = useRef<{ timer: number; done: () => void } | null>(null);
+  // The pages either side, shown while a drag or its landing is under way.
+  const [peek, setPeek] = useState(false);
   // The page on show and which way it came: 1 from later, -1 from earlier,
-  // 0 for the first one or a switch between month and week.
+  // 0 for the first one, a switch between month and week, or one a swipe
+  // already brought into place.
   const [page, setPage] = useState({ first: nav.first, mode: nav.mode, dir: 0 });
+  const [swiped, setSwiped] = useState(false);
   if (page.first !== nav.first || page.mode !== nav.mode) {
     setPage({
       first: nav.first,
       mode: nav.mode,
-      dir: page.mode !== nav.mode ? 0 : nav.first > page.first ? 1 : -1,
+      dir: swiped || page.mode !== nav.mode ? 0 : nav.first > page.first ? 1 : -1,
     });
+    setSwiped(false);
   }
-  const onTouchStart = (e: TouchEvent) => {
+
+  // moveTo puts the track x pixels off centre, gliding there or not.
+  const moveTo = (x: number, glide: boolean) => {
+    const el = track.current;
+    if (!el) return;
+    el.style.transition = glide ? `transform ${landMs}ms cubic-bezier(0.22, 1, 0.36, 1)` : "none";
+    el.style.transform = x ? `translateX(${x}px)` : "";
+  };
+  // A new page lands centred, before it paints, with its sides put away.
+  useLayoutEffect(() => {
+    moveTo(0, false);
+    setPeek(false);
+  }, [nav.first, nav.mode]);
+  useEffect(() => () => window.clearTimeout(pending.current?.timer), []);
+  // after runs done once the glide has had time to finish; finish runs it
+  // straight away, as when a finger comes down again before then.
+  const after = (ms: number, done: () => void) => {
+    pending.current = { timer: window.setTimeout(finish, ms), done };
+  };
+  const finish = () => {
+    const p = pending.current;
+    if (!p) return;
+    pending.current = null;
+    window.clearTimeout(p.timer);
+    p.done();
+  };
+
+  const onTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    finish();
     const t = e.touches[0];
-    touch.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+    if (e.touches.length !== 1 || fromEdge(t.clientX, window.innerWidth)) {
+      drag.current = null;
+      return;
+    }
+    const now = e.timeStamp;
+    drag.current = { x: t.clientX, y: t.clientY, axis: null, dx: 0, at: now, lastX: t.clientX, velocity: 0 };
   };
-  const onTouchEnd = (e: TouchEvent) => {
-    const from = touch.current;
-    touch.current = null;
-    const t = e.changedTouches[0];
-    if (!from || !t) return;
-    const go = pageSwipe(from.x, window.innerWidth, t.clientX - from.x, t.clientY - from.y);
-    if (go === 1) nav.next();
-    else if (go === -1) nav.prev();
+  const onTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    const t = e.touches[0];
+    if (!d || !t) return;
+    const dx = t.clientX - d.x;
+    if (d.axis === null) {
+      d.axis = swipeAxis(dx, t.clientY - d.y);
+      if (d.axis === "y") drag.current = null;
+      if (d.axis !== "x") return;
+      setPeek(true);
+    }
+    const dt = e.timeStamp - d.at;
+    if (dt > 0) d.velocity = 0.8 * ((t.clientX - d.lastX) / dt) + 0.2 * d.velocity;
+    d.at = e.timeStamp;
+    d.lastX = t.clientX;
+    d.dx = dx;
+    moveTo(dx, false);
   };
-  const rows: (string | null)[][] = [];
-  for (let i = 0; i < nav.grid.length; i += 7) rows.push(nav.grid.slice(i, i + 7));
+  const onTouchEnd = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || d.axis !== "x") return;
+    const width = track.current?.offsetWidth ?? window.innerWidth;
+    const go = swipeTo(d.dx, width, d.velocity);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (go === 0) {
+      moveTo(0, !reduced);
+      after(reduced ? 0 : landMs, () => setPeek(false));
+      return;
+    }
+    const land = () => {
+      setSwiped(true);
+      if (go === 1) nav.next();
+      else nav.prev();
+    };
+    if (reduced) return land();
+    moveTo(-go * (width + pageGap), true);
+    after(landMs, land);
+  };
+
   const day = (date: string) => ({
     today: date === today,
     past: date < today,
@@ -132,51 +204,98 @@ export function CalendarGrid({
     label: `${formatDay(date, year)}${describe(date)}`,
     onSelect: () => nav.setSelected(date),
   });
+  const pageProps = { week, chips, day };
   return (
     <div
-      className={cn("mt-2 touch-pan-y", loading && "animate-pulse")}
+      className={cn("mt-2 touch-pan-y overflow-clip [overflow-clip-margin:4px]", loading && "animate-pulse")}
       role="group"
       aria-label={`Days of ${nav.title}`}
       aria-busy={loading}
       onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
-      onTouchCancel={() => (touch.current = null)}
+      onTouchCancel={onTouchEnd}
     >
-      <div
-        // A new key for each page plays its slide in from the side it came.
-        key={nav.first}
-        className={cn(
-          page.dir !== 0 && "duration-200 animate-in fade-in-0 motion-reduce:animate-none",
-          page.dir === 1 && "slide-in-from-right-8",
-          page.dir === -1 && "slide-in-from-left-8",
-        )}
-      >
-        <div className={cn("grid grid-cols-7 gap-0.5 md:gap-1", week && "hidden md:grid")}>
-          {weekdayHeads.map((d) => (
+      <div className={cn("grid grid-cols-7 gap-0.5 md:gap-1", week && "hidden md:grid")}>
+        {weekdayHeads.map((d) => (
+          <div
+            key={d}
+            aria-hidden
+            className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+          >
+            <span className="md:hidden">{d.charAt(0)}</span>
+            <span className="hidden md:inline">{d}</span>
+          </div>
+        ))}
+      </div>
+      <div ref={track} className="relative">
+        <div
+          // A new key for each page plays its slide in from the side it came.
+          key={nav.first}
+          className={cn(
+            page.dir !== 0 && "duration-200 animate-in fade-in-0 motion-reduce:animate-none",
+            page.dir === 1 && "slide-in-from-right-8",
+            page.dir === -1 && "slide-in-from-left-8",
+          )}
+        >
+          <Page grid={nav.grid} {...pageProps} />
+        </div>
+        {peek &&
+          ([-1, 1] as const).map((dir) => (
             <div
-              key={d}
+              key={dir}
               aria-hidden
-              className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+              inert
+              className="absolute top-0 w-full"
+              style={{ left: `calc(${dir * 100}% + ${dir * pageGap}px)` }}
             >
-              <span className="md:hidden">{d.charAt(0)}</span>
-              <span className="hidden md:inline">{d}</span>
+              <Page grid={nav.gridAt(dir)} {...pageProps} />
             </div>
           ))}
-        </div>
-        <div className={cn("flex flex-col gap-0.5 md:gap-1", week && "hidden md:flex")}>
-          {rows.map((row) => (
-            <WeekRow key={row.find(Boolean)} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
-          ))}
-        </div>
-        {week && (
-          <div className="flex flex-col gap-0.5 md:hidden">
-            {nav.days.map((date) => (
-              <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
-            ))}
-          </div>
-        )}
       </div>
     </div>
+  );
+}
+
+// A drag under way: where it went down, which way it reads (null until it
+// can tell), how far it has come, and how fast it was going (px/ms).
+type Drag = { x: number; y: number; axis: "x" | "y" | null; dx: number; at: number; lastX: number; velocity: number };
+
+// How long a page takes to land, and the space between pages as they slide.
+const landMs = 280;
+const pageGap = 16;
+
+// Page is one month or week: its week rows, or a phone's list of days.
+function Page({
+  grid,
+  week,
+  chips,
+  day,
+}: {
+  grid: (string | null)[];
+  week: boolean;
+  chips: DayChip[];
+  day: (date: string) => DayState;
+}) {
+  const rows: (string | null)[][] = [];
+  for (let i = 0; i < grid.length; i += 7) rows.push(grid.slice(i, i + 7));
+  return (
+    <>
+      <div className={cn("flex flex-col gap-0.5 md:gap-1", week && "hidden md:flex")}>
+        {rows.map((row) => (
+          <WeekRow key={row.find(Boolean)} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
+        ))}
+      </div>
+      {week && (
+        <div className="flex flex-col gap-0.5 md:hidden">
+          {grid
+            .filter((d): d is string => d !== null)
+            .map((date) => (
+              <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
+            ))}
+        </div>
+      )}
+    </>
   );
 }
 

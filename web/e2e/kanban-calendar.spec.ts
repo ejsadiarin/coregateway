@@ -174,15 +174,20 @@ test("a swipe moves the Calendar a month or a week", async ({ page, consoleError
   const days = main.getByRole("group", { name: /^Days of / });
   await expect(days).toBeVisible();
 
-  // swipe drags one finger across the days by dx.
+  // swipe drags one finger across the days by dx, in steps.
   const swipe = (dx: number) =>
     days.evaluate((el, dx) => {
       const r = el.getBoundingClientRect();
       const x = r.left + r.width / 2 - dx / 2;
       const y = r.top + 40;
       const at = (cx: number) => new Touch({ identifier: 1, target: el, clientX: cx, clientY: y });
-      el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(x)], changedTouches: [at(x)] }));
-      el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [at(x + dx)] }));
+      const send = (type: string, cx: number, down = true) =>
+        el.dispatchEvent(
+          new TouchEvent(type, { bubbles: true, touches: down ? [at(cx)] : [], changedTouches: [at(cx)] }),
+        );
+      send("touchstart", x);
+      for (let i = 1; i <= 5; i++) send("touchmove", x + (dx * i) / 5);
+      send("touchend", x + dx, false);
     }, dx);
   const title = main.getByRole("heading", { level: 2 }).first();
 

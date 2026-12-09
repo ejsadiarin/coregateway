@@ -70,6 +70,10 @@ export function useCalendarNav(today: string) {
     prev: () => (mode === "month" ? goToMonth(shiftMonth(month, -1)) : setSelected(addDays(selected, -7))),
     next: () => (mode === "month" ? goToMonth(shiftMonth(month, 1)) : setSelected(addDays(selected, 7))),
     goToday: () => setSelected(today),
+    // The days of the page before (-1) or after (1) this one, which a swipe
+    // shows beside it.
+    gridAt: (dir: -1 | 1): (string | null)[] =>
+      mode === "month" ? monthGrid(shiftMonth(month, dir)) : weekGrid(addDays(selected, 7 * dir)),
   };
 }
 
