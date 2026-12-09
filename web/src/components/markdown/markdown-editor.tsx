@@ -67,6 +67,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     latest.current = { onChange, onKey, onPaste, onBlur };
   });
   const editable = useRef(new Compartment());
+  // What the editor has sent out through onChange and not yet seen come
+  // back as value, oldest first. A slow parent renders a beat behind the
+  // typing, so a value can be one of these, older than the text now in the
+  // editor; it mustn't replace that text and drop what came since.
+  const sent = useRef<string[]>([]);
 
   useImperativeHandle(ref, () => ({
     focus: () => {
@@ -123,7 +128,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
             ...(enterKeyHint && { enterkeyhint: enterKeyHint }),
           }),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) latest.current.onChange(u.state.doc.toString());
+            if (!u.docChanged) return;
+            const text = u.state.doc.toString();
+            sent.current.push(text);
+            latest.current.onChange(text);
           }),
         ],
       }),
@@ -142,10 +150,17 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   }, []);
 
   // A value set from outside (sent, cleared, a draft brought back) replaces
-  // the text; typing here already matches it.
+  // the text. One the editor sent itself is only the parent catching up.
   useEffect(() => {
     const v = view.current;
-    if (!v || v.state.doc.toString() === value) return;
+    if (!v) return;
+    const echo = sent.current.lastIndexOf(value);
+    if (echo !== -1) {
+      sent.current = sent.current.slice(echo + 1);
+      return;
+    }
+    sent.current = [];
+    if (v.state.doc.toString() === value) return;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: value.length } });
   }, [value]);
 
