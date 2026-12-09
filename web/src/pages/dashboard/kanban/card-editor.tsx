@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Drawer } from "vaul";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
@@ -60,6 +60,7 @@ export function CardEditor({
   onClose,
   onSaved,
   onMove,
+  asSheet = false,
 }: {
   boardId: string;
   boardName?: string;
@@ -71,6 +72,10 @@ export function CardEditor({
   onClose: () => void;
   onSaved: () => void;
   onMove: (columnId: string) => void;
+  // asSheet opens it as the Budget's sheets open at every width, a card in
+  // the middle of a wider screen rather than a side panel, as the Feed does
+  // (coregateway#161).
+  asSheet?: boolean;
 }) {
   const initialPlan = card?.week === null ? "backlog" : (card?.week ?? "");
   const [plan, setPlan] = useState(initialPlan);
@@ -88,8 +93,16 @@ export function CardEditor({
   // On a phone the card is a sheet across the bottom, swiped down to close,
   // as the Budget's are (coregateway#161); closing it plays its exit first.
   const phone = useSheetIsPhone();
+  const inSheet = phone || asSheet;
   const sheet = useSheetClose(onClose);
-  const close = phone ? sheet.close : onClose;
+  const close = inSheet ? sheet.close : onClose;
+  // A light tick when a drag crosses the point where letting go closes it.
+  const past = useRef(false);
+  const onDrag = (_: unknown, share: number) => {
+    const now = share >= CLOSE_THRESHOLD;
+    if (now && !past.current) navigator.vibrate?.(8);
+    past.current = now;
+  };
   const done = () => {
     onSaved();
     close();
@@ -163,7 +176,7 @@ export function CardEditor({
   const status = `Status: ${card ? statusLabel[card.status] : ""}, from its column.`;
   const panel = (
       <>
-        <header className={cn("flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 md:pl-6", phone ? "pr-2" : "pr-12")}>
+        <header className={cn("flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 md:pl-6", inSheet ? "pr-2" : "pr-12")}>
           <p className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
             <span className="truncate">{boardName ?? "Board"}</span>
             <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
@@ -357,7 +370,7 @@ export function CardEditor({
         <footer
           className={cn(
             "flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 pt-3 md:px-6",
-            phone ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "pb-3",
+            inSheet ? "pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3" : "pb-3",
           )}
         >
           {card && card.created_at ? (
@@ -382,12 +395,16 @@ export function CardEditor({
       </>
   );
 
-  if (phone) {
+  if (inSheet) {
     return (
       <Drawer.Root
         open={card !== null && sheet.open}
         onOpenChange={(o) => !o && sheet.close()}
         closeThreshold={CLOSE_THRESHOLD}
+        // On a wider screen only the handle drags, so text stays selectable.
+        handleOnly={!phone}
+        onDrag={onDrag}
+        onRelease={() => (past.current = false)}
         shouldScaleBackground={false}
         noBodyStyles
         repositionInputs={false}
@@ -397,7 +414,7 @@ export function CardEditor({
           <Drawer.Content
             onOpenAutoFocus={(e) => e.preventDefault()}
             onKeyDown={onKeyDown}
-            className="bottom-sheet fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col rounded-t-3xl border-t border-border bg-popover outline-none"
+            className="bottom-sheet fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col rounded-t-3xl border-t border-border bg-popover shadow-lg outline-none sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:h-[88dvh] sm:w-[min(720px,calc(100vw-3rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border"
           >
             <Drawer.Title className="sr-only">Edit card</Drawer.Title>
             <Drawer.Description className="sr-only">{status}</Drawer.Description>

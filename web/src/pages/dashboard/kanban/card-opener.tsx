@@ -60,6 +60,7 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
       onClose={onClose}
       onSaved={refresh}
       onMove={(columnId) => move.mutate(columnId)}
+      asSheet
     />
   );
 }

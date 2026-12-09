@@ -545,7 +545,19 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
   await expect(reminder).toBeHidden();
   await expect(page).toHaveURL(/\/dashboard\/feed$/);
 
+  // On a wide screen the card is the same sheet, a card in the middle
+  // rather than a side panel, and Back closes it there too.
   await page.setViewportSize({ width: 1280, height: 800 });
+  await noteItem(page, title).getByRole("button", { name: new RegExp(title) }).click();
+  await expect(editor).toBeVisible();
+  await page.waitForTimeout(600);
+  const wide = (await editor.boundingBox())!;
+  expect(Math.abs(wide.x + wide.width / 2 - 640)).toBeLessThan(4);
+  expect(wide.x + wide.width).toBeLessThan(1280 - 100);
+  await page.goBack();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(/\/dashboard\/feed$/);
+
   await page.goto("/dashboard/kanban");
   await page.getByRole("button", { name: `Delete ${board}` }).click();
   await holdToConfirm(page, page.getByRole("alertdialog").getByRole("button", { name: "Hold to delete" }));
