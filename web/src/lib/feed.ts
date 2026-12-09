@@ -281,10 +281,12 @@ export const removeRecordNotes = (data: FeedData | undefined, recordId: string):
 };
 
 // noteTime says when a note was posted, in the device's timezone: just
-// the time today, with the day before that, and the year once it differs.
+// the time today, "Yesterday" before it, the day before that, and the
+// year once it differs.
 export function noteTime(iso: string, now: Date = new Date()): string {
   const at = new Date(iso);
   if (isSameDay(at, now)) return format(at, CLOCK);
+  if (isSameDay(at, subDays(now, 1))) return `Yesterday, ${format(at, CLOCK)}`;
   return format(at, isSameYear(at, now) ? `EEE d MMM, ${CLOCK}` : `EEE d MMM yyyy, ${CLOCK}`);
 }
 

@@ -519,7 +519,7 @@ function NoteTime({ note, className, waiting }: { note: Note; className?: string
     <time
       dateTime={note.posted_at}
       className={cn(
-        "mt-1 block font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground",
+        "mt-1 block font-mono text-[9px] uppercase tabular-nums tracking-[0.12em] text-muted-foreground/80",
         className,
       )}
     >

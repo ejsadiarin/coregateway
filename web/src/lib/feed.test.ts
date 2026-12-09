@@ -170,6 +170,10 @@ describe("noteTime", () => {
     expect(noteTime(new Date(2026, 10, 11, 9, 5).toISOString(), now)).toBe("9:05 AM");
   });
 
+  it("says Yesterday for yesterday's note", () => {
+    expect(noteTime(new Date(2026, 10, 10, 21, 30).toISOString(), now)).toBe("Yesterday, 9:30 PM");
+  });
+
   it("adds the day for an older note", () => {
     expect(noteTime(new Date(2026, 10, 9, 21, 30).toISOString(), now)).toBe("Mon 9 Nov, 9:30 PM");
   });

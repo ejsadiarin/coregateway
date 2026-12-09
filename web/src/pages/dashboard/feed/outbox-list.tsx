@@ -237,7 +237,7 @@ export function OutboxCount({
                   <p className="min-w-0 flex-1 line-clamp-3 whitespace-pre-wrap break-words text-sm">{preview(item)}</p>
                   <time
                     dateTime={item.made_at}
-                    className="shrink-0 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground"
+                    className="shrink-0 font-mono text-[9px] uppercase tabular-nums tracking-[0.12em] text-muted-foreground/80"
                   >
                     {noteTime(item.made_at)}
                   </time>
