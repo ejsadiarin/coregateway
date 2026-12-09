@@ -1,5 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
-import { Drawer } from "vaul";
+import { useId, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import {
@@ -25,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { CLOSE_THRESHOLD, useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
+import { useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
@@ -38,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { isPastWeek, weekLabel, weekOptions } from "@/lib/weeks";
 import type { KanbanCard, KanbanCardEdit, KanbanColumn, KanbanLabel, KanbanReminder } from "@/types/kanban";
 import { CardDatesField } from "./card-dates";
+import { CardSheet } from "./card-sheet";
 import { ReminderForm } from "./reminders";
 import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
 import { withQueuedReminders } from "./reminders-outbox";
@@ -96,13 +96,6 @@ export function CardEditor({
   const inSheet = phone || asSheet;
   const sheet = useSheetClose(onClose);
   const close = inSheet ? sheet.close : onClose;
-  // A light tick when a drag crosses the point where letting go closes it.
-  const past = useRef(false);
-  const onDrag = (_: unknown, share: number) => {
-    const now = share >= CLOSE_THRESHOLD;
-    if (now && !past.current) navigator.vibrate?.(8);
-    past.current = now;
-  };
   const done = () => {
     onSaved();
     close();
@@ -397,32 +390,16 @@ export function CardEditor({
 
   if (inSheet) {
     return (
-      <Drawer.Root
+      <CardSheet
         open={card !== null && sheet.open}
-        onOpenChange={(o) => !o && sheet.close()}
-        closeThreshold={CLOSE_THRESHOLD}
-        // On a wider screen only the handle drags, so text stays selectable.
-        handleOnly={!phone}
-        onDrag={onDrag}
-        onRelease={() => (past.current = false)}
-        shouldScaleBackground={false}
-        noBodyStyles
-        repositionInputs={false}
+        onDismiss={sheet.close}
+        title="Edit card"
+        description={status}
+        onKeyDown={onKeyDown}
+        className="h-[92dvh] sm:h-[88dvh]"
       >
-        <Drawer.Portal>
-          <Drawer.Overlay className="bottom-sheet-overlay fixed inset-0 z-50 bg-black/80" />
-          <Drawer.Content
-            onOpenAutoFocus={(e) => e.preventDefault()}
-            onKeyDown={onKeyDown}
-            className="bottom-sheet fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col rounded-t-3xl border-t border-border bg-popover shadow-lg outline-none sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:h-[88dvh] sm:w-[min(720px,calc(100vw-3rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border"
-          >
-            <Drawer.Title className="sr-only">Edit card</Drawer.Title>
-            <Drawer.Description className="sr-only">{status}</Drawer.Description>
-            <Drawer.Handle className="bottom-sheet-handle mx-auto mt-2.5 mb-1 shrink-0" />
-            {panel}
-          </Drawer.Content>
-        </Drawer.Portal>
-      </Drawer.Root>
+        {panel}
+      </CardSheet>
     );
   }
   return (

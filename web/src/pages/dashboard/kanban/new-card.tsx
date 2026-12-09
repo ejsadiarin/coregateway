@@ -3,7 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { BellPlus, ChevronRight, LayoutTemplate, Tag, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DialogTitle } from "@/components/ui/dialog";
+import { useSheetClose } from "@/components/budget/ledger/use-sheet-close";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -21,6 +22,7 @@ import { columnOption, newCardColumn } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { weekLabel } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
+import { CardSheet } from "./card-sheet";
 import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
 import { applyTemplate, useBoardTemplates } from "./template-logic";
 import { TemplateSummary } from "./templates";
@@ -59,12 +61,12 @@ export function NewCardDialog({
   onCreated: (card: KanbanCard, keepOpen: boolean) => void;
 }) {
   return (
-    <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
-        <DialogDescription className="sr-only">
-          A title, and if you like a description, a date (a day, a time, or a range of days) with up to five reminders before it, and labels.
-        </DialogDescription>
-        {state && (
+    state && (
+      <NewCardSheet
+        description="A title, and if you like a description, a date (a day, a time, or a range of days) with up to five reminders before it, and labels."
+        onClose={onClose}
+      >
+        {(cancel, finish) => (
           <NewCardForm
             boardId={boardId}
             // A card made on its board posts its note in the Feed too, as
@@ -75,16 +77,42 @@ export function NewCardDialog({
             columns={columns}
             labels={labels}
             initialColumnId={state.columnId}
-            onCancel={onClose}
-            onCreated={onCreated}
+            onCancel={cancel}
+            onCreated={(card, keepOpen) => (keepOpen ? onCreated(card, true) : finish(() => onCreated(card, false)))}
           />
         )}
-      </DialogContent>
-    </Dialog>
+      </NewCardSheet>
+    )
   );
 }
 
-// NewCardForm is the composer itself, inside a dialog: the board's own, and
+// NewCardSheet holds the New card composer in the sheet a card opens in
+// (coregateway#161), so a new card looks as an open one does. The
+// composer's Cancel, and finish once a card is made, play the sheet's exit
+// before onClose, or then, run.
+export function NewCardSheet({
+  description,
+  onClose,
+  children,
+}: {
+  description: string;
+  onClose: () => void;
+  children: (cancel: () => void, finish: (then: () => void) => void) => ReactNode;
+}) {
+  const after = useRef(onClose);
+  const sheet = useSheetClose(() => after.current());
+  const finish = (then: () => void) => {
+    after.current = then;
+    sheet.close();
+  };
+  return (
+    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="max-h-[92dvh] overflow-y-auto sm:max-h-[85dvh]">
+      {children(() => finish(onClose), finish)}
+    </CardSheet>
+  );
+}
+
+// NewCardForm is the composer itself, inside a sheet: the board's own, and
 // the Feed's, which adds a board picker and links the card to a note.
 export function NewCardForm({
   boardId,
@@ -262,7 +290,7 @@ export function NewCardForm({
         }
       }}
     >
-      <div className="flex items-center gap-1.5 px-5 pr-12 pt-4 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+      <div className="flex items-center gap-1.5 px-5 pt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
         <span className="truncate">{boardName ?? "Board"}</span>
         <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
         <DialogTitle className="text-[10px] font-normal">New card</DialogTitle>
@@ -465,7 +493,7 @@ export function NewCardForm({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3">
         {footnote && <p className="mr-auto text-xs text-muted-foreground">{footnote}</p>}
         {allowMore && (
           <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">

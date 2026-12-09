@@ -7,7 +7,7 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { withQueuedBoard, withQueuedBoards, withQueuedLabels } from "@/pages/dashboard/kanban/kanban-outbox";
 import { BoardMark } from "@/pages/dashboard/kanban/kanban-ui";
 import { defaultBoardOf } from "@/pages/dashboard/kanban/board-logic";
-import { NewCardForm } from "@/pages/dashboard/kanban/new-card";
+import { NewCardForm, NewCardSheet } from "@/pages/dashboard/kanban/new-card";
 import type { Expense, Income } from "@/types/api";
 import { postBudgetNote } from "@/lib/feed";
 import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
@@ -16,7 +16,7 @@ import { EntryDetails } from "@/components/budget/ledger/entry-details";
 import { EntrySheet, type SheetTarget } from "@/components/budget/ledger/entry-sheet";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 // What the card dialog captures: a new card titled from text, linked to note.
@@ -47,14 +47,11 @@ export function CardDialog({
   onSaved: () => void;
 }) {
   return (
-    <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="top-[12dvh] max-h-[85dvh] translate-y-0 gap-0 overflow-y-auto p-0 sm:max-w-2xl">
-        <DialogDescription className="sr-only">
-          Added to a board, with a note in the Feed that shows it.
-        </DialogDescription>
-        {state && <FeedCardComposer key={state.note} state={state} onCancel={onClose} onSaved={onSaved} />}
-      </DialogContent>
-    </Dialog>
+    state && (
+      <NewCardSheet key={state.note} description="Added to a board, with a note in the Feed that shows it." onClose={onClose}>
+        {(cancel, finish) => <FeedCardComposer state={state} onCancel={cancel} onSaved={() => finish(onSaved)} />}
+      </NewCardSheet>
+    )
   );
 }
 

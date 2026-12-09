@@ -496,6 +496,11 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
   await post(page, title);
   await noteAction(page, title, "Make card");
   const dialog = page.getByRole("dialog", { name: "New card" });
+  // The same sheet an open card is in, across the bottom of a phone.
+  await expect(dialog).toBeVisible();
+  await page.waitForTimeout(600);
+  const sheet = (await dialog.boundingBox())!;
+  expect(Math.abs(sheet.y + sheet.height - 844)).toBeLessThan(2);
   await dialog.getByRole("combobox", { name: "Board" }).click();
   await page.getByRole("option", { name: board }).click();
   await dialog.getByRole("button", { name: "Create" }).click();
