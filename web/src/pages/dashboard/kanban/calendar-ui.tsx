@@ -1,9 +1,10 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { hiddenPerDay, layoutWeek, type Span } from "@/lib/calendar-lanes";
 import { formatDay } from "@/lib/kanban-schedule";
+import { pageSwipe } from "@/lib/page-swipe";
 import { cn } from "@/lib/utils";
 import type { CalendarNav } from "./use-calendar-nav";
 
@@ -77,7 +78,9 @@ const covers = (c: DayChip, date: string) => c.start <= date && date <= c.end;
 // CalendarGrid lays out the nav's days in week rows, each chip one bar
 // across the days it covers in the row (coregateway#152): a month with a
 // few lanes a row, a week with all of them in one tall row. A phone's week
-// is instead a list of its days, every title in full.
+// is instead a list of its days, every title in full. On a touch screen a
+// swipe left or right moves to the next or previous month or week
+// (coregateway#154), which slides in from that side.
 export function CalendarGrid({
   nav,
   today,
@@ -95,6 +98,31 @@ export function CalendarGrid({
   describe: (date: string) => string;
 }) {
   const week = nav.mode === "week";
+  // Where a finger went down.
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  // The page on show and which way it came: 1 from later, -1 from earlier,
+  // 0 for the first one or a switch between month and week.
+  const [page, setPage] = useState({ first: nav.first, mode: nav.mode, dir: 0 });
+  if (page.first !== nav.first || page.mode !== nav.mode) {
+    setPage({
+      first: nav.first,
+      mode: nav.mode,
+      dir: page.mode !== nav.mode ? 0 : nav.first > page.first ? 1 : -1,
+    });
+  }
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0];
+    touch.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const from = touch.current;
+    touch.current = null;
+    const t = e.changedTouches[0];
+    if (!from || !t) return;
+    const go = pageSwipe(from.x, window.innerWidth, t.clientX - from.x, t.clientY - from.y);
+    if (go === 1) nav.next();
+    else if (go === -1) nav.prev();
+  };
   const rows: (string | null)[][] = [];
   for (let i = 0; i < nav.grid.length; i += 7) rows.push(nav.grid.slice(i, i + 7));
   const day = (date: string) => ({
@@ -106,35 +134,48 @@ export function CalendarGrid({
   });
   return (
     <div
-      className={cn("mt-2", loading && "animate-pulse")}
+      className={cn("mt-2 touch-pan-y", loading && "animate-pulse")}
       role="group"
       aria-label={`Days of ${nav.title}`}
       aria-busy={loading}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={() => (touch.current = null)}
     >
-      <div className={cn("grid grid-cols-7 gap-0.5 md:gap-1", week && "hidden md:grid")}>
-        {weekdayHeads.map((d) => (
-          <div
-            key={d}
-            aria-hidden
-            className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
-          >
-            <span className="md:hidden">{d.charAt(0)}</span>
-            <span className="hidden md:inline">{d}</span>
-          </div>
-        ))}
-      </div>
-      <div className={cn("flex flex-col gap-0.5 md:gap-1", week && "hidden md:flex")}>
-        {rows.map((row) => (
-          <WeekRow key={row.find(Boolean)} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
-        ))}
-      </div>
-      {week && (
-        <div className="flex flex-col gap-0.5 md:hidden">
-          {nav.days.map((date) => (
-            <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
+      <div
+        // A new key for each page plays its slide in from the side it came.
+        key={nav.first}
+        className={cn(
+          page.dir !== 0 && "duration-200 animate-in fade-in-0 motion-reduce:animate-none",
+          page.dir === 1 && "slide-in-from-right-8",
+          page.dir === -1 && "slide-in-from-left-8",
+        )}
+      >
+        <div className={cn("grid grid-cols-7 gap-0.5 md:gap-1", week && "hidden md:grid")}>
+          {weekdayHeads.map((d) => (
+            <div
+              key={d}
+              aria-hidden
+              className="pb-1 text-center font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+            >
+              <span className="md:hidden">{d.charAt(0)}</span>
+              <span className="hidden md:inline">{d}</span>
+            </div>
           ))}
         </div>
-      )}
+        <div className={cn("flex flex-col gap-0.5 md:gap-1", week && "hidden md:flex")}>
+          {rows.map((row) => (
+            <WeekRow key={row.find(Boolean)} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
+          ))}
+        </div>
+        {week && (
+          <div className="flex flex-col gap-0.5 md:hidden">
+            {nav.days.map((date) => (
+              <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

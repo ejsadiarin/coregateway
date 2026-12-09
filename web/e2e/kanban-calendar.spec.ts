@@ -164,3 +164,48 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
   await deleteBoard(page, name);
   expect(consoleErrors).toEqual([]);
 });
+
+// On a phone, a swipe pages the calendar by month, or by week in Week view
+// (coregateway#154).
+test("a swipe moves the Calendar a month or a week", async ({ page, consoleErrors }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/kanban/calendar");
+  const main = page.getByRole("main");
+  const days = main.getByRole("group", { name: /^Days of / });
+  await expect(days).toBeVisible();
+
+  // swipe drags one finger across the days by dx.
+  const swipe = (dx: number) =>
+    days.evaluate((el, dx) => {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2 - dx / 2;
+      const y = r.top + 40;
+      const at = (cx: number) => new Touch({ identifier: 1, target: el, clientX: cx, clientY: y });
+      el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(x)], changedTouches: [at(x)] }));
+      el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [at(x + dx)] }));
+    }, dx);
+  const title = main.getByRole("heading", { level: 2 }).first();
+
+  const month = await title.innerText();
+  await swipe(-150);
+  await expect(title).not.toHaveText(month);
+  await main.getByRole("button", { name: "Previous month" }).click();
+  await expect(title).toHaveText(month);
+  await swipe(150);
+  await expect(title).not.toHaveText(month);
+
+  // A short drag or a scroll stays put.
+  const before = await title.innerText();
+  await swipe(-20);
+  await expect(title).toHaveText(before);
+
+  await main.getByRole("button", { name: "Week" }).click();
+  const week = await title.innerText();
+  await swipe(-150);
+  await expect(title).not.toHaveText(week);
+  await main.getByRole("button", { name: "Previous week" }).click();
+  await expect(title).toHaveText(week);
+  await main.getByRole("button", { name: "Month" }).click();
+
+  expect(consoleErrors).toEqual([]);
+});
