@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from "react";
+import { Drawer } from "vaul";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import {
@@ -24,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { CLOSE_THRESHOLD, useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
@@ -83,9 +85,14 @@ export function CardEditor({
   const formId = useId();
 
   const queue = useKanbanQueue(boardId, columns);
+  // On a phone the card is a sheet across the bottom, swiped down to close,
+  // as the Budget's are (coregateway#161); closing it plays its exit first.
+  const phone = useSheetIsPhone();
+  const sheet = useSheetClose(onClose);
+  const close = phone ? sheet.close : onClose;
   const done = () => {
     onSaved();
-    onClose();
+    close();
   };
   const saveMutation = useMutation({
     mutationFn: (edit: KanbanCardEdit) => queue.editCard(card!, edit),
@@ -128,7 +135,7 @@ export function CardEditor({
     const edit = pendingEdit();
     if (!edit) return;
     if (Object.keys(edit).length === 0) {
-      onClose();
+      close();
       return;
     }
     saveMutation.mutate(edit);
@@ -146,25 +153,17 @@ export function CardEditor({
   const ghost =
     "min-h-11 border-transparent bg-transparent px-2 shadow-none hover:bg-muted/50 focus:border-border md:min-h-8";
 
-  return (
-    <Sheet open={card !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent
-        side="right"
-        className="flex w-full flex-col gap-0 sm:max-w-2xl"
-        onKeyDown={(e) => {
-          // Cmd/Ctrl+Enter saves from anywhere in the panel.
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            save();
-          }
-        }}
-      >
-        <SheetTitle className="sr-only">Edit card</SheetTitle>
-        <SheetDescription className="sr-only">
-          Status: {card ? statusLabel[card.status] : ""}, from its column.
-        </SheetDescription>
-
-        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 pr-12 md:pl-6">
+  // Cmd/Ctrl+Enter saves from anywhere in the panel.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      save();
+    }
+  };
+  const status = `Status: ${card ? statusLabel[card.status] : ""}, from its column.`;
+  const panel = (
+      <>
+        <header className={cn("flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 md:pl-6", phone ? "pr-2" : "pr-12")}>
           <p className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
             <span className="truncate">{boardName ?? "Board"}</span>
             <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
@@ -355,7 +354,12 @@ export function CardEditor({
           </Tabs>
         </div>
 
-        <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3 md:px-6">
+        <footer
+          className={cn(
+            "flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 pt-3 md:px-6",
+            phone ? "pb-[max(0.75rem,env(safe-area-inset-bottom))]" : "pb-3",
+          )}
+        >
           {card && card.created_at ? (
             <p className="mr-auto min-w-0 truncate font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
               <span className="hidden sm:inline">Created {short(card.created_at)} · </span>
@@ -368,13 +372,48 @@ export function CardEditor({
             <Kbd>⌘</Kbd>
             <Kbd>Enter</Kbd>
           </span>
-          <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={onClose}>
+          <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={close}>
             Cancel
           </Button>
           <Button type="button" className="min-h-11 md:min-h-9" disabled={saveMutation.isPending} onClick={save}>
             Save
           </Button>
         </footer>
+      </>
+  );
+
+  if (phone) {
+    return (
+      <Drawer.Root
+        open={card !== null && sheet.open}
+        onOpenChange={(o) => !o && sheet.close()}
+        closeThreshold={CLOSE_THRESHOLD}
+        shouldScaleBackground={false}
+        noBodyStyles
+        repositionInputs={false}
+      >
+        <Drawer.Portal>
+          <Drawer.Overlay className="bottom-sheet-overlay fixed inset-0 z-50 bg-black/80" />
+          <Drawer.Content
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            onKeyDown={onKeyDown}
+            className="bottom-sheet fixed inset-x-0 bottom-0 z-50 flex h-[92dvh] flex-col rounded-t-3xl border-t border-border bg-popover outline-none"
+          >
+            <Drawer.Title className="sr-only">Edit card</Drawer.Title>
+            <Drawer.Description className="sr-only">{status}</Drawer.Description>
+            <Drawer.Handle className="bottom-sheet-handle mx-auto mt-2.5 mb-1 shrink-0" />
+            {panel}
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+    );
+  }
+  return (
+    <Sheet open={card !== null} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 sm:max-w-2xl" onKeyDown={onKeyDown}>
+        <SheetTitle className="sr-only">Edit card</SheetTitle>
+        <SheetDescription className="sr-only">{status}</SheetDescription>
+        {panel}
       </SheetContent>
     </Sheet>
   );

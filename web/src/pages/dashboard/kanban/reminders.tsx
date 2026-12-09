@@ -37,7 +37,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { RemindersCalendar } from "@/pages/dashboard/kanban/reminders-calendar";
 import { ReminderRow } from "@/pages/dashboard/kanban/reminder-row";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
+import { useSheetClose } from "@/components/budget/ledger/use-sheet-close";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog,
@@ -336,6 +337,9 @@ export default function KanbanRemindersPage() {
 export type ReminderDialogState =
   { mode: "new"; at?: string; text?: string; note?: FeedNote } | { mode: "edit"; reminder: KanbanReminder };
 
+// ReminderDialog adds or edits a reminder in a sheet: across the bottom of
+// a phone, swiped down to close, and a card in the middle of a wider
+// screen, as the Budget's are (coregateway#161).
 export function ReminderDialog({
   state,
   onClose,
@@ -345,45 +349,66 @@ export function ReminderDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  // Mounted only while open, so each opening plays the sheet in afresh.
+  return state && <ReminderSheet state={state} onClose={onClose} onSaved={onSaved} />;
+}
+
+function ReminderSheet({
+  state,
+  onClose,
+  onSaved,
+}: {
+  state: ReminderDialogState;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const timezone = useUserTimezone().data?.timezone;
   const queue = useRemindersQueue();
+  // Cancel plays the sheet's exit before it goes.
+  const sheet = useSheetClose(onClose);
+  const title = state.mode === "edit" ? "Edit reminder" : "New reminder";
   const description =
-    state?.mode === "edit"
+    state.mode === "edit"
       ? "Changes show on the Reminders page too."
-      : state?.note
+      : state.note
         ? "Saved to your reminders, with a note in the Feed that shows it."
         : "Pushed to your phone through ntfy at the moment you choose.";
   return (
-    <Dialog open={state !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{state?.mode === "edit" ? "Edit reminder" : "New reminder"}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        {state?.mode === "new" && (
-          <ReminderForm
-            timezone={timezone}
-            initialMessage={state.text}
-            initialAt={state.at}
-            messageLabel="Message"
-            submitLabel="Save"
-            onCancel={onClose}
-            onSaved={onSaved}
-            save={(message, schedule) => queue.create({ message, schedule, note: state.note })}
-          />
-        )}
-        {state?.mode === "edit" && (
-          <ReminderForm
-            timezone={timezone}
-            initial={state.reminder}
-            submitLabel="Save"
-            onCancel={onClose}
-            onSaved={onSaved}
-            save={(message, schedule) => queue.edit(state.reminder, reminderEdit(state.reminder.schedule, message, schedule))}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <BottomSheet
+      open={sheet.open}
+      onOpenChange={(o) => !o && onClose()}
+      title={title}
+      description={description}
+      header={
+        <div className="grid gap-1 text-left">
+          <h2 className="text-lg font-semibold leading-none tracking-tight">{title}</h2>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </div>
+      }
+    >
+      {state.mode === "new" && (
+        <ReminderForm
+          timezone={timezone}
+          initialMessage={state.text}
+          initialAt={state.at}
+          messageLabel="Message"
+          submitLabel="Save"
+          onCancel={sheet.close}
+          onSaved={onSaved}
+          save={(message, schedule) => queue.create({ message, schedule, note: state.note })}
+        />
+      )}
+      {state.mode === "edit" && (
+        <ReminderForm
+          timezone={timezone}
+          initial={state.reminder}
+          submitLabel="Save"
+          onCancel={sheet.close}
+          onSaved={onSaved}
+          save={(message, schedule) => queue.edit(state.reminder, reminderEdit(state.reminder.schedule, message, schedule))}
+        />
+      )}
+    </BottomSheet>
   );
 }
 

@@ -60,13 +60,14 @@ test("a reminder made offline shows at once and syncs once", async ({ page, cont
     await dialog.getByLabel("When").fill(tomorrowAt());
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toBeHidden();
-    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    // The list, not the calendar beside it, which shows titles too (#151).
+    await expect(page.getByRole("listitem").filter({ hasText: message })).toBeVisible();
     await expect(page.getByText("Waiting to send.", { exact: true })).toBeVisible();
     await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
 
     // Closing and opening the page keeps it.
     await page.reload();
-    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: message })).toBeVisible();
     await expect(page.getByText("Waiting to send.", { exact: true })).toBeVisible();
 
     await goOnline(context);
@@ -75,7 +76,7 @@ test("a reminder made offline shows at once and syncs once", async ({ page, cont
       .poll(async () => (await remindersOnServer(page)).some((r) => r.message === message), { timeout: 20_000 })
       .toBe(true);
     await expect(waitingCount(page)).toHaveCount(0);
-    await expect(page.getByText(message, { exact: true })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: message })).toBeVisible();
   } finally {
     await goOnline(context);
     for (const r of await remindersOnServer(page)) {
