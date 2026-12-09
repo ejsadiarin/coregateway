@@ -150,6 +150,8 @@ import {
   type CardDialogState,
 } from "./record-dialogs";
 import { ReminderDialog, type ReminderDialogState } from "@/pages/dashboard/kanban/reminders";
+import { CardOpener, type CardRef } from "@/pages/dashboard/kanban/card-opener";
+import { useBackCloses } from "@/hooks/use-back-closes";
 import { DueChip, LabelPill } from "@/pages/dashboard/kanban/kanban-ui";
 import { formatDue, isOverdue, wallNowIn } from "@/lib/kanban-schedule";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
@@ -843,6 +845,8 @@ export default function FeedPage() {
   const [reminderDialog, setReminderDialog] = useState<ReminderDialogState | null>(null);
   const [cardDialog, setCardDialog] = useState<CardDialogState | null>(null);
   const [budgetDialog, setBudgetDialog] = useState<BudgetDialogState | null>(null);
+  // A card note's card, open in the card editor here.
+  const [openCard, setOpenCard] = useState<CardRef | null>(null);
   const [exchangeOpen, setExchangeOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -1455,6 +1459,23 @@ export default function FeedPage() {
   // The budget sheet closes itself once its save shows done; the note it
   // landed flashes after that, not under the sheet.
   const pendingLanded = useRef<string | null>(null);
+  const closeBudget = () => {
+    setBudgetDialog(null);
+    if (pendingLanded.current) setLanded(pendingLanded.current);
+    pendingLanded.current = null;
+  };
+  // Whatever the Feed has open is a history entry of its own: Back closes
+  // it and leaves the Feed where it was (coregateway#160).
+  useBackCloses(
+    reminderDialog !== null || cardDialog !== null || budgetDialog !== null || openCard !== null || exchangeOpen,
+    () => {
+      setReminderDialog(null);
+      setCardDialog(null);
+      setOpenCard(null);
+      setExchangeOpen(false);
+      closeBudget();
+    },
+  );
 
   // A record was saved from the Feed: re-read the Feed (its note is new,
   // converted, or shows the edit) and the record's own pages.
@@ -1669,9 +1690,11 @@ export default function FeedPage() {
       if (!link || link.deleted) return;
       if (link.kind === "reminder" && link.reminder) setReminderDialog({ mode: "edit", reminder: link.reminder });
       // An archived card has no editor on its board; open the board itself.
+      // Any other opens here on the Feed (coregateway#160).
       if (link.kind === "card" && link.card) {
         const c = link.card;
-        navigate(`/dashboard/kanban/${c.board_id}${c.archived_at ? "" : `?card=${c.id}`}`);
+        if (c.archived_at) navigate(`/dashboard/kanban/${c.board_id}`);
+        else setOpenCard({ boardId: c.board_id, cardId: c.id });
       }
       // A record still in the queue opens read-only: corefinance doesn't
       // have it to edit yet (#96).
@@ -2113,13 +2136,10 @@ export default function FeedPage() {
         onSaved={() => recordSaved(cardDialog?.note === "new")}
       />
       <ExchangeDialog open={exchangeOpen} onOpenChange={setExchangeOpen} />
+      <CardOpener card={openCard} onClose={() => setOpenCard(null)} onSaved={() => recordSaved(false)} />
       <BudgetDialog
         state={budgetDialog}
-        onClose={() => {
-          setBudgetDialog(null);
-          if (pendingLanded.current) setLanded(pendingLanded.current);
-          pendingLanded.current = null;
-        }}
+        onClose={closeBudget}
         onSaved={(warning, noteId) => {
           recordSaved(budgetDialog?.mode === "new");
           if (warning) setActionError(warning);

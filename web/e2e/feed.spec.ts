@@ -476,3 +476,77 @@ test.describe("jump to the quoted note", () => {
     await expect(archivedRow(page, kept)).toBeInViewport();
   });
 });
+
+// On a phone, a card note's card opens on the Feed in a sheet: Back closes
+// it and leaves the Feed where it was, and a swipe down closes it too
+// (coregateway#160, #161). A reminder's sheet does the same.
+test("on a phone a card or reminder opens on the Feed, and Back or a swipe closes it", async ({ page }) => {
+  const board = `Back ${Date.now().toString(36)}`;
+  await page.goto("/dashboard/kanban");
+  await expect(async () => {
+    await page.getByLabel("New board").fill(board);
+    await expect(page.getByLabel("New board")).toHaveValue(board, { timeout: 1000 });
+  }).toPass();
+  await page.getByRole("main").getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("main").getByText(board, { exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/dashboard/feed");
+  const title = unique("call the bank");
+  await post(page, title);
+  await noteAction(page, title, "Make card");
+  const dialog = page.getByRole("dialog", { name: "New card" });
+  await dialog.getByRole("combobox", { name: "Board" }).click();
+  await page.getByRole("option", { name: board }).click();
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(noteItem(page, title)).toContainText(`${board} · Todo`);
+  // Enough after it that the Feed has scrolled.
+  for (let i = 0; i < 6; i++) await post(page, unique(`filler ${i}`));
+
+  const scrolled = () =>
+    page.evaluate(() => {
+      const all = [document.scrollingElement, ...document.querySelectorAll("*")].filter(
+        (el): el is Element => !!el && el.scrollHeight > el.clientHeight + 4 && el.scrollTop > 0,
+      );
+      return all.map((el) => Math.round(el.scrollTop)).join(",");
+    });
+  await noteItem(page, title).scrollIntoViewIfNeeded();
+  const before = await scrolled();
+
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await noteItem(page, title).getByRole("button", { name: new RegExp(title) }).click();
+  await expect(editor).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/feed$/);
+  await page.goBack();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(/\/dashboard\/feed$/);
+  expect(await scrolled()).toBe(before);
+
+  // A swipe down closes it as well.
+  await noteItem(page, title).getByRole("button", { name: new RegExp(title) }).click();
+  await expect(editor).toBeVisible();
+  await page.waitForTimeout(600);
+  const box = (await editor.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width / 2, box.y + 10 + i * 50);
+  await page.mouse.up();
+  await expect(editor).toBeHidden();
+  await expect(page).toHaveURL(/\/dashboard\/feed$/);
+
+  // A reminder's sheet closes on Back too.
+  const plain = unique("water plants");
+  await post(page, plain);
+  await noteAction(page, plain, "Make reminder");
+  const reminder = page.getByRole("dialog", { name: "New reminder" });
+  await expect(reminder).toBeVisible();
+  await page.goBack();
+  await expect(reminder).toBeHidden();
+  await expect(page).toHaveURL(/\/dashboard\/feed$/);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/dashboard/kanban");
+  await page.getByRole("button", { name: `Delete ${board}` }).click();
+  await holdToConfirm(page, page.getByRole("alertdialog").getByRole("button", { name: "Hold to delete" }));
+});
