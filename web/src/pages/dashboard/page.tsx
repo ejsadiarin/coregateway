@@ -3,6 +3,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { LatestNotesCard } from "@/components/home/latest-notes-card";
 import { DueTodayCard } from "@/components/home/due-today-card";
 import { DefaultBoardCard } from "@/components/home/default-board-card";
+import { CalendarCard } from "@/components/home/calendar-card";
 import { QuickCaptureCard } from "@/components/home/quick-capture-card";
 import { BudgetGlanceCard } from "@/components/home/budget-glance-card";
 import { ServiceHealthLine } from "@/components/home/service-health-line";
@@ -35,6 +36,7 @@ export default function DashboardPage() {
         <BudgetGlanceCard />
         <QuickCaptureCard />
         <DefaultBoardCard />
+        <CalendarCard />
 
         <div className="grid gap-4 lg:grid-cols-2">
           <LatestNotesCard />

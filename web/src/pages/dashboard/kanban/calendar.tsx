@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CalendarRange, Clock, MapPin } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
@@ -16,14 +16,15 @@ import {
   type CalendarEvent,
   type CalendarFeed,
 } from "@/lib/calendar-feeds";
-import { byDueDay, dueCards, isLate, type DueCard } from "@/lib/due-calendar";
+import { byDueDay, isLate, type DueCard } from "@/lib/due-calendar";
 import { clockLabel } from "@/lib/format";
-import { fetchKanbanBoards, fetchKanbanCards, kanbanErrorText } from "@/lib/kanban";
+import { kanbanErrorText } from "@/lib/kanban";
 import { formatDay, wallNowIn } from "@/lib/kanban-schedule";
 import { cn } from "@/lib/utils";
 import { feedColor, labelColor } from "./board-logic";
 import { CalendarGrid, CalendarHeader, type DayChip } from "./calendar-ui";
 import { useCalendarNav } from "./use-calendar-nav";
+import { useAllDueCards } from "./use-all-due-cards";
 import { BoardMark, LabelPill, StatusIcon } from "./kanban-ui";
 
 // Calendar: every board's unarchived cards on the day they're due, a month
@@ -34,18 +35,7 @@ const cardLink = (c: DueCard) => `/dashboard/kanban/${c.board.id}?card=${encodeU
 
 export default function KanbanCalendarPage() {
   usePageTitle("Calendar");
-  const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
-  // Only boards coreban has: one still in the Outbox has no cards to list.
-  const boards = (boardsQuery.data ?? []).filter((b) => b.created_at);
-  const cardQueries = useQueries({
-    queries: boards.map((b) => ({
-      queryKey: ["kanban", "board", b.id, "cards"],
-      queryFn: () => fetchKanbanCards(b.id),
-    })),
-  });
-  const all = dueCards(cardQueries.map((q, i) => ({ board: boards[i], cards: q.data ?? [] })));
-  const loading = boardsQuery.isLoading || cardQueries.some((q) => q.isLoading);
-  const failed = boardsQuery.error ?? cardQueries.find((q) => q.error)?.error;
+  const { cards: all, loading, failed, retry } = useAllDueCards();
 
   return (
     <div className="pb-6">
@@ -69,10 +59,7 @@ export default function KanbanCalendarPage() {
           <Button
             variant="outline"
             className="mt-2 min-h-11"
-            onClick={() => {
-              void boardsQuery.refetch();
-              cardQueries.forEach((q) => q.error && void q.refetch());
-            }}
+            onClick={retry}
           >
             Retry
           </Button>

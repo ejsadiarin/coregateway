@@ -179,3 +179,17 @@ test("the old mock endpoints are gone", async ({ page }) => {
     expect(res.status()).toBe(404);
   }
 });
+
+// Home shows the Calendar to take in the month at a glance (coregateway#157).
+test("home shows the Calendar and opens the full one", async ({ page, consoleErrors }) => {
+  await login(page);
+  await page.goto("/dashboard");
+  const days = page.getByRole("group", { name: /^Days of / });
+  await expect(days).toBeVisible();
+  await expect(days.getByRole("button", { pressed: true })).toBeVisible();
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(days.getByRole("button", { pressed: true })).toHaveAccessibleName(/^\w+ 1 /);
+  await page.getByRole("link", { name: "Open", exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
+  expect(consoleErrors).toEqual([]);
+});
