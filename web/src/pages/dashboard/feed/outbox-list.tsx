@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { OutboxItem } from "@/lib/outbox";
 import { noteBody } from "@/lib/outbox-notes";
 import type { EditShows } from "@/lib/outbox-edits";
-import { noteClock } from "@/lib/feed";
+import { noteTime } from "@/lib/feed";
 import { money } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
@@ -239,7 +239,7 @@ export function OutboxCount({
                     dateTime={item.made_at}
                     className="shrink-0 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground"
                   >
-                    {noteClock(item.made_at)}
+                    {noteTime(item.made_at)}
                   </time>
                 </div>
                 {item.state === "refused" ? (

@@ -288,10 +288,6 @@ export function noteTime(iso: string, now: Date = new Date()): string {
   return format(at, isSameYear(at, now) ? `EEE d MMM, ${CLOCK}` : `EEE d MMM yyyy, ${CLOCK}`);
 }
 
-// noteClock is the time of day a note was posted; the day it belongs to
-// heads its group in the Feed (feedDays).
-export const noteClock = (iso: string) => format(new Date(iso), CLOCK);
-
 // FeedDay is one day of the Feed: its notes in order, under a heading.
 export interface FeedDay {
   key: string; // yyyy-MM-dd, local

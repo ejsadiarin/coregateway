@@ -58,7 +58,7 @@ import {
   MAX_PAGE_LENGTH,
   noteCopyText,
   notePreview,
-  noteClock,
+  noteTime,
   feedKey,
   noteKey,
   postNote,
@@ -529,7 +529,7 @@ function NoteTime({ note, className, waiting }: { note: Note; className?: string
           <span className="sr-only">Waiting to send, </span>
         </>
       )}
-      {noteClock(note.posted_at)}
+      {noteTime(note.posted_at)}
     </time>
   );
 }
