@@ -1,6 +1,6 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarRange, Clock, MapPin } from "lucide-react";
+import { CalendarRange, Clock, MapPin, Video } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   type CalendarFeed,
 } from "@/lib/calendar-feeds";
 import { byDueDay, isLate, type DueCard } from "@/lib/due-calendar";
+import { eventText } from "@/lib/event-details";
 import { clockLabel } from "@/lib/format";
 import { kanbanErrorText } from "@/lib/kanban";
 import { formatDay, wallNowIn } from "@/lib/kanban-schedule";
@@ -25,6 +26,7 @@ import { feedColor, labelColor } from "./board-logic";
 import { CalendarGrid, CalendarHeader, type DayChip } from "./calendar-ui";
 import { useCalendarNav } from "./use-calendar-nav";
 import { useAllDueCards } from "./use-all-due-cards";
+import { EventDialog } from "./event-dialog";
 import { BoardMark, LabelPill, StatusIcon } from "./kanban-ui";
 
 // Calendar: every board's unarchived cards on the day they're due, a month
@@ -115,6 +117,16 @@ export function DueCalendar({
   const late = all.filter((c) => isLate(c, wallNow));
   const chosen = days.get(selected) ?? [];
   const chosenEvents = eventsOn.get(selected) ?? [];
+  // The event open in its dialog is its own history entry, so Back (a
+  // phone's back gesture too) closes it and stays here.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const here = location.state as ({ calendarEvent?: string } & Record<string, unknown>) | null;
+  const openKey = here?.calendarEvent;
+  const openEvent = openKey ? (eventsQuery.data ?? []).find((e) => eventKey(e) === openKey) ?? null : null;
+  const showEvent = (e: CalendarEvent) =>
+    navigate({ pathname: location.pathname, search: location.search }, { state: { ...here, calendarEvent: eventKey(e) } });
+  const closeEvent = () => navigate(-1);
   const eventColor = (e: CalendarEvent) => {
     const f = feeds.get(e.feed_id);
     return f ? feedColor(f) : "var(--muted-foreground)";
@@ -216,8 +228,8 @@ export function DueCalendar({
             aria-label={`Events ${formatDay(selected, year)}`}
           >
             {chosenEvents.map((e) => (
-              <li key={`${e.feed_id}|${e.uid}|${e.start}`}>
-                <EventRow event={e} day={selected} feed={feeds.get(e.feed_id)} />
+              <li key={eventKey(e)}>
+                <EventRow event={e} day={selected} feed={feeds.get(e.feed_id)} onOpen={() => showEvent(e)} />
               </li>
             ))}
           </ul>
@@ -228,21 +240,45 @@ export function DueCalendar({
           </p>
         )}
       </section>
+      <EventDialog
+        event={openEvent}
+        feed={openEvent ? feeds.get(openEvent.feed_id) : undefined}
+        year={year}
+        onClose={closeEvent}
+      />
     </div>
   );
 }
 
-// EventRow is one calendar event on the chosen day, read-only: its time
-// (or All day), title, where, and which calendar it is from.
-function EventRow({ event: e, day, feed }: { event: CalendarEvent; day: string; feed?: CalendarFeed }) {
+// eventKey names one occurrence of an event.
+const eventKey = (e: CalendarEvent) => `${e.feed_id}|${e.uid}|${e.start}`;
+
+// EventRow is one calendar event on the chosen day: its time (or All
+// day), title, where, and which calendar it is from. It opens the event's
+// details (coregateway#159).
+function EventRow({
+  event: e,
+  day,
+  feed,
+  onOpen,
+}: {
+  event: CalendarEvent;
+  day: string;
+  feed?: CalendarFeed;
+  onOpen: () => void;
+}) {
   const start = eventTime(e, day);
   const endsToday = !e.all_day && e.end.slice(0, 10) === day;
   const when = e.all_day || start === null ? "All day" : endsToday && e.end.slice(11, 16) !== start
     ? `${clockLabel(start)} – ${clockLabel(e.end.slice(11, 16))}`
     : clockLabel(start);
-  const firstLine = e.description.split("\n").find((l) => l.trim()) ?? "";
+  const firstLine = eventText(e.description).split("\n").find((l) => l.trim()) ?? "";
   return (
-    <div className="flex min-h-11 w-full items-start gap-3 px-1 py-2.5">
+    <button
+      type="button"
+      onClick={onOpen}
+      className="flex min-h-11 w-full items-start gap-3 px-1 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
+    >
       <span
         aria-hidden
         className="mt-0.5 h-4 w-1 shrink-0 rounded-full"
@@ -263,9 +299,10 @@ function EventRow({ event: e, day, feed }: { event: CalendarEvent; day: string; 
           )}
           {feed && <span>{feed.name}</span>}
         </span>
-        {firstLine && <span className="truncate text-xs text-muted-foreground" title={e.description}>{firstLine}</span>}
+        {firstLine && <span className="truncate text-xs text-muted-foreground">{firstLine}</span>}
       </span>
-    </div>
+      {e.link && <Video className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-label="Has a join link" />}
+    </button>
   );
 }
 
@@ -328,7 +365,9 @@ function DueRow({
       {body}
     </button>
   ) : (
-    <Link to={cardLink(due)} className={rowClass}>
+    // Its own history entry: closing the card, or Back, comes back here
+    // rather than to its board.
+    <Link to={cardLink(due)} state={{ cardEntry: true }} className={rowClass}>
       {body}
     </Link>
   );

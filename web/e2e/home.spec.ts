@@ -1,4 +1,4 @@
-import { API_URL as api, expect, login, test } from "./fixtures";
+import { API_URL as api, addCard, deleteBoard, expect, login, newBoard, test } from "./fixtures";
 
 const today = () => {
   const now = new Date();
@@ -199,5 +199,34 @@ test("home switches between the board and the Calendar", async ({ page, consoleE
   await expect(days.getByRole("button", { pressed: true })).toHaveAccessibleName(/^\w+ 1 /);
   await page.getByRole("link", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
+  expect(consoleErrors).toEqual([]);
+});
+
+// A card opened from Home's Calendar closes back to Home (coregateway#159).
+test("a card opened from Home's Calendar closes back to Home", async ({ page, consoleErrors }) => {
+  await login(page);
+  const name = await newBoard(page, "HomeCal");
+  await addCard(page, "Home calendar card");
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: /^Home calendar card/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+
+  await page.goto("/dashboard");
+  await page.getByRole("group", { name: "Show on Home" }).getByRole("button", { name: "Calendar" }).click();
+  await page.getByRole("list", { name: /^Due / }).getByRole("link", { name: /Home calendar card/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Edit card" }).getByRole("button", { name: "Cancel" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  // And the phone's Back does the same.
+  await page.getByRole("list", { name: /^Due / }).getByRole("link", { name: /Home calendar card/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await deleteBoard(page, name);
   expect(consoleErrors).toEqual([]);
 });

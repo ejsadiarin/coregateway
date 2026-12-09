@@ -72,7 +72,8 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
           uid: "standup",
           title: "Team standup",
           location: "Room 4",
-          description: "Join: https://meet.example/abc",
+          description: "Hi all,<br>Agenda: <a href=\"https://docs.example/agenda\">the doc</a>",
+          link: "https://meet.google.com/abc-defg-hij",
           all_day: false,
           start: `${today}T09:00:00+08:00`,
           end: `${today}T09:30:00+08:00`,
@@ -97,4 +98,20 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
   await expect(standup).toContainText("9:00");
   await expect(standup).toContainText("Room 4");
   await expect(standup).toContainText("Work (Google)");
+
+  // Tapped, it opens in full: when, where, a button to join and its
+  // description with its links; Back closes it and stays on the Calendar.
+  await standup.getByRole("button").click();
+  const details = page.getByRole("dialog", { name: "Team standup" });
+  await expect(details).toContainText("9:00 AM – 9:30 AM");
+  await expect(details).toContainText("Room 4");
+  await expect(details.getByRole("link", { name: /Join on Google Meet/ })).toHaveAttribute(
+    "href",
+    "https://meet.google.com/abc-defg-hij",
+  );
+  await expect(details.getByRole("link", { name: "https://docs.example/agenda" })).toBeVisible();
+  await expect(details).toContainText("Hi all,");
+  await page.goBack();
+  await expect(details).toBeHidden();
+  await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
 });

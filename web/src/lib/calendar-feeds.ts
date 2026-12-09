@@ -32,6 +32,9 @@ export interface CalendarEvent {
   title: string;
   location: string;
   description: string;
+  // The link to join it online, empty without one (coreban#63). Older
+  // servers leave it out.
+  link?: string;
   all_day: boolean;
   start: string;
   end: string;
