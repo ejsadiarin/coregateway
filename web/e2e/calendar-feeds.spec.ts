@@ -48,6 +48,12 @@ test("a calendar is added in Settings, says why it can't be read, and is removed
   await expect(section.getByText("E2E renamed")).toHaveCount(0);
 });
 
+// overflow is how far anything inside el runs past its right edge.
+const overflow = (el: Element) => {
+  const right = el.getBoundingClientRect().right;
+  return Math.max(0, ...[...el.querySelectorAll("*")].map((c) => c.getBoundingClientRect().right - right));
+};
+
 test("the Calendar shows the shown calendars' events on their days", async ({ page }) => {
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   const feed = {
@@ -106,6 +112,12 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
   // description with its links; Back closes it and stays on the Calendar.
   await standup.getByRole("button").click();
   const details = page.getByRole("dialog", { name: "Team standup" });
+  // On a wide screen it's the side panel a card opens in.
+  await page.waitForTimeout(600);
+  const panel = (await details.boundingBox())!;
+  const width = page.viewportSize()!.width;
+  expect(Math.abs(panel.x + panel.width - width)).toBeLessThan(2);
+  expect(panel.width).toBeGreaterThan(600);
   await expect(details).toContainText("9:00 AM – 9:30 AM");
   await expect(details).toContainText("Room 4");
   await expect(details.getByRole("link", { name: /Join on Google Meet/ })).toHaveAttribute(
@@ -115,8 +127,23 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
   await expect(details.getByRole("link", { name: "https://docs.example/agenda" })).toBeVisible();
   await expect(details).toContainText("Hi all,");
   // A long line or link wraps inside it rather than running off its side.
-  expect(await details.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await details.evaluate(overflow)).toBeLessThanOrEqual(1);
   await page.goBack();
+  await expect(details).toBeHidden();
+  await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
+
+  // On a phone it's the sheet a card opens in, swiped down to close.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await standup.getByRole("button").click();
+  await expect(details).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await details.evaluate(overflow)).toBeLessThanOrEqual(1);
+  const sheet = (await details.boundingBox())!;
+  expect(Math.abs(sheet.y + sheet.height - 844)).toBeLessThan(2);
+  await page.mouse.move(195, sheet.y + 10);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(195, sheet.y + 10 + i * 50);
+  await page.mouse.up();
   await expect(details).toBeHidden();
   await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
 });

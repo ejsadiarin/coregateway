@@ -1,14 +1,19 @@
 import { CalendarDays, Clock, ExternalLink, MapPin, Video } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription } from "@/components/ui/sheet";
+import { useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import type { CalendarEvent, CalendarFeed } from "@/lib/calendar-feeds";
 import { eventText, eventWhen, linkParts, meetingName } from "@/lib/event-details";
 import { feedColor } from "./board-logic";
+import { CardSheet } from "./card-sheet";
 
 // EventDialog shows an external calendar event in full (coregateway#159):
 // when, where, the calendar it's from, a button to join it online, and its
 // description with its links. Read-only: it's changed in its own calendar.
+// It opens where a card does (coregateway#162): the side panel on a wider
+// screen, the sheet swiped down to close on a phone.
 export function EventDialog({
   event: e,
   feed,
@@ -20,12 +25,32 @@ export function EventDialog({
   year: number;
   onClose: () => void;
 }) {
+  const phone = useSheetIsPhone();
+  if (phone) return e && <EventSheet event={e} feed={feed} year={year} onClose={onClose} />;
   return (
-    <Dialog open={e !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl lg:max-w-3xl">
-        {e && <Details event={e} feed={feed} year={year} />}
-      </DialogContent>
-    </Dialog>
+    <Sheet open={e !== null} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
+        <SheetDescription className="sr-only">An event from {feed?.name ?? "a calendar"}</SheetDescription>
+        {e && (
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-6">
+            <Details event={e} feed={feed} year={year} />
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+// EventSheet is the event on a phone, in the sheet a card opens in; its
+// exit plays before onClose.
+function EventSheet({ event, feed, year, onClose }: { event: CalendarEvent; feed?: CalendarFeed; year: number; onClose: () => void }) {
+  const sheet = useSheetClose(onClose);
+  return (
+    <CardSheet open={sheet.open} onDismiss={sheet.close} description={`An event from ${feed?.name ?? "a calendar"}`} className="max-h-[92dvh]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain px-5 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <Details event={event} feed={feed} year={year} />
+      </div>
+    </CardSheet>
   );
 }
 
@@ -46,7 +71,6 @@ function Details({ event: e, feed, year }: { event: CalendarEvent; feed?: Calend
           <span aria-hidden className="mt-1.5 h-4 w-1 shrink-0 rounded-full" style={{ backgroundColor: color }} />
           <DialogTitle className="break-words text-base leading-snug">{e.title}</DialogTitle>
         </div>
-        <DialogDescription className="sr-only">An event from {feed?.name ?? "a calendar"}</DialogDescription>
       </DialogHeader>
 
       <dl className="grid gap-2.5 text-sm">
