@@ -19,7 +19,7 @@ export function MoneyOnHandCard({ className }: MoneyOnHandCardProps) {
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {[0, 1, 2].map((i) => (
               <div key={i} className="space-y-2 animate-pulse">
                 <div className="h-3 w-20 bg-muted rounded" />
@@ -30,7 +30,7 @@ export function MoneyOnHandCard({ className }: MoneyOnHandCardProps) {
         ) : error || !data ? (
           <p className="text-sm text-muted-foreground">Failed to load money on hand</p>
         ) : (
-          <div className="grid gap-5 md:grid-cols-3 md:divide-x md:divide-border">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-3 md:divide-x md:divide-border">
             <div>
               <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">Today</p>
               <p

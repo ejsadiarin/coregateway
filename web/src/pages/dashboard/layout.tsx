@@ -12,7 +12,7 @@ function DashboardSkeleton() {
     <div className="px-4 md:px-6 py-6" data-testid="dashboard-skeleton">
       <div className="animate-pulse space-y-6">
         <div className="h-20 rounded-xl border border-border bg-card/50" />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-28 rounded-xl border border-border bg-card/50" />
           ))}

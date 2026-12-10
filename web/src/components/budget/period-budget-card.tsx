@@ -47,7 +47,7 @@ export function PeriodBudgetCard({ data, isLoading, isPast, className }: PeriodB
           <CardTitle className="text-sm font-medium text-muted-foreground">Period budget</CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {[0, 1, 2, 3, 4].map((i) => (
               <div key={i} className="space-y-2 animate-pulse">
                 <div className="h-3 w-16 bg-muted rounded" />
@@ -93,7 +93,7 @@ export function PeriodBudgetCard({ data, isLoading, isPast, className }: PeriodB
         <CardTitle className="text-sm font-medium text-muted-foreground">Period budget</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
           <Metric
             label="Funded"
             value={<Odometer value={Number(data.funded)} format={formatPeso} />}

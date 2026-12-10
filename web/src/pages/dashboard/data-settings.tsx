@@ -29,7 +29,7 @@ import type { FilePart, ImportResponse, PartResult } from "@/types/export";
 // already have is skipped, so importing twice changes nothing.
 export function DataSettings() {
   return (
-    <div className="grid gap-10 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-10 lg:grid-cols-2">
       <ExportPanel />
       <ImportPanel />
     </div>
@@ -150,7 +150,7 @@ function ExportPanel() {
         />
       </div>
       {encrypt && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="export-passphrase">Passphrase</Label>
             <Input

@@ -195,7 +195,7 @@ export function ReviewDialog({
                 {review.goal ?? "No goal was set."}
               </p>
             </section>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {groups
                 .filter((g) => g.key !== "remaining" || review.remaining.length > 0)
                 .map((g) => (

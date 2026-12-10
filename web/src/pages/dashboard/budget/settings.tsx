@@ -125,7 +125,7 @@ export function BudgetSettings() {
 
   return (
       <div>
-      <div className="grid gap-8 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         {/* Categories Section */}
         <div className="space-y-8">
           <motion.div

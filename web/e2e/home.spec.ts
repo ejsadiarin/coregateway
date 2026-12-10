@@ -161,17 +161,27 @@ test("home fits a phone width", async ({ page }) => {
       body: JSON.stringify({ safe_to_spend_per_day: 123456.78, left: 123456.78 }),
     }),
   );
-  for (const width of [320, 390]) {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto("/dashboard");
-    await expect(page.getByTestId("budget-glance-card")).toContainText("Money on hand");
-    await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
-    await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
-    // main scrolls on its own, so the page can fit while main overflows.
-    const overflow = await page.evaluate(() =>
-      [document.documentElement, document.querySelector("main")!].map((el) => el.scrollWidth - el.clientWidth),
-    );
-    expect(overflow, `overflow at ${width}px`).toEqual([0, 0]);
+  // A long note is cut with an ellipsis in Latest notes; before, the notes
+  // grid's one column grew to the note's unwrapped width (coregateway#164).
+  const longText = `Long note ${Date.now().toString(36)} ${"that keeps going without a break ".repeat(8)}`;
+  const note = await page.request.post(`${api}/api/coreban/notes`, { data: { text: longText } });
+  expect(note.ok()).toBe(true);
+  const noteId = ((await note.json()) as { id: string }).id;
+  try {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/dashboard");
+      await expect(page.getByTestId("budget-glance-card")).toContainText("Money on hand");
+      await expect(page.getByText(longText.trim())).toBeVisible();
+      await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
+      // main scrolls on its own, so the page can fit while main overflows.
+      const overflow = await page.evaluate(() =>
+        [document.documentElement, document.querySelector("main")!].map((el) => el.scrollWidth - el.clientWidth),
+      );
+      expect(overflow, `overflow at ${width}px`).toEqual([0, 0]);
+    }
+  } finally {
+    await page.request.delete(`${api}/api/coreban/notes/${noteId}`);
   }
 });
 

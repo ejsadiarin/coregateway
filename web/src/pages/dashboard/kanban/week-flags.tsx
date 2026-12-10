@@ -46,7 +46,7 @@ export function DueStrip({
         <CalendarClock className="h-3.5 w-3.5" aria-hidden />
         Due this week, not planned
       </h2>
-      <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <li
             key={card.id}

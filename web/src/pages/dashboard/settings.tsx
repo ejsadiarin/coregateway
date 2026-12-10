@@ -112,7 +112,7 @@ function Section({ id, title, blurb, children }: { id: string; title: string; bl
 function ThemePicker() {
   const [theme] = useTheme();
   return (
-    <div role="radiogroup" aria-label="Color scheme" className="grid gap-2 sm:grid-cols-2">
+    <div role="radiogroup" aria-label="Color scheme" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {THEMES.map((t) => (
         <button
           key={t.id}
