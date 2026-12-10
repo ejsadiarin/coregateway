@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { tabEnterFrom } from "@/lib/motion";
 import { bottomTabOf, primaryItems } from "./bottom-nav-items";
 import { useDrawFocus } from "@/lib/draw-focus";
+import { CommandPalette } from "./command-palette";
 
 const tabs = primaryItems.map((i) => i.path);
 
@@ -42,6 +43,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         <div className={cn(isDrawEditor && "hidden md:block", focus && "md:hidden")}>
           <ContentHeader />
         </div>
+        {/* Ctrl+K / ⌘K from anywhere (coregateway#169). */}
+        <CommandPalette />
 
         {/* Keyed so each route starts at the top. The entrance is a CSS
             animation the compositor runs on its own: the new page's mount

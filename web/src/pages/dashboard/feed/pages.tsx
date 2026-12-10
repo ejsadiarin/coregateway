@@ -1,16 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { format, isSameYear } from 'date-fns';
 import { FilePlus2, FileText, Search } from 'lucide-react';
-import { fetchPages, noteKey, pagesKey, postNote, setNotePage } from '@/lib/feed';
-import { NEW_PAGE_TEXT, pagePreview, pageTitle, shownPages } from '@/lib/note-page';
-import { notePageItem, type EditShows } from '@/lib/outbox-edits';
-import { nextSeq, noteItem, queuedNote } from '@/lib/outbox-notes';
-import { newId } from '@/lib/new-id';
-import { useAuth } from '@/contexts/auth-context';
-import { useOutbox } from '@/contexts/outbox-context';
-import type { Note } from '@/types/feed';
+import { fetchPages, pagesKey } from '@/lib/feed';
+import { pagePreview, pageTitle, shownPages } from '@/lib/note-page';
+import { useNewPage } from '@/hooks/use-new-page';
 import { usePageTitle } from '@/components/layout/page-title';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,46 +13,6 @@ import { Input } from '@/components/ui/input';
 // Pages (#135): every note made a page, newest first, each a way to it.
 // The list is a Feed view like Pinned, so a note changed in the Feed or on
 // its page changes here too. New page (#143) starts one from here.
-
-// useNewPage makes a page and opens it to write in. It is a note in the
-// Feed, posted through the Outbox queue like any other, so it works
-// offline; the page opens from the copy kept for it until coreban has it.
-function useNewPage() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const outbox = useOutbox();
-  return useMutation({
-    mutationFn: async (): Promise<Note> => {
-      if (!outbox.enabled || !user) {
-        const note = await postNote({ text: NEW_PAGE_TEXT });
-        return setNotePage(note.id, true);
-      }
-      const post = noteItem({
-        account: user.id,
-        id: newId(),
-        text: NEW_PAGE_TEXT,
-        now: new Date(),
-        seq: nextSeq(),
-        queued: new Set()
-      });
-      await outbox.enqueue(post);
-      const page = notePageItem({
-        account: user.id,
-        note: queuedNote(post),
-        page: true,
-        now: new Date(),
-        seq: nextSeq()
-      });
-      await outbox.enqueue(page);
-      return (page.shows as EditShows).note!;
-    },
-    onSuccess: (note) => {
-      queryClient.setQueryData(noteKey(note.id), note);
-      navigate(`/dashboard/feed/pages/${note.id}`, { state: { back: 'Pages', fresh: true } });
-    }
-  });
-}
 
 export default function PagesPage() {
   usePageTitle('Pages');

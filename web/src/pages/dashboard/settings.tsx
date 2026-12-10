@@ -12,21 +12,10 @@ import { DataSettings } from "@/pages/dashboard/data-settings";
 import { VaultSettings } from "@/pages/dashboard/vault-settings";
 import { PageSettings } from "@/pages/dashboard/page-settings";
 import { useAuth } from "@/contexts/auth-context";
+import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
 import { NeedsConnection } from "@/components/layout/needs-connection";
 import { useOnline } from "@/hooks/use-online";
 
-// The sections of the one Settings page, in page order. Each service's own
-// settings live in its section; Draw and Services have none to set.
-const SECTIONS = [
-  { id: "kanban", label: "Kanban" },
-  { id: "calendars", label: "Calendars" },
-  { id: "reminders", label: "Reminders" },
-  { id: "budget", label: "Budget" },
-  { id: "data", label: "Data" },
-  { id: "vault", label: "Vault", admin: true },
-  { id: "pages", label: "Pages" },
-  { id: "appearance", label: "Appearance" },
-] as const;
 
 export default function SettingsPage() {
   const { hash } = useLocation();
@@ -50,7 +39,7 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-4xl px-4 py-6 md:px-6">
       <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">Settings</h1>
       <nav aria-label="Settings sections" className="mt-4 flex flex-wrap gap-2">
-        {SECTIONS.filter((s) => isAdmin || !("admin" in s)).map((s) => (
+        {SETTINGS_SECTIONS.filter((s) => isAdmin || !("admin" in s)).map((s) => (
           <a
             key={s.id}
             href={`#${s.id}`}

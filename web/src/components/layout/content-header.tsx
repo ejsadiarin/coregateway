@@ -7,10 +7,12 @@ import {
   Shield,
   ChevronRight,
   Palette,
+  Search,
   Check,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
+import { setPaletteOpen } from "@/lib/command-palette";
 import { useAuth } from "@/contexts/auth-context";
 import { useSignOut } from "@/contexts/outbox-context";
 import { Badge } from "@/components/ui/badge";
@@ -129,6 +131,18 @@ export function ContentHeader() {
             Guest Mode
           </Badge>
         )}
+
+        {/* The command palette, for a phone or a mouse (coregateway#169). */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="relative text-muted-foreground hover:text-primary hover:bg-primary/10 h-8 w-8"
+          aria-label="Go to"
+          title="Go to (Ctrl+K)"
+          onClick={() => setPaletteOpen(true)}
+        >
+          <Search className="h-4 w-4" />
+        </Button>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

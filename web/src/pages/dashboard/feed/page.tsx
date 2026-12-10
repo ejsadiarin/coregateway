@@ -1176,6 +1176,8 @@ export default function FeedPage() {
     caption?: string;
     // A note to go to: a page's Jump to Feed (#144).
     jumpTo?: Note;
+    // Words to search for: the command palette's last row (#169).
+    search?: string;
   };
   const shared = opened.shared;
 
@@ -1218,6 +1220,14 @@ export default function FeedPage() {
   const takenJump = useRef<string | null>(null);
   const jumpRef = useRef(jumpToNote);
   jumpRef.current = jumpToNote;
+  // The command palette's "Search the Feed for …" opens the search with
+  // its words typed. Taken once; the state is then dropped.
+  const searchFor = opened.search;
+  useEffect(() => {
+    if (searchFor === undefined) return;
+    navigate(location.pathname, { replace: true, state: null });
+    setQuery(searchFor);
+  }, [searchFor, navigate, location.pathname]);
   useEffect(() => {
     if (!jumpFrom || takenJump.current === jumpFrom.id) return;
     takenJump.current = jumpFrom.id;
