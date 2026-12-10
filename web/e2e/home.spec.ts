@@ -149,15 +149,30 @@ test("home shows the latest note and a reminder due today", async ({ page }) => 
 });
 
 test("home fits a phone width", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
-  await page.goto("/dashboard");
-  await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  // Real balances run to six digits; a fresh e2e account's are small. Large
+  // amounts in fixed halves spilled past the budget card (coregateway#163).
+  await page.route("**/api/budget/current-total-money", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ total_money: 123456.78 }) }),
   );
-  expect(overflow).toBeLessThanOrEqual(0);
+  await page.route("**/api/budget/period-budget*", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ safe_to_spend_per_day: 123456.78, left: 123456.78 }),
+    }),
+  );
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/dashboard");
+    await expect(page.getByTestId("budget-glance-card")).toContainText("Money on hand");
+    await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
+    await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
+    // main scrolls on its own, so the page can fit while main overflows.
+    const overflow = await page.evaluate(() =>
+      [document.documentElement, document.querySelector("main")!].map((el) => el.scrollWidth - el.clientWidth),
+    );
+    expect(overflow, `overflow at ${width}px`).toEqual([0, 0]);
+  }
 });
 
 test("one failing downstream leaves the other sections standing", async ({ page }) => {

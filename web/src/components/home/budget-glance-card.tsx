@@ -31,12 +31,12 @@ export function BudgetGlanceCard({ className }: { className?: string }) {
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <div className="grid grid-cols-2 gap-4 animate-pulse">
-              <div className="space-y-2">
+            <div className="flex flex-wrap gap-4 animate-pulse">
+              <div className="flex-1 space-y-2">
                 <div className="h-3 w-20 rounded bg-muted" />
                 <div className="h-7 w-32 rounded bg-muted" />
               </div>
-              <div className="space-y-2">
+              <div className="flex-1 space-y-2">
                 <div className="h-3 w-20 rounded bg-muted" />
                 <div className="h-7 w-32 rounded bg-muted" />
               </div>
@@ -44,14 +44,17 @@ export function BudgetGlanceCard({ className }: { className?: string }) {
           ) : error ? (
             <p className="text-sm text-muted-foreground">Budget unavailable · open Budget</p>
           ) : (
-            <div className="grid grid-cols-2 gap-4">
-              <div>
+            // Side by side when both amounts fit, stacked when they don't: a
+            // large amount can't wrap, and in fixed halves it spilled past the
+            // card and Home scrolled sideways on a phone (coregateway#163).
+            <div className="flex flex-wrap gap-4">
+              <div className="flex-1">
                 <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">Money on hand</p>
                 <p className={`text-2xl font-bold font-mono tabular-nums ${Number(money.data.total_money) < 0 ? 'text-destructive' : ''}`}>
                   <Odometer value={Number(money.data.total_money)} format={formatPeso} />
                 </p>
               </div>
-              <div>
+              <div className="flex-1">
                 <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">
                   Safe to spend today
                 </p>
