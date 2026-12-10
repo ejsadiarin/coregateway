@@ -106,6 +106,7 @@ keep it awake: raise `Every` there.
 | A page restored | Its file moves back to the top of the vault. |
 | A page deleted for good, or made a plain note | Its file and its attachments' files are removed, unless the file changed since Core last wrote it, which is reported instead. |
 | An attachment's file deleted from the vault | Written again: an attachment leaves a page only with the page. |
+| A file pasted, dropped or picked into a page on the web (coregateway#166) | Uploaded to the bucket by the web and attached, under the name the web gave it: an image or video after the page and the time (`Trip plan 20261210-101500.webp`), a document by its own name, numbered on a clash (`invoice 2.pdf`, from `GET /api/coreban/vault/free-name`, coreban#64). The text links it on its own line as `attachments/<name>`, so the worker writes it there and leaves the link in place, with nothing added to the footer. |
 
 **Ignored:** hidden files and folders (`.obsidian`, `.trash`, `.stversions`,
 the worker's own `.core-*.tmp`), names starting or ending with `~`, `*.tmp`,

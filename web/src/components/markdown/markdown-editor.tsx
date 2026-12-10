@@ -5,6 +5,7 @@ import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { editorTheme, livePreview, markdownStyle, titleLine } from "@/lib/markdown-live";
+import { type Embed, embedsExtension, finishUpload, setEmbeds, startUpload } from "@/lib/markdown-embeds";
 import { cn } from "@/lib/utils";
 
 // MarkdownEditor is where notes are written (#136): markdown shown as it
@@ -15,6 +16,20 @@ export interface MarkdownEditorHandle {
   focus: () => void;
   // Focuses the editor with all its text selected, to type over.
   selectAll: () => void;
+  // Where a picked file's line goes: below the cursor's line, or on it
+  // when it is empty.
+  fileSpot: () => number;
+  // Marks pos as where an uploading file's line goes; finishUpload puts
+  // its text there (on a line of its own), or with null just unmarks it.
+  startUpload: (pos: number, label: string) => string;
+  finishUpload: (id: string, text: string | null) => void;
+}
+
+// lineSpot is where a file put on the line holding pos goes: on that line
+// when it is empty, else just below it.
+function lineSpot(v: EditorView, pos: number): number {
+  const line = v.state.doc.lineAt(pos);
+  return line.length === 0 ? line.from : line.to;
 }
 
 interface Props {
@@ -39,6 +54,12 @@ interface Props {
   variant?: "field" | "page";
   readOnly?: boolean;
   onBlur?: () => void;
+  // Files pasted or dropped in, and where their lines go (coregateway#166):
+  // at the cursor for a paste, on the line dropped on for a drop.
+  onFiles?: (files: File[], at: number) => void;
+  // The attachments an embed on a line of its own shows, by lowercased
+  // file name.
+  embeds?: Map<string, Embed>;
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
@@ -56,15 +77,17 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     variant = "field",
     readOnly = false,
     onBlur,
+    onFiles,
+    embeds,
   },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // The latest callbacks, read by the editor made once.
-  const latest = useRef({ onChange, onKey, onPaste, onBlur });
+  const latest = useRef({ onChange, onKey, onPaste, onBlur, onFiles });
   useEffect(() => {
-    latest.current = { onChange, onKey, onPaste, onBlur };
+    latest.current = { onChange, onKey, onPaste, onBlur, onFiles };
   });
   const editable = useRef(new Compartment());
   // What the editor has sent out through onChange and not yet seen come
@@ -85,6 +108,14 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       if (!v) return;
       v.focus();
       v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
+    },
+    fileSpot: () => {
+      const v = view.current;
+      return v ? lineSpot(v, v.state.selection.main.head) : 0;
+    },
+    startUpload: (pos, label) => (view.current ? startUpload(view.current, pos, label) : ""),
+    finishUpload: (id, text) => {
+      if (view.current) finishUpload(view.current, id, text);
     },
   }));
 
@@ -107,9 +138,30 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
                 latest.current.onBlur?.();
                 return false;
               },
-              paste: (e) => {
+              paste: (e, v) => {
                 latest.current.onPaste?.(e);
-                return e.defaultPrevented;
+                if (e.defaultPrevented) return true;
+                const files = Array.from(e.clipboardData?.files ?? []);
+                const take = latest.current.onFiles;
+                if (!take || files.length === 0) return false;
+                e.preventDefault();
+                take(files, v.state.selection.main.head);
+                return true;
+              },
+              dragover: (e) => {
+                if (!latest.current.onFiles || !e.dataTransfer?.types.includes("Files")) return false;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                return true;
+              },
+              drop: (e, v) => {
+                const files = Array.from(e.dataTransfer?.files ?? []);
+                const take = latest.current.onFiles;
+                if (!take || files.length === 0) return false;
+                e.preventDefault();
+                const pos = v.posAtCoords({ x: e.clientX, y: e.clientY }) ?? v.state.doc.length;
+                take(files, lineSpot(v, pos));
+                return true;
               },
             }),
           ),
@@ -118,6 +170,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           keymap.of([...defaultKeymap, ...historyKeymap]),
           syntaxHighlighting(markdownStyle),
           livePreview,
+          embedsExtension,
           ...(variant === "page" ? [titleLine] : []),
           editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           editorTheme,
@@ -163,6 +216,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     if (v.state.doc.toString() === value) return;
     v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value }, selection: { anchor: value.length } });
   }, [value]);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: setEmbeds.of(embeds ?? new Map()) });
+  }, [embeds]);
 
   useEffect(() => {
     view.current?.dispatch({

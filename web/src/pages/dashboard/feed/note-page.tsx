@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Archive, FileMinus, FilePlus2, MessageSquareText, MoreHorizontal } from "lucide-react";
+import { ArrowLeft, Archive, FileMinus, FilePlus2, MessageSquareText, MoreHorizontal, Paperclip } from "lucide-react";
 import {
   editNoteText,
   feedKey,
@@ -16,6 +16,10 @@ import {
   type FeedData,
 } from "@/lib/feed";
 import { pageTitle } from "@/lib/note-page";
+import { ATTACH_ACCEPT, isMedia } from "@/lib/attachments";
+import type { Embed } from "@/lib/markdown-embeds";
+import { embedText, linkedNames } from "@/lib/page-attachments";
+import { attachToPage } from "@/lib/page-upload";
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
 import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
@@ -85,7 +89,8 @@ export default function NotePage() {
   const fresh = !!(location.state as { fresh?: boolean } | null)?.fresh;
   const editor = useRef<MarkdownEditorHandle>(null);
   const queryClient = useQueryClient();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
+  const filePicker = useRef<HTMLInputElement>(null);
   const outbox = useOutbox();
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<number | null>(null);
@@ -127,6 +132,23 @@ export default function NotePage() {
     if (fresh && shown) editor.current?.selectAll();
   }, [fresh, shown]);
   usePageTitle(note ? pageTitle(text) : undefined);
+
+  // The images and videos the text embeds show in the editor; the grid
+  // shows the attachments the text doesn't link (coregateway#166).
+  const embeds = useMemo(
+    () =>
+      new Map<string, Embed>(
+        (note?.attachments ?? [])
+          .filter(isMedia)
+          .map((a) => [a.filename.toLowerCase(), { name: a.filename, kind: a.kind as Embed["kind"], url: a.url, poster: a.poster_url }]),
+      ),
+    [note?.attachments],
+  );
+  const linked = useMemo(() => linkedNames(text), [text]);
+  const loose = useMemo(
+    () => (note?.attachments ?? []).filter((a) => !linked.has(a.filename.toLowerCase())),
+    [note?.attachments, linked],
+  );
 
   const back = () => (cameFrom ? navigate(-1) : navigate("/dashboard/feed"));
   const backLabel = cameFrom ?? "Feed";
@@ -185,6 +207,35 @@ export default function NotePage() {
       flush(true);
     };
   }, [flush]);
+
+  // attachFiles uploads files pasted, dropped or picked into the page, in
+  // order, each to a line of its own at `at` (coregateway#166). Only the
+  // attachments are taken from coreban's answer: its text may be behind a
+  // save still on its way.
+  const attachFiles = async (files: File[], at: number) => {
+    const ed = editor.current;
+    const current = latest.current.note;
+    if (!ed || !current || files.length === 0) return;
+    if (!isAdmin) {
+      setError("Only an admin's page takes attachments.");
+      return;
+    }
+    setError("");
+    const marks = files.map((f) => ed.startUpload(at, f.name || "file"));
+    for (const [i, f] of files.entries()) {
+      try {
+        const done = await attachToPage(current.id, f, pageTitle(latest.current.draft ?? current.text));
+        queryClient.setQueryData<Note>(noteKey(current.id), (old) =>
+          old ? { ...old, attachments: done.note.attachments } : old,
+        );
+        void queryClient.invalidateQueries({ queryKey: feedKey });
+        ed.finishUpload(marks[i], embedText(done.kind, done.name));
+      } catch (e) {
+        ed.finishUpload(marks[i], null);
+        setError(e instanceof Error && e.message ? e.message : `Couldn't attach ${f.name}`);
+      }
+    }
+  };
 
   // Removing the page goes back to the Feed, where the note is whole
   // again; a note opened here by its link can be made a page in place.
@@ -266,6 +317,12 @@ export default function NotePage() {
               <MessageSquareText className="h-4 w-4" aria-hidden />
               Jump to Feed
             </DropdownMenuItem>
+            {!archived && isAdmin && (
+              <DropdownMenuItem className="min-h-11 gap-2" onSelect={() => filePicker.current?.click()}>
+                <Paperclip className="h-4 w-4" aria-hidden />
+                Attach a file
+              </DropdownMenuItem>
+            )}
             {!archived && (
               <>
                 <DropdownMenuSeparator />
@@ -327,11 +384,24 @@ export default function NotePage() {
           {error}
         </p>
       )}
-      {note.attachments?.length ? (
+      <input
+        ref={filePicker}
+        type="file"
+        multiple
+        accept={ATTACH_ACCEPT}
+        className="hidden"
+        aria-label="Attach a file"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          void attachFiles(files, editor.current?.fileSpot() ?? text.length);
+        }}
+      />
+      {loose.length ? (
         <div className="mt-6">
-          <AttachmentGrid attachments={note.attachments} onOpen={setViewing} />
+          <AttachmentGrid attachments={loose} onOpen={setViewing} />
           <AttachmentViewer
-            attachments={note.attachments}
+            attachments={loose}
             index={viewing}
             onIndex={setViewing}
             onClose={() => setViewing(null)}
@@ -367,6 +437,8 @@ export default function NotePage() {
         onChange={change}
         onBlur={() => flush()}
         readOnly={archived}
+        onFiles={archived ? undefined : (files, at) => void attachFiles(files, at)}
+        embeds={embeds}
         label="Page text"
         className="mt-4 text-base leading-7"
         contentClassName="min-h-[60vh] [&_.cm-content]:min-h-[60vh] [&_.cm-content]:pb-24"
