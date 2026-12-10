@@ -10,6 +10,7 @@ import { CalendarFeedSettings } from "@/pages/dashboard/kanban/calendar-feeds-se
 import { BudgetSettings } from "@/pages/dashboard/budget/settings";
 import { DataSettings } from "@/pages/dashboard/data-settings";
 import { VaultSettings } from "@/pages/dashboard/vault-settings";
+import { PageSettings } from "@/pages/dashboard/page-settings";
 import { useAuth } from "@/contexts/auth-context";
 import { NeedsConnection } from "@/components/layout/needs-connection";
 import { useOnline } from "@/hooks/use-online";
@@ -23,6 +24,7 @@ const SECTIONS = [
   { id: "budget", label: "Budget" },
   { id: "data", label: "Data" },
   { id: "vault", label: "Vault", admin: true },
+  { id: "pages", label: "Pages" },
   { id: "appearance", label: "Appearance" },
 ] as const;
 
@@ -90,6 +92,9 @@ export default function SettingsPage() {
           {online ? <VaultSettings /> : offline("The vault")}
         </Section>
       )}
+      <Section id="pages" title="Pages" blurb="How pages are edited on this device.">
+        <PageSettings />
+      </Section>
       <Section id="appearance" title="Appearance" blurb="The color scheme on this device.">
         <ThemePicker />
       </Section>

@@ -6,6 +6,8 @@ import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { editorTheme, livePreview, markdownStyle, titleLine } from "@/lib/markdown-live";
 import { type Embed, embedsExtension, finishUpload, setEmbeds, startUpload } from "@/lib/markdown-embeds";
+import { vim } from "@replit/codemirror-vim";
+import { applyVimrc, vimTheme } from "@/lib/vim-mode";
 import { cn } from "@/lib/utils";
 
 // MarkdownEditor is where notes are written (#136): markdown shown as it
@@ -60,6 +62,9 @@ interface Props {
   // The attachments an embed on a line of its own shows, by lowercased
   // file name.
   embeds?: Map<string, Embed>;
+  // Vim keys (coregateway#168), with the mappings vimrc's lines make.
+  vimKeys?: boolean;
+  vimrc?: string;
 }
 
 export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor(
@@ -79,6 +84,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     onBlur,
     onFiles,
     embeds,
+    vimKeys = false,
+    vimrc = "",
   },
   ref,
 ) {
@@ -90,6 +97,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     latest.current = { onChange, onKey, onPaste, onBlur, onFiles };
   });
   const editable = useRef(new Compartment());
+  const vimMode = useRef(new Compartment());
   // What the editor has sent out through onChange and not yet seen come
   // back as value, oldest first. A slow parent renders a beat behind the
   // typing, so a value can be one of these, older than the text now in the
@@ -125,6 +133,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       state: EditorState.create({
         doc: value,
         extensions: [
+          // First, so Vim sees a key before the editor's own keymaps.
+          vimMode.current.of(vimKeys ? [vim({ status: true }), vimTheme] : []),
           Prec.highest(
             EditorView.domEventHandlers({
               keydown: (e) => {
@@ -220,6 +230,13 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   useEffect(() => {
     view.current?.dispatch({ effects: setEmbeds.of(embeds ?? new Map()) });
   }, [embeds]);
+
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    v.dispatch({ effects: vimMode.current.reconfigure(vimKeys ? [vim({ status: true }), vimTheme] : []) });
+    if (vimKeys) applyVimrc(v, vimrc);
+  }, [vimKeys, vimrc]);
 
   useEffect(() => {
     view.current?.dispatch({

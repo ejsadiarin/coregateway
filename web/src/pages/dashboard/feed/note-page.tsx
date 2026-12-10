@@ -20,6 +20,7 @@ import { ATTACH_ACCEPT, isMedia } from "@/lib/attachments";
 import type { Embed } from "@/lib/markdown-embeds";
 import { embedText, linkedNames } from "@/lib/page-attachments";
 import { attachToPage } from "@/lib/page-upload";
+import { useVimSettings } from "@/lib/vim-mode";
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
 import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
@@ -91,6 +92,7 @@ export default function NotePage() {
   const queryClient = useQueryClient();
   const { user, isAdmin } = useAuth();
   const filePicker = useRef<HTMLInputElement>(null);
+  const vimSettings = useVimSettings();
   const outbox = useOutbox();
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<number | null>(null);
@@ -439,6 +441,8 @@ export default function NotePage() {
         readOnly={archived}
         onFiles={archived ? undefined : (files, at) => void attachFiles(files, at)}
         embeds={embeds}
+        vimKeys={vimSettings.on}
+        vimrc={vimSettings.vimrc}
         label="Page text"
         className="mt-4 text-base leading-7"
         contentClassName="min-h-[60vh] [&_.cm-content]:min-h-[60vh] [&_.cm-content]:pb-24"
