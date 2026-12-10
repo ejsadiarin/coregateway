@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachmentName, embedOn, embedText, fileTitle, insertion, linkedNames, linkTarget } from "./page-attachments";
+import { attachmentName, embedOn, embedText, fileTitle, insertion, linkedNames, linkTarget, sized } from "./page-attachments";
 
 const at = new Date(2026, 11, 10, 10, 15, 0);
 
@@ -67,8 +67,8 @@ describe("links", () => {
   });
 
   it("finds an embed only on a line of its own", () => {
-    expect(embedOn("  ![](attachments/A%20b.webp) ")).toBe("a b.webp");
-    expect(embedOn("![[Pasted image 1.png]]")).toBe("pasted image 1.png");
+    expect(embedOn("  ![](attachments/A%20b.webp) ")).toEqual({ name: "a b.webp" });
+    expect(embedOn("![[Pasted image 1.png]]")).toEqual({ name: "pasted image 1.png" });
     expect(embedOn("see ![](attachments/a.webp)")).toBeNull();
     expect(embedOn("[a.pdf](attachments/a.pdf)")).toBeNull();
     expect(embedOn("![](https://example.com/a.png)")).toBeNull();
@@ -84,5 +84,23 @@ describe("insertion", () => {
     expect(insertion("one\n\ntwo", 4, line)).toBe(line);
     expect(insertion("onetwo", 3, line)).toBe(`\n${line}\n`);
     expect(insertion("one", 3, line)).toBe(`\n${line}`);
+  });
+});
+
+describe("sizes", () => {
+  it("reads a size as Obsidian writes one", () => {
+    expect(embedOn("![|300](attachments/a.webp)")).toEqual({ name: "a.webp", width: 300 });
+    expect(embedOn("![A view|640x480](attachments/a.webp)")).toEqual({ name: "a.webp", width: 640, height: 480 });
+    expect(embedOn("![[a.png|250]]")).toEqual({ name: "a.png", width: 250 });
+    expect(embedOn("![300](attachments/a.webp)")).toEqual({ name: "a.webp" });
+  });
+
+  it("writes a size into the embed, or takes it out", () => {
+    expect(sized("![](attachments/a.webp)", 300.4)).toBe("![|300](attachments/a.webp)");
+    expect(sized("![|300](attachments/a.webp)", 420)).toBe("![|420](attachments/a.webp)");
+    expect(sized("![A view|640x480](attachments/a.webp)", 200)).toBe("![A view|200](attachments/a.webp)");
+    expect(sized("![|300](attachments/a.webp)", null)).toBe("![](attachments/a.webp)");
+    expect(sized("  ![[a.png|250]]", 120)).toBe("  ![[a.png|120]]");
+    expect(sized("text", 120)).toBe("text");
   });
 });

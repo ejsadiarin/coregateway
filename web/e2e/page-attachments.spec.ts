@@ -41,7 +41,7 @@ async function hand(
   how: "paste" | "drop",
   // base64 is a file's bytes; without them, a 40x30 PNG drawn in the
   // browser, as a screenshot pasted from the clipboard would be.
-  files: { name: string; type: string; base64?: string }[],
+  files: { name: string; type: string; base64?: string; size?: [number, number] }[],
   at?: string,
 ) {
   await page.locator(".cm-content").evaluate(
@@ -51,10 +51,11 @@ async function hand(
         let blob: Blob;
         if (f.base64) blob = new Blob([Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0))]);
         else {
-          const c = new OffscreenCanvas(40, 30);
+          const [w, h] = f.size ?? [40, 30];
+          const c = new OffscreenCanvas(w, h);
           const g = c.getContext("2d")!;
           g.fillStyle = "#e0663a";
-          g.fillRect(0, 0, 40, 30);
+          g.fillRect(0, 0, w, h);
           blob = await c.convertToBlob({ type: "image/png" });
         }
         dt.items.add(new File([blob], f.name, { type: f.type }));
@@ -138,4 +139,45 @@ test("documents dropped on a line keep their names, numbered on a clash", async 
       return files.includes(pdf) && files.includes(second);
     }, { timeout: 20_000 })
     .toBe(true);
+});
+
+test("an image dragged narrower keeps its width in the embed, as Obsidian does", async ({ page }) => {
+  const title = `Resize test ${Date.now().toString(36)}`;
+  const id = await newPage(page, `${title}\nAbove\nBelow`);
+  await page.goto(`/dashboard/feed/pages/${id}`);
+  const editor = page.getByRole("textbox", { name: "Page text" });
+  await editor.getByText("Above", { exact: true }).click();
+  await page.keyboard.press("End");
+  await hand(page, "paste", [{ name: "wide.png", type: "image/png", size: [800, 400] }]);
+  const img = page.locator(".cm-embed img");
+  await expect(img).toBeVisible({ timeout: 20_000 });
+  await editor.getByText("Below", { exact: true }).click();
+
+  // Dragged 300px narrower by the handle on its right edge.
+  const before = (await img.boundingBox())!;
+  await img.hover();
+  const handle = (await page.locator(".cm-embed-resize").boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2 - 150, handle.y + handle.height / 2, { steps: 5 });
+  await page.mouse.move(handle.x + handle.width / 2 - 300, handle.y + handle.height / 2, { steps: 5 });
+  await page.mouse.up();
+  const width = Math.round(before.width - 300);
+
+  const escaped = encodeURIComponent(title);
+  const embed = new RegExp(`\\nAbove\\n!\\[\\|${width}\\]\\(attachments/${escaped}%20\\d{8}-\\d{6}\\.webp\\)\\nBelow$`);
+  await expect.poll(() => pageText(page, id), { timeout: 20_000 }).toMatch(embed);
+  // The vault's file carries it for Obsidian.
+  await expect
+    .poll(async () => readFile(path.join(vault, `${title}.md`), "utf8").catch(() => ""), { timeout: 20_000 })
+    .toContain(`![|${width}](attachments/${escaped}`);
+
+  // Opened again, the image is that wide.
+  await page.reload();
+  await expect.poll(async () => Math.round((await img.boundingBox())?.width ?? 0)).toBe(width);
+
+  // A double click on the handle gives it back its own size.
+  await img.hover();
+  await page.locator(".cm-embed-resize").dblclick();
+  await expect.poll(() => pageText(page, id), { timeout: 20_000 }).toContain(`\nAbove\n![](attachments/${escaped}`);
 });

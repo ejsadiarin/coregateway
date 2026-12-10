@@ -99,15 +99,59 @@ export function linkedNames(text: string): Set<string> {
   return out;
 }
 
-const embedLine = /^!\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)$/;
-const wikiEmbedLine = /^!\[\[([^\]|#^\n]+)(?:[#^|][^\]\n]*)?\]\]$/;
+const embedLine = /^!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)$/;
+const wikiEmbedLine = /^!\[\[([^\]|#^\n]+)((?:[#^|][^\]\n]*)?)\]\]$/;
+// A size in an embed, Obsidian's way: |300 or |300x200 at the end of a
+// Markdown embed's alt text, or of a wiki embed.
+const sizeMark = /\|(\d{1,5})(?:x(\d{1,5}))?$/;
 
-// embedOn is the file a line embeds when the embed is all the line holds,
-// lowercased: the line the editor shows as the image or video itself.
-export function embedOn(line: string): string | null {
+// An embed on a line of its own: the file it shows, lowercased, and the
+// size it is shown at, in pixels, when it has one.
+export interface EmbedLine {
+  name: string;
+  width?: number;
+  height?: number;
+}
+
+function sizeOf(mark: string): Pick<EmbedLine, "width" | "height"> {
+  const m = sizeMark.exec(mark);
+  if (!m) return {};
+  return { width: Number(m[1]), ...(m[2] && { height: Number(m[2]) }) };
+}
+
+// embedOn reads a line that embeds a file and nothing else: the line the
+// editor shows as the image or video itself.
+export function embedOn(line: string): EmbedLine | null {
   const t = line.trim();
-  const m = embedLine.exec(t) ?? wikiEmbedLine.exec(t);
-  return m ? (nameOf(m[1])?.toLowerCase() ?? null) : null;
+  const md = embedLine.exec(t);
+  if (md) {
+    const name = nameOf(md[2]);
+    return name ? { name: name.toLowerCase(), ...sizeOf(md[1]) } : null;
+  }
+  const wiki = wikiEmbedLine.exec(t);
+  if (wiki) {
+    const name = nameOf(wiki[1]);
+    return name ? { name: name.toLowerCase(), ...sizeOf(wiki[2]) } : null;
+  }
+  return null;
+}
+
+// sized is an embed line shown width pixels wide, as Obsidian writes it
+// (![|300](…), ![alt|300](…), ![[x.png|300]]), or at its own size with
+// width null. A line that isn't one embed is left as it is.
+export function sized(line: string, width: number | null): string {
+  const mark = width === null ? "" : `|${Math.round(width)}`;
+  const lead = line.length - line.trimStart().length;
+  const head = line.slice(0, lead);
+  const t = line.trim();
+  const md = embedLine.exec(t);
+  if (md) {
+    const alt = md[1].replace(sizeMark, "");
+    return `${head}![${alt}${mark}]${t.slice(md[1].length + 3)}`;
+  }
+  const wiki = wikiEmbedLine.exec(t);
+  if (wiki) return `${head}![[${wiki[1]}${wiki[2].replace(sizeMark, "")}${mark}]]`;
+  return line;
 }
 
 // insertion is the text that puts an attachment's line at pos, on a line

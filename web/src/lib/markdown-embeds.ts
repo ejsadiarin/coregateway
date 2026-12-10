@@ -1,6 +1,6 @@
 import { type EditorState, type Extension, type Range, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
-import { embedOn, insertion } from "@/lib/page-attachments";
+import { embedOn, type EmbedLine, insertion, sized } from "@/lib/page-attachments";
 
 // A page's images and videos in its editor (coregateway#166), as Obsidian
 // shows them: a line that only embeds attachments/<name> shows the image
@@ -28,9 +28,20 @@ const embeds = StateField.define<Map<string, Embed>>({
   },
 });
 
+// The narrowest an image is dragged to.
+const MIN_WIDTH = 48;
+
+// resizeLine writes width into the embed on the line holding the widget
+// at dom, or takes the size out with null (coregateway#167).
+function resizeLine(view: EditorView, dom: HTMLElement, width: number | null) {
+  const line = view.state.doc.lineAt(view.posAtDOM(dom));
+  const next = sized(line.text, width);
+  if (next !== line.text) view.dispatch({ changes: { from: line.from, to: line.to, insert: next } });
+}
+
 class MediaWidget extends WidgetType {
   constructor(
-    readonly name: string,
+    readonly line: EmbedLine,
     readonly embed: Embed,
   ) {
     super();
@@ -38,7 +49,13 @@ class MediaWidget extends WidgetType {
 
   // The same picture isn't drawn again when its signed link is renewed.
   eq(other: MediaWidget) {
-    return other.name === this.name && other.embed.kind === this.embed.kind && !!other.embed.url === !!this.embed.url;
+    return (
+      other.line.name === this.line.name &&
+      other.line.width === this.line.width &&
+      other.line.height === this.line.height &&
+      other.embed.kind === this.embed.kind &&
+      !!other.embed.url === !!this.embed.url
+    );
   }
 
   toDOM(view: EditorView) {
@@ -57,6 +74,7 @@ class MediaWidget extends WidgetType {
       v.preload = "metadata";
       v.playsInline = true;
       v.setAttribute("aria-label", this.embed.name);
+      if (this.line.width) v.style.width = `${this.line.width}px`;
       box.append(v);
       return box;
     }
@@ -64,6 +82,8 @@ class MediaWidget extends WidgetType {
     img.src = this.embed.url;
     img.alt = this.embed.name;
     img.loading = "lazy";
+    if (this.line.width) img.style.width = `${this.line.width}px`;
+    if (this.line.width && this.line.height) img.style.height = `${this.line.height}px`;
     // A click on the picture puts the cursor on its line, to edit the embed.
     img.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -71,7 +91,46 @@ class MediaWidget extends WidgetType {
       view.dispatch({ selection: { anchor: view.state.doc.lineAt(pos).to } });
       view.focus();
     });
-    box.append(img);
+    // Dragging the handle on the picture's right edge resizes it, saved as
+    // its width in the embed when let go; a double click gives it back its
+    // own size (coregateway#167).
+    const frame = document.createElement("span");
+    frame.className = "cm-embed-frame";
+    const handle = document.createElement("span");
+    handle.className = "cm-embed-resize";
+    handle.title = "Drag to resize. Double-click for the image's own size.";
+    handle.setAttribute("aria-hidden", "true");
+    handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      handle.setPointerCapture(e.pointerId);
+      const startX = e.clientX;
+      const startWidth = img.getBoundingClientRect().width;
+      const most = box.clientWidth || startWidth;
+      let width = startWidth;
+      const move = (m: PointerEvent) => {
+        width = Math.round(Math.min(most, Math.max(MIN_WIDTH, startWidth + m.clientX - startX)));
+        img.style.width = `${width}px`;
+        img.style.height = "";
+      };
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        handle.removeEventListener("pointercancel", up);
+        frame.classList.remove("cm-embed-resizing");
+        if (Math.abs(width - startWidth) >= 1) resizeLine(view, box, width);
+      };
+      frame.classList.add("cm-embed-resizing");
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+      handle.addEventListener("pointercancel", up);
+    });
+    handle.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      resizeLine(view, box, null);
+    });
+    frame.append(img, handle);
+    box.append(frame);
     return box;
   }
 
@@ -91,10 +150,10 @@ function previews(state: EditorState): DecorationSet {
   for (let n = 1; n <= state.doc.lines; n++) {
     const line = state.doc.line(n);
     if (!line.text.includes("![")) continue;
-    const name = embedOn(line.text);
-    const embed = name ? shown.get(name) : undefined;
-    if (!name || !embed) continue;
-    const widget = new MediaWidget(name, embed);
+    const found = embedOn(line.text);
+    const embed = found ? shown.get(found.name) : undefined;
+    if (!found || !embed) continue;
+    const widget = new MediaWidget(found, embed);
     out.push(
       active.has(n)
         ? Decoration.widget({ widget, block: true, side: 1 }).range(line.to)
@@ -191,7 +250,24 @@ export const embedsExtension: Extension = [
       maxHeight: "32rem",
       borderRadius: "0.5rem",
     },
-    ".cm-embed img": { cursor: "text" },
+    ".cm-embed img": { cursor: "text", objectFit: "contain" },
+    ".cm-embed-frame": { position: "relative", display: "inline-block", maxWidth: "100%", verticalAlign: "top" },
+    ".cm-embed-resize": {
+      position: "absolute",
+      top: "50%",
+      right: "-0.375rem",
+      width: "0.75rem",
+      height: "3rem",
+      transform: "translateY(-50%)",
+      borderRadius: "9999px",
+      background: "currentColor",
+      opacity: "0",
+      cursor: "ew-resize",
+      touchAction: "none",
+      transition: "opacity 120ms",
+    },
+    ".cm-embed-frame:hover .cm-embed-resize, .cm-embed-resizing .cm-embed-resize": { opacity: "0.55" },
+    "@media (hover: none)": { ".cm-embed-resize": { opacity: "0.35" } },
     ".cm-embed-missing": { opacity: "0.6", fontSize: "0.875em" },
     ".cm-embed-pending": {
       display: "inline-block",
