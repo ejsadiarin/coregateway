@@ -205,7 +205,7 @@ export default function NotePage() {
   // A note showing a linked record has no text of its own to be a page.
   if (!note || note.link) {
     return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-8 md:px-8">
+      <div className="mx-auto w-full max-w-[96rem] px-4 py-8 md:px-8 lg:px-16">
         <BackButton onClick={back} label={backLabel} />
         {note || query.isError ? (
           <div className="mt-10 grid justify-items-start gap-3">
@@ -243,7 +243,7 @@ export default function NotePage() {
         : "Saved";
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pb-32 pt-6 md:px-8 md:pt-8">
+    <div className="mx-auto w-full max-w-[96rem] px-4 pb-32 pt-6 md:px-8 md:pt-8 lg:px-16">
       <div className="flex items-center justify-between gap-2">
         <BackButton onClick={back} label={backLabel} />
         {/* Behind a menu, so a page isn't removed by a stray tap. */}
