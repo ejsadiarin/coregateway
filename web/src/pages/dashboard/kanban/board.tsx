@@ -419,8 +419,11 @@ export default function KanbanBoardPage() {
     // as long as it needs, so the page scrolls it past the bottom nav.
     <div className={cn("flex min-h-0 flex-col", view === "calendar" ? "min-h-full pb-6" : "h-full")}>
       {/* The board's header: what it is, how it runs, how it's laid out. */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 md:px-6">
-        <div className="flex w-full min-w-0 items-center gap-2.5 md:w-auto md:flex-1">
+      {/* Labels show by the header's own width, not the window's, so the
+          sidebar open or not, nothing runs under anything; short of room
+          even for icons, the tools wrap to a row of their own. */}
+      <div className="@container flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 md:px-6">
+        <div className="@container/title flex w-full min-w-0 items-center gap-2.5 md:w-auto md:flex-1 md:basis-56">
           <BoardMark name={board?.name} />
           <h1 className="min-w-0 truncate text-base font-semibold tracking-tight md:text-lg">
             {board?.name ?? <span className="inline-block h-5 w-40 animate-pulse rounded bg-muted align-middle" />}
@@ -428,21 +431,22 @@ export default function KanbanBoardPage() {
           <Button
             variant="outline"
             className={cn(
-              "h-11 shrink-0 gap-1.5 rounded-full px-3 text-xs md:h-7",
+              "h-11 w-11 shrink-0 gap-1.5 rounded-full p-0 text-xs md:h-7 md:w-7 @xs/title:w-auto @xs/title:px-3",
               weekly && "border-primary/50 bg-primary/10 text-foreground",
             )}
             aria-pressed={weekly}
+            aria-label="Weekly"
             disabled={!board || cadenceMutation.isPending}
             title={weekly ? "Weekly: one week at a time, the rest in the Backlog" : "Run this board week by week"}
             onClick={() => cadenceMutation.mutate(weekly ? "continuous" : "weekly")}
           >
             <CalendarDays className="h-3.5 w-3.5" aria-hidden />
-            Weekly
+            <span className="hidden @xs/title:inline">Weekly</span>
           </Button>
           <Button
             variant="outline"
             className={cn(
-              "h-11 w-11 shrink-0 gap-1.5 rounded-full p-0 text-xs md:h-7 md:w-auto md:px-3",
+              "h-11 w-11 shrink-0 gap-1.5 rounded-full p-0 text-xs md:h-7 md:w-7 @sm/title:w-auto @sm/title:px-3",
               isDefault && "border-primary/50 bg-primary/10 text-foreground",
             )}
             aria-pressed={isDefault}
@@ -463,7 +467,7 @@ export default function KanbanBoardPage() {
               className={cn("h-3.5 w-3.5 transition-transform", isDefault && "scale-110 fill-primary text-primary")}
               aria-hidden
             />
-            <span className="hidden md:inline">Default</span>
+            <span className="hidden @sm/title:inline">Default</span>
           </Button>
         </div>
         <div className="flex w-full items-center gap-1 md:w-auto">
@@ -488,7 +492,7 @@ export default function KanbanBoardPage() {
                 onClick={() => setView(v)}
               >
                 <Icon className="h-4 w-4" aria-hidden />
-                <span className="hidden lg:inline">{name}</span>
+                <span className="hidden @5xl:inline">{name}</span>
               </Button>
             ))}
           </div>
@@ -500,7 +504,7 @@ export default function KanbanBoardPage() {
             onClick={() => openPanel("labels")}
           >
             <Tag className="h-4 w-4" aria-hidden />
-            <span className="hidden lg:inline">Labels</span>
+            <span className="hidden @5xl:inline">Labels</span>
           </Button>
           <Button
             variant="ghost"
@@ -510,7 +514,7 @@ export default function KanbanBoardPage() {
             onClick={() => openPanel("templates")}
           >
             <LayoutTemplate className="h-4 w-4" aria-hidden />
-            <span className="hidden lg:inline">Templates</span>
+            <span className="hidden @5xl:inline">Templates</span>
           </Button>
           <Button
             variant="ghost"
@@ -520,7 +524,7 @@ export default function KanbanBoardPage() {
             onClick={() => openPanel("archived")}
           >
             <Archive className="h-4 w-4" aria-hidden />
-            <span className="hidden lg:inline">Archived</span>
+            <span className="hidden @5xl:inline">Archived</span>
           </Button>
           <Button
             variant="ghost"
