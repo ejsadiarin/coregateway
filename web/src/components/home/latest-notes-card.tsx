@@ -52,7 +52,7 @@ export function LatestNotesCard({ className }: { className?: string }) {
               <Link
                 key={note.id}
                 to="/dashboard/feed"
-                className="flex items-center justify-between gap-3 py-2.5 hover:bg-accent/30"
+                className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 hover:bg-accent/30"
               >
                 <p className="min-w-0 truncate text-sm">{noteLabel(note)}</p>
                 <span className="shrink-0 font-mono text-[10px] text-muted-foreground">

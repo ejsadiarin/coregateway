@@ -277,7 +277,7 @@ function EventRow({
     <button
       type="button"
       onClick={onOpen}
-      className="flex min-h-11 w-full items-start gap-3 px-1 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
+      className="flex min-h-11 w-full items-start gap-3 px-2 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60"
     >
       <span
         aria-hidden
@@ -321,7 +321,7 @@ function DueRow({
 }) {
   const { card, board } = due;
   const rowClass =
-    "flex min-h-11 w-full items-start gap-3 px-1 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60";
+    "flex min-h-11 w-full items-start gap-3 px-2 py-2.5 text-left transition-colors hover:bg-muted/60 focus-visible:bg-muted/60";
   const body = (
     <>
       <StatusIcon status={card.status} className="mt-0.5" />

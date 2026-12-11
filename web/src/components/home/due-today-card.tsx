@@ -39,7 +39,7 @@ export function DueTodayCard({ className }: { className?: string }) {
               <Link
                 key={reminder.id}
                 to="/dashboard/kanban/reminders"
-                className="flex items-center justify-between gap-3 py-2.5 hover:bg-accent/30"
+                className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 hover:bg-accent/30"
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{reminder.message}</p>
@@ -52,7 +52,7 @@ export function DueTodayCard({ className }: { className?: string }) {
               <Link
                 key={card.id}
                 to={`/dashboard/kanban/${card.board_id}`}
-                className="flex items-center justify-between gap-3 py-2.5 hover:bg-accent/30"
+                className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 hover:bg-accent/30"
               >
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{card.title}</p>

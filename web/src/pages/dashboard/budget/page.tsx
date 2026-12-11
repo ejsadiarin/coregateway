@@ -313,7 +313,7 @@ export default function BudgetDashboard() {
                   return (
                     <div
                       key={income.id}
-                      className={`flex items-center justify-between py-2.5 transition-colors cursor-pointer hover:bg-accent/50 ${skipped ? 'bg-red-500/5' : ''}`}
+                      className={`-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 transition-colors cursor-pointer hover:bg-accent/50 ${skipped ? 'bg-red-500/5' : ''}`}
                       onClick={() => setEditingIncome(income)}
                     >
                       <div className="flex-1 min-w-0">
@@ -409,7 +409,7 @@ export default function BudgetDashboard() {
                     index={i}
                     layout
                     key={expense.id}
-                    className="flex items-center justify-between py-2.5 transition-colors cursor-pointer hover:bg-accent/50"
+                    className="-mx-2 flex items-center justify-between gap-3 rounded-md px-2 py-2.5 transition-colors cursor-pointer hover:bg-accent/50"
                     onClick={() => setViewingExpense(expense)}
                   >
                     <div className="flex-1 min-w-0">
