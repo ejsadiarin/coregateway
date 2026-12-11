@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { addDays } from "@/lib/kanban-schedule";
 import { monthGrid, shiftMonth, weekGrid } from "@/lib/reminder-calendar";
+import { useWeekStart } from "@/lib/week-start";
 import { readCalendarMode, saveCalendarMode, type CalendarMode } from "./board-logic";
 
 const monthNames = [
@@ -40,6 +41,7 @@ export function useCalendarNav(today: string) {
   const [mode, setModeState] = useState<CalendarMode>(readCalendarMode);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelectedState] = useState(today);
+  const start = useWeekStart();
 
   const setSelected = (day: string) => {
     setSelectedState(day);
@@ -55,7 +57,7 @@ export function useCalendarNav(today: string) {
     if (m === "week") setMonth(selected.slice(0, 7));
   };
 
-  const grid: (string | null)[] = mode === "month" ? monthGrid(month) : weekGrid(selected);
+  const grid: (string | null)[] = mode === "month" ? monthGrid(month, start) : weekGrid(selected, start);
   const days = grid.filter((d): d is string => d !== null);
   return {
     mode,
@@ -73,7 +75,7 @@ export function useCalendarNav(today: string) {
     // The days of the page before (-1) or after (1) this one, which a swipe
     // shows beside it.
     gridAt: (dir: -1 | 1): (string | null)[] =>
-      mode === "month" ? monthGrid(shiftMonth(month, dir)) : weekGrid(addDays(selected, 7 * dir)),
+      mode === "month" ? monthGrid(shiftMonth(month, dir), start) : weekGrid(addDays(selected, 7 * dir), start),
   };
 }
 

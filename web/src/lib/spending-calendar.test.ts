@@ -29,15 +29,21 @@ describe("calendar grid", () => {
   ]);
 
   it("starts weeks on Monday and pads to whole weeks", () => {
-    const days = calendarDays("2026-11-18", spent, "2026-11-18");
+    const days = calendarDays("2026-11-18", spent, "2026-11-18", 1);
     expect(days.length % 7).toBe(0);
     // 1 November 2026 is a Sunday, so Monday's first cell is empty.
     expect(days[0]).toBeNull();
     expect(days[6]).toMatchObject({ date: "2026-11-01", spent: 0, noSpend: true });
   });
 
+  it("starts weeks on Sunday when asked", () => {
+    const days = calendarDays("2026-11-18", spent, "2026-11-18", 0);
+    expect(days.length % 7).toBe(0);
+    expect(days[0]).toMatchObject({ date: "2026-11-01" });
+  });
+
   it("leaves future days blank and counts no-spend days so far", () => {
-    const days = calendarDays("2026-11-18", spent, "2026-11-18");
+    const days = calendarDays("2026-11-18", spent, "2026-11-18", 1);
     const future = days.filter((day) => day?.future);
     expect(future.length).toBeGreaterThan(0);
     expect(future.every((day) => day?.spent === 0 && !day.noSpend)).toBe(true);
@@ -45,7 +51,7 @@ describe("calendar grid", () => {
   });
 
   it("marks only days with no spending as no-spend", () => {
-    const days = calendarDays("2026-11-18", spent, "2026-11-02");
+    const days = calendarDays("2026-11-18", spent, "2026-11-02", 1);
     const second = days.find((day) => day?.date === "2026-11-02");
     const first = days.find((day) => day?.date === "2026-11-01");
     expect(second).toMatchObject({ spent: 120, noSpend: false });

@@ -1,5 +1,6 @@
 import { addDays, deliveryNote, pausedNote, toInputValue, type ReminderStatus } from "@/lib/kanban-schedule";
 import type { KanbanReminder, KanbanWeekday } from "@/types/kanban";
+import { dayInWeek, type WeekStart } from "@/lib/week-start";
 
 // An occurrence is one moment a reminder's schedule fires, as the calendar
 // shows it: at is the owner's wall time (YYYY-MM-DDTHH:MM), and sent marks
@@ -26,22 +27,22 @@ export function shiftMonth(month: string, n: number): string {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 
-// monthGrid lays a YYYY-MM month out Monday first, its dates padded with
-// nulls to whole weeks.
-export function monthGrid(month: string): (string | null)[] {
+// monthGrid lays a YYYY-MM month out from the week's first day (Sunday,
+// or Monday), its dates padded with nulls to whole weeks.
+export function monthGrid(month: string, start: WeekStart): (string | null)[] {
   const first = `${month}-01`;
   const last = addDays(`${shiftMonth(month, 1)}-01`, -1);
-  const lead = (new Date(utc(first)).getUTCDay() + 6) % 7;
+  const lead = dayInWeek(new Date(utc(first)).getUTCDay(), start);
   const cells: (string | null)[] = Array(lead).fill(null);
   for (let day = first; day <= last; day = addDays(day, 1)) cells.push(day);
   while (cells.length % 7 !== 0) cells.push(null);
   return cells;
 }
 
-// weekGrid is the Monday-first week holding date.
-export function weekGrid(date: string): string[] {
-  const monday = addDays(date, -((new Date(utc(date)).getUTCDay() + 6) % 7));
-  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+// weekGrid is the week holding date, from its first day.
+export function weekGrid(date: string, start: WeekStart): string[] {
+  const first = addDays(date, -dayInWeek(new Date(utc(date)).getUTCDay(), start));
+  return Array.from({ length: 7 }, (_, i) => addDays(first, i));
 }
 
 // fallsOn says a recurring schedule fires on date.

@@ -1,3 +1,4 @@
+import { useWeekStart } from '@/lib/week-start';
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
 import { SectionReveal } from "@/components/budget/section-reveal";
@@ -54,7 +55,8 @@ export default function BudgetDashboard() {
   // links open the same day, week or month.
   const period = budgetPeriodFrom(searchParams.get("period"));
   const anchor = budgetDateFrom(searchParams.get("date"));
-  const bounds = budgetPeriodBounds(period, anchor);
+  const weekStart = useWeekStart();
+  const bounds = budgetPeriodBounds(period, anchor, weekStart);
   const today = todayISODate();
   const { data: periodBudget, isLoading: periodBudgetLoading } = usePeriodBudget(period, anchor);
 

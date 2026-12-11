@@ -1,3 +1,4 @@
+import { useWeekStart } from '@/lib/week-start';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useId } from 'react';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,8 @@ interface BudgetPeriodSelectorProps {
 
 export function BudgetPeriodSelector({ period, date, onChange, className }: BudgetPeriodSelectorProps) {
   const group = useId();
-  const bounds = budgetPeriodBounds(period, date);
+  const weekStart = useWeekStart();
+  const bounds = budgetPeriodBounds(period, date, weekStart);
   const title = budgetPeriodTitle(period, bounds.start_date, bounds.end_date);
 
   return (

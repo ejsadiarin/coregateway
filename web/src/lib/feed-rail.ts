@@ -4,6 +4,7 @@
 
 import { addDays, format, getDay, getDaysInMonth, parseISO } from "date-fns";
 import { CLOCK, phpAmount } from "@/lib/format";
+import { dayInWeek, type WeekStart } from "@/lib/week-start";
 import { cadenceLabel, ruleLabel, type Cadence, type Entry, type LedgerKind } from "@/lib/ledger";
 
 type Status = Entry["status"];
@@ -56,13 +57,14 @@ export interface DayCell {
   future: boolean;
 }
 
-// monthDays lays out a month ("2026-11") Sunday first: blanks (null)
-// before its first day, then each day.
+// monthDays lays out a month ("2026-11") from the week's first day:
+// blanks (null) before its first day, then each day.
 export function monthDays(
   month: string,
   entries: Pick<Entry, "date" | "kind" | "amount" | "currency" | "status" | "conversion">[],
   noteDays: Set<string>,
   today: string,
+  start: WeekStart,
 ): (DayCell | null)[] {
   const first = parseISO(`${month}-01`);
   const nets = new Map<string, number>();
@@ -71,7 +73,7 @@ export function monthDays(
     const amount = phpAmount(e);
     nets.set(e.date, (nets.get(e.date) ?? 0) + (e.kind === "income" ? amount : -amount));
   }
-  const cells: (DayCell | null)[] = Array.from({ length: getDay(first) }, () => null);
+  const cells: (DayCell | null)[] = Array.from({ length: dayInWeek(getDay(first), start) }, () => null);
   for (let day = 1; day <= getDaysInMonth(first); day++) {
     const date = `${format(first, "yyyy-MM")}-${String(day).padStart(2, "0")}`;
     const net = nets.get(date);

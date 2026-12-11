@@ -7,6 +7,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from "date-fns";
+import type { WeekStart } from "@/lib/week-start";
 
 export const CALENDAR_MAX_DAYS = 366;
 
@@ -32,7 +33,7 @@ export function calendarAvailable(needed: number): boolean {
 }
 
 /**
- * calendarDays lays the month out Monday-first, padding the first and last
+ * calendarDays lays the month out from the week's first day, padding the first and last
  * week with nulls. Future days are left blank rather than shaded as zero;
  * every past day is marked no-spend when it has no spending.
  */
@@ -40,10 +41,11 @@ export function calendarDays(
   anchor: string,
   spentByDate: Map<string, number>,
   today: string,
+  weekStartsOn: WeekStart,
 ): (CalendarDay | null)[] {
   const start = startOfMonth(parseISO(anchor));
   const end = endOfMonth(start);
-  const gridStart = startOfWeek(start, { weekStartsOn: 1 });
+  const gridStart = startOfWeek(start, { weekStartsOn });
   const cells: (CalendarDay | null)[] = [];
 
   for (let day = gridStart; day < start; day = addDays(day, 1)) cells.push(null);

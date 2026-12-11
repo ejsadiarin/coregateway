@@ -6,13 +6,14 @@ import { hiddenPerDay, layoutWeek, type Span } from "@/lib/calendar-lanes";
 import { formatDay } from "@/lib/kanban-schedule";
 import { fromEdge, swipeAxis, swipeTo } from "@/lib/page-swipe";
 import { cn } from "@/lib/utils";
+import { inWeekOrder, useWeekStart } from "@/lib/week-start";
 import type { CalendarNav } from "./use-calendar-nav";
 
 // The parts the Kanban calendars share (coregateway#151): a month or a
 // week of day cells that show what's on each day by title, as Google
 // Calendar does, so a schedule can be skimmed without opening each day.
 
-const weekdayHeads = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const weekdayHeads = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 // CalendarHeader is a calendar's title, what's in it, the Month/Week
 // switch and the way to today and back and forth.
@@ -101,6 +102,7 @@ export function CalendarGrid({
   describe: (date: string) => string;
 }) {
   const week = nav.mode === "week";
+  const weekStart = useWeekStart();
   const track = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   // What a landing or spring-back does once it's over, and its timer.
@@ -217,7 +219,7 @@ export function CalendarGrid({
       onTouchCancel={onTouchEnd}
     >
       <div className={cn("grid grid-cols-7 gap-0.5 md:gap-1", week && "hidden md:grid")}>
-        {weekdayHeads.map((d) => (
+        {inWeekOrder(weekdayHeads, weekStart).map((d) => (
           <div
             key={d}
             aria-hidden

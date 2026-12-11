@@ -21,21 +21,37 @@ describe("budget period URL state", () => {
 
 describe("budget period bounds", () => {
   it("keeps a day to itself", () => {
-    expect(budgetPeriodBounds("day", "2026-11-18")).toEqual({
+    expect(budgetPeriodBounds("day", "2026-11-18", 1)).toEqual({
       start_date: "2026-11-18",
       end_date: "2026-11-18",
     });
   });
 
   it("runs weeks Monday to Sunday across a year", () => {
-    expect(budgetPeriodBounds("week", "2026-12-31")).toEqual({
+    expect(budgetPeriodBounds("week", "2026-12-31", 1)).toEqual({
       start_date: "2026-12-28",
       end_date: "2027-01-03",
     });
   });
 
+  it("runs weeks Sunday to Saturday when they start on Sunday", () => {
+    // 31 Dec 2026 is a Thursday; 3 Jan 2027 a Sunday.
+    expect(budgetPeriodBounds("week", "2026-12-31", 0)).toEqual({
+      start_date: "2026-12-27",
+      end_date: "2027-01-02",
+    });
+    expect(budgetPeriodBounds("week", "2027-01-03", 0)).toEqual({
+      start_date: "2027-01-03",
+      end_date: "2027-01-09",
+    });
+    expect(previousBudgetPeriod("week", "2027-01-03", 0)).toEqual({
+      start_date: "2026-12-27",
+      end_date: "2027-01-02",
+    });
+  });
+
   it("runs months to their last day", () => {
-    expect(budgetPeriodBounds("month", "2028-02-10")).toEqual({
+    expect(budgetPeriodBounds("month", "2028-02-10", 1)).toEqual({
       start_date: "2028-02-01",
       end_date: "2028-02-29",
     });
@@ -44,15 +60,15 @@ describe("budget period bounds", () => {
 
 describe("previous period bounds", () => {
   it("moves a day, a week and a month back", () => {
-    expect(previousBudgetPeriod("day", "2026-11-18")).toEqual({
+    expect(previousBudgetPeriod("day", "2026-11-18", 1)).toEqual({
       start_date: "2026-11-17",
       end_date: "2026-11-17",
     });
-    expect(previousBudgetPeriod("week", "2027-01-02")).toEqual({
+    expect(previousBudgetPeriod("week", "2027-01-02", 1)).toEqual({
       start_date: "2026-12-21",
       end_date: "2026-12-27",
     });
-    expect(previousBudgetPeriod("month", "2026-01-15")).toEqual({
+    expect(previousBudgetPeriod("month", "2026-01-15", 1)).toEqual({
       start_date: "2025-12-01",
       end_date: "2025-12-31",
     });

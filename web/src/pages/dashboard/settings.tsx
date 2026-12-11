@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { setWeekStart, useWeekStart } from "@/lib/week-start";
 import { THEMES, useTheme } from "@/lib/theme";
 import { revealTheme } from "@/lib/theme-reveal";
 import { ReminderSettings } from "@/pages/dashboard/kanban/settings";
@@ -84,8 +85,13 @@ export default function SettingsPage() {
       <Section id="pages" title="Pages" blurb="How pages are edited on this device.">
         <PageSettings />
       </Section>
-      <Section id="appearance" title="Appearance" blurb="The color scheme on this device.">
+      <Section
+        id="appearance"
+        title="Appearance"
+        blurb="The color scheme, and the day weeks start on, on this device."
+      >
         <ThemePicker />
+        <WeekStartPicker />
       </Section>
     </div>
   );
@@ -100,6 +106,45 @@ function Section({ id, title, blurb, children }: { id: string; title: string; bl
       <p className="mb-6 mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{blurb}</p>
       {children}
     </section>
+  );
+}
+
+// The day weeks start on (coregateway#172): calendars, Budget's weekly
+// period and the reminder days follow it. A weekly board's weeks stay
+// Monday to Sunday.
+function WeekStartPicker() {
+  const weekStart = useWeekStart();
+  return (
+    <div className="mt-8">
+      <h3 id="week-start-title" className="text-sm font-medium">
+        Week starts on
+      </h3>
+      <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">
+        For calendars, Budget&apos;s weekly totals and reminder days. Weekly boards keep their Monday-to-Sunday weeks.
+      </p>
+      <div role="radiogroup" aria-labelledby="week-start-title" className="mt-3 inline-flex rounded-xl border border-border p-1">
+        {(
+          [
+            [0, "Sunday"],
+            [1, "Monday"],
+          ] as const
+        ).map(([day, name]) => (
+          <button
+            key={day}
+            type="button"
+            role="radio"
+            aria-checked={weekStart === day}
+            onClick={() => setWeekStart(day)}
+            className={cn(
+              "min-h-11 min-w-24 rounded-lg px-4 text-sm transition-colors",
+              weekStart === day ? "bg-foreground font-semibold text-background" : "hover:bg-foreground/5",
+            )}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

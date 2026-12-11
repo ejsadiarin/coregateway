@@ -1,3 +1,4 @@
+import { inWeekOrder, useWeekStart } from '@/lib/week-start';
 import { useMemo, useState } from "react";
 import { addDays, addMonths, endOfMonth, format, parseISO } from "date-fns";
 import { BellRing, ChevronLeft, ChevronRight, Pin, Repeat } from "lucide-react";
@@ -54,7 +55,11 @@ export function FeedRail({
   }).data;
   const dotDays = useMemo(() => noteDaysFor(servedDays, noteDays), [servedDays, noteDays]);
 
-  const cells = useMemo(() => monthDays(month, [...expenses, ...incomes], dotDays, today()), [month, expenses, incomes, dotDays]);
+  const weekStart = useWeekStart();
+  const cells = useMemo(
+    () => monthDays(month, [...expenses, ...incomes], dotDays, today(), weekStart),
+    [month, expenses, incomes, dotDays, weekStart],
+  );
   const coming = useMemo(
     () => comingUp(reminders, [...withDates(expenseRules, expenses), ...withDates(incomeRules, incomes)], new Date()),
     [reminders, expenseRules, incomeRules, expenses, incomes],
@@ -112,7 +117,7 @@ export function FeedRail({
           </button>
         </div>
         <div className="mb-1 grid grid-cols-7 text-center font-mono text-[11px] text-muted-foreground" aria-hidden>
-          {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
+          {inWeekOrder(["S", "M", "T", "W", "T", "F", "S"], weekStart).map((d, i) => (
             <span key={i}>{d}</span>
           ))}
         </div>

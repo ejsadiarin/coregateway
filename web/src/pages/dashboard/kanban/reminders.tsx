@@ -35,6 +35,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { inWeekOrder, useWeekStart } from "@/lib/week-start";
 import { RemindersCalendar } from "@/pages/dashboard/kanban/reminders-calendar";
 import { ReminderRow } from "@/pages/dashboard/kanban/reminder-row";
 import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
@@ -57,6 +58,9 @@ const settingsKey = ["kanban", "settings"];
 // device. A desktop shows the list and the calendar side by side.
 type View = "list" | "calendar";
 const VIEW_KEY = "core-reminders-view";
+
+// The weekly schedule's days, picked in the order the week starts on.
+const SUNDAY_FIRST: KanbanWeekday[] = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 function savedView(): View {
   try {
@@ -454,6 +458,7 @@ export function ReminderForm({
   // initialAt pre-fills a new one-off reminder's moment (datetime-local).
   initialAt?: string;
 }) {
+  const weekStart = useWeekStart();
   const [message, setMessage] = useState(initial?.message ?? initialMessage ?? "");
   const [fields, setFields] = useState(() => {
     const f = fieldsOf(initial?.schedule);
@@ -558,7 +563,7 @@ export function ReminderForm({
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm font-medium">Days</legend>
               <div className="flex flex-wrap gap-2">
-                {(Object.keys(weekdayNames) as KanbanWeekday[]).map((d) => {
+                {inWeekOrder(SUNDAY_FIRST, weekStart).map((d) => {
                   const on = fields.weekdays.includes(d);
                   return (
                     <Button

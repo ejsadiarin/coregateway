@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { deleteBudgetNote, syncBudgetNotes, syncRecordOf } from '@/lib/budget-sync';
 import { feedKey } from '@/lib/feed';
+import { useWeekStart, type WeekStart } from '@/lib/week-start';
 import type { BudgetKind } from '@/types/feed';
 import {
   fetchExpenseCategories,
@@ -96,12 +97,12 @@ export const budgetKeys = {
     [...budgetKeys.all, 'currentTotalMoney'] as const,
 
   periodBudgetRoot: () => [...budgetKeys.all, 'periodBudget'] as const,
-  periodBudget: (period: BudgetPeriod, date: string) =>
-    [...budgetKeys.periodBudgetRoot(), { period, date }] as const,
+  periodBudget: (period: BudgetPeriod, date: string, weekStart: WeekStart) =>
+    [...budgetKeys.periodBudgetRoot(), { period, date, weekStart }] as const,
 
   cashFlowRoot: () => [...budgetKeys.all, 'cashFlow'] as const,
-  cashFlow: (period: BudgetPeriod, count: number) =>
-    [...budgetKeys.cashFlowRoot(), { period, count }] as const
+  cashFlow: (period: BudgetPeriod, count: number, weekStart: WeekStart) =>
+    [...budgetKeys.cashFlowRoot(), { period, count, weekStart }] as const
 };
 
 // invalidateMoneyReads refetches every read whose totals a record or rule
@@ -361,18 +362,20 @@ export function useCurrentTotalMoney() {
 }
 
 export function usePeriodBudget(period: BudgetPeriod, date: string) {
+  const weekStart = useWeekStart();
   return useQuery<PeriodBudgetResponse>({
-    queryKey: budgetKeys.periodBudget(period, date),
-    queryFn: () => fetchPeriodBudget(period, date),
+    queryKey: budgetKeys.periodBudget(period, date, weekStart),
+    queryFn: () => fetchPeriodBudget(period, date, weekStart),
     staleTime: 60000,
     retry: 1
   });
 }
 
 export function useCashFlow(period: BudgetPeriod, count: number) {
+  const weekStart = useWeekStart();
   return useQuery<CashFlowResponse>({
-    queryKey: budgetKeys.cashFlow(period, count),
-    queryFn: () => fetchCashFlow(period, count),
+    queryKey: budgetKeys.cashFlow(period, count, weekStart),
+    queryFn: () => fetchCashFlow(period, count, weekStart),
     staleTime: 60000
   });
 }

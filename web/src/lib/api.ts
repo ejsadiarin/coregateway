@@ -1,3 +1,4 @@
+import type { WeekStart } from '@/lib/week-start';
 import type {
   Service,
   CreateServiceRequest,
@@ -935,8 +936,8 @@ export async function fetchCurrentTotalMoney(): Promise<CurrentTotalMoneyRespons
   return res.json();
 }
 
-export async function fetchCashFlow(bucket: BudgetPeriod, count: number): Promise<CashFlowResponse> {
-  const params = new URLSearchParams({ bucket, count: String(count) });
+export async function fetchCashFlow(bucket: BudgetPeriod, count: number, weekStart: WeekStart): Promise<CashFlowResponse> {
+  const params = new URLSearchParams({ bucket, count: String(count), week_start: weekStart === 1 ? 'monday' : 'sunday' });
   const res = await fetch(url + `/api/budget/cash-flow?${params}`, {
     credentials: 'include'
   });
@@ -948,9 +949,10 @@ export async function fetchCashFlow(bucket: BudgetPeriod, count: number): Promis
 
 export async function fetchPeriodBudget(
   period: BudgetPeriod,
-  date?: string
+  date: string | undefined,
+  weekStart: WeekStart
 ): Promise<PeriodBudgetResponse> {
-  const params = new URLSearchParams({ period });
+  const params = new URLSearchParams({ period, week_start: weekStart === 1 ? 'monday' : 'sunday' });
   if (date) params.append('date', date);
   const res = await fetch(url + `/api/budget/period-budget?${params}`, {
     credentials: 'include'

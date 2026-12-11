@@ -48,6 +48,7 @@ describe("monthDays", () => {
       [e("2026-11-05", "expense", 1300), e("2026-11-06", "income", 500), e("2026-11-06", "expense", 279), e("2026-11-07", "expense", 99, "skipped")],
       new Set(["2026-11-07", "2026-11-09"]),
       "2026-11-15",
+      0,
     );
     // Nov 1 2026 is a Sunday: no blanks before it, 30 days.
     expect(cells).toHaveLength(30);
@@ -67,21 +68,28 @@ describe("monthDays", () => {
       currency: "USD",
       conversion: { amountPHP: 6157.3, exchangeRate: 61.573, rateDate: "2026-07-10" },
     };
-    const cells = monthDays("2026-11", [usd, e("2026-11-13", "income", 500)], new Set(), "2026-11-15");
+    const cells = monthDays("2026-11", [usd, e("2026-11-13", "income", 500)], new Set(), "2026-11-15", 0);
     expect(cells[12]?.net).toBe(-5657.3);
   });
 
   it("counts posted records only, as the Feed's day heading does", () => {
-    const cells = monthDays("2026-11", [e("2026-11-20", "expense", 85), e("2026-11-21", "expense", 85, "pending")], new Set(), "2026-11-15");
+    const cells = monthDays("2026-11", [e("2026-11-20", "expense", 85), e("2026-11-21", "expense", 85, "pending")], new Set(), "2026-11-15", 0);
     expect(cells[19]?.net).toBe(-85);
     expect(cells[20]).toMatchObject({ net: undefined, dot: false });
   });
 
   it("pads the first week with blanks", () => {
     // Oct 1 2026 is a Thursday.
-    const cells = monthDays("2026-10", [], new Set(), "2026-11-15");
+    const cells = monthDays("2026-10", [], new Set(), "2026-11-15", 0);
     expect(cells.slice(0, 4)).toEqual([null, null, null, null]);
     expect(cells[4]).toMatchObject({ date: "2026-10-01", day: 1 });
+  });
+
+  it("pads from Monday when weeks start on Monday", () => {
+    // Oct 1 2026 is a Thursday: Monday to Wednesday blank.
+    expect(monthDays("2026-10", [], new Set(), "2026-11-15", 1).slice(0, 4)).toEqual([null, null, null, expect.objectContaining({ day: 1 })]);
+    // Nov 1 2026 is a Sunday: the last day of a Monday week.
+    expect(monthDays("2026-11", [], new Set(), "2026-11-15", 1)[6]).toMatchObject({ day: 1 });
   });
 });
 

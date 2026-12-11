@@ -1,3 +1,4 @@
+import { useWeekStart } from '@/lib/week-start';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FillBar } from '@/components/ui/fill-bar';
 import { useCategoryBreakdown, useFiftyThirtyTwenty } from '@/hooks/use-budget';
@@ -14,8 +15,9 @@ interface WhereItWentCardProps {
 }
 
 export function WhereItWentCard({ period, date, className }: WhereItWentCardProps) {
-  const current = budgetPeriodBounds(period, date);
-  const previous = previousBudgetPeriod(period, date);
+  const weekStart = useWeekStart();
+  const current = budgetPeriodBounds(period, date, weekStart);
+  const previous = previousBudgetPeriod(period, date, weekStart);
   const { data: currentRows, isLoading, error } = useCategoryBreakdown(
     current.start_date,
     current.end_date,

@@ -1,3 +1,4 @@
+import { inWeekOrder, useWeekStart } from '@/lib/week-start';
 import { endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useCashFlow } from '@/hooks/use-budget';
@@ -20,10 +21,11 @@ interface SpendingCalendarCardProps {
 }
 
 const SHADES = ['bg-muted/20', 'bg-primary/15', 'bg-primary/30', 'bg-primary/50', 'bg-primary/70'];
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function SpendingCalendarCard({ date, onSelectDay, className }: SpendingCalendarCardProps) {
   const today = todayISODate();
+  const weekStart = useWeekStart();
   const month = startOfMonth(parseISO(date));
   const monthTitle = format(month, 'MMMM yyyy');
   const needed = requiredDayBuckets(date, today);
@@ -34,7 +36,7 @@ export function SpendingCalendarCard({ date, onSelectDay, className }: SpendingC
   for (const bucket of data?.buckets ?? []) {
     spentByDate.set(bucket.start_date, Number(bucket.spent) || 0);
   }
-  const days = calendarDays(date, spentByDate, today);
+  const days = calendarDays(date, spentByDate, today, weekStart);
   const maxSpent = Math.max(1, ...days.map((day) => day?.spent ?? 0));
   const noSpend = noSpendDays(days);
 
@@ -71,7 +73,7 @@ export function SpendingCalendarCard({ date, onSelectDay, className }: SpendingC
         ) : (
           <>
             <div className="mb-1 grid grid-cols-7 gap-0.5 text-center font-mono text-[10px] text-muted-foreground sm:gap-1">
-              {WEEKDAYS.map((day) => (
+              {inWeekOrder(WEEKDAYS, weekStart).map((day) => (
                 <span key={day}>{day}</span>
               ))}
             </div>

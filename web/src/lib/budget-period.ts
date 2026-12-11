@@ -14,6 +14,7 @@ import {
   subWeeks,
 } from "date-fns";
 import type { BudgetPeriod } from "@/types/api";
+import type { WeekStart } from "@/lib/week-start";
 
 export const BUDGET_PERIODS: BudgetPeriod[] = ["day", "week", "month"];
 
@@ -47,14 +48,14 @@ export interface BudgetDateRange {
   end_date: string;
 }
 
-/** The local bounds of the day, Monday-based week or month containing date. */
-export function budgetPeriodBounds(period: BudgetPeriod, date: string): BudgetDateRange {
+/** The local bounds of the day, week (from weekStartsOn) or month containing date. */
+export function budgetPeriodBounds(period: BudgetPeriod, date: string, weekStartsOn: WeekStart): BudgetDateRange {
   const day = parseISO(date);
   switch (period) {
     case "week":
       return {
-        start_date: format(startOfWeek(day, { weekStartsOn: 1 }), ISO_DATE),
-        end_date: format(endOfWeek(day, { weekStartsOn: 1 }), ISO_DATE),
+        start_date: format(startOfWeek(day, { weekStartsOn }), ISO_DATE),
+        end_date: format(endOfWeek(day, { weekStartsOn }), ISO_DATE),
       };
     case "month":
       return {
@@ -67,12 +68,12 @@ export function budgetPeriodBounds(period: BudgetPeriod, date: string): BudgetDa
 }
 
 /** The bounds of the period immediately before the one containing date. */
-export function previousBudgetPeriod(period: BudgetPeriod, date: string): BudgetDateRange {
-  const bounds = budgetPeriodBounds(period, date);
+export function previousBudgetPeriod(period: BudgetPeriod, date: string, weekStartsOn: WeekStart): BudgetDateRange {
+  const bounds = budgetPeriodBounds(period, date, weekStartsOn);
   const start = parseISO(bounds.start_date);
   const previous =
     period === "day" ? subDays(start, 1) : period === "week" ? subWeeks(start, 1) : subMonths(start, 1);
-  return budgetPeriodBounds(period, format(previous, ISO_DATE));
+  return budgetPeriodBounds(period, format(previous, ISO_DATE), weekStartsOn);
 }
 
 /** Step one period forward (1) or back (-1), landing inside the new period. */
