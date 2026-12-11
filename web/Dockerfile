@@ -6,7 +6,9 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build
+# Caps Node's heap so the bundle can't take all of a small host's RAM; it
+# builds with room to spare under 2 GB.
+RUN NODE_OPTIONS=--max-old-space-size=2048 pnpm build
 
 FROM nginx:alpine
 COPY --from=builder /app/dist /usr/share/nginx/html

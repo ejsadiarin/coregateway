@@ -318,8 +318,11 @@ watch-test:
 
 STACK = TAILSCALE_IP=$$(tailscale ip -4 2>/dev/null | head -n1) docker compose -f compose.yml
 
+# Images build one at a time: building them all at once (five Go builds plus
+# the web bundle) used up the homelab's RAM and froze it on 2026-12-11.
 stack-up:
-	@$(STACK) up -d --build
+	@for s in $$($(STACK) config --services); do $(STACK) build "$$s" || exit 1; done
+	@$(STACK) up -d
 	@ip=$$(tailscale ip -4 2>/dev/null | head -n1); echo -e "${GREEN}Web: http://$${ip:-127.0.0.1}:3000${NC}"
 
 stack-down:
