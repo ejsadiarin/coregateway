@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
 import { ArrowLeft, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import {
   assetUrl,
   deleteJournalEntry,
+  fetchJournalEntries,
   fetchJournalEntry,
+  frontInner,
   frontOf,
   journalDeleteItem,
   journalKeys,
@@ -15,13 +16,15 @@ import {
   mediaKind,
   NAME_RULE,
   queuedJournal,
-  renamed,
   renameJournalEntry,
   splitFront,
-  titleOf,
   uploadJournalAsset,
   validName,
-  whenOf,
+  withDate,
+  withDay,
+  withFrontInner,
+  withId,
+  withTags,
   writeJournalEntry,
   type JournalFull,
   type JournalShows,
@@ -35,6 +38,7 @@ import { journalLink } from "@/hooks/use-journal";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
+import { JournalProperties } from "./journal-properties";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -55,9 +59,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 // A journal entry (coregateway#177), read and edited in place like a page.
-// The editor holds the text below the front matter, which is kept as it
-// is; the title is the file's name after its day, and changing it renames
-// the file. Edits go through the Outbox queue, from the text this device
+// The editor holds the text below the front matter, whose date and tags
+// are edited as properties (or all of it as text); the title is the
+// file's whole name, day included, and changing it renames the file. Edits go through the Outbox queue, from the text this device
 // last saved, so coreban merges them with any made in Obsidian meanwhile.
 
 const SAVE_AFTER_MS = 900;
@@ -125,10 +129,17 @@ export default function JournalEntryPage() {
   const text = draft ?? current ?? "";
   const { head, body } = splitFront(text);
   const { date, tags } = frontOf(text);
-  usePageTitle(titleOf(name));
+  usePageTitle(name);
 
-  const [title, setTitle] = useState(titleOf(name));
-  useEffect(() => setTitle(titleOf(name)), [name]);
+  const [title, setTitle] = useState(name);
+  useEffect(() => setTitle(name), [name]);
+  const nameBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = nameBox.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  });
   useEffect(() => {
     if (fresh && current !== undefined) editor.current?.focus();
   }, [fresh, current !== undefined]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -173,19 +184,56 @@ export default function JournalEntryPage() {
     };
   }, [flush]);
 
-  // rename changes the file's name: its day stays, the title is new.
-  const rename = async () => {
-    const t = title.trim();
-    if (t === titleOf(name)) return;
-    const to = renamed(name, t);
-    if (!t || !validName(t) || !validName(to)) {
-      setError(t ? NAME_RULE : "An entry needs a title.");
+  // commit saves an edit of the whole file at once, after any typing
+  // still waiting: a property change, or an id moved with the name.
+  const commit = async (edit: (text: string) => string) => {
+    if (timer.current) clearTimeout(timer.current);
+    flush();
+    const base = saved.current;
+    if (base === null) return;
+    const next = edit(base);
+    if (next === base) return;
+    saved.current = next;
+    latest.current.draft = next;
+    setDraft(next);
+    setError("");
+    try {
+      await send(next, base);
+    } catch (e) {
+      if (saved.current === next) saved.current = base;
+      throw e;
+    }
+  };
+
+  // The entries this device has seen, for the tags they use and the names
+  // they hold.
+  const known = useQuery({
+    queryKey: journalKeys.entries(""),
+    queryFn: () => fetchJournalEntries(""),
+    enabled: false,
+  }).data;
+  const knownTags = useMemo(
+    () => [...new Set((known ?? []).flatMap((e) => e.tags))].sort((a, b) => a.localeCompare(b)),
+    [known],
+  );
+
+  // renameTo changes the file's name; an id in the front matter that
+  // named it follows, as older entries carry one.
+  const renameTo = async (to: string) => {
+    if (to === name) return;
+    if (!to || !validName(to)) {
+      setError(to ? NAME_RULE.replace("A title", "A name") : "An entry needs a name.");
+      setTitle(name);
+      return;
+    }
+    if (to.toLowerCase() !== name.toLowerCase() && (known ?? []).some((e) => e.name.toLowerCase() === to.toLowerCase())) {
+      setError(`There is already an entry named “${to}”.`);
+      setTitle(name);
       return;
     }
     setError("");
-    if (timer.current) clearTimeout(timer.current);
-    flush();
     try {
+      await commit((t) => withId(t, name, to));
       if (!outbox.enabled || !user) {
         const done = await renameJournalEntry(name, to);
         queryClient.setQueryData(journalKeys.entry(to), done);
@@ -196,6 +244,21 @@ export default function JournalEntryPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't rename this entry");
     }
+  };
+  const rename = () => void renameTo(title.trim());
+
+  // A property change saves at once. A new date moves the name's day with
+  // it, when the name had the old date's day, as Templater names entries.
+  const edit = (change: (text: string) => string, after?: () => Promise<void>) =>
+    commit(change)
+      .then(after)
+      .catch((e: Error) => setError(e.message || "Couldn't save this entry"));
+  const changeDate = (wall: string) => {
+    const to = withDay(name, date, wall);
+    void edit(
+      (t) => withDate(t, wall),
+      to !== name ? () => renameTo(to) : undefined,
+    );
   };
 
   // remove deletes the entry: coreban moves its file to the journal
@@ -266,7 +329,6 @@ export default function JournalEntryPage() {
   }
 
   const status = draft !== null && draft !== saved.current ? "Saving…" : stillQueued ? "Waiting to send" : "Saved";
-  const when = whenOf({ date });
 
   return (
     <div className="mx-auto w-full max-w-[96rem] px-4 pb-32 pt-6 md:px-8 md:pt-8 lg:px-16">
@@ -321,29 +383,42 @@ export default function JournalEntryPage() {
         className="mt-4"
         onSubmit={(e) => {
           e.preventDefault();
-          void rename();
+          rename();
         }}
       >
         <h1>
-          <input
+          {/* A long name wraps rather than hide its end; a name is one
+              line, so Enter renames. */}
+          <textarea
+            ref={nameBox}
+            rows={1}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => void rename()}
-            aria-label="Title"
-            className="w-full bg-transparent text-3xl font-semibold tracking-tight outline-none focus-visible:ring-0"
+            onChange={(e) => setTitle(e.target.value.replace(/[\r\n]+/g, " "))}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                rename();
+              }
+            }}
+            onBlur={rename}
+            aria-label="Name"
+            spellCheck={false}
+            className="block w-full resize-none overflow-hidden bg-transparent text-2xl font-semibold tracking-tight outline-none focus-visible:ring-0 md:text-3xl"
           />
         </h1>
       </form>
-      <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
-        {when && <time dateTime={date}>{format(when, date.endsWith("T00:00") ? "MMM d, yyyy" : "MMM d, yyyy · h:mm a")}</time>}
-        {when && <span aria-hidden>·</span>}
+      <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
         <span role="status">{status}</span>
-        {tags.map((t) => (
-          <span key={t} className="rounded bg-muted px-1.5 py-0.5 normal-case tracking-normal">
-            #{t}
-          </span>
-        ))}
       </p>
+      <JournalProperties
+        date={date}
+        tags={tags}
+        inner={frontInner(text)}
+        knownTags={knownTags}
+        onDate={changeDate}
+        onTags={(next) => void edit((t) => withTags(t, next))}
+        onInner={(inner) => void edit((t) => withFrontInner(t, inner))}
+      />
 
       {conflict && (
         <div role="status" className="mt-4 rounded-lg border border-dashed border-amber-500/50 px-3 py-2 text-sm">
@@ -351,7 +426,7 @@ export default function JournalEntryPage() {
             An edit made here and one made in Obsidian changed the same lines. This entry kept Obsidian's; yours is
             saved beside it as{" "}
             <Link to={journalLink(conflict)} className="underline underline-offset-2">
-              {titleOf(conflict)}
+              {conflict}
             </Link>
             .
           </p>

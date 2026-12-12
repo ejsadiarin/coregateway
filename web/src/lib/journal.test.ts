@@ -1,17 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
+  dateLike,
   describe as describeEntry,
+  frontInner,
   frontOf,
   journalDeleteItem,
   journalRenameItem,
   journalWriteItem,
   newEntry,
   queuedJournal,
-  renamed,
   splitFront,
   titleOf,
   validName,
+  validTag,
+  withDate,
+  withDay,
+  withFrontInner,
+  withId,
   withQueuedEntries,
+  withTags,
   type JournalEntry,
 } from "@/lib/journal";
 
@@ -48,11 +55,70 @@ describe("front matter", () => {
   });
 });
 
+describe("editing the front matter", () => {
+  const older = "---\nid: 20220604 A day\naliases: []\ntags:\n    - Daily\ndate: 2022-06-04T14:37\n---\nBody\n";
+
+  it("writes a date in the shape the file had", () => {
+    expect(dateLike("2026-12-12T15:10", "2026-12-13T08:05")).toBe("2026-12-13T08:05");
+    expect(dateLike("2026-12-12T9:10", "2026-12-13T08:05")).toBe("2026-12-13T8:05");
+    expect(dateLike("2026-12-12T15:10:42", "2026-12-13T08:05")).toBe("2026-12-13T08:05:00");
+    expect(dateLike("2026-12-12T15:10:42.123+08:00", "2026-12-13T08:05")).toBe("2026-12-13T08:05:00.000+08:00");
+    expect(dateLike('"2026-12-12"', "2026-12-13T00:00")).toBe('"2026-12-13"');
+    expect(dateLike('"2026-12-12"', "2026-12-13T08:05")).toBe('"2026-12-13T08:05"');
+    expect(dateLike(null, "2026-12-13T08:05")).toBe("2026-12-13T8:05");
+  });
+
+  it("sets the date and tags, keeping every other line and the body", () => {
+    const t = "---\ndate: 2026-12-12T15:10\ntags: []\n---\n\nHello\n";
+    const dated = withDate(t, "2026-12-01T07:30");
+    expect(dated).toBe("---\ndate: 2026-12-01T07:30\ntags: []\n---\n\nHello\n");
+    const tagged = withTags(dated, ["Memories", "Daily"]);
+    expect(tagged).toBe("---\ndate: 2026-12-01T07:30\ntags:\n  - Memories\n  - Daily\n---\n\nHello\n");
+    expect(frontOf(tagged)).toEqual({ date: "2026-12-01T07:30", tags: ["Memories", "Daily"] });
+    expect(withTags(tagged, [])).toBe(dated);
+
+    // An older entry: its key order, its list indent and its other keys stay.
+    const o = withTags(withDate(older, "2022-06-05T09:00"), ["Daily", "Travel"]);
+    expect(o).toBe("---\nid: 20220604 A day\naliases: []\ntags:\n    - Daily\n    - Travel\ndate: 2022-06-05T09:00\n---\nBody\n");
+  });
+
+  it("adds what is missing, front matter included", () => {
+    expect(withDate("Just text\n", "2026-12-12T15:10")).toBe("---\ndate: 2026-12-12T15:10\n---\n\nJust text\n");
+    expect(withTags("---\ndate: 2026-12-12T15:10\n---\nx", ["A"])).toBe("---\ndate: 2026-12-12T15:10\ntags:\n  - A\n---\nx");
+  });
+
+  it("keeps a CRLF file's line breaks", () => {
+    const t = "---\r\ndate: 2026-12-12T15:10\r\ntags: []\r\n---\r\nHi\r\n";
+    expect(withTags(t, ["A"])).toBe("---\r\ndate: 2026-12-12T15:10\r\ntags:\r\n  - A\r\n---\r\nHi\r\n");
+  });
+
+  it("edits the front matter as text", () => {
+    expect(frontInner(older)).toBe("id: 20220604 A day\naliases: []\ntags:\n    - Daily\ndate: 2022-06-04T14:37");
+    expect(withFrontInner(older, "date: 2022-06-04T14:37\ntags: []\n")).toBe("---\ndate: 2022-06-04T14:37\ntags: []\n---\nBody\n");
+    expect(withFrontInner("Body", "tags: []")).toBe("---\ntags: []\n---\n\nBody");
+  });
+
+  it("moves an id that named the entry, and the name's day with the date", () => {
+    expect(withId(older, "20220604 A day", "20220605 A day")).toContain("id: 20220605 A day\n");
+    expect(withId(older, "something else", "x")).toBe(older);
+    expect(withDay("20220604 A day", "2022-06-04T14:37", "2022-06-05T09:00")).toBe("20220605 A day");
+    // A name whose day wasn't the date's keeps it.
+    expect(withDay("20220601 A day", "2022-06-04T14:37", "2022-06-05T09:00")).toBe("20220601 A day");
+    expect(withDay("Loose", "2022-06-04T14:37", "2022-06-05T09:00")).toBe("Loose");
+  });
+
+  it("takes tags as Obsidian does", () => {
+    expect(validTag("Daily")).toBe(true);
+    expect(validTag("trips/2026")).toBe(true);
+    expect(validTag("two words")).toBe(false);
+    expect(validTag("2026")).toBe(false);
+  });
+});
+
 describe("names", () => {
-  it("keep the day when the title changes", () => {
+  it("part into the day and the title after it", () => {
     expect(titleOf("20261212 A day")).toBe("A day");
     expect(titleOf("Loose")).toBe("Loose");
-    expect(renamed("20261212 A day", " Better ")).toBe("20261212 Better");
   });
 
   it("refuse what coreban refuses", () => {

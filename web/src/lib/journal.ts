@@ -172,12 +172,6 @@ const DAY = /^(\d{8}) (.+)$/;
 export const titleOf = (name: string) => DAY.exec(name)?.[2] ?? name;
 export const dayOf = (name: string) => DAY.exec(name)?.[1] ?? "";
 
-// renamed is name with its title replaced, its day kept.
-export const renamed = (name: string, title: string) => {
-  const day = dayOf(name);
-  return day ? `${day} ${title.trim()}` : title.trim();
-};
-
 // newEntry is a new entry as the Templater template makes it: named
 // `YYYYMMDD Title`, dated `YYYY-MM-DDTH:mm`, in the owner's zone.
 export function newEntry(title: string, now: Date, zone: string): { name: string; text: string } {
@@ -226,6 +220,115 @@ export function frontOf(text: string): { date: string; tags: string[] } {
     }
   }
   return { date, tags };
+}
+
+// The front matter's lines, as written: lines holds each line between the
+// --- lines (a CRLF file keeps its \r), eol the file's line break.
+function frontLines(text: string): { lines: string[]; eol: string; body: string; had: boolean } {
+  const { head, body } = splitFront(text);
+  const eol = /\r\n/.test(head || text) ? "\r\n" : "\n";
+  if (!head) return { lines: [], eol, body, had: false };
+  const lines = head.replace(/\r/g, "").split("\n").slice(1);
+  if (lines.at(-1) === "") lines.pop();
+  lines.pop(); // the closing ---
+  return { lines, eol, body, had: true };
+}
+
+function withFront(lines: string[], eol: string, body: string, had: boolean): string {
+  const head = ["---", ...lines, "---"].join(eol) + eol;
+  // A front matter made here is followed by a blank line, as Templater's.
+  return had || body.startsWith(eol) || body === "" ? head + body : head + eol + body;
+}
+
+const keyAt = (lines: string[], key: string) => lines.findIndex((l) => new RegExp(`^${key}:`).test(l));
+// valueEnd is the line after key i's value: its list items, if any.
+function valueEnd(lines: string[], i: number): number {
+  let j = i + 1;
+  while (j < lines.length && /^\s+\S|^- /.test(lines[j])) j++;
+  return j;
+}
+
+// frontInner is the front matter's text between its --- lines.
+export function frontInner(text: string): string {
+  return frontLines(text).lines.join("\n");
+}
+
+// withFrontInner is text with its front matter's text replaced by inner.
+export function withFrontInner(text: string, inner: string): string {
+  const { eol, body, had } = frontLines(text);
+  const lines = inner.replace(/\r/g, "").replace(/\n+$/, "").split("\n");
+  if (!inner.trim()) return had ? body.replace(new RegExp(`^${eol}`), "") : text;
+  return withFront(lines, eol, body, had);
+}
+
+// dateLike writes wall (YYYY-MM-DDTHH:mm) in the shape of the date it
+// replaces, so a file keeps its own way of writing dates: an hour padded
+// or not, seconds, a zone, quotes. A new date is written as Templater's
+// template writes it (YYYY-MM-DDTH:mm).
+export function dateLike(old: string | null, wall: string): string {
+  const [day, time] = wall.split("T");
+  const [hh, mm] = time.split(":");
+  if (old === null) return `${day}T${Number(hh)}:${mm}`;
+  const q = /^["']/.exec(old)?.[0] ?? "";
+  const bare = q ? old.slice(1, -1) : old;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(bare) && time === "00:00") return q + day + q;
+  const m = /T(\d{1,2}):\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(bare);
+  const hour = m && m[1].length === 1 ? String(Number(hh)) : hh;
+  const secs = m?.[2] ? ":00" : "";
+  const frac = m?.[3] ? "." + "0".repeat(m[3].length - 1) : "";
+  return `${q}${day}T${hour}:${mm}${secs}${frac}${m?.[4] ?? ""}${q}`;
+}
+
+// withDate is text with its front matter's date set to wall, in the
+// shape the old date had; a date is added at the end if there was none.
+export function withDate(text: string, wall: string): string {
+  const { lines, eol, body, had } = frontLines(text);
+  const i = keyAt(lines, "date");
+  if (i >= 0) lines[i] = `date: ${dateLike(lines[i].slice(5).trim() || null, wall)}`;
+  else lines.push(`date: ${dateLike(null, wall)}`);
+  return withFront(lines, eol, body, had);
+}
+
+// withTags is text with its front matter's tags set, as a list in the
+// indent the file's lists use (Templater's two spaces if it has none),
+// or `tags: []`. Tags are added after the date if there were none.
+export function withTags(text: string, tags: string[]): string {
+  const { lines, eol, body, had } = frontLines(text);
+  const indent = /^(\s*)- /.exec(lines.find((l) => /^\s*- /.test(l)) ?? "")?.[1] ?? "  ";
+  const value = tags.length ? ["tags:", ...tags.map((t) => `${indent}- ${t}`)] : ["tags: []"];
+  const i = keyAt(lines, "tags");
+  if (i >= 0) lines.splice(i, valueEnd(lines, i) - i, ...value);
+  else {
+    const d = keyAt(lines, "date");
+    lines.splice(d >= 0 ? valueEnd(lines, d) : lines.length, 0, ...value);
+  }
+  return withFront(lines, eol, body, had);
+}
+
+// A tag as Obsidian takes one: letters, numbers, _ - and /, not only digits.
+export const validTag = (t: string) => /^[\p{L}\p{N}_\-/]+$/u.test(t) && !/^\d+$/.test(t);
+export const TAG_RULE = "A tag can hold letters, numbers, _ - and /, and not only numbers.";
+
+// withId is text with an id that named the entry as from (as older
+// entries' front matter does) changed to to; any other id stays.
+export function withId(text: string, from: string, to: string): string {
+  const { lines, eol, body, had } = frontLines(text);
+  const i = keyAt(lines, "id");
+  if (i < 0) return text;
+  const v = lines[i].slice(3).trim();
+  const q = /^["']/.exec(v)?.[0] ?? "";
+  if ((q ? v.slice(1, -1) : v) !== from) return text;
+  lines[i] = `id: ${q}${to}${q}`;
+  return withFront(lines, eol, body, had);
+}
+
+// withDay is name with its leading day moved to the day of date, when it
+// had date's old day; any other name stays as it is.
+export function withDay(name: string, oldDate: string, date: string): string {
+  const day = dayOf(name);
+  const compact = (d: string) => d.slice(0, 10).replace(/-/g, "");
+  if (!day || !oldDate || day !== compact(oldDate)) return name;
+  return compact(date) + name.slice(8);
 }
 
 // previewOf is the start of an entry's text, without lines that only embed.

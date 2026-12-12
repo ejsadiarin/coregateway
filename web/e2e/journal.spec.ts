@@ -74,7 +74,8 @@ test("an admin turns the journal on, reads an entry with its image, and edits it
   await expect(link).toContainText("#weather");
   await link.click();
 
-  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(title);
+  // The name shows whole, its day included.
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(name);
   const box = page.getByRole("textbox", { name: "Entry text" });
   await expect(box).toContainText("First words");
   // The front matter stays out of the editor, and the image shows.
@@ -91,9 +92,9 @@ test("an admin turns the journal on, reads an entry with its image, and edits it
     .poll(async () => readFile(file, "utf8"), { timeout: 15_000 })
     .toBe(`---\ndate: 2024-01-01T9:05\ntags: [weather]\n---\n\nFirst words and more written in Core\n![[${image}]]\n`);
 
-  // Retitled, the file is renamed, its day kept.
-  const titleBox = page.getByRole("textbox", { name: "Title" });
-  await titleBox.fill(`${title} (renamed)`);
+  // Renamed, the file is renamed.
+  const titleBox = page.getByRole("textbox", { name: "Name" });
+  await titleBox.fill(`${name} (renamed)`);
   await titleBox.press("Enter");
   await expect(page).toHaveURL(new RegExp(encodeURIComponent(`(renamed)`).replace(/[()]/g, "\\$&")));
   await expect.poll(async () => (await readdir(journal)).includes(`${name} (renamed).md`), { timeout: 15_000 }).toBe(true);
@@ -107,7 +108,7 @@ test("a new entry follows the template and lands in the folder", async ({ page }
   await page.getByRole("button", { name: "New entry" }).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Title" }).fill(title);
   await page.getByRole("button", { name: "Start writing" }).click();
-  await expect(page.getByRole("main").getByRole("textbox", { name: "Title" })).toHaveValue(title);
+  await expect(page.getByRole("main").getByRole("textbox", { name: "Name" })).toHaveValue(`${today()} ${title}`);
 
   const file = path.join(journal, `${today()} ${title}.md`);
   await expect.poll(async () => readFile(file, "utf8").catch(() => ""), { timeout: 15_000 }).toMatch(
@@ -122,6 +123,48 @@ test("a new entry follows the template and lands in the folder", async ({ page }
   await page.getByRole("dialog").getByRole("textbox", { name: "Title" }).fill(title);
   await page.getByRole("button", { name: "Start writing" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("already an entry");
+});
+
+test("an entry's date and tags are edited as properties, the rest kept", async ({ page }) => {
+  expect((await page.request.put(`${api}/api/coreban/journal`, { data: { on: true } })).ok()).toBe(true);
+  const title = unique("Old style");
+  const name = `20220604 ${title}`;
+  const file = path.join(journal, `${name}.md`);
+  await writeFile(file, `---\nid: ${name}\naliases: []\ntags:\n  - Daily\ndate: 2022-06-04T14:37\n---\nBody\n`);
+
+  await page.goto("/dashboard/feed/pages?view=journal");
+  await page.getByRole("link", { name: new RegExp(title) }).click();
+  const props = page.getByRole("region", { name: "Properties" });
+  await expect(props.getByLabel("Date")).toHaveValue("2022-06-04T14:37");
+  await expect(props).toContainText("#Daily");
+
+  // A tag added and one taken away.
+  const tag = props.getByRole("combobox", { name: "Tags" });
+  await tag.fill("Memories");
+  await tag.press("Enter");
+  await props.getByRole("button", { name: "Remove tag Daily" }).click();
+  await expect
+    .poll(async () => readFile(file, "utf8"), { timeout: 15_000 })
+    .toBe(`---\nid: ${name}\naliases: []\ntags:\n  - Memories\ndate: 2022-06-04T14:37\n---\nBody\n`);
+
+  // A new day: the date changes, and the name's day and the id with it.
+  const moved = `20220605 ${title}`;
+  await props.getByLabel("Date").fill("2022-06-05T08:15");
+  await props.getByLabel("Date").press("Enter");
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(moved, { timeout: 15_000 });
+  const movedFile = path.join(journal, `${moved}.md`);
+  await expect
+    .poll(async () => readFile(movedFile, "utf8").catch(() => ""), { timeout: 15_000 })
+    .toBe(`---\nid: ${moved}\naliases: []\ntags:\n  - Memories\ndate: 2022-06-05T08:15\n---\nBody\n`);
+  expect((await readdir(journal)).includes(`${name}.md`)).toBe(false);
+
+  // Everything else, as text.
+  await props.getByRole("button", { name: "Edit all properties as text" }).click();
+  await props.getByRole("textbox", { name: "Front matter" }).fill(`id: ${moved}\naliases:\n  - Trip\ntags:\n  - Memories\ndate: 2022-06-05T08:15`);
+  await props.getByRole("button", { name: "Save properties" }).click();
+  await expect
+    .poll(async () => readFile(movedFile, "utf8"), { timeout: 15_000 })
+    .toBe(`---\nid: ${moved}\naliases:\n  - Trip\ntags:\n  - Memories\ndate: 2022-06-05T08:15\n---\nBody\n`);
 });
 
 test("an entry edited offline waits in the queue and reaches its file once online", async ({ page, context, consoleErrors }) => {
@@ -178,7 +221,7 @@ test("an edit made offline follows an entry renamed in Obsidian meanwhile", asyn
     .poll(async () => readFile(path.join(journal, `${moved}.md`), "utf8"), { timeout: 30_000 })
     .toContain("Started here and went on");
   expect((await readdir(journal)).includes(`${name}.md`)).toBe(false);
-  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(`${title} renamed`, { timeout: 15_000 });
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue(moved, { timeout: 15_000 });
 
   const expected =
     /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space/;

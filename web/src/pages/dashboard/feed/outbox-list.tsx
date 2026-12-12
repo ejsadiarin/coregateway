@@ -3,7 +3,7 @@ import { AlertTriangle, Clock, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { OutboxItem } from "@/lib/outbox";
-import { titleOf, type JournalShows } from "@/lib/journal";
+import { type JournalShows } from "@/lib/journal";
 import { noteBody } from "@/lib/outbox-notes";
 import type { EditShows } from "@/lib/outbox-edits";
 import { noteTime } from "@/lib/feed";
@@ -39,10 +39,10 @@ const preview = (item: OutboxItem) => {
     | undefined;
   if (item.kind === "journal-write") {
     const body = item.body as { base?: string | null };
-    return `${body.base === null ? "New journal entry" : "Edited journal entry"}: ${titleOf((item.shows as JournalShows).name)}`;
+    return `${body.base === null ? "New journal entry" : "Edited journal entry"}: ${(item.shows as JournalShows).name}`;
   }
-  if (item.kind === "journal-delete") return `Deleted journal entry: ${titleOf((item.shows as JournalShows).name)}`;
-  if (item.kind === "journal-rename") return `Journal entry renamed to ${titleOf((item.shows as JournalShows).name)}`;
+  if (item.kind === "journal-delete") return `Deleted journal entry: ${(item.shows as JournalShows).name}`;
+  if (item.kind === "journal-rename") return `Journal entry renamed to ${(item.shows as JournalShows).name}`;
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;
   if (item.kind === "board-save") return `Drawing on ${(item.shows as { title?: string } | undefined)?.title || "a board"}`;

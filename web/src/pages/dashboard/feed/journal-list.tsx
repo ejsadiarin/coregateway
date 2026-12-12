@@ -130,7 +130,7 @@ export function JournalList() {
                         className="grid gap-1 rounded-lg border border-border bg-card px-4 py-3 transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <span className="flex items-start justify-between gap-3">
-                          <span className="min-w-0 break-words font-medium">{e.title}</span>
+                          <span className="min-w-0 break-words font-medium">{e.name}</span>
                           {when && (
                             <time
                               dateTime={e.date}
