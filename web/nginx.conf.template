@@ -50,11 +50,12 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # The journal (coregateway#177): an entry is up to 1 MB, sent with the
+    # The journal (coregateway#177; no trailing slash, so /journal itself
+    # isn't redirected): an entry is up to 1 MB, sent with the
     # text it started from, and an attachment up to 25 MB; coreban caps
     # both. nginx's default of 1 MB would refuse them. A video streams back
     # as it is read, and a slow upload or a long video isn't cut short.
-    location ^~ /api/coreban/journal/ {
+    location ^~ /api/coreban/journal {
         client_max_body_size 30m;
         proxy_request_buffering off;
         proxy_buffering off;
