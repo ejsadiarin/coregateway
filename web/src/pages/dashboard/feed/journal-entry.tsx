@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Paperclip } from "lucide-react";
+import { ArrowLeft, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import {
   assetUrl,
+  deleteJournalEntry,
   fetchJournalEntry,
   frontOf,
+  journalDeleteItem,
   journalKeys,
   journalRenameItem,
   journalWriteItem,
@@ -34,6 +36,23 @@ import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // A journal entry (coregateway#177), read and edited in place like a page.
 // The editor holds the text below the front matter, which is kept as it
@@ -56,6 +75,7 @@ export default function JournalEntryPage() {
   const editor = useRef<MarkdownEditorHandle>(null);
   const filePicker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const queued = useMemo(() => queuedJournal(outbox.items), [outbox.items]);
   // An entry made or renamed here and still in the queue isn't on coreban
@@ -178,6 +198,23 @@ export default function JournalEntryPage() {
     }
   };
 
+  // remove deletes the entry: coreban moves its file to the journal
+  // folder's .trash, where moving it back restores it. Unsaved typing is
+  // dropped with it.
+  const remove = async () => {
+    if (timer.current) clearTimeout(timer.current);
+    saved.current = latest.current.draft;
+    try {
+      if (!outbox.enabled || !user) await deleteJournalEntry(name);
+      else await outbox.enqueue(journalDeleteItem({ account: user.id, name, queue: outbox.items, now: new Date(), seq: nextSeq() }));
+      queryClient.removeQueries({ queryKey: journalKeys.entry(name), exact: true });
+      if (cameFrom) navigate(-1);
+      else navigate("/dashboard/feed/pages?view=journal", { replace: true });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete this entry");
+    }
+  };
+
   // The images and videos the text links show in the editor, from the
   // vault's assets folder, by the name the text gives them.
   const embeds = useMemo(() => {
@@ -235,16 +272,50 @@ export default function JournalEntryPage() {
     <div className="mx-auto w-full max-w-[96rem] px-4 pb-32 pt-6 md:px-8 md:pt-8 lg:px-16">
       <div className="flex items-center justify-between gap-2">
         {backButton}
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-11 w-11 text-muted-foreground"
-          aria-label="Attach a file"
-          onClick={() => filePicker.current?.click()}
-        >
-          <Paperclip className="h-5 w-5" aria-hidden />
-        </Button>
+        {/* Behind a menu, so an entry isn't deleted by a stray tap. */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="h-11 w-11 text-muted-foreground" aria-label="Entry actions">
+              <MoreHorizontal className="h-5 w-5" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-48">
+            <DropdownMenuItem className="min-h-11 gap-2" onSelect={() => filePicker.current?.click()}>
+              <Paperclip className="h-4 w-4" aria-hidden />
+              Attach a file
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="min-h-11 gap-2 text-destructive focus:text-destructive"
+              onSelect={() => setConfirmDelete(true)}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              Delete entry
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this entry?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its file moves to the .trash folder inside your journal folder, where moving it back restores it. Its
+              images stay in the assets folder.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => void remove()}
+            >
+              Delete entry
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <form
         className="mt-4"

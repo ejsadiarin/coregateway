@@ -21,8 +21,9 @@ export interface OutboxItem {
   // record-edit, record-delete, record-note-delete, record-tag-change and
   // record-share-paid (ticking a share paid or unpaid): a change to one.
   // board, board-title and board-save: a draw board's create, rename and
-  // save. journal-write and journal-rename: a journal entry's text (made
-  // when new) and its name (coregateway#177).
+  // save. journal-write, journal-rename and journal-delete: a journal
+  // entry's text (made when new), its name, and its move to the trash
+  // (coregateway#177).
   kind: ItemKind;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   // Same-origin path, e.g. /api/coreban/notes.
@@ -100,6 +101,7 @@ export type ItemKind =
   | "board-delete"
   | "journal-write"
   | "journal-rename"
+  | "journal-delete"
   | "undo-create";
 
 // SETTLE_MS is how long a form waits for a write's first answer before

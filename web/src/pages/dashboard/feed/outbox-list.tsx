@@ -41,6 +41,7 @@ const preview = (item: OutboxItem) => {
     const body = item.body as { base?: string | null };
     return `${body.base === null ? "New journal entry" : "Edited journal entry"}: ${titleOf((item.shows as JournalShows).name)}`;
   }
+  if (item.kind === "journal-delete") return `Deleted journal entry: ${titleOf((item.shows as JournalShows).name)}`;
   if (item.kind === "journal-rename") return `Journal entry renamed to ${titleOf((item.shows as JournalShows).name)}`;
   if (item.kind === "board") return `New board: ${(item.body as { title: string }).title}`;
   if (item.kind === "board-title") return `Board renamed to ${(item.body as { title: string }).title}`;

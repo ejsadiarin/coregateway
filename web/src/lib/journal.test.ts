@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   describe as describeEntry,
   frontOf,
+  journalDeleteItem,
   journalRenameItem,
   journalWriteItem,
   newEntry,
@@ -103,6 +104,17 @@ describe("the queue's journal writes", () => {
     expect(list.map((e) => e.name)).toEqual(["20261212 Today", "20261211 Mid", "20261210 Older"]);
     expect(list[0]).toMatchObject({ title: "Today", date: "2026-12-12T09:05", tags: ["x"], preview: "Hi" });
     expect(withQueuedEntries(served, [])).toBe(served);
+  });
+
+  it("hide an entry deleted in the queue, renamed first or not", () => {
+    const served = [entry("20261210 Old", "2026-12-10T08:00"), entry("20261211 Mid", "2026-12-11T08:00")];
+    const move = journalRenameItem({ account: "u", from: "20261210 Old", to: "20261210 Older", queue: [], now, seq: 1 });
+    const del = journalDeleteItem({ account: "u", name: "20261210 Older", queue: [move], now, seq: 2 });
+    expect(del).toMatchObject({ method: "DELETE", path: "/api/coreban/journal/entries/20261210%20Older", after: [move.id] });
+    expect(withQueuedEntries(served, [move, del]).map((e) => e.name)).toEqual(["20261211 Mid"]);
+    // Made again after the delete, it shows again.
+    const again = journalWriteItem({ account: "u", name: "20261210 Older", text: "x", base: null, queue: [move, del], now, seq: 3 });
+    expect(withQueuedEntries(served, [move, del, again]).map((e) => e.name)).toContain("20261210 Older");
   });
 
   it("describe an entry without front matter by its name's day", () => {

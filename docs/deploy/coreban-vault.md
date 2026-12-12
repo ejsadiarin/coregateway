@@ -346,6 +346,9 @@ reads and writes its files directly, on every request.
   An edit that clashes with one made in Obsidian on the same lines leaves
   the entry as it is and is saved beside it as
   `<entry> (conflict copy YYYYMMDD-HHmmss).md`.
+- Deleting an entry in Core moves its file to `~/vault/Personal/Journal/.trash`
+  (named with the time if one of that name is already there); move it
+  back to restore it. Its attachments stay.
 - Attachments are served only to the holder, from disk, never uploaded to
   the bucket. nginx allows 30 MB bodies on `/api/coreban/journal/`, and the
   gateway gives attachments longer read and write deadlines.

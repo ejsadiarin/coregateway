@@ -277,7 +277,8 @@ export interface JournalShows {
   from?: string;
 }
 
-export const isJournalItem = (i: OutboxItem) => i.kind === "journal-write" || i.kind === "journal-rename";
+export const isJournalItem = (i: OutboxItem) =>
+  i.kind === "journal-write" || i.kind === "journal-rename" || i.kind === "journal-delete";
 
 function item(
   account: string,
@@ -289,6 +290,7 @@ function item(
   queue: OutboxItem[],
   now: Date,
   seq: number,
+  method: OutboxItem["method"] = "PUT",
 ): OutboxItem {
   const id = `journal:${op}:${seq}:${newId()}`;
   return {
@@ -296,7 +298,7 @@ function item(
     id,
     account,
     kind,
-    method: "PUT",
+    method,
     path,
     body,
     shows,
@@ -332,23 +334,44 @@ export function journalRenameItem(o: {
   return item(o.account, "rename", "journal-rename", `${entryPath(o.from)}/name`, { to: o.to }, { name: o.to, from: o.from }, o.queue, o.now, o.seq);
 }
 
+// journalDeleteItem deletes entry name: coreban moves its file to the
+// journal folder's .trash.
+export function journalDeleteItem(o: { account: string; name: string; queue: OutboxItem[]; now: Date; seq: number }): OutboxItem {
+  return item(o.account, "delete", "journal-delete", entryPath(o.name), {}, { name: o.name }, o.queue, o.now, o.seq, "DELETE");
+}
+
+// deleteJournalEntry deletes straight on coreban, for an account without
+// the queue.
+export async function deleteJournalEntry(name: string): Promise<void> {
+  const res = await fetch(`${apiBaseUrl}${entryPath(name)}`, { method: "DELETE", credentials: "include" });
+  if (!res.ok) await json(res, "deleting the entry");
+}
+
 // Queued is what the journal's waiting writes make of it: each entry's
 // latest text, entries renamed (new name to old) and entries made.
 export interface Queued {
   texts: Map<string, { text: string; at: string }>;
   renamedFrom: Map<string, string>;
   made: Set<string>;
+  deleted: Set<string>;
 }
 
 export function queuedJournal(items: OutboxItem[]): Queued {
-  const q: Queued = { texts: new Map(), renamedFrom: new Map(), made: new Set() };
+  const q: Queued = { texts: new Map(), renamedFrom: new Map(), made: new Set(), deleted: new Set() };
   for (const i of items) {
     if (i.state !== "waiting" || !isJournalItem(i)) continue;
     const shows = i.shows as JournalShows;
     if (i.kind === "journal-write") {
       const body = i.body as { text: string; base: string | null };
       q.texts.set(shows.name, { text: body.text, at: i.made_at });
-      if (body.base === null) q.made.add(shows.name);
+      if (body.base === null) {
+        q.made.add(shows.name);
+        q.deleted.delete(shows.name);
+      }
+    } else if (i.kind === "journal-delete") {
+      q.texts.delete(shows.name);
+      q.made.delete(shows.name);
+      q.deleted.add(shows.name);
     } else if (shows.from) {
       const t = q.texts.get(shows.from);
       if (t) q.texts.set(shows.name, t);
@@ -364,7 +387,7 @@ export function queuedJournal(items: OutboxItem[]): Queued {
 // withQueuedEntries is the list with the queue's waiting writes on it.
 export function withQueuedEntries(entries: JournalEntry[], items: OutboxItem[]): JournalEntry[] {
   const q = queuedJournal(items);
-  if (q.texts.size === 0 && q.renamedFrom.size === 0) return entries;
+  if (q.texts.size === 0 && q.renamedFrom.size === 0 && q.deleted.size === 0) return entries;
   const oldToNew = new Map([...q.renamedFrom].map(([n, o]) => [o, n]));
   const out = entries.map((e) => {
     const name = oldToNew.get(e.name) ?? e.name;
@@ -377,5 +400,5 @@ export function withQueuedEntries(entries: JournalEntry[], items: OutboxItem[]):
     const t = q.texts.get(name);
     if (t && !have.has(name)) out.push(describe(name, t.text, t.at));
   }
-  return out.sort(newestFirst);
+  return out.filter((e) => !q.deleted.has(e.name)).sort(newestFirst);
 }

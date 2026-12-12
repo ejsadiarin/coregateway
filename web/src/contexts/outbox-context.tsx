@@ -87,7 +87,9 @@ const announce = () => channel?.postMessage("changed");
 // list to read again (coregateway#177). An edit kept as a conflict copy is
 // noted on the entry, which says so.
 function journalSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
-  if (answer && typeof answer === "object") {
+  if (item.kind === "journal-delete") {
+    queryClient.removeQueries({ queryKey: journalKeys.entry((item.shows as JournalShows).name), exact: true });
+  } else if (answer && typeof answer === "object") {
     const shows = item.shows as JournalShows;
     if (item.kind === "journal-rename") {
       if (shows.from) queryClient.removeQueries({ queryKey: journalKeys.entry(shows.from), exact: true });
@@ -116,7 +118,9 @@ function sent(
   queue: OutboxItem[] = [],
 ) {
   if (item.kind === "record") return recordSent(queryClient, item, answer);
-  if (item.kind === "journal-write" || item.kind === "journal-rename") return journalSent(queryClient, item, answer);
+  if (item.kind === "journal-write" || item.kind === "journal-rename" || item.kind === "journal-delete") {
+    return journalSent(queryClient, item, answer);
+  }
   if (item.kind === "board-save") return boardSent(queryClient, item, answer, merged);
   if (item.kind === "board" || item.kind === "board-title") {
     void queryClient.invalidateQueries({ queryKey: ["boards"] });

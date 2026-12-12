@@ -185,6 +185,38 @@ test("an edit made offline follows an entry renamed in Obsidian meanwhile", asyn
   for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
 });
 
+test("an entry deleted offline leaves the list at once and moves to the trash once online", async ({ page, context, consoleErrors }) => {
+  expect((await page.request.put(`${api}/api/coreban/journal`, { data: { on: true } })).ok()).toBe(true);
+  const title = unique("To delete");
+  const name = `20240404 ${title}`;
+  await writeFile(path.join(journal, `${name}.md`), "---\ndate: 2024-04-04T8:00\ntags: []\n---\n\nSoon gone\n");
+
+  await page.goto("/dashboard/feed/pages?view=journal");
+  await page.getByRole("link", { name: new RegExp(title) }).click();
+  await expect(page.getByRole("textbox", { name: "Entry text" })).toContainText("Soon gone");
+
+  await goOffline(context, page);
+  await page.getByRole("button", { name: "Entry actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete entry" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete entry" }).click();
+  await expect(page).toHaveURL(/view=journal/);
+  await expect(page.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
+  expect((await readdir(journal)).includes(`${name}.md`)).toBe(true);
+
+  await goOnline(context);
+  await expect
+    .poll(async () => (await readdir(path.join(journal, ".trash")).catch(() => [] as string[])).includes(`${name}.md`), { timeout: 30_000 })
+    .toBe(true);
+  expect((await readdir(journal)).includes(`${name}.md`)).toBe(false);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New entry" })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
+
+  const expected =
+    /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space/;
+  for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+});
+
 test("nobody but the holder reads the journal", async ({ page }) => {
   const off = await page.request.get(`${api}/api/coreban/journal/entries`);
   expect(off.status()).toBe(403);
