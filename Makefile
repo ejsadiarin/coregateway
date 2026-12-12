@@ -86,6 +86,9 @@ help:
 	@echo "  make stack-logs       Follow logs (S=<service> for one)"
 	@echo "  make stack-ps         List the stack's containers"
 	@echo ""
+	@echo -e "${GREEN}Git${NC}"
+	@echo "  make pull             Pull this repo, then every submodule's latest main"
+	@echo ""
 	@echo -e "${GREEN}Building${NC}"
 	@echo "  make build            Build binary to $(BUILD_DIR)/$(BINARY_NAME)"
 	@echo "  make build-docker     Build Docker image"
@@ -392,6 +395,21 @@ check-refs:
 	@./scripts/check-refs.sh
 
 # ==============================================================================
+# Git
+# ==============================================================================
+
+# A plain recursive pull only checks submodules out at the commits this repo
+# records, which lag whenever a service is pushed without bumping its pointer
+# here. This pulls this repo, then each submodule's own main.
+pull:
+	@echo -e "${YELLOW}Pulling coregateway...${NC}"
+	@git pull
+	@git submodule sync --recursive
+	@git submodule update --init --recursive
+	@git submodule foreach --quiet 'echo "-> $$name"; git checkout --quiet main && git pull --ff-only'
+	@echo -e "${GREEN}Pulled. Submodule pointers that moved show in git status.${NC}"
+
+# ==============================================================================
 # Dependencies
 # ==============================================================================
 
@@ -463,7 +481,7 @@ env-check:
 	@echo "GOVERSION=$(shell go version)"
 
 # Phony targets
-.PHONY: help run dev build build-docker start run-background web-audit \
+.PHONY: help pull run dev build build-docker start run-background web-audit \
         local-up local-down local-reset local-logs local-ps local-migrate local-check local-smoke \
         stack-up stack-down stack-logs stack-ps \
         migrate-up migrate-down migrate-redo migrate-status \
