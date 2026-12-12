@@ -52,8 +52,13 @@ function useBreadcrumbs() {
     const navItem = navItems.find((item) => item.path === accumulated);
     let label = navItem ? navItem.label : segment.charAt(0).toUpperCase() + segment.slice(1);
     if (isId(segment)) label = (idx === segments.length - 1 && pageTitle) || "…";
+    // A journal entry (#177) is named, not numbered: its title, and the
+    // journal is a view of Pages rather than a page of its own.
+    const inJournal = segments[idx - 1] === "journal" && segments[idx - 2] === "feed";
+    if (inJournal) label = pageTitle || "…";
+    const journal = segment === "journal" && segments[idx - 1] === "feed";
 
-    crumbs.push({ label, path: accumulated });
+    crumbs.push({ label, path: journal ? "/dashboard/feed/pages?view=journal" : accumulated });
   });
 
   return crumbs;

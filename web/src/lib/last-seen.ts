@@ -54,6 +54,10 @@ const startsWith = (key: readonly unknown[], prefix: readonly unknown[]) => pref
 // it last showed (recordsFromShown).
 export function keepsLastSeen(queryKey: readonly unknown[]): boolean {
   if (NEVER_KEPT.has(queryKey[0] as string)) return false;
+  // A journal search is a read of its own; offline the list is searched.
+  if (queryKey[0] === "journal") {
+    return !(queryKey[1] === "entries" && queryKey[2] !== "") && queryKey[1] !== "conflict" && queryKey[1] !== "moved";
+  }
   if (!startsWith(queryKey, feedKey)) return true;
   return queryKey[feedKey.length] !== "search" && queryKey[feedKey.length + 2] !== "budget";
 }
@@ -71,6 +75,8 @@ export function familyOf(queryKey: readonly unknown[]): string {
     if (list >= 0) return JSON.stringify(queryKey.slice(0, list + 2));
     return JSON.stringify(queryKey.slice(0, 3));
   }
+  // Journal entries share one family: the last ten opened stay.
+  if (queryKey[0] === "journal") return JSON.stringify(queryKey.slice(0, 2));
   if (queryKey[0] === "kanban") {
     // Each board is a page of its own; the reminders share one family.
     return JSON.stringify(queryKey[1] === "board" ? queryKey.slice(0, 3) : ["kanban", String(queryKey[1])]);

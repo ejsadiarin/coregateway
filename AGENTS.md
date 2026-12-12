@@ -12,9 +12,13 @@ Default five triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `re
 
 Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. Directories under `services/` are separate repos with their own `CONTEXT.md` and issues — read that repo's context before changing its code. See `docs/agents/domain.md`.
 
-### Homelab vault: `~/vault/core` only
+### Homelab vault: `~/vault/core`, and the journal's metadata only
 
-The page vault (coreban's `coreban-vault-worker`) mirrors an admin's pages as Markdown files on the homelab disk at `~/vault/core`, which Syncthing already syncs to other devices. Agents may read and write **only inside `~/vault/core`** (`/home/ejs/vault/core`). Everything else under `~/vault` (its other folders, Syncthing's `.stfolder`, `.stversions` and config) is strictly off-limits: don't list, read or write it. Don't change Syncthing's setup. The worker runs as uid:gid `1000:1000`, which owns that folder; in compose it's a bind mount to `/vault`, and in k3s a `hostPath` volume on the node holding the folder, with one replica and the `Recreate` strategy. How it works, when it syncs (every 5 s) and how to move it are in `docs/deploy/coreban-vault.md`.
+The page vault (coreban's `coreban-vault-worker`) mirrors an admin's pages as Markdown files on the homelab disk at `~/vault/core`, which Syncthing already syncs to other devices. Agents may read and write **only inside `~/vault/core`** (`/home/ejs/vault/core`).
+
+The journal (coregateway#177) is the owner's personal Obsidian journal, which `coreban-api` reads and writes in place: `~/vault/Personal/Journal` (entries) and `~/vault/assets` (attachments). It is sensitive. In those two folders agents may only run scripts that print totals (counts, sizes, extensions, ownership, whether names match a pattern): **never print a file's name, never open, read, copy, write, move or delete a file there**, and never send anything from them anywhere. Build and test against made-up entries (`.e2e/journal`, `.e2e/assets`). Anything more needs the owner's say-so first, each time.
+
+Everything else under `~/vault` (`~/vault/Personal` beyond `Journal`, its other folders, Syncthing's `.stfolder`, `.stversions` and config) is strictly off-limits: don't list, read or write it. Don't change Syncthing's setup. The worker runs as uid:gid `1000:1000`, which owns that folder; in compose it's a bind mount to `/vault`, and in k3s a `hostPath` volume on the node holding the folder, with one replica and the `Recreate` strategy. How it works, when it syncs (every 5 s) and how to move it are in `docs/deploy/coreban-vault.md`.
 
 ### Redeploy after every push
 

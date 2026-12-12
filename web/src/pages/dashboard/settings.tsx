@@ -11,6 +11,7 @@ import { CalendarFeedSettings } from "@/pages/dashboard/kanban/calendar-feeds-se
 import { BudgetSettings } from "@/pages/dashboard/budget/settings";
 import { DataSettings } from "@/pages/dashboard/data-settings";
 import { VaultSettings } from "@/pages/dashboard/vault-settings";
+import { JournalSettings } from "@/pages/dashboard/journal-settings";
 import { PageSettings } from "@/pages/dashboard/page-settings";
 import { useAuth } from "@/contexts/auth-context";
 import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
@@ -80,6 +81,15 @@ export default function SettingsPage() {
           blurb="Your pages as plain Markdown files on the homelab's disk, which Syncthing carries to your other devices: open them in Obsidian or any editor. Only one admin account mirrors at a time."
         >
           {online ? <VaultSettings /> : offline("The vault")}
+        </Section>
+      )}
+      {isAdmin && (
+        <Section
+          id="journal"
+          title="Journal"
+          blurb="Your Obsidian journal in Pages, read and written straight in its folder on the homelab. Only one admin account keeps it at a time."
+        >
+          {online ? <JournalSettings /> : offline("The journal")}
         </Section>
       )}
       <Section id="pages" title="Pages" blurb="How pages are edited on this device.">

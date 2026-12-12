@@ -7,9 +7,11 @@ Syncthing carries them to other devices (coreban#60, coreban ADR-0009). The
 syncs, how it runs on compose today, and how to move it to k3s.
 
 > **Rule for agents:** read and write only inside `~/vault/core`
-> (`/home/ejs/vault/core`). Everything else under `~/vault` is Syncthing's
-> or the owner's and is off-limits, including `.stfolder`, `.stignore` and
-> `.stversions`. Never change Syncthing's setup. See `AGENTS.md`.
+> (`/home/ejs/vault/core`). The journal's folders (section 9) allow
+> scripts that print totals only, never a file's name or content.
+> Everything else under `~/vault` is Syncthing's or the owner's and is
+> off-limits, including `.stfolder`, `.stignore` and `.stversions`. Never
+> change Syncthing's setup. See `AGENTS.md`.
 
 ## 1. What runs where
 
@@ -317,3 +319,33 @@ node with the folder. Nothing in the vault depends on where the worker runs.
 | Demoting or deleting an admin answers 503 "couldn't release what this admin holds" | The gateway couldn't reach coreban to turn their vault off. Bring coreban up and try again. |
 | A `permission denied` writing a file | Something in the folder isn't owned by 1000:1000 (for example, created by root). `chown -R 1000:1000 ~/vault/core`. |
 | Obsidian shows `.core-*.tmp` files briefly, or Syncthing syncs them | Harmless. They are renamed within milliseconds. To keep Syncthing from ever seeing them, the owner can add `.core-*.tmp` to `~/vault/.stignore`. Agents don't edit that file. |
+
+## 9. The journal: read in place, no worker
+
+The journal (coregateway#177, coreban ADR-0011) is different from the page
+vault: it is an admin's Obsidian journal, and nothing syncs it. `coreban-api`
+reads and writes its files directly, on every request.
+
+| What | Where |
+|---|---|
+| Entries (`YYYYMMDD Title.md`, Templater's `date`/`tags` front matter) | `~/vault/Personal/Journal`, bound to `/journal` in `coreban-api` (`JOURNAL_DIR`, default `/journal`) |
+| Attachments (`<entry>-<YYYYMMDDHHmmssSSS>.<ext>`) | `~/vault/assets`, bound to `/assets` (`JOURNAL_ASSETS_DIR`, default `/assets`) |
+| Who holds it | the `journal` table (migration `00039_journal`): one admin, switched on in Settings → Journal |
+
+- `coreban-api` runs as `1000:1000` in compose, so what it writes stays the
+  owner's. Both binds use `create_host_path: false`: a missing folder stops
+  the container rather than getting an empty one.
+- Without migration `00039`, the journal answers 503 "needs its database
+  migration" and nothing else changes; `make migrate-up` (the user runs it)
+  turns it on.
+- Without the folders (k3s today, or a host without them), Settings says
+  coreban can't see the folder. To run it on k3s, `coreban-api` needs the
+  same two folders as `hostPath` volumes, pinned to their node like the
+  vault worker (section 6).
+- Writes go to a hidden `.core-journal-*.tmp` file renamed over the entry.
+  An edit that clashes with one made in Obsidian on the same lines leaves
+  the entry as it is and is saved beside it as
+  `<entry> (conflict copy YYYYMMDD-HHmmss).md`.
+- Attachments are served only to the holder, from disk, never uploaded to
+  the bucket. nginx allows 30 MB bodies on `/api/coreban/journal/`, and the
+  gateway gives attachments longer read and write deadlines.

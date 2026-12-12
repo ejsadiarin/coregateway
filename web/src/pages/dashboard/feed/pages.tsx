@@ -1,21 +1,53 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { format, isSameYear } from 'date-fns';
 import { FilePlus2, FileText, Search } from 'lucide-react';
 import { fetchPages, pagesKey } from '@/lib/feed';
 import { pagePreview, pageTitle, shownPages } from '@/lib/note-page';
 import { useNewPage } from '@/hooks/use-new-page';
+import { useJournalStatus } from '@/hooks/use-journal';
+import { JournalList } from './journal-list';
 import { usePageTitle } from '@/components/layout/page-title';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 // Pages (#135): every note made a page, newest first, each a way to it.
 // The list is a Feed view like Pinned, so a note changed in the Feed or on
-// its page changes here too. New page (#143) starts one from here.
+// its page changes here too. New page (#143) starts one from here. An
+// admin who holds the journal (#177) switches here between pages and
+// journal entries.
+
+// ViewSwitch picks between pages and the journal.
+function ViewSwitch({ view, onView }: { view: 'pages' | 'journal'; onView: (v: 'pages' | 'journal') => void }) {
+  return (
+    <div role="tablist" aria-label="Show" className="mb-4 inline-flex rounded-lg border border-border p-1">
+      {(['pages', 'journal'] as const).map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          aria-selected={view === v}
+          onClick={() => onView(v)}
+          className={
+            'min-h-9 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+            (view === v ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')
+          }
+        >
+          {v === 'pages' ? 'Pages' : 'Journal'}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export default function PagesPage() {
-  usePageTitle('Pages');
+  const journal = useJournalStatus();
+  const [params, setParams] = useSearchParams();
+  const hasJournal = !!journal.data?.on;
+  const view = hasJournal && params.get('view') === 'journal' ? 'journal' : 'pages';
+  const onView = (v: 'pages' | 'journal') => setParams(v === 'journal' ? { view: 'journal' } : {}, { replace: true });
+  usePageTitle(view === 'journal' ? 'Journal' : 'Pages');
   const [q, setQ] = useState('');
   const query = useInfiniteQuery({
     queryKey: pagesKey,
@@ -36,8 +68,25 @@ export default function PagesPage() {
     </Button>
   );
 
+  if (view === 'journal') {
+    return (
+      <div className="mx-auto w-full max-w-3xl px-4 pb-24 pt-6 md:px-8 md:pt-8">
+        <div>
+          <ViewSwitch view={view} onView={onView} />
+        </div>
+        <h1 className="text-3xl font-semibold tracking-tight">Journal</h1>
+        <JournalList />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-24 pt-6 md:px-8 md:pt-8">
+      {hasJournal && (
+        <div>
+          <ViewSwitch view={view} onView={onView} />
+        </div>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">
           Pages

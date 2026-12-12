@@ -183,6 +183,10 @@ services:
       context: ./services/coreban
       dockerfile: Dockerfile.coreban-api
       target: api
+    # The journal's owner (coregateway#177): coreban reads and writes the
+    # journal's files in place, so it runs as the user who owns them, and
+    # what it writes stays theirs for Obsidian and Syncthing.
+    user: "1000:1000"
     ports:
       # Not needed outside this machine (gateway reaches it by service name).
       - "127.0.0.1:6972:6972"
@@ -193,6 +197,21 @@ services:
       - GODEBUG=netdns=go
       # Dev override: reach the gateway by compose service name over plain HTTP.
       - JWT_JWKS_URL=http://coregateway-api:8080/.well-known/jwks.json
+    # The journal (coregateway#177): an admin's Obsidian journal and the
+    # vault's assets folder, read and written in place, never copied. Only
+    # the admin who switches the journal on in Settings can read them. The
+    # container fails to start rather than create either folder.
+    volumes:
+      - type: bind
+        source: ~/vault/Personal/Journal
+        target: /journal
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ~/vault/assets
+        target: /assets
+        bind:
+          create_host_path: false
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
       - net.ipv6.conf.default.disable_ipv6=1

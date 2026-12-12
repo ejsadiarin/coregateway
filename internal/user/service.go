@@ -31,7 +31,7 @@ type Service struct {
 
 // ErrAdminRelease is returned when what an admin holds couldn't be let go
 // of, so their role change or deletion didn't happen.
-var ErrAdminRelease = errors.New("couldn't release what this admin holds (the page vault); try again")
+var ErrAdminRelease = errors.New("couldn't release what this admin holds (the page vault or the journal); try again")
 
 // leaveAdmin runs LeftAdmin for an admin about to stop being one.
 func (s *Service) leaveAdmin(ctx context.Context, id uuid.UUID) error {

@@ -284,3 +284,19 @@ describe("the account signed in on this device", () => {
     expect(signedInOnDevice(s)).toBeNull();
   });
 });
+
+describe("the journal's reads", () => {
+  it("keep the list and the entries opened, never a search or a conflict note", () => {
+    expect(keepsLastSeen(["journal", "status"])).toBe(true);
+    expect(keepsLastSeen(["journal", "entries", ""])).toBe(true);
+    expect(keepsLastSeen(["journal", "entries", "rain"])).toBe(false);
+    expect(keepsLastSeen(["journal", "entry", "20261212 A day"])).toBe(true);
+    expect(keepsLastSeen(["journal", "conflict", "20261212 A day"])).toBe(false);
+    expect(keepsLastSeen(["journal", "moved", "20261212 A day"])).toBe(false);
+  });
+
+  it("share one family for every entry, so the last ten opened stay", () => {
+    expect(familyOf(["journal", "entry", "a"])).toBe(familyOf(["journal", "entry", "b"]));
+    expect(familyOf(["journal", "entry", "a"])).not.toBe(familyOf(["journal", "entries", ""]));
+  });
+});

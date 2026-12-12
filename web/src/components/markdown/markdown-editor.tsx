@@ -52,8 +52,10 @@ interface Props {
   contentClassName?: string;
   onPaste?: (e: ClipboardEvent) => void;
   // page: no frame, the first line styled as the title, for a page edited
-  // in place (#137). field (the default) looks like a text input.
-  variant?: "field" | "page";
+  // in place (#137). plain: no frame and no title line, for a journal
+  // entry, whose title is its name (#177). field (the default) looks like a
+  // text input.
+  variant?: "field" | "page" | "plain";
   readOnly?: boolean;
   onBlur?: () => void;
   // Files pasted or dropped in, and where their lines go (coregateway#166):

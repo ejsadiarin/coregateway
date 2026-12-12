@@ -21,6 +21,7 @@ import {
   unreachable,
   withFailure,
 } from "@/lib/outbox";
+import { journalKeys, type JournalFull, type JournalShows, type JournalWritten } from "@/lib/journal";
 import { announceBoardSaved, boardKey, boardOf } from "@/lib/outbox-boards";
 import type { BoardSaveBody } from "@/pages/dashboard/draw/scene-merge";
 import { saveBoardMerging } from "@/lib/board-save";
@@ -82,6 +83,28 @@ async function loadItems(account: string): Promise<OutboxItem[]> {
 const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(OUTBOX_CHANNEL);
 const announce = () => channel?.postMessage("changed");
 
+// journalSent puts the entry coreban answered in its read, and marks the
+// list to read again (coregateway#177). An edit kept as a conflict copy is
+// noted on the entry, which says so.
+function journalSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  if (answer && typeof answer === "object") {
+    const shows = item.shows as JournalShows;
+    if (item.kind === "journal-rename") {
+      if (shows.from) queryClient.removeQueries({ queryKey: journalKeys.entry(shows.from), exact: true });
+      queryClient.setQueryData(journalKeys.entry(shows.name), answer as JournalFull);
+    } else {
+      const done = answer as JournalWritten;
+      if (done.entry) queryClient.setQueryData(journalKeys.entry(done.entry.name), done.entry);
+      if (done.conflict_copy) queryClient.setQueryData(journalKeys.conflict(done.entry.name), done.conflict_copy);
+      if (done.moved_from && done.entry) {
+        queryClient.removeQueries({ queryKey: journalKeys.entry(done.moved_from), exact: true });
+        queryClient.setQueryData(journalKeys.moved(done.moved_from), done.entry.name);
+      }
+    }
+  }
+  void queryClient.invalidateQueries({ queryKey: ["journal", "entries"] });
+}
+
 // sent applies what a service confirmed to the views that show it, so it
 // doesn't blink out between leaving the queue and the next read: a note to
 // every Feed view that shows plain notes, a record to its budget list.
@@ -93,6 +116,7 @@ function sent(
   queue: OutboxItem[] = [],
 ) {
   if (item.kind === "record") return recordSent(queryClient, item, answer);
+  if (item.kind === "journal-write" || item.kind === "journal-rename") return journalSent(queryClient, item, answer);
   if (item.kind === "board-save") return boardSent(queryClient, item, answer, merged);
   if (item.kind === "board" || item.kind === "board-title") {
     void queryClient.invalidateQueries({ queryKey: ["boards"] });

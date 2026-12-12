@@ -12,6 +12,8 @@
 #   gateway   127.0.0.1:18080   COREBAN_URL -> :16972
 #   coreban   127.0.0.1:16972   REMINDER_CAP=5 (low, so the cap is testable)
 #   coreban-vault-worker         keeps .e2e/vault, the page vault (coreban#60)
+#                                (coreban itself reads .e2e/journal and .e2e/assets,
+#                                the journal, coregateway#177)
 #   corefinance 127.0.0.1:16969 (the Feed's expense and income notes)
 #   coredraw  127.0.0.1:16971   (the Draw editor's board storage)
 #   rates      127.0.0.1:16970   fake ECB rates for corefinance (corefinance ADR-0003)
@@ -164,7 +166,12 @@ S3_ACCESS_KEY_ID=$S3_KEY
 S3_SECRET_ACCESS_KEY=$S3_SECRET
 S3_REGION=us-east-1
 ATTACHMENT_QUOTA=1GB
+JOURNAL_DIR=$E2E/journal
+JOURNAL_ASSETS_DIR=$E2E/assets
 ENV
+# The journal's folders (coregateway#177), as the homelab's
+# ~/vault/Personal/Journal and ~/vault/assets would be: e2e specs fill them.
+rm -rf "$E2E/journal" "$E2E/assets" && mkdir -p "$E2E/journal" "$E2E/assets"
 env -i PATH="$PATH" HOME="$HOME" $(cat "$E2E/coreban.env") "$E2E/bin/coreban" > "$E2E/coreban.log" 2>&1 &
 echo "coreban $!" >> "$E2E/pids"
 

@@ -83,20 +83,26 @@ function nameOf(target: string): string | null {
 const markdownLink = /!?\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g;
 const wikiLink = /!?\[\[([^\]|#^\n]+)(?:[#^|][^\]\n]*)?\]\]/g;
 
+// linkedFiles is every file name a text links or embeds, as written: a
+// journal entry's images are found by these in the vault's assets folder.
+export function linkedFiles(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(markdownLink)) {
+    const n = nameOf(m[1]);
+    if (n) out.push(n);
+  }
+  for (const m of text.matchAll(wikiLink)) {
+    const n = nameOf(m[1]);
+    if (n) out.push(n);
+  }
+  return out;
+}
+
 // linkedNames is every file name a page's text links or embeds, lowercased,
 // as the vault worker reads them: what the page shows in its text rather
 // than in its grid of attachments.
 export function linkedNames(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const m of text.matchAll(markdownLink)) {
-    const n = nameOf(m[1]);
-    if (n) out.add(n.toLowerCase());
-  }
-  for (const m of text.matchAll(wikiLink)) {
-    const n = nameOf(m[1]);
-    if (n) out.add(n.toLowerCase());
-  }
-  return out;
+  return new Set(linkedFiles(text).map((n) => n.toLowerCase()));
 }
 
 const embedLine = /^!\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)$/;

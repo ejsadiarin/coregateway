@@ -181,11 +181,26 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 		r.Use(middleware.EdgeIdentity("coreban", s.TokenIssuer, s.KeysService, userLookup))
 		r.Use(auth.RequireServiceKeyScope("coreban"))
 		r.Use(middleware.ForwardHeaders())
+		r.Use(journalAssetTime)
 		r.Handle("/*", s.Statuses.Observe("coreban", s.CorebanClient.Proxy()))
 	})
 
 	exports.Mount(r)
 	return r
+}
+
+// journalAssetTime gives a journal attachment (coregateway#177) longer than
+// the server's read and write timeouts: a phone's video takes a while to
+// upload, and a long one to stream back.
+func journalAssetTime(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/coreban/journal/assets") {
+			rc := http.NewResponseController(w)
+			_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
+			_ = rc.SetWriteDeadline(time.Now().Add(30 * time.Minute))
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func healthCheck(w http.ResponseWriter, r *http.Request) {

@@ -77,11 +77,15 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 	s.CorebanClient = coreban.New(cfg.CorebanURL)
 	users := user.NewService(queries)
 	// An admin who stops being one, or is deleted, first lets go of the
-	// page vault, as themselves (coreban#60).
+	// page vault (coreban#60) and the journal (#177), as themselves.
 	users.LeftAdmin = func(ctx context.Context, id uuid.UUID) error {
-		return s.CorebanClient.ReleaseVault(ctx, id, func(id uuid.UUID) (string, error) {
+		sign := func(id uuid.UUID) (string, error) {
 			return issuer.CreateUserToken(id, "gateway", nil, "coreban")
-		})
+		}
+		if err := s.CorebanClient.ReleaseVault(ctx, id, sign); err != nil {
+			return err
+		}
+		return s.CorebanClient.ReleaseJournal(ctx, id, sign)
 	}
 	s.UserHandler = user.NewHandler(users)
 	s.Statuses = statuses

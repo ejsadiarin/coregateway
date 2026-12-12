@@ -24,6 +24,7 @@ import KanbanCalendarPage from "@/pages/dashboard/kanban/calendar";
 import FeedPage from "@/pages/dashboard/feed/page";
 import NotePage from "@/pages/dashboard/feed/note-page";
 import PagesPage from "@/pages/dashboard/feed/pages";
+import JournalEntryPage from "@/pages/dashboard/feed/journal-entry";
 import ExchangePage from "@/pages/dashboard/exchange";
 import SharePage from "@/pages/share/page";
 import { DrawEditorSkeleton } from "@/pages/dashboard/draw/skeleton";
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="feed" element={<FeedPage />} />
         <Route path="feed/pages" element={<PagesPage />} />
         <Route path="feed/pages/:noteId" element={<NotePage />} />
+        <Route path="feed/journal/:name" element={<JournalEntryPage />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="exchange" element={<ExchangePage />} />
         <Route path="budget" element={<BudgetPage />} />
