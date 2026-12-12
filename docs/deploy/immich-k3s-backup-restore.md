@@ -142,7 +142,7 @@ Make the change only after both exist.
 | An upgrade or a mistake damaged the database; files are fine | 6.1 (last dump) or 6.2 (exact time) | 15 min | Database changes after the chosen point |
 | The database volume is gone or corrupt; files are fine | 6.2, no target time | 30 min | Nothing: WAL is replayed to the last archived segment |
 | Photos were deleted or damaged on disk; database is fine | 6.3 | Minutes to hours | Files added after the last restic snapshot |
-| `sirius` died (its disk held both, and it is the cluster's server) | 6.4, with the main guide's 18.2 | Hours (181 GB download) | Files added after the last restic snapshot |
+| `sirius` died (its disk held both, and it is the cluster's server) | 6.4, with [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 5 | Hours (181 GB download) | Files added after the last restic snapshot |
 | `homelab` died | Nothing: Immich does not run there | None | Nothing |
 | Both nodes are gone | 6.5 | A day | Same |
 | You want out of Kubernetes | 6.6 | An evening | Nothing |
@@ -339,7 +339,7 @@ back up again.
 The node's disk held the library and the database, and `sirius` is also the
 cluster's only server: the control plane went with it. `homelab` keeps its
 running pods but cannot schedule anything. This section is the Immich part
-of the main guide's section 18.2, which brings the cluster back.
+of [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 5, which brings the cluster back.
 
 1. **Replace the machine.** Debian, then the main guide's section 3.1. The
    hostname must be `sirius`: the library volume and the database are pinned
@@ -351,7 +351,7 @@ of the main guide's section 18.2, which brings the cluster back.
    `/home/ejs/services/immich`. Leave it running in `tmux`.
 
 3. **Bring the cluster back** on the new `sirius` from the newest etcd
-   snapshot: the main guide's section 18.1. `sirius` is the server, so it is
+   snapshot: [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 5.1. `sirius` is the server, so it is
    restored, not rejoined; `homelab` reconnects by itself.
 
 4. **Keep Immich stopped** until the library restore has finished and
@@ -381,20 +381,20 @@ of the main guide's section 18.2, which brings the cluster back.
    and reinstall them (main guide, section 3.2 step 2), then run one backup
    the same day.
 
-Longhorn, `coredb` and the vault: the main guide's section 18.2 steps 4, 6
-and 7.
+Longhorn, `coredb` and the vault: [`homelab-backup-restore.md`](./homelab-backup-restore.md) section
+5.2.
 
 ### 6.5 The whole cluster is lost
 
-Do the main guide's section 18.4 restore drill first. Then:
+The whole cluster comes back with [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4,
+which restores Immich with everything else: the library from restic (its
+stage 2) and the database from B2 (its stage 6).
 
-- If the etcd snapshot was restored and `sirius`'s disk survived, Immich comes
-  back by itself: the volume records and the data are both still there.
-- If the cluster was rebuilt from Git on empty disks, **edit
-  `database.yaml` to the `recovery` form of section 6.2 before Flux applies
-  `apps`.** With the original `initdb` block, a fresh cluster creates an empty
-  database, and Immich would start as a brand-new install on top of your
-  restored library. Then follow 6.4 from step 2.
+That works only if `database.yaml` in Git is already in its `recovery` form
+(section 6.2; why, in the same runbook's section 2.2). With an `initdb`
+block, a fresh cluster creates an empty database, and Immich would start as
+a brand-new install on top of your restored library. Check before you start:
+`grep -A2 'bootstrap:' database.yaml` shows `recovery`.
 
 ### 6.6 Leave the cluster
 
@@ -576,6 +576,6 @@ cannot. Both must exist somewhere that is not `sirius` and not the cluster.
 | Immich pod: "password authentication failed" after a restore | The role's password in the restored data differs from `immich-db-owner` | `kubectl -n immich exec immich-database-1 -c postgres -- psql -c "ALTER ROLE immich PASSWORD '<value from the Secret>'"` |
 | Immich pod crash-loops on ".immich" | The library is not mounted or a folder is empty | `ssh sirius 'ls -la ~/services/immich/library'`; finish the restic restore |
 | `immich-library` volume stays `Available` or `Pending` | Node is not named `sirius`, or the claim was recreated and the volume still references the old one | `kubectl get nodes`; `kubectl patch pv immich-library --type json -p '[{"op":"remove","path":"/spec/claimRef/uid"}]'` |
-| The rebuilt `sirius` logs "Node password rejected" | Its old password record came back with the etcd snapshot | Main guide, section 18.1 step 6 |
+| The rebuilt `sirius` logs "Node password rejected" | Its old password record came back with the etcd snapshot | [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 5.1 step 7 |
 | Nightly dump missing after the move to the cluster | The `immich` role is not a superuser, or the dump job is disabled | `\du immich` in `psql`; **Administration → Settings → Database Dump Settings** |
 | Search errors after a database restore | Vector indexes need rebuilding | `REINDEX INDEX clip_index; REINDEX INDEX face_index;` in `psql -d immich` |

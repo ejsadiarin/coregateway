@@ -28,7 +28,7 @@ until it passes.
 | 1 | Build the platform on `sirius` | Sections 2–5 | No |
 | 2 | Join the N100 as `homelab` | Section 6 | Adds k3s beside Docker; Compose keeps running |
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
-| 4 | Platform backups work and one restore has been tried | Section 18 | No |
+| 4 | Platform backups work, and the first restore drill passes | Section 18, [`homelab-backup-restore.md`](./homelab-backup-restore.md) | No |
 | 5 | Syncthing and restic on `sirius` | Section 3.2 | No: `sirius` joins the vault as one more device |
 | 6 | coregateway stack (vault worker and journal on `sirius`), then ntfy | Sections 15–16, then 3.2 step 4 | Moves those services; `homelab`'s vault becomes a receive-only copy |
 | 7 | Immich, library copied to `sirius` | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
@@ -72,7 +72,7 @@ wins.
 - [15. Deploying the coregateway stack](#15-deploying-the-coregateway-stack)
 - [16. Moving a Compose app: ntfy](#16-moving-a-compose-app-ntfy)
 - [17. Observability](#17-observability)
-- [18. Backups and the restore drill](#18-backups-and-the-restore-drill)
+- [18. Backups](#18-backups)
 - [19. Upgrades](#19-upgrades)
 - [20. Later phases](#20-later-phases)
 - [21. Troubleshooting](#21-troubleshooting)
@@ -1220,6 +1220,21 @@ spec:
   retain: 14
   concurrency: 1
   groups: [default]          # "default" applies to every volume with no explicit job
+---
+# The records a restore needs to bring those volumes back with their claims
+# (homelab-backup-restore.md section 4.7): PVs, PVCs, volumes, recurring jobs.
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: nightly-system
+  namespace: longhorn-system
+spec:
+  task: system-backup
+  cron: "15 3 * * *"         # after nightly-b2, so each volume's latest backup is fresh
+  retain: 7
+  concurrency: 1
+  parameters:
+    volume-backup-policy: if-not-present
 ```
 
 **Verify**
@@ -2631,13 +2646,14 @@ watch the cluster from outside it.
 
 ---
 
-## 18. Backups and the restore drill
+## 18. Backups
 
 | What | How | Where | Schedule |
 |---|---|---|---|
 | Cluster state (etcd) | k3s snapshots, from every server | Local disk and `b2://<B2_CLUSTER_BUCKET>/etcd` | Every 6 h; 28 kept in the bucket across all servers (84 after section 20) |
 | Manifests and encrypted secrets | Git | GitHub `core-infra` | Every push |
 | Longhorn volumes | `RecurringJob nightly-b2` | `…/longhorn` | Nightly, keep 14 |
+| Longhorn's volume records | `RecurringJob nightly-system` (section 10.2) | `…/longhorn` | Nightly, keep 7 |
 | Immich database | CloudNativePG + Barman Cloud plugin | `…/cnpg/immich` | Continuous WAL, daily base |
 | Immich media | The restic job (`,backup-homelab`): on `homelab` today, on `sirius` once the library moves (section 3.2) | Existing restic bucket | By hand today; nightly once the timer from [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 is installed |
 | `~/vault` | Syncthing copies on the laptop, the phone and `homelab` (receive-only, 90 days of versions); the restic job (section 3.2 step 2) | Those devices; the restic bucket | Syncthing continuous; restic nightly with the library |
@@ -2662,170 +2678,16 @@ the machine holding them cannot be restored from its own backup.
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 3 tests
 exactly this.
 
-Immich has its own restore procedures and drills:
-[`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md).
+How to know these backups still work (a daily check), how to restore from
+them, and the monthly drill on a separate cluster are in their own runbook:
+[`homelab-backup-restore.md`](./homelab-backup-restore.md).
 
-Which restore you need:
-
-| What was lost | Section |
+| What was lost | Restore |
 |---|---|
-| `sirius` (the server, and the disk with Immich and the vault) | 18.2 |
-| `homelab` | 18.3 |
-| Both | 18.4, the restore drill |
-
-### 18.1 Restore etcd onto a new `sirius`
-
-Used by 18.2 and 18.4. A new machine takes `sirius`'s place, with the same
-node name, and gets the cluster back from the newest etcd snapshot in B2.
-Every Kubernetes object returns, Flux and the volume records included. The
-data on `sirius`'s disk does not: that is what 18.2 is for.
-
-1. **The machine.** Debian, host name `sirius`, section 3.1. In the Tailscale
-   admin console, remove the old `sirius` device first, so the new one gets
-   the name. Note its new tailnet address: the new `<SIRIUS_TS_IP>`.
-
-2. **The API record.** In Cloudflare, point `k3s.lab` at the new
-   `<SIRIUS_TS_IP>` (section 2). Nothing else needs the address: `homelab`,
-   Cilium and the laptop all use the name.
-
-3. **The config.** Put `config.yaml` from the off-site store at
-   `/etc/rancher/k3s/config.yaml` (mode `0600`). Change `<SIRIUS_TS_IP>` and
-   `<SIRIUS_IP>` under `tls-san` if they changed, and add the server token
-   from the off-site store, which decrypts the snapshot:
-
-   ```yaml
-   token: <server token from the off-site store>   # must be the original value
-   ```
-
-4. **Find the snapshot.** In the Backblaze web UI, bucket
-   `<B2_CLUSTER_BUCKET>`, folder `etcd/`: the newest file name. Only the name
-   is needed: k3s downloads it with the S3 settings in `config.yaml`.
-
-5. **Restore:**
-
-   ```sh
-   [ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
-   curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.6+k3s1' \
-     INSTALL_K3S_SKIP_START=true sh -s - server
-   sudo k3s server --cluster-reset --cluster-reset-restore-path=<snapshot file name>
-   #   ends with: "Managed etcd cluster membership has been reset, restart without --cluster-reset flag now."
-   sudo systemctl start k3s
-   ```
-
-   `--cluster-reset` runs once: k3s leaves a `reset-flag` file that stops a
-   second reset by accident, and removes it on the next normal start.
-
-6. **Old node records.** The snapshot remembers the nodes as they were. On
-   the laptop, whose kubeconfig still works (the cluster's certificate
-   authority comes back from the snapshot):
-
-   ```sh
-   kubectl get nodes                       # sirius Ready after a minute
-   ```
-
-   If `sirius` logs "Node password rejected" (`journalctl -u k3s`), its old
-   password record is in the snapshot:
-   `kubectl -n kube-system delete secret sirius.node-password.k3s`, then
-   `sudo systemctl restart k3s`.
-
-**Verify**
-
-```sh
-kubectl get nodes                                   # sirius Ready
-sudo k3s etcd-snapshot save && sudo k3s etcd-snapshot ls   # snapshots work again
-flux get kustomizations                             # all Ready, after a few minutes
-```
-
-### 18.2 `sirius` is lost, `homelab` survives
-
-What still runs, and what does not, is in section 1 ("What one server
-means"). Start the slow part first.
-
-1. **The Immich library**, on the new machine, as soon as it has Debian:
-   restic from B2, [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
-   section 6.4 step 2. Hours for 181 GB; leave it running in `tmux`.
-2. **The cluster:** section 18.1.
-3. **`homelab` reconnects by itself.** Its `config.yaml` names
-   `k3s.lab.ejsadiarin.com` and the token is the same. If it is still
-   `NotReady` after five minutes: `sudo systemctl restart k3s-agent` on
-   `homelab`.
-4. **Host services:** section 3.2 steps 1–2 on the new `sirius`. Its vault
-   comes back from the laptop or `homelab` through Syncthing: on `homelab`,
-   change the folder back to **Send & Receive** until `sirius` is Up to
-   Date, then back to **Receive Only**. If no device has a good copy, restore
-   it from restic first (the restic restore command in
-   [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section
-   6.3, with `--include /home/ejs/vault`), then let Syncthing take over. Keep the vault worker and
-   `coreban-api` scaled to 0 until then (an almost empty vault folder
-   archives pages: [`coreban-vault.md`](./coreban-vault.md) section 6.4).
-5. **Immich's database:** [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
-   section 6.4 steps 4–6.
-6. **`coredb`.** Its `homelab` instance survived. Once the operator runs,
-   it promotes that instance if the primary was on `sirius`. The `sirius`
-   instance's volume pointed at the old disk: delete that instance's PVC
-   and pod, and CloudNativePG clones a new replica from the primary. Then
-   move the primary back (section 15.8).
-7. **Longhorn** rebuilds `sirius`'s replicas from `homelab`'s copies. Every
-   volume returns to **Healthy** in the UI. If **Node → sirius** shows the
-   old disk as missing, remove it and add `/var/lib/longhorn` again.
-8. **The restic timer** on `sirius` (section 3.2 step 2), and one backup
-   the same day.
-
-### 18.3 `homelab` is lost
-
-`sirius` and the control plane are up, and `homelab`'s pods are rescheduled
-onto `sirius` within about five minutes. Nothing irreplaceable was on
-`homelab` once Immich, the vault and restic have moved to `sirius`. Until
-they have, use [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
-section 6.4 instead.
-
-1. Replace the machine: Debian, host name `homelab`, section 3.1.
-2. Clear the old node record, then rejoin with section 6:
-
-   ```sh
-   kubectl delete node homelab
-   kubectl -n kube-system delete secret homelab.node-password.k3s --ignore-not-found
-   ```
-
-3. `coredb`: delete the `homelab` instance's PVC and pod; CloudNativePG
-   clones a new replica there.
-4. Longhorn rebuilds the second replica of each volume by itself.
-5. Syncthing on the new `homelab`: add it back as a **Receive Only** copy
-   with versioning (section 3.2 step 4).
-
-### 18.4 Both are lost: the restore drill
-
-Run this once before trusting the cluster with anything, and after every major
-change.
-
-1. Reinstall Debian on both, repeat section 3.1.
-2. Restore etcd onto `sirius`: section 18.1. Without a usable snapshot, do
-   sections 4–8 instead: a fresh cluster, the `sops-age` Secret from the
-   saved key, and `flux bootstrap` against the same repo rebuilds everything
-   except volume contents.
-3. Longhorn volumes: in the Longhorn UI, **Backup → Restore** each volume with
-   its original name, then create the matching PV/PVC (the UI offers this).
-   Do it before the app that owns the claim starts, or scale that app to zero.
-4. Immich database: bootstrap a new CNPG cluster with `bootstrap.recovery`
-   from the object store
-   ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section
-   6.2). Change `database.yaml` to its recovery form **before** Flux applies
-   `apps`, or an empty database is created instead.
-5. Restore the Immich library on `sirius` with restic (same runbook, section
-   6.4) and check the static volume binds. Rejoin `homelab` (section 18.3
-   steps 2–5).
-6. `coredb` in CNPG: recover it like the Immich database (step 4), from
-   `…/cnpg/coredb`. Without that, restore the `coregateway-backups` volume
-   (step 3), copy the newest file off and restore it into an empty `coredb`
-   cluster: roles first, then `pg_restore`
-   ([`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5,
-   [`coredb-backup-restore.md`](./coredb-backup-restore.md) sections 2–5).
-   On Neon, `coredb` lives outside the cluster and a cluster loss leaves it
-   alone; if Neon itself is lost, restore the same file into a new project.
-7. The vault: section 18.2 step 4, from the laptop's copy or from restic.
-
-A drill that is only read is not a drill. The cheap version: restore one
-Longhorn volume to a new name and read a file from it, monthly.
+| `sirius` (the server, and the disk with Immich and the vault) | [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 5 |
+| `homelab` | Same runbook, section 6 |
+| Both, or the cluster is beyond repair | Same runbook, section 4: rebuild from Git, then restore the data |
+| Immich alone | [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) |
 
 ---
 
