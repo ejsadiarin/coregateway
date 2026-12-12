@@ -24,7 +24,7 @@ Names used throughout, all from the migration guide:
 | Helm release, server Deployment | `immich`, `immich-server` |
 | Database cluster, its pod, its Service | `immich-database`, `immich-database-1`, `immich-database-rw` |
 | Backup store definition | `ObjectStore` `immich-b2` → `s3://<B2_CLUSTER_BUCKET>/cnpg/immich` |
-| Library on `core-2` | `/home/ejs/services/immich/library`, mounted in the pod at `/data` |
+| Library on `sirius` | `/home/ejs/services/immich/library`, mounted in the pod at `/data` |
 | Manifests | `core-infra/apps/immich/` |
 
 ---
@@ -33,9 +33,9 @@ Names used throughout, all from the migration guide:
 
 | Data | Where | If it is lost |
 |---|---|---|
-| Originals, sidecars, motion-photo videos | Plain files under the library directory on `core-2`'s NVMe | Gone unless restored from restic. **The only irreplaceable part** |
+| Originals, sidecars, motion-photo videos | Plain files under the library directory on `sirius`'s NVMe | Gone unless restored from restic. **The only irreplaceable part** |
 | Thumbnails, previews, transcodes | Same directory (`thumbs/`, `encoded-video/`) | Immich can regenerate them; hours of CPU |
-| Albums, faces, favourites, users, every file's path | Postgres, on a `local-path-retain` volume on `core-2` | Photos survive as files, with no albums and no timeline until the database is restored |
+| Albums, faces, favourites, users, every file's path | Postgres, on a `local-path-retain` volume on `sirius` | Photos survive as files, with no albums and no timeline until the database is restored |
 | Nightly database dumps | `library/backups/` (inside the library directory) | Only a convenience copy |
 | Machine-learning models, Valkey queue | Longhorn volume, memory | Download and rebuild themselves |
 | Everything that defines the install | Git (`core-infra`), secrets encrypted with sops | Re-applied by Flux |
@@ -49,7 +49,7 @@ takes both. Everything below exists because of that sentence.
 
 | What | How | Where | When | Keeps |
 |---|---|---|---|---|
-| Library directory, all of it | restic on `core-2` (`,backup-homelab`) | The restic B2 bucket | 03:00 by timer | Everything, until you prune |
+| Library directory, all of it | restic on `sirius` (`,backup-homelab`) | The restic B2 bucket | 03:00 by timer | Everything, until you prune |
 | Database, continuous | CloudNativePG + Barman Cloud plugin: base backup plus every WAL segment | `<B2_CLUSTER_BUCKET>/cnpg/immich` | Base at 03:00, WAL within minutes | 30 days, any second in that window |
 | Database, portable dump | Immich's own job | `library/backups/`, then B2 through restic | 02:00 | Last 14 |
 | Manifests and encrypted secrets | Git | GitHub | Every push | Full history |
@@ -87,11 +87,11 @@ kubectl -n immich get cluster immich-database \
 #    True
 
 # 4. Last night's dump exists
-ssh core-2 'ls -lt ~/services/immich/library/backups | head -2'
+ssh sirius 'ls -lt ~/services/immich/library/backups | head -2'
 #    immich-db-backup-<today>T020000-...-pg18.x.sql.gz, about 60 MB
 
 # 5. Last night's restic run happened
-ssh core-2 'source ~/services/restic/restic-env && sudo -E restic snapshots --latest 1'
+ssh sirius 'source ~/services/restic/restic-env && sudo -E restic snapshots --latest 1'
 #    a snapshot from today, 03:00
 ```
 
@@ -142,7 +142,8 @@ Make the change only after both exist.
 | An upgrade or a mistake damaged the database; files are fine | 6.1 (last dump) or 6.2 (exact time) | 15 min | Database changes after the chosen point |
 | The database volume is gone or corrupt; files are fine | 6.2, no target time | 30 min | Nothing: WAL is replayed to the last archived segment |
 | Photos were deleted or damaged on disk; database is fine | 6.3 | Minutes to hours | Files added after the last restic snapshot |
-| `core-2` died (its disk held both) | 6.4 | Hours (181 GB download) | Files added after the last restic snapshot |
+| `sirius` died (its disk held both, and it is the cluster's server) | 6.4, with the main guide's 18.2 | Hours (181 GB download) | Files added after the last restic snapshot |
+| `homelab` died | Nothing: Immich does not run there | None | Nothing |
 | Both nodes are gone | 6.5 | A day | Same |
 | You want out of Kubernetes | 6.6 | An evening | Nothing |
 
@@ -187,14 +188,14 @@ itself be undone.
 first.
 
 ```sh
-DUMP=<file name from: ssh core-2 'ls -t ~/services/immich/library/backups'>
+DUMP=<file name from: ssh sirius 'ls -t ~/services/immich/library/backups'>
 
 kubectl -n immich exec immich-database-1 -c postgres -- psql \
   -c 'DROP DATABASE immich WITH (FORCE);' \
   -c 'CREATE DATABASE immich OWNER immich;'
 
 { echo 'SET ROLE immich;'
-  ssh core-2 "sudo cat ~/services/immich/library/backups/$DUMP" | gunzip --stdout \
+  ssh sirius "sudo cat ~/services/immich/library/backups/$DUMP" | gunzip --stdout \
   | sed -e "s/SELECT pg_catalog.set_config('search_path', '', false);/SELECT pg_catalog.set_config('search_path', 'public, pg_catalog', true);/g" \
         -e '/ OWNER TO [^ ]*;$/d'
 } | kubectl -n immich exec -i immich-database-1 -c postgres -- \
@@ -276,7 +277,7 @@ new.
    ```
 
    Deleting the cluster deletes its claim, not its data: the storage class is
-   `local-path-retain`, so the old database files stay on `core-2` under
+   `local-path-retain`, so the old database files stay on `sirius` under
    `/opt/local-path-provisioner/` as a `Released` volume. That is your undo
    until you remove it in step 5.
 
@@ -294,7 +295,7 @@ new.
    ```sh
    kubectl get pv | grep Released                       # the old immich-database-1 volume
    kubectl delete pv <name>
-   ssh core-2 'sudo ls /opt/local-path-provisioner/'    # delete the matching directory
+   ssh sirius 'sudo ls /opt/local-path-provisioner/'    # delete the matching directory
    ```
 
 Leave the `recovery` block in Git afterwards. It is read only when a cluster
@@ -309,7 +310,7 @@ between: it would create a fresh schema in the empty database.
 ### 6.3 Restore photos and videos
 
 For files deleted or damaged on disk while the database is intact. On
-`core-2`, with Immich stopped:
+`sirius`, with Immich stopped:
 
 ```sh
 source ~/services/restic/restic-env
@@ -333,13 +334,15 @@ are in the database and missing on disk. Section 8.2 lists exactly which
 ones; they are usually still on the phone. Start Immich and let the phone
 back up again.
 
-### 6.4 `core-2` is lost
+### 6.4 `sirius` is lost
 
-The node's disk held the library and the database. `core-1` and the control
-plane are still up.
+The node's disk held the library and the database, and `sirius` is also the
+cluster's only server: the control plane went with it. `homelab` keeps its
+running pods but cannot schedule anything. This section is the Immich part
+of the main guide's section 18.2, which brings the cluster back.
 
-1. **Replace the machine.** Debian, then the main guide's section 3. The
-   hostname must be `core-2`: the library volume and the database are pinned
+1. **Replace the machine.** Debian, then the main guide's section 3.1. The
+   hostname must be `sirius`: the library volume and the database are pinned
    to that node name.
 
 2. **Restore the library first.** It is the long step; start it before
@@ -347,15 +350,9 @@ plane are still up.
    sections 3, 5 and 6 on the new machine, restoring the whole of
    `/home/ejs/services/immich`. Leave it running in `tmux`.
 
-3. **Rejoin the cluster.** A reinstalled machine is rejected under its old
-   name until the old node record is removed:
-
-   ```sh
-   kubectl delete node core-2
-   kubectl -n kube-system delete secret core-2.node-password.k3s --ignore-not-found
-   ```
-
-   Then the main guide's section 6 (agent install, node label).
+3. **Bring the cluster back** on the new `sirius` from the newest etcd
+   snapshot: the main guide's section 18.1. `sirius` is the server, so it is
+   restored, not rejoined; `homelab` reconnects by itself.
 
 4. **Keep Immich stopped** until the library restore has finished and
    verified:
@@ -376,23 +373,22 @@ plane are still up.
 
    ```sh
    kubectl get pv immich-library                        # Bound
-   ssh core-2 'find ~/services/immich/library -maxdepth 2 -name .immich | wc -l'   # 6
+   ssh sirius 'find ~/services/immich/library -maxdepth 2 -name .immich | wc -l'   # 6
    ```
 
-7. **Put the backup back.** The restic credentials, the script and the timer
-   lived on the dead disk. Reinstall them
-   ([`immich-restore-drill.md`](./immich-restore-drill.md) section 12) and run
-   one backup the same day.
+7. **Put the backup back.** The restic credentials and the timer lived on
+   the dead disk. Take them from the off-site store (main guide, section 2)
+   and reinstall them (main guide, section 3.2 step 2), then run one backup
+   the same day.
 
-Longhorn rebuilds its replicas on the new `core-2` by itself. Compose
-services that lived on the old machine (Traefik, Gitea, …) are restored from
-the same restic snapshot.
+Longhorn, `coredb` and the vault: the main guide's section 18.2 steps 4, 6
+and 7.
 
 ### 6.5 The whole cluster is lost
 
-Do the main guide's section 18 restore drill first. Then:
+Do the main guide's section 18.4 restore drill first. Then:
 
-- If the etcd snapshot was restored and `core-2`'s disk survived, Immich comes
+- If the etcd snapshot was restored and `sirius`'s disk survived, Immich comes
   back by itself: the volume records and the data are both still there.
 - If the cluster was rebuilt from Git on empty disks, **edit
   `database.yaml` to the `recovery` form of section 6.2 before Flux applies
@@ -403,7 +399,7 @@ Do the main guide's section 18 restore drill first. Then:
 ### 6.6 Leave the cluster
 
 The library is plain files and the nightly dump is plain SQL, so Compose is
-always a way out. Stop Immich in the cluster, then on `core-2` follow
+always a way out. Stop Immich in the cluster, then on `sirius` follow
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 8 with the
 files already in place. Two differences from the Compose-era drill:
 
@@ -497,7 +493,7 @@ docker stop immich-dump-drill
 Restores one album to a scratch folder and compares it with the live files.
 
 ```sh
-# core-2
+# sirius
 source ~/services/restic/restic-env
 ALBUM=/home/ejs/services/immich/library/library/admin/2024      # any folder
 sudo -E restic restore latest --target /tmp/restic-drill --include "$ALBUM" --verify
@@ -536,8 +532,8 @@ Immich stores a SHA-1 of every original at upload. Recompute them all:
 kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich -At -c \
   "select encode(checksum,'hex') || '  ' || \"originalPath\" from asset where not \"isExternal\";" \
   | sed 's#  /data/#  /home/ejs/services/immich/library/#' > immich-sha1.txt
-scp immich-sha1.txt core-2:/tmp/
-ssh core-2 'sudo sha1sum --quiet -c /tmp/immich-sha1.txt; echo "exit=$?"'
+scp immich-sha1.txt sirius:/tmp/
+ssh sirius 'sudo sha1sum --quiet -c /tmp/immich-sha1.txt; echo "exit=$?"'
 ```
 
 | Output | Meaning |
@@ -558,14 +554,14 @@ its backup runs.
 
 | Secret | Needed for | Lives in |
 |---|---|---|
-| restic: B2 key ID, application key, repository address, password | The library (6.3, 6.4) | `core-2`, **and** a copy off `core-2` |
-| Cluster age key | Decrypting every secret in Git, including the two below | Off-cluster (main guide, section 7) |
+| restic: B2 key ID, application key, repository address, password | The library (6.3, 6.4) | `sirius`, **and** the off-site store (main guide, section 2) |
+| Cluster age key | Decrypting every secret in Git, including the two below | The off-site store (main guide, sections 2 and 7) |
 | `b2-cnpg` (B2 key for the cluster bucket) | The database from B2 (6.2) | Git, sops-encrypted |
 | `immich-db-owner` (database password) | Immich reaching a restored database | Git, sops-encrypted |
 
 With the restic values and the age key in hand, and Git reachable, everything
 in this document can be done from bare machines. Without either one, it
-cannot. Both must exist somewhere that is not `core-2` and not the cluster.
+cannot. Both must exist somewhere that is not `sirius` and not the cluster.
 
 ---
 
@@ -578,8 +574,8 @@ cannot. Both must exist somewhere that is not `core-2` and not the cluster.
 | Recovery pod fails because it finds no backup | `externalClusters…serverName` is not the name the backups were written under | Look in the bucket: `cnpg/immich/<serverName>/base/` |
 | Recovery ends before the time you asked for | Target is newer than the last archived WAL | Use an earlier time, or leave `recoveryTarget` out |
 | Immich pod: "password authentication failed" after a restore | The role's password in the restored data differs from `immich-db-owner` | `kubectl -n immich exec immich-database-1 -c postgres -- psql -c "ALTER ROLE immich PASSWORD '<value from the Secret>'"` |
-| Immich pod crash-loops on ".immich" | The library is not mounted or a folder is empty | `ssh core-2 'ls -la ~/services/immich/library'`; finish the restic restore |
-| `immich-library` volume stays `Available` or `Pending` | Node is not named `core-2`, or the claim was recreated and the volume still references the old one | `kubectl get nodes`; `kubectl patch pv immich-library --type json -p '[{"op":"remove","path":"/spec/claimRef/uid"}]'` |
-| Agent on the rebuilt `core-2` logs "Node password rejected" | Old node record still exists | 6.4, step 3 |
+| Immich pod crash-loops on ".immich" | The library is not mounted or a folder is empty | `ssh sirius 'ls -la ~/services/immich/library'`; finish the restic restore |
+| `immich-library` volume stays `Available` or `Pending` | Node is not named `sirius`, or the claim was recreated and the volume still references the old one | `kubectl get nodes`; `kubectl patch pv immich-library --type json -p '[{"op":"remove","path":"/spec/claimRef/uid"}]'` |
+| The rebuilt `sirius` logs "Node password rejected" | Its old password record came back with the etcd snapshot | Main guide, section 18.1 step 6 |
 | Nightly dump missing after the move to the cluster | The `immich` role is not a superuser, or the dump job is disabled | `\du immich` in `psql`; **Administration → Settings → Database Dump Settings** |
 | Search errors after a database restore | Vector indexes need rebuilding | `REINDEX INDEX clip_index; REINDEX INDEX face_index;` in `psql -d immich` |

@@ -1,12 +1,15 @@
 # Immich: Docker Compose to k3s
 
-Moves the existing Immich install on `core-2` (the N100) into the cluster
-built in [`homelab-k3s.md`](./homelab-k3s.md). The photos and videos do not
-move: the cluster mounts the directory they are already in. Only the database
-is "restored": dumped from Compose and loaded into the cluster's Postgres.
+Moves the existing Immich install on `homelab` (the N100) into the cluster
+built in [`homelab-k3s.md`](./homelab-k3s.md), on `sirius` (the i5). The photos
+and videos are copied once, file for file, to the same path on `sirius`, and
+the cluster mounts that directory. `homelab`'s copy stays untouched until the
+move is proven, so it is also the way back. The database is dumped from
+Compose and loaded into the cluster's Postgres.
 
-`core-2` is the Kubernetes node name of the machine whose hostname is
-`homelab` today. `ssh core-2` below means a shell on that machine.
+Node names are host names: `ssh homelab` and `ssh sirius` below mean a shell
+on that machine. Why Immich goes to `sirius`: the main guide, section 1
+("Where things run").
 
 Prerequisites:
 
@@ -15,6 +18,9 @@ Prerequisites:
    can rebuild it.
 2. Sections 1–13 of the main guide are done and verified (CloudNativePG,
    `local-path-retain`, the internal Gateway, tailnet access and DNS).
+3. `sirius` has room for the library and a year of growth (main guide,
+   section 10.2), and the restic job is ready on `sirius` (main guide,
+   section 3.2 step 2).
 
 Once Immich runs in the cluster, backups and every kind of restore are in
 [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md).
@@ -36,14 +42,14 @@ Once Immich runs in the cluster, backups and every kind of restore are in
 
 | Piece | Compose today | In the cluster |
 |---|---|---|
-| Photos and videos | `/home/ejs/services/immich/library` on `core-2`'s NVMe, about 181 GB | Same directory, mounted through a static local volume. Nothing is copied |
-| Server | `immich_server` container | Official Helm chart, pinned to `core-2` |
-| Machine learning | `immich_machine_learning` | Same chart, prefers `core-1` (the i5) |
+| Photos and videos | `/home/ejs/services/immich/library` on `homelab`'s NVMe, about 181 GB | The same path on `sirius`, copied with `rsync` (section 4.1), mounted through a static local volume |
+| Server | `immich_server` container | Official Helm chart, pinned to `sirius` |
+| Machine learning | `immich_machine_learning` | Same chart, prefers `sirius` |
 | Redis | `redis:6.2` container | Valkey from the chart, no persistence |
-| Database | `immich_postgres`, Postgres 14.19 + VectorChord 0.4.3, superuser `postgres`, 341 MB | CloudNativePG, Postgres 18 + VectorChord 1.1.1, on `core-2`'s SSD |
+| Database | `immich_postgres`, Postgres 14.19 + VectorChord 0.4.3, superuser `postgres`, 341 MB | CloudNativePG, Postgres 18 + VectorChord 1.1.1, on `sirius`'s SSD |
 | Library mount inside the container | `/usr/src/app/upload` (Compose file from an older release) | `/data` (fixed by the chart) |
 | URL | `immich.local.ejsadiarin.com` via Traefik (tailnet address, public DNS record) | `immich.lab.ejsadiarin.com` via the internal Gateway (tailnet devices only) |
-| Media backup | restic on the host, run by hand | Same job, on a timer |
+| Media backup | restic on `homelab`, run by hand | Same job, on `sirius`, on a timer |
 | Database backup | Immich's nightly dump into `library/backups` | That, plus continuous backup to B2 |
 
 State and versions checked 2026-11-15: Immich `v3.4.1` is both the latest
@@ -89,8 +95,8 @@ Two things in that tree are not what the folder names suggest (2026-11-15):
   uploads. They are harmless. Do not clean them up during the migration.
 
 - Any photo viewer, file manager, `rsync` or restic can read `library/`
-  directly on `core-2`. That stays true in the cluster because the volume is
-  that same directory, not a copy inside a storage system.
+  directly on the host. That stays true in the cluster, on `sirius`, because
+  the volume is a plain directory, not a copy inside a storage system.
 - What lives **only** in the database: albums, people and face tags, shared
   links, favourites, descriptions and edited dates. The files carry their own
   EXIF data; album membership does not survive without the database.
@@ -107,7 +113,7 @@ inside its own block-device images, which no photo viewer can open.
 
 ## 3. Preflight on the Compose install
 
-All on `core-2`, in the Immich Compose directory.
+All on `homelab`, in the Immich Compose directory.
 
 ### 3.1 Confirm the library path
 
@@ -256,7 +262,43 @@ On 2026-11-15: 49,215 assets, 44 albums, 1,941 faces, 1 user.
 
 ## 4. Library volume
 
-A static local volume: Kubernetes is told "this directory on `core-2` is a
+### 4.1 Copy the library to `sirius`
+
+The first copy runs while Compose keeps serving; it takes hours for 181 GB.
+The cutover (section 6.2) repeats it, and then only moves what changed.
+
+The files are owned by root (3.6), so `rsync` runs as root on both ends. On
+`homelab`, allow that one command without a password prompt for the move, in
+`sudo visudo -f /etc/sudoers.d/immich-move`:
+
+```
+ejs ALL=(root) NOPASSWD: /usr/bin/rsync
+```
+
+Then on `sirius`, in `tmux`:
+
+```sh
+[ "$(hostname)" = sirius ] || echo "STOP: run this on sirius"
+sudo install -d -o ejs -g ejs /home/ejs/services /home/ejs/services/immich
+sudo rsync -aHAX --numeric-ids --info=progress2 --rsync-path='sudo rsync' \
+  ejs@<HOMELAB_IP>:/home/ejs/services/immich/library/ /home/ejs/services/immich/library/
+```
+
+The LAN address is faster than the tailnet. `--numeric-ids` keeps the owner
+`0:0` exactly as on `homelab`. The trailing slashes matter: they copy the
+directory's contents, not a directory inside it.
+
+**Verify**
+
+```sh
+ssh homelab 'sudo du -sb /home/ejs/services/immich/library'
+ssh sirius  'sudo du -sb /home/ejs/services/immich/library'      # same, give or take today's uploads
+ssh sirius  'find /home/ejs/services/immich/library -maxdepth 2 -name .immich | wc -l'   # 6
+```
+
+### 4.2 The volume
+
+A static local volume: Kubernetes is told "this directory on `sirius` is a
 volume" and never provisions, formats or deletes anything.
 
 `core-infra/apps/immich/library.yaml`:
@@ -283,7 +325,7 @@ spec:
     required:
       nodeSelectorTerms:
         - matchExpressions:
-            - {key: kubernetes.io/hostname, operator: In, values: [core-2]}
+            - {key: kubernetes.io/hostname, operator: In, values: [sirius]}
   claimRef:                              # only this claim may bind
     namespace: immich
     name: immich-library
@@ -302,10 +344,9 @@ spec:
       storage: 1Ti
 ```
 
-The path is on `core-2`'s root disk, so it is always there when the node is
+The path is on `sirius`'s root disk, so it is always there when the node is
 up. The node name in `nodeAffinity` must match `kubectl get nodes` exactly.
-It comes from `node-name` in the k3s config (main guide, section 6); if the
-N100 joined under another name, the volume never binds.
+It comes from `node-name` in the k3s config (main guide, section 4).
 
 Guards against writing to the wrong place:
 
@@ -316,9 +357,9 @@ Guards against writing to the wrong place:
    With the drive missing, the path then does not exist and the pod fails to
    start instead of writing to the root disk.
 
-The library shares the 477 GB disk with the OS, Docker, the database volume
-and Longhorn's replicas (main guide, section 10.2). On 2026-11-15 the disk was
-67 % full with 147 GB free.
+The library shares `sirius`'s disk with the OS, the database volume and
+Longhorn's replicas (main guide, section 10.2). Check the space before
+section 4.1, not after.
 
 **Verify**
 
@@ -331,7 +372,7 @@ kubectl -n immich get pvc              # immich-library Bound
 
 ## 5. Database cluster
 
-One CloudNativePG instance on `core-2`, beside the server, on local SSD.
+One CloudNativePG instance on `sirius`, beside the server, on local SSD.
 
 ### 5.1 Credentials
 
@@ -394,7 +435,7 @@ spec:
 
   affinity:
     nodeSelector:
-      kubernetes.io/hostname: core-2
+      kubernetes.io/hostname: sirius
 
   postgresql:
     shared_preload_libraries: ["vchord.so"]
@@ -440,7 +481,7 @@ spec:
     name: barman-cloud.cloudnative-pg.io
 ```
 
-A single instance has no failover. If `core-2` is down, Immich is down anyway,
+A single instance has no failover. If `sirius` is down, Immich is down anyway,
 because the library is on that node.
 
 The alternative the chart's own example uses is the stock CloudNativePG
@@ -479,12 +520,13 @@ then conflict.
 ## 6. Cutover
 
 Immich is offline from the first command until section 8 passes. Budget an
-hour; most of it is the restore rebuilding search indexes.
+hour; most of it is the restore rebuilding search indexes. The final library
+copy adds minutes: only what changed since section 4.1.
 
 ### 6.1 Stop writers, keep the database up
 
 ```sh
-# core-2
+# homelab
 cd ~/services/immich
 docker compose stop immich-server immich-machine-learning
 ```
@@ -512,12 +554,24 @@ Then stop the rest, so nothing can write to the library:
 docker compose stop
 ```
 
+Final library copy, on `sirius`: the section 4.1 command again, now with
+`--delete` so files Immich removed since then go on `sirius` too:
+
+```sh
+[ "$(hostname)" = sirius ] || echo "STOP: run this on sirius"
+sudo rsync -aHAX --numeric-ids --delete --info=progress2 --rsync-path='sudo rsync' \
+  ejs@<HOMELAB_IP>:/home/ejs/services/immich/library/ /home/ejs/services/immich/library/
+```
+
+From here on, `homelab`'s library is frozen as it was at cutover. Remove the
+sudoers file from 4.1 on `homelab`: `sudo rm /etc/sudoers.d/immich-move`.
+
 ### 6.3 Restore
 
 From the laptop:
 
 ```sh
-scp core-2:immich-cutover.sql.gz .
+scp homelab:immich-cutover.sql.gz .
 
 { echo 'SET ROLE immich;'
   gunzip --stdout immich-cutover.sql.gz \
@@ -602,7 +656,7 @@ spec:
           strategy: Recreate                   # one writer on the library volume
           pod:
             nodeSelector:
-              kubernetes.io/hostname: core-2   # where the library is
+              kubernetes.io/hostname: sirius   # where the library is
           containers:
             main:
               resources:
@@ -640,7 +694,7 @@ three things that matter:
 ```sh
 helm template immich oci://ghcr.io/immich-app/immich-charts/immich --version 0.13.4 \
   -n immich -f values.yaml > /tmp/immich.yaml
-grep -n -A3 'nodeSelector' /tmp/immich.yaml          # server pinned to core-2
+grep -n -A3 'nodeSelector' /tmp/immich.yaml          # server pinned to sirius
 grep -n -B2 -A2 'mountPath: /data' /tmp/immich.yaml  # library mounted at /data
 grep -n 'DB_HOSTNAME' /tmp/immich.yaml               # present on the server
 ```
@@ -684,7 +738,7 @@ kubectl -n immich logs deploy/immich-server -f
 
 ```sh
 kubectl -n immich get pods -o wide
-#   immich-server on core-2, machine-learning on core-1, valkey, immich-database-1 on core-2
+#   immich-server, machine-learning and immich-database-1 on sirius; valkey anywhere
 kubectl -n immich exec deploy/immich-server -- ls /data
 #   library upload profile thumbs encoded-video backups
 curl -sI https://immich.lab.ejsadiarin.com | head -1          # 200
@@ -693,7 +747,8 @@ kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich -Atc \
 ```
 
 Then prove the cluster's database and the files on disk still agree. Immich
-stores a SHA-1 of every original at upload; recompute them all on `core-2`:
+stores a SHA-1 of every original at upload; recompute them all on `sirius`.
+This also proves the copy from `homelab` is complete and intact:
 
 ```sh
 # laptop
@@ -701,8 +756,8 @@ kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich -At -c \
   "select encode(checksum,'hex') || '  ' || \"originalPath\" from asset where not \"isExternal\";" \
   | sed 's#  /data/#  /home/ejs/services/immich/library/#' > immich-sha1.txt
 wc -l < immich-sha1.txt                                       # the asset count from 3.7
-scp immich-sha1.txt core-2:/tmp/
-ssh core-2 'sudo sha1sum --quiet -c /tmp/immich-sha1.txt; echo "exit=$?"'
+scp immich-sha1.txt sirius:/tmp/
+ssh sirius 'sudo sha1sum --quiet -c /tmp/immich-sha1.txt; echo "exit=$?"'
 #   no output and exit=0: every photo and video is present and unchanged
 ```
 
@@ -719,7 +774,7 @@ In the web UI at `https://immich.lab.ejsadiarin.com`:
    `https://immich.lab.ejsadiarin.com` so shared links use the new name.
 6. **Administration → Settings → Storage Template**: still enabled, same
    template.
-7. Upload one photo from the web. On `core-2`:
+7. Upload one photo from the web. On `sirius`:
 
    ```sh
    find "<LIBRARY_PATH>/library" -newermt '-10 minutes' -type f
@@ -742,26 +797,27 @@ kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich \
 
 ## 9. Rollback
 
-Compose is untouched until you remove it, so going back takes minutes.
+Compose and `homelab`'s library are untouched until you remove them, so going
+back takes minutes.
 
 ```sh
-# 1. Stop the cluster copy so two servers never write to one library
+# 1. Stop the cluster copy, so only one Immich ever serves
 flux suspend helmrelease -n immich immich
 kubectl -n immich scale deploy --all --replicas=0
 
-# 2. Start Compose again on core-2
+# 2. Start Compose again on homelab
 cd ~/services/immich && docker compose up -d
 ```
 
-The old database directory (`DB_DATA_LOCATION`) was never modified; it is
-exactly as it was at cutover.
+The old database directory (`DB_DATA_LOCATION`) and `homelab`'s library were
+never modified after the cutover; they are exactly as they were.
 
-Anything uploaded to the cluster copy between cutover and rollback exists as
-files under `library/` but is unknown to the old database. Find those files
-with the `find -newermt` command from section 8 and re-upload them through
-Compose Immich, then delete the strays.
+Anything uploaded to the cluster since the cutover exists only on `sirius`,
+and the old database does not know it. Find those files on `sirius` with the
+`find -newermt` command from section 8, copy them to the laptop, and upload
+them through Compose Immich.
 
-**Never run both at once against the same library.**
+**Never run both at once.**
 
 ---
 
@@ -771,7 +827,7 @@ Compose Immich, then delete the strays.
 
 | Data | Covered by |
 |---|---|
-| Everything under `<LIBRARY_PATH>` | The restic job on `core-2` (`,backup-homelab`). `~/services/immich` stays in its target list; nothing about the path changed |
+| Everything under `<LIBRARY_PATH>` | The restic job, now on `sirius` (main guide, section 3.2). The path is the same as on `homelab`, so the target list does not change |
 | Database, continuous | CloudNativePG to `b2://<B2_CLUSTER_BUCKET>/cnpg/immich`, 30-day retention, point-in-time recovery |
 | Database, portable dump | Immich's nightly job still writes into `library/backups`, which restic carries offsite |
 
@@ -782,7 +838,7 @@ from the cluster:
 kubectl -n immich get backup                     # phase: completed
 kubectl -n immich get cluster immich-database -o jsonpath='{.status.conditions}' | jq
 #   ContinuousArchiving: True
-ssh core-2 'ls -lt ~/services/immich/library/backups | head -2'
+ssh sirius 'ls -lt ~/services/immich/library/backups | head -2'
 #   a dump named ...-pg18.x.sql.gz from last night
 ```
 
@@ -793,8 +849,12 @@ database drill (section 7) once before decommissioning Compose.
 
 ### Decommission Compose
 
-After two weeks without problems, one successful restic run, one successful
-CNPG backup and one passed database drill:
+After two weeks without problems, one successful restic run **from
+`sirius`**, one successful CNPG backup and one passed database drill:
+
+0. Turn off `homelab`'s restic timer
+   (`sudo systemctl disable --now backup-homelab.timer` on `homelab`), so one
+   machine backs up the library, not two.
 
 1. Remove the Immich containers and leave a note in `core-infra/immich/` that
    the Compose file is retired:
@@ -803,11 +863,12 @@ CNPG backup and one passed database drill:
    cd ~/services/immich && docker compose down
    ```
 
-   Keep `docker-compose.yml` and `.env` in place: restic still backs them up,
-   and they are the way back to Compose if you ever leave the cluster.
+   Copy `docker-compose.yml` and `.env` to `~/services/immich/` on `sirius`,
+   where restic now backs them up: they are the way back to Compose if you
+   ever leave the cluster.
 2. Delete the old database directory. `~/immich-cutover.sql.gz` (60 MB) is
-   the archive of it; move that file into `~/services/immich/` so restic keeps
-   a copy, then:
+   the archive of it; copy that file into `~/services/immich/` on `sirius` so
+   restic keeps a copy, then, on `homelab`:
 
    ```sh
    sudo rm -rf ~/services/immich/postgres
@@ -816,7 +877,14 @@ CNPG backup and one passed database drill:
 3. Remove the `immich_model-cache` Docker volume. The `immich.local` Traefik
    labels go away with the containers.
 
-**Do not delete `<LIBRARY_PATH>`.** It is the live library.
+4. `homelab`'s library is now a stale copy. Delete it to free 181 GB, which
+   the main guide's section 10.2 counts on, only after the checks above:
+
+   ```sh
+   [ "$(hostname)" = homelab ] && sudo rm -rf /home/ejs/services/immich/library
+   ```
+
+**Never delete the library on `sirius`.** It is the live one.
 
 ### Upgrading Immich from now on
 

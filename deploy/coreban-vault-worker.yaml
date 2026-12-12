@@ -41,7 +41,7 @@ spec:
         app: coreban-vault-worker
     spec:
       nodeSelector:
-        kubernetes.io/hostname: <node-with-the-vault>
+        kubernetes.io/hostname: sirius   # the node with ~/vault (docs/deploy/homelab-k3s.md section 3.2)
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000

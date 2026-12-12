@@ -215,7 +215,10 @@ docker compose -f compose.yml exec -T coreban-vault-worker id       # uid=1000 g
 ## 6. Moving it to k3s
 
 The template is [`deploy/coreban-vault-worker.yaml`](../../deploy/coreban-vault-worker.yaml).
-The folder lives on one node's disk, so the worker is pinned there.
+The folder lives on one node's disk, so the worker is pinned there. In the
+homelab cluster that node is `sirius`, which keeps `~/vault` on its own disk
+with Syncthing on the host ([`homelab-k3s.md`](./homelab-k3s.md) section 3.2).
+`homelab` keeps a receive-only copy, so the worker must never run there.
 
 ### 6.1 Before
 
@@ -224,8 +227,8 @@ The folder lives on one node's disk, so the worker is pinned there.
       `relation "vault" does not exist` every 5 s.
 - [ ] `coreban-api` already runs on k3s with its `coreban-api` Secret, which
       the worker reuses (`DATABASE_URL`, `S3_*`). It needs no JWT settings.
-- [ ] You know which node holds `/home/ejs/vault/core`, and Syncthing runs
-      on that node, on the host, outside the cluster.
+- [ ] `sirius` holds `/home/ejs/vault/core`, Syncthing runs on its host,
+      outside the cluster, and the folder shows **Up to Date** there.
 - [ ] That node's folder is owned by uid:gid `1000:1000`
       (`stat -c '%u:%g' /home/ejs/vault/core`).
 
@@ -341,7 +344,7 @@ reads and writes its files directly, on every request.
 - Without the folders (k3s today, or a host without them), Settings says
   coreban can't see the folder. To run it on k3s, `coreban-api` needs the
   same two folders as `hostPath` volumes, pinned to their node like the
-  vault worker (section 6).
+  vault worker (section 6): `sirius`, as in `homelab-k3s.md` section 15.4.
 - Writes go to a hidden `.core-journal-*.tmp` file renamed over the entry.
   An edit that clashes with one made in Obsidian on the same lines leaves
   the entry as it is and is saved beside it as

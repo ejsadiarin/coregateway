@@ -25,13 +25,15 @@ until it passes.
 | Step | What | Where | Touches the running services? |
 |---|---|---|---|
 | 0 | Prove the backup restores | [`immich-restore-drill.md`](./immich-restore-drill.md) | No |
-| 1 | Build the platform on `core-1` | Sections 2–5 | No |
-| 2 | Join the N100 as `core-2` | Section 6 | Adds k3s beside Docker; Compose keeps running |
+| 1 | Build the platform on `sirius` | Sections 2–5 | No |
+| 2 | Join the N100 as `homelab` | Section 6 | Adds k3s beside Docker; Compose keeps running |
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
 | 4 | Platform backups work and one restore has been tried | Section 18 | No |
-| 5 | coregateway stack, then ntfy | Sections 15–16 | Moves those services |
-| 6 | Immich | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
-| 7 | Operate | [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | |
+| 5 | Syncthing and restic on `sirius` | Section 3.2 | No: `sirius` joins the vault as one more device |
+| 6 | coregateway stack (vault worker and journal on `sirius`), then ntfy | Sections 15–16, then 3.2 step 4 | Moves those services; `homelab`'s vault becomes a receive-only copy |
+| 7 | Immich, library copied to `sirius` | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
+| 8 | Operate | [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | |
+| 9 | Later: `zolt` joins and `homelab` becomes a server | Section 20 | Immich keeps running; `homelab`'s pods move for an hour |
 
 Step 0 comes first on purpose. Nothing about how the photos are stored
 changes until the existing backup has rebuilt Immich on another machine.
@@ -43,19 +45,20 @@ wins.
 
 | Topic | Today | What it means for this guide |
 |---|---|---|
-| Machines | One server in use: `homelab` (N100, 12 GB, Debian 12) | `homelab` becomes `core-2`. The node name comes from `node-name` in the k3s config (section 6); renaming the OS is optional (section 3) |
-| Disks | One 477 GB NVMe, 67 % full, 147 GB free. No data drives are attached | Skip "Data drives" in section 3. Read the space note in section 10.2 before installing Longhorn |
-| Immich | `v3.4.1` on Compose. Library at `~/services/immich/library` on that NVMe: 181 GB, 49,215 assets | The library is the largest and fastest-growing thing on the disk |
+| Machines | One server in use: `homelab` (N100, 12 GB, Debian 12). `sirius` (i5-7500T, 16 GB) is not on the tailnet yet | Both keep their host names; the node names match them (sections 4 and 6). `zolt` is the third node, later |
+| Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. No data drives are attached | Skip "Data drives" in section 3. Read the space note in section 10.2 before installing Longhorn |
+| Immich | `v3.4.1` on Compose on `homelab`. Library at `~/services/immich/library` on that NVMe: 181 GB, 49,215 assets | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven |
 | Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | |
-| Not running | AdGuard Home (stopped for months), Vaultwarden, Authentik, Uptime Kuma, Beszel | Wherever this guide says "store it in Vaultwarden", read "in a password manager that does not live on `core-2`, plus paper". Section 13.3 option A needs AdGuard running again; option B does not |
-| Internal DNS | `*.local.ejsadiarin.com` is a public Cloudflare record pointing at `homelab`'s tailnet address | This is already section 13.3 option B |
-| Backups | restic to B2 through `,backup-homelab`, run by hand. No timer | Add the timer ([`immich-restore-drill.md`](./immich-restore-drill.md) section 12) before step 6 |
+| Not running | AdGuard Home (stopped for months; dropped from this design), Vaultwarden, Authentik, Uptime Kuma, Beszel | Secrets this guide says to keep "off-site" go in the off-site store (section 2), never on a node |
+| Internal DNS | `*.local.ejsadiarin.com` is a public Cloudflare record pointing at `homelab`'s tailnet address | Section 13.3 does the same for `*.lab` |
+| Vault | `~/vault` on `homelab`, synced by Syncthing | Moves to `sirius` (section 3.2); `homelab` keeps a receive-only copy |
+| Backups | restic to B2 through `,backup-homelab`, run by hand. No timer | The job moves to `sirius` with the library (section 3.2); add the timer before step 7 |
 | `core-infra` | The repository checked out at `~/services`; public on GitHub | Everything secret goes in as sops-encrypted files (section 7). The pre-commit guard there is not optional |
 
 - [1. Design](#1-design)
 - [2. Before you start](#2-before-you-start)
 - [3. Prepare the nodes](#3-prepare-the-nodes)
-- [4. k3s server on the i5](#4-k3s-server-on-the-i5)
+- [4. k3s server on sirius](#4-k3s-server-on-sirius)
 - [5. Cilium](#5-cilium)
 - [6. Join the N100 as a worker](#6-join-the-n100-as-a-worker)
 - [7. sops + age](#7-sops--age)
@@ -105,8 +108,9 @@ is not on the tailnet cannot reach `*.lab`.
 
 | Area | Choice |
 |---|---|
-| Nodes | `core-1` = i5 8th gen, 16 GB (first server, embedded etcd). `core-2` = N100, 12 GB (worker; still runs the Compose stack and holds the Immich library on its NVMe). A third node later makes all three servers |
-| Kubernetes | k3s, no taint on the server; heavy pods prefer `core-1`, disk-bound pods are pinned |
+| Nodes | `sirius` = i5-7500T, 16 GB: the only server (embedded etcd) and the home of the data that matters (Immich library, the vault, restic). `homelab` = N100, 12 GB: agent; runs the Compose stack until it is emptied, then holds spare replicas. Not HA: see "What one server means" below. `zolt`, later, makes three servers (section 20) |
+| Kubernetes | k3s, no taint on the server; heavy pods prefer `sirius`, disk-bound pods are pinned ("Where things run" below) |
+| API address | `https://k3s.lab.ejsadiarin.com:6443` everywhere: joins, kubeconfig, Cilium. A DNS-only record to the servers' tailnet addresses (section 2). No kube-vip |
 | CNI | Cilium: kube-proxy replacement, Hubble, Gateway API. LB IPAM only hands the Gateways cluster-internal addresses; no L2 announcements |
 | GitOps | Flux, tree in `core-infra` under `clusters/homelab` |
 | Secrets | sops + age, two recipients (cluster key, personal key) |
@@ -116,7 +120,46 @@ is not on the tailnet cannot reach `*.lab`.
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
 | Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 20); Neon stays the fallback |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), existing restic repo for Immich media. No Velero |
-| Outside the cluster | AdGuard Home and Vaultwarden stay on Compose |
+| Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to tailnet addresses (section 13.3) |
+
+### Where things run
+
+`sirius` holds everything that is hard to replace. `homelab` holds second
+copies and the spare halves of what has two replicas, so it can be reset
+(section 20) without touching Immich or the vault.
+
+| Workload | Replicas | Where | Why |
+|---|---|---|---|
+| Control plane, etcd | 1 | `sirius` | The only server until section 20 |
+| Immich server and database, Immich library | 1 | Pinned to `sirius` | The library is plain files on `sirius`'s disk ([`immich-migration.md`](./immich-migration.md)) |
+| Immich machine learning | 1 | Prefers `sirius` | CPU-heavy; Immich only calls it for new uploads and searches |
+| `coreban-vault-worker`, and `coreban-api` while the journal is on | 1 | Pinned to `sirius` | They read `~/vault` through a `hostPath` ([`coreban-vault.md`](./coreban-vault.md) sections 6 and 9) |
+| `coregateway-api`, `web` | 2 | One per node | The front door: a node can restart without taking the login down |
+| `corefinance-api`, `coredraw-api` | 1 | Anywhere | Stateless; their data is in `coredb` |
+| `coredb` (CloudNativePG) | 2 (3 after section 20) | One per node, `local-path-retain` | Section 15.8 |
+| CoreDNS | 2 | One per node | Section 5.4 |
+| `cloudflared` | 2 | One per node | Section 14.3 |
+| Cilium agent and its Gateway proxy | 1 per node | Every node | DaemonSet |
+| Tailscale proxy for the `internal` Gateway | 1 | Anywhere | Section 13.4 |
+| Longhorn volumes | 2 copies | One per node | Section 10.2 |
+
+### What one server means
+
+Two nodes, one server: this is not high availability, and it is the design
+on purpose until `zolt` exists. Two servers on embedded etcd would be worse
+than one (etcd needs a majority, so either one down stops both), and an
+external datastore on one of these two machines would only move the single
+point of failure.
+
+| What fails | What keeps working | What stops | Way back |
+|---|---|---|---|
+| `homelab` | Everything pinned to `sirius`; one replica of each two-replica workload. `sirius` reschedules `homelab`'s single-replica pods within about five minutes | `coredb`'s replica, until `homelab` returns | Section 18, "`homelab` is lost" |
+| `sirius` | Pods already running on `homelab` keep serving | `kubectl`, scheduling, self-healing; Immich and the vault (their data is on `sirius`); `coredb`'s primary, so the CORE app answers but cannot read or write. Nothing moves to `homelab`: there is no scheduler | Section 18, "`sirius` is lost": an etcd snapshot from B2 onto a new `sirius` |
+
+Losing `sirius` takes the services down whatever runs on `homelab`, because
+the database primary and the data are on `sirius`. Some downtime is
+acceptable here, and the cure is three servers (section 20), not a second
+server.
 
 ### Pinned versions (checked 2026-11-10)
 
@@ -125,6 +168,7 @@ is not on the tailnet cannot reach `*.lab`.
 | k3s | `v1.36.6+k3s1` | **Not** 1.37: Cilium 1.20 is tested with Kubernetes 1.33–1.36 |
 | Cilium (chart and CLI target) | `1.20.4` | cilium-cli `v0.20.2` |
 | Gateway API CRDs | `v1.6.3` | The version Cilium 1.20 documents, not the newest release |
+| CoreDNS chart | `1.50.8` | CoreDNS `1.14.7`; replaces k3s's bundled copy (section 5.4) |
 | Flux | `v2.10.0` | |
 | cert-manager | `v1.21.3` | |
 | Longhorn | `1.13.0` | |
@@ -145,7 +189,8 @@ Before raising k3s to a new minor, check
 
 | Placeholder | Meaning |
 |---|---|
-| `<CORE1_IP>`, `<CORE2_IP>` | Static LAN addresses of the two nodes |
+| `<SIRIUS_IP>`, `<HOMELAB_IP>`, `<ZOLT_IP>` | Static LAN addresses of the nodes |
+| `<SIRIUS_TS_IP>`, `<HOMELAB_TS_IP>`, `<ZOLT_TS_IP>` | Tailnet (`100.x`) addresses of the nodes: `tailscale ip -4` on each |
 | `<NIC>` | Wired interface name on a node (`ip -br link`), e.g. `enp1s0` |
 | `<B2_REGION>` | B2 region of the cluster bucket, e.g. `us-west-004` |
 | `<B2_CLUSTER_BUCKET>` | New bucket for etcd, Longhorn and CNPG |
@@ -173,17 +218,77 @@ Install on the laptop: `kubectl`, `helm`, `flux`, `cilium` (cilium-cli),
 
 ### Network reservations
 
-On the router, give both nodes static DHCP leases (`<CORE1_IP>`,
-`<CORE2_IP>`). Nothing else is reserved: no Gateway has a LAN address.
+On the router, give the nodes static DHCP leases (`<SIRIUS_IP>`,
+`<HOMELAB_IP>`, later `<ZOLT_IP>`). Nothing else is reserved: no Gateway has
+a LAN address, and there is no virtual IP.
+
+### API address
+
+Everything that talks to the Kubernetes API uses one name,
+**`k3s.lab.ejsadiarin.com`**, never a node's address: the agent join
+(section 6), the kubeconfig (section 4), Cilium (section 5.2), and every
+server that joins later (section 20). When the servers change, the DNS
+record changes and nothing else does. The name is in the server
+certificate from the first install (`tls-san`, section 4), so adding servers
+needs no new certificate.
+
+In Cloudflare DNS, before section 4:
+
+| Name | Type | Content | Proxy |
+|---|---|---|---|
+| `k3s.lab` | `A` | `<SIRIUS_TS_IP>` | DNS only (grey cloud) |
+
+An exact record wins over the `*.lab` wildcard of section 13.3, which points
+somewhere else (the `internal` Gateway). After section 20 the name has one
+`A` record per server.
+
+- **Tailnet addresses, not LAN addresses**, so `kubectl` works from the
+  laptop away from home. The cost: a node reaches the API only while
+  Tailscale is up on both ends. Joins and Cilium need it at boot.
+- **Public DNS.** The record is public; the address is useless off your
+  tailnet. A node that boots while the internet is down cannot resolve the
+  name. If that ever bites, add `<SIRIUS_TS_IP> k3s.lab.ejsadiarin.com` to
+  that node's `/etc/hosts` until it is back.
+- **No kube-vip.** Its control-plane address is a LAN address announced over
+  ARP: tailnet devices could not reach it without a subnet router, which
+  this design avoids. Each agent also keeps its own connections to every
+  server once it has joined (k3s's client-side load balancer), so the name
+  is needed only to join and to start Cilium.
+
+```sh
+dig +short k3s.lab.ejsadiarin.com            # <SIRIUS_TS_IP>
+```
+
+### The off-site store
+
+A few secrets unlock everything else: the k3s server token, `sirius`'s
+`config.yaml` (it holds the B2 key), the cluster age key, the tunnel
+credentials, the restic password and key. Each must also exist somewhere that
+is **not a node of this cluster**, or the machine that dies takes the key to
+its own backup with it.
+
+"The off-site store" in this guide means both of:
+
+1. a password manager whose vault is not hosted on `sirius`, `homelab` or
+   `zolt` (a hosted service, or one on the laptop that syncs elsewhere);
+2. a paper copy of the same values, kept at home.
+
+Section 18 lists what goes in it. A self-hosted Vaultwarden on a node does
+not count.
 
 ---
 
 ## 3. Prepare the nodes
 
-Run on **both** Debian nodes unless noted.
+### 3.1 Every node
+
+Run on **every** Debian node (`sirius`, `homelab`, later `zolt`) unless
+noted. The host names stay as they are; each node's Kubernetes name is the
+same word, set by `node-name` in its k3s config.
 
 ```sh
-sudo hostnamectl set-hostname core-1        # core-2 on the N100
+hostname                                    # sirius, homelab or zolt
+tailscale ip -4                             # its <…_TS_IP>; Tailscale must be up
 
 sudo apt update
 sudo apt install -y curl open-iscsi nfs-common cryptsetup dmsetup jq \
@@ -191,14 +296,6 @@ sudo apt install -y curl open-iscsi nfs-common cryptsetup dmsetup jq \
 sudo systemctl enable --now iscsid
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
-
-Renaming the N100 from `homelab` is optional: Kubernetes takes the node name
-from `node-name` in the k3s config, not from the OS. If you do rename it,
-also change the `127.0.1.1` line in `/etc/hosts`, expect the Tailscale device
-name to follow, and expect the next restic run to rescan everything once
-(restic keys its change detection on the host name; nothing is uploaded
-twice). The Immich guides say `ssh core-2` for "a shell on the N100" either
-way.
 
 `open-iscsi` and `nfs-common` are Longhorn requirements. `iptables` must also
 be present: Cilium's Gateway API proxy uses it for transparent proxying unless
@@ -233,10 +330,12 @@ blacklist {
 EOF
 ```
 
-If a host firewall is on, allow between the two nodes: TCP 6443, 10250,
-2379–2380, 4240, 4244; UDP 8472. Simplest is to trust the other node's IP.
+If a host firewall is on, allow between all nodes: TCP 6443, 10250,
+2379–2380, 4240, 4244; UDP 8472. Simplest is to trust the other nodes' LAN
+and tailnet addresses. 2379–2380 (etcd) matter as soon as a second server
+exists (section 20).
 
-### Data drives on `core-2` (N100 only)
+#### Data drives (none attached yet)
 
 No data drives are attached as of 2026-11-15, and the Immich library is on
 the root NVMe. Skip this block until a drive is added.
@@ -267,24 +366,100 @@ add a guard so a pod cannot start against an unmounted path.
 ```sh
 systemctl is-active iscsid                 # active
 lsmod | grep -E 'iscsi_tcp|xt_TPROXY'      # both listed
-findmnt /mnt/Storage1                      # core-2, only if drives are attached: mounted, survives a reboot
+findmnt /mnt/Storage1                      # only if drives are attached: mounted, survives a reboot
 ```
+
+### 3.2 Host services on `sirius`: the vault, Syncthing, restic
+
+`sirius` keeps the personal data on its own disk, outside Kubernetes:
+
+| What | On `sirius` | Who uses it |
+|---|---|---|
+| `~/vault` (pages in `~/vault/core`, the journal in `~/vault/Personal/Journal` and `~/vault/assets`) | Local disk, owned `1000:1000` | Syncthing; `coreban-vault-worker` and `coreban-api` through `hostPath` volumes (section 15.4) |
+| The restic job (`,backup-homelab`, its env file, the timer) | Same paths as on `homelab` today. The script lives under `~/vault`, so Syncthing brings it | The host's systemd timer, not the cluster |
+| `~/.password-store` | Home directory | You, on the host |
+| The Immich library | `/home/ejs/services/immich/library` | Immich, through a static volume ([`immich-migration.md`](./immich-migration.md)) |
+
+Syncthing and restic run as host services, not in the cluster. They move a
+host folder to other machines, so a pod would add a `hostPath` and a node pin
+and gain nothing. They also keep working while k3s is down, which is when
+you need them most.
+
+Nothing in the cluster mounts `~/.password-store` or the restic files. Only
+the vault and the library are mounted, and only by pods pinned to `sirius`.
+
+**1. Syncthing on `sirius`.** As `ejs`:
+
+```sh
+sudo apt install -y syncthing
+sudo systemctl enable --now syncthing@ejs
+```
+
+In its web UI (`ssh -L 8384:localhost:8384 sirius`, then
+<http://localhost:8384>), add the laptop, the phone and `homelab` as devices.
+Accept the existing vault folder at `/home/ejs/vault`, with the same folder
+ID, as **Send & Receive**. Wait for **Up to Date**. Until step 4, `homelab`
+stays an ordinary peer: Compose's coreban still writes there.
+
+**2. restic.** Copy `,backup-homelab`'s env file from `homelab` to the same
+path on `sirius`, owned by `ejs`, mode `0600`. Put its values in the off-site
+store (section 2) as well. Install the timer from
+[`immich-restore-drill.md`](./immich-restore-drill.md) section 12 on `sirius`
+right after the Immich cutover ([`immich-migration.md`](./immich-migration.md)
+section 6), once the library is there. `homelab`'s timer keeps running until
+that guide's decommission step turns it off. The first run from
+`sirius` reads the whole library once, because restic finds its previous
+snapshot by host name; nothing is uploaded twice. Copy `~/.password-store` and
+the GPG key that opens it the same way, and keep a copy of both in the
+off-site store.
+
+**3. The vault worker and the journal** move to the cluster with coreban
+(section 15.4): pinned to `sirius`, reading `sirius`'s `~/vault`. Follow
+[`coreban-vault.md`](./coreban-vault.md) section 6 with `sirius` as the node.
+
+**4. `homelab` becomes a cold copy**, once nothing on `homelab` writes the
+vault: Compose's `coreban-api` and `coreban-vault-worker` are stopped. In
+`homelab`'s Syncthing, change the folder's type to **Receive Only**, and set
+**File Versioning → Staggered** with a maximum age of 90 days.
+
+- Receive Only takes every change from the other devices and sends none
+  back. A stray edit on `homelab` stays local, and the folder shows
+  "Revert Local Changes".
+- Staggered versioning moves files that another device replaces or deletes
+  into `.stversions` and keeps them for up to 90 days. Without it, a
+  deletion on the laptop deletes `homelab`'s copy too.
+- Sync is still not backup. A file damaged on `sirius` reaches `homelab` as
+  a new version, and the 90-day history is the only way back. restic to B2
+  is the backup. `~/vault` is not in its targets today; adding it is your
+  call (restic encrypts before upload).
+
+**Verify**
+
+```sh
+ssh sirius 'systemctl is-active syncthing@ejs; stat -c "%u:%g" ~/vault ~/vault/core'   # active; 1000:1000 twice
+ssh sirius 'systemctl list-timers backup-homelab.timer'                              # next run tonight
+```
+
+In every device's Syncthing UI, the vault folder is **Up to Date**. On
+`homelab` it is **Receive Only**, with versioning on.
 
 ---
 
-## 4. k3s server on the i5
+## 4. k3s server on sirius
 
-`core-1` is bootstrapped first because nothing depends on it yet. `core-2`
-keeps serving Compose apps until the platform is proven.
+`sirius` is bootstrapped first because nothing depends on it yet. `homelab`
+keeps serving Compose apps until the platform is proven. The `k3s.lab`
+record from section 2 must resolve before you start.
 
-`/etc/rancher/k3s/config.yaml` on `core-1`:
+`/etc/rancher/k3s/config.yaml` on `sirius`:
 
 ```yaml
 cluster-init: true                # embedded etcd, so more servers can join later
-node-name: core-1
-tls-san:
-  - <CORE1_IP>
-  - k3s.lab.ejsadiarin.com
+node-name: sirius
+tls-san:                          # every address the API is reached by, now and later
+  - k3s.lab.ejsadiarin.com        # the API address (section 2)
+  - <SIRIUS_TS_IP>
+  - <SIRIUS_IP>
 write-kubeconfig-mode: "0600"
 secrets-encryption: true
 
@@ -296,6 +471,7 @@ disable:
   - traefik
   - servicelb
   - local-storage                 # reinstalled by Flux with a Retain class
+  - coredns                       # two replicas from a chart instead (section 5.4)
 
 etcd-expose-metrics: true
 kube-controller-manager-arg: ["bind-address=0.0.0.0"]
@@ -303,7 +479,8 @@ kube-scheduler-arg: ["bind-address=0.0.0.0"]
 
 # etcd snapshots straight to B2 (S3 API).
 etcd-snapshot-schedule-cron: "0 */6 * * *"
-etcd-snapshot-retention: 28
+etcd-snapshot-retention: 28       # local copies, on each server
+etcd-s3-retention: 28             # in the bucket, all servers together: 7 days with one server
 etcd-s3: true
 etcd-s3-endpoint: s3.<B2_REGION>.backblazeb2.com
 etcd-s3-region: <B2_REGION>
@@ -317,15 +494,20 @@ etcd-s3-secret-key: <B2 applicationKey>
 sudo install -d -m 700 /etc/rancher/k3s
 sudo chmod 600 /etc/rancher/k3s/config.yaml
 
+[ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
 curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.6+k3s1' sh -s - server
-sudo cat /var/lib/rancher/k3s/server/token      # save: needed to join nodes and to restore
+sudo cat /var/lib/rancher/k3s/server/token      # into the off-site store, now
 ```
 
-Copy the kubeconfig to the laptop and point it at the node:
+The token joins every other node, and it is the only key to the etcd
+snapshots: the cluster's certificates and keys inside each snapshot are
+encrypted with it, and a restore onto a new machine needs the same value. Never let the only copy sit on `sirius`.
+
+Copy the kubeconfig to the laptop and point it at the API address:
 
 ```sh
-ssh core-1 sudo cat /etc/rancher/k3s/k3s.yaml \
-  | sed "s/127.0.0.1/<CORE1_IP>/" > ~/.kube/homelab.yaml
+ssh sirius sudo cat /etc/rancher/k3s/k3s.yaml \
+  | sed "s/127.0.0.1/k3s.lab.ejsadiarin.com/" > ~/.kube/homelab.yaml
 chmod 600 ~/.kube/homelab.yaml
 export KUBECONFIG=~/.kube/homelab.yaml
 ```
@@ -333,12 +515,23 @@ export KUBECONFIG=~/.kube/homelab.yaml
 **Verify**
 
 ```sh
-kubectl get nodes          # core-1 is NotReady: expected, there is no CNI yet
+kubectl get nodes          # sirius is NotReady: expected, there is no CNI yet (and no DNS: section 5.4)
+kubectl cluster-info       # https://k3s.lab.ejsadiarin.com:6443, no certificate error
 sudo k3s etcd-snapshot save && sudo k3s etcd-snapshot ls   # one local, one s3
 ```
 
-Store the server token and a copy of `config.yaml` in Vaultwarden. Both are
-needed for a restore.
+Put the server token and a copy of `config.yaml` in the off-site store
+(section 2). Both are needed for a restore, and `config.yaml` holds the B2
+key, so treat it as a secret too.
+
+**Settings every server must share.** k3s refuses to join a server whose
+cluster-wide settings differ from the first one's. When `homelab` and
+`zolt` become servers (section 20), their `config.yaml` repeats these lines
+from the one above unchanged: `secrets-encryption`, `flannel-backend`,
+`disable-network-policy`, `disable-kube-proxy`, and the whole `disable`
+list. `servicelb` must match by k3s's rule, and `coredns` must match by this
+guide's: a server without it would install k3s's own CoreDNS beside the
+chart's.
 
 ---
 
@@ -366,7 +559,7 @@ both installs.
 
 ```yaml
 kubeProxyReplacement: true
-k8sServiceHost: <CORE1_IP>
+k8sServiceHost: k3s.lab.ejsadiarin.com   # the API address (section 2), never a node's
 k8sServicePort: 6443
 
 ipam:
@@ -410,8 +603,9 @@ helm install cilium cilium/cilium --version 1.20.4 \
 cilium status --wait
 ```
 
-`k8sServiceHost` is a single node's address. When the third server arrives,
-change it to a virtual IP or a DNS name that covers all three.
+With kube-proxy gone, Cilium is what makes the API reachable inside the
+cluster, so it needs the API's real address. It gets the name, which section
+20 points at every server, so adding servers changes no Cilium setting.
 
 ### 5.3 Address pool for the Gateways
 
@@ -435,13 +629,99 @@ L2 announcements stay off (the chart default). If you ever want a Service
 reachable from the LAN without Tailscale, that is the feature to enable, with
 a pool inside `192.168.68.0/22` and a `CiliumL2AnnouncementPolicy`.
 
+### 5.4 CoreDNS, two replicas
+
+k3s's own CoreDNS is one pod, and k3s rewrites its manifest on every start,
+so it cannot be scaled for good. It is disabled in section 4 and replaced by
+the upstream chart: two replicas on different nodes. If `sirius` dies,
+`homelab`'s pods can still resolve names, because nothing would reschedule
+a DNS pod that lived only on `sirius`.
+
+Like Cilium, it is installed by hand once and adopted by Flux in section 9.
+Flux has to wait: its controllers resolve GitHub and the chart repositories
+through this DNS. Save the values as
+`core-infra/infrastructure/controllers/coredns/values.yaml`:
+
+```yaml
+replicaCount: 2
+# The label network policies select for DNS (deploy/cilium-networkpolicy.yaml).
+k8sAppLabelOverride: kube-dns
+service:
+  name: kube-dns
+  clusterIP: 10.43.0.10            # k3s's cluster-dns: every pod's resolv.conf points here
+priorityClassName: system-cluster-critical
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule   # never both on one node
+    labelSelector:
+      matchLabels: {k8s-app: kube-dns}
+podDisruptionBudget:
+  maxUnavailable: 1                # a drain takes one at a time
+servers:
+  - zones:
+      - zone: .
+        use_tcp: true
+    port: 53
+    plugins:
+      - name: errors
+      - name: health
+        configBlock: |-
+          lameduck 10s
+      - name: ready
+      - name: kubernetes
+        parameters: cluster.local in-addr.arpa ip6.arpa
+        configBlock: |-
+          pods insecure
+          fallthrough in-addr.arpa ip6.arpa
+          ttl 30
+      - name: prometheus
+        parameters: 0.0.0.0:9153
+      # The chart default is /etc/resolv.conf, which on a host with Tailscale's
+      # MagicDNS can be Tailscale's resolver. Public resolvers keep pod DNS
+      # independent of Tailscale.
+      - name: forward
+        parameters: . 1.1.1.1 1.0.0.1
+      - name: cache
+        parameters: 30
+      - name: loop
+      - name: reload
+      - name: loadbalance
+```
+
+```sh
+helm repo add coredns https://coredns.github.io/helm && helm repo update
+helm install coredns coredns/coredns --version 1.50.8 \
+  --namespace kube-system -f infrastructure/controllers/coredns/values.yaml
+```
+
+With one node, the second replica stays `Pending` until `homelab` joins
+(section 6). That is expected.
+
+What changes compared with k3s's copy:
+
+- **Node names stop resolving inside pods.** k3s's copy also answers for
+  the nodes' host names. Nothing here needs that; use the node IP if
+  something ever does.
+- **Every server must keep `coredns` in its `disable` list** (section 4). A
+  server without it would install k3s's copy beside this one, both claiming
+  `10.43.0.10`.
+- **Flux manages DNS, and Flux needs DNS.** If a bad CoreDNS release breaks
+  resolution, Flux cannot fetch the fix. Recover by hand with the
+  `helm upgrade` form of the command above, from the laptop.
+- **When `zolt` joins**, two replicas are still enough: with three servers,
+  a dead node's replica is rescheduled. `replicaCount: 3` is optional.
+
 **Verify**
 
 ```sh
-kubectl get nodes                               # core-1 Ready
+kubectl get nodes                               # sirius Ready
 cilium status                                   # all OK, KubeProxyReplacement: True
 kubectl get gatewayclass cilium                 # ACCEPTED True
 kubectl -n kube-system get ds kube-proxy        # NotFound
+kubectl -n kube-system get svc kube-dns         # CLUSTER-IP 10.43.0.10
+kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # one Running; the second Pending until section 6
+kubectl run dnstest --rm -it --restart=Never --image=busybox:1.37 -- nslookup kubernetes.default
 cilium connectivity test                        # passes (takes several minutes)
 ```
 
@@ -449,15 +729,15 @@ cilium connectivity test                        # passes (takes several minutes)
 
 ## 6. Join the N100 as a worker
 
-Do this only after section 5 verifies. `core-2` keeps Docker and the Compose
+Do this only after section 5 verifies. `homelab` keeps Docker and the Compose
 stack; k3s uses its own containerd and the two do not share containers.
 
-`/etc/rancher/k3s/config.yaml` on `core-2`:
+`/etc/rancher/k3s/config.yaml` on `homelab`:
 
 ```yaml
-server: https://<CORE1_IP>:6443
+server: https://k3s.lab.ejsadiarin.com:6443   # the API address, never a node's
 token: <server token from section 4>
-node-name: core-2
+node-name: homelab
 ```
 
 ```sh
@@ -467,30 +747,34 @@ curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.6+k3s1' sh -s - agent
 Label the nodes so workloads can express a preference:
 
 ```sh
-kubectl label node core-1 lab.ejsadiarin.com/class=compute
-kubectl label node core-2 lab.ejsadiarin.com/class=storage
+kubectl label node sirius lab.ejsadiarin.com/class=compute
+kubectl label node homelab lab.ejsadiarin.com/class=spare
 ```
+
+`compute` is the node that holds the data and gets the heavy pods; `spare`
+carries second replicas (section 1, "Where things run").
 
 ### Docker and Cilium on the same host
 
-Both program packet filtering on `core-2`. What to expect:
+Both program packet filtering on `homelab`. What to expect:
 
-- Traefik keeps ports 80 and 443 on the node address and AdGuard keeps 53.
-  The Gateways use separate addresses, so nothing collides.
+- Traefik keeps ports 80 and 443 on the node address. The Gateways use
+  separate addresses, so nothing collides.
 - Do not create `NodePort` or `hostPort` workloads that reuse a port Docker has
   published.
 - Docker sets the `FORWARD` chain policy to `DROP`. Cilium inserts its own
-  accept rules; if pod traffic through `core-2` fails after a Docker restart,
+  accept rules; if pod traffic through `homelab` fails after a Docker restart,
   restart the Cilium agent on that node
-  (`kubectl -n kube-system delete pod -l k8s-app=cilium --field-selector spec.nodeName=core-2`).
+  (`kubectl -n kube-system delete pod -l k8s-app=cilium --field-selector spec.nodeName=homelab`).
 
 **Verify**
 
 ```sh
 kubectl get nodes -o wide                       # both Ready
 cilium status                                   # 2/2 agents
+kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # 2 Running, one per node
 cilium connectivity test                        # passes across both nodes
-# On core-2: Compose apps still answer
+# On homelab: Compose apps still answer
 curl -skI https://immich.local.ejsadiarin.com | head -1
 ```
 
@@ -532,8 +816,8 @@ kubectl -n flux-system create secret generic sops-age \
   --from-file=age.agekey=cluster.agekey
 ```
 
-Store `cluster.agekey` in two places **before deleting it**: Vaultwarden and a
-printed copy. Then `shred -u cluster.agekey`.
+Store `cluster.agekey` in the off-site store (section 2: the password
+manager and the paper copy) **before deleting it**. Then `shred -u cluster.agekey`.
 
 Everyday use:
 
@@ -737,7 +1021,7 @@ spec:
       apiVersion: controller.config.cert-manager.io/v1alpha1
       kind: ControllerConfiguration
       enableGatewayAPI: true
-    # DNS-01 self-check must not be answered by AdGuard's rewrite.
+    # DNS-01 self-check asks public resolvers, never a local one.
     dns01RecursiveNameserversOnly: true
     dns01RecursiveNameservers: "1.1.1.1:53,1.0.0.1:53"
 ```
@@ -757,6 +1041,7 @@ The full set:
 | Directory | Chart (repository) | Version | Namespace | Values that matter |
 |---|---|---|---|---|
 | `cilium` | `cilium` (`https://helm.cilium.io`) | `1.20.4` | `kube-system` | The `values.yaml` from section 5, loaded with `valuesFrom` a ConfigMap generated by kustomize. Release name must stay `cilium` so Flux adopts the manual install |
+| `coredns` | `coredns` (`https://coredns.github.io/helm`) | `1.50.8` | `kube-system` | The `values.yaml` from section 5.4, loaded like Cilium's. Release name must stay `coredns` so Flux adopts the manual install |
 | `cert-manager` | `cert-manager` (`https://charts.jetstack.io`) | `v1.21.3` | `cert-manager` | Above |
 | `local-path` | Plain manifests, see section 10 | `v0.0.37` | `local-path-storage` | |
 | `longhorn` | `longhorn` (`https://charts.longhorn.io`) | `1.13.0` | `longhorn-system` | Section 10 |
@@ -770,7 +1055,10 @@ The full set:
 Adopting Cilium: when the `HelmRelease` named `cilium` in `kube-system`
 reconciles, Flux upgrades the existing Helm release in place. Confirm with
 `flux get helmrelease -n kube-system cilium` and `cilium status`; there should
-be no agent restart storm if the values are identical.
+be no agent restart storm if the values are identical. CoreDNS is adopted
+the same way (`flux get helmrelease -n kube-system coredns`). Its
+`HelmRelease` gets no `dependsOn`: everything else depends on it, so keep it
+reconciling on its own.
 
 **Verify**
 
@@ -785,7 +1073,7 @@ kubectl get pods -A | grep -v Running | grep -v Completed   # nothing stuck
 
 | Class | Backed by | Reclaim | Use for |
 |---|---|---|---|
-| `longhorn` (default) | Longhorn, 2 replicas (one per node) | Retain | Anything that should survive a node loss and follow a pod between nodes |
+| `longhorn` (default) | Longhorn, 2 replicas (one per node; 3 after section 20) | Retain | Anything that should survive a node loss and follow a pod between nodes |
 | `local-path-retain` | A directory on one node's SSD | Retain | Data tied to one node where local speed matters (Immich's database) |
 | Static local PV | An existing directory | Retain | Data that already exists and must stay as plain files (Immich library) |
 
@@ -828,10 +1116,10 @@ scheduled to, and the pod is then tied to that node.
 ```yaml
 persistence:
   defaultClass: true
-  defaultClassReplicaCount: 2
+  defaultClassReplicaCount: 2               # 3 when zolt joins (section 20)
   reclaimPolicy: Retain
 defaultSettings:
-  defaultReplicaCount: 2
+  defaultReplicaCount: 2                    # the same
   defaultDataPath: /var/lib/longhorn
   replicaSoftAntiAffinity: false            # never both replicas on one node
   storageMinimalAvailablePercentage: 25     # stop scheduling before the OS disk fills
@@ -856,27 +1144,43 @@ stringData:
   AWS_ENDPOINTS: https://s3.<B2_REGION>.backblazeb2.com
 ```
 
-Longhorn stores replicas on the root SSDs under `/var/lib/longhorn`. Both
-disks are 512 GB and shared with the OS, so the 25 % floor matters.
+Longhorn stores replicas on the root SSDs under `/var/lib/longhorn`, shared
+with the OS, so the 25 % floor matters. Every volume keeps a replica on both
+nodes, so the node with less free space caps the whole cluster.
 
-**Space on `core-2` is tight.** On 2026-11-15 its disk had 147 GB free of
-467 GB. The 25 % floor is about 117 GB, which leaves roughly 30 GB for
-Longhorn replicas on that node. Longhorn also holds back a share of a root
-disk for the OS (`storageReservedPercentageForDefaultDisk`, 30 % unless you
-set it), which would leave under 10 GB. The Immich library (181 GB, growing)
-draws from the same free space. Every Longhorn volume keeps a replica on both
-nodes, so `core-2` caps the whole cluster. The volumes this guide creates add
-up to about 34 GB (Prometheus 20, machine-learning cache 10, Grafana 2,
-ntfy 2). Before installing Longhorn, do one of:
+**Space, before and after the Immich move.** On 2026-11-15 `homelab`'s disk
+had 147 GB free of 467 GB, with the 181 GB Immich library on it. The 25 %
+floor is about 117 GB, and Longhorn also holds back a share of a root disk
+for the OS (`storageReservedPercentageForDefaultDisk`, 30 % unless you set
+it), which leaves under 10 GB for replicas there today. The volumes this
+guide creates add up to about 34 GB (Prometheus 20, machine-learning cache
+10, Grafana 2, ntfy 2).
 
-- free space on `core-2` (`docker system df`, old images, the 5.6 GB of
-  upload leftovers noted in the Immich guide);
-- give Prometheus a single-replica volume pinned to `core-1` (it already
-  prefers that node) with a `StorageClass` whose `numberOfReplicas` is `"1"`;
-- move the Immich library to a dedicated drive.
+The library moves to `sirius` ([`immich-migration.md`](./immich-migration.md)),
+and `homelab`'s copy is deleted once the move is proven. That frees
+`homelab`, and puts the library's 181 GB, growing, on `sirius`'s disk. Before
+installing Longhorn, check `sirius` can hold the library, its growth for a
+year, the Immich database, and these replicas above the floor:
 
-Check the result with `df -h /var/lib/longhorn` on `core-2` and the
-schedulable figure under **Node** in the Longhorn UI.
+```sh
+ssh sirius 'df -h / /var/lib/longhorn 2>/dev/null; lsblk -d -o NAME,SIZE,MODEL'
+```
+
+If it cannot, give the library its own drive on `sirius` (section 3.1,
+"Data drives") before the Immich move. Until `homelab`'s copy is deleted,
+either free space on `homelab` (`docker system df`, old images, the 5.6 GB of
+upload leftovers noted in the Immich guide) or give Prometheus a
+single-replica volume pinned to `sirius`, with a `StorageClass` whose
+`numberOfReplicas` is `"1"`.
+
+Check with `df -h /var/lib/longhorn` on both nodes and the schedulable
+figure under **Node** in the Longhorn UI.
+
+**Three replicas, later.** With three nodes, Longhorn recommends 3 replicas.
+Section 20 raises them. A new default does not change existing volumes:
+`defaultClassReplicaCount` governs the `longhorn` StorageClass, so new
+claims only, and `defaultReplicaCount` only volumes made in the UI. Each
+existing volume is raised by hand.
 
 Nightly backup of every volume, as `infrastructure/configs/longhorn-backup.yaml`:
 
@@ -1201,34 +1505,24 @@ changing `src`.
 
 ### 13.3 DNS
 
-Every `*.lab` name must resolve to `<LAB_TS_IP>`. Two ways; pick one.
-Option B is how `*.local` already works today, and AdGuard Home is currently
-stopped, so B is the path with no new moving parts.
-
-**A. AdGuard rewrite plus Tailscale split DNS (keeps the names private).**
-
-In AdGuard Home on `core-2`, **Filters → DNS rewrites → Add**:
-
-| Domain | Answer |
-|---|---|
-| `*.lab.ejsadiarin.com` | `<LAB_TS_IP>` |
-| `lab.ejsadiarin.com` | `<LAB_TS_IP>` |
-
-Then in the Tailscale admin console, **DNS → Nameservers → Add → Custom**:
-`core-2`'s tailnet address, with **Restrict to domain** set to
-`lab.ejsadiarin.com`. Tailnet devices now ask AdGuard for `*.lab` wherever
-they are. AdGuard must listen on the tailnet interface for this to work away
-from home; its Compose file publishes port 53 on all addresses, so it does.
-
-**B. One public DNS record (fewer moving parts).**
+Every `*.lab` name must resolve to `<LAB_TS_IP>`. One public record does it,
+the same way `*.local` works today. There is no AdGuard in this design.
 
 In Cloudflare DNS: `*.lab` → `A` → `<LAB_TS_IP>`, **DNS only** (grey cloud).
 The address is in Tailscale's private range and is useless to anyone off your
-tailnet, but the name and address are publicly visible. Internal DNS no longer
-depends on AdGuard or on `core-2` being up.
+tailnet, but the name and address are publicly visible. Internal DNS depends
+on no node being up.
 
-The existing `*.local.ejsadiarin.com` rewrite to Traefik stays until Traefik
-is empty.
+Every name the homelab answers to, and what each depends on:
+
+| Record | Points at | Depends on |
+|---|---|---|
+| `k3s.lab.ejsadiarin.com` | `<SIRIUS_TS_IP>` (each server's, after section 20) | The server it names. Section 2 |
+| `*.lab.ejsadiarin.com` | `<LAB_TS_IP>`, the Tailscale proxy pod | That pod; it moves with the pod (13.4) |
+| `*.ejsadiarin.com` (proxied) | The Cloudflare Tunnel | Either `cloudflared` replica (section 14) |
+| `*.local.ejsadiarin.com` | `homelab`'s tailnet address: Compose's Traefik | `homelab`. Delete the record when Traefik is empty |
+
+An exact record (`k3s.lab`) always wins over the wildcard beside it.
 
 **Verify**
 
@@ -1252,9 +1546,12 @@ loads.
   fully takes a Cilium policy on the reserved `ingress` identity that admits
   only in-cluster sources. Treat that as a hardening step for later and test
   it carefully: the same policy governs the public Gateway.
-- All internal traffic passes through one proxy pod. If its node goes down the
-  pod is rescheduled and keeps its address; expect about a minute of
-  interruption.
+- All internal traffic passes through one proxy pod. If `homelab` goes down
+  while the pod is there, `sirius` reschedules it and it keeps its address:
+  expect a few minutes of interruption. If it is on `sirius` and `sirius`
+  goes down, nothing reschedules it: `*.lab` is down until `sirius` is back
+  (section 18). Most of what `*.lab` serves (Immich) is on `sirius` anyway.
+  With three servers (section 20) either case heals itself.
 
 ---
 
@@ -1290,7 +1587,7 @@ kubectl create secret generic cloudflared-credentials -n cloudflared \
 sops -e -i apps/cloudflared/credentials.sops.yaml
 ```
 
-Keep a copy of the JSON file in Vaultwarden, then delete it and `cert.pem`
+Keep a copy of the JSON file in the off-site store (section 2), then delete it and `cert.pem`
 from the laptop.
 
 ### 14.3 Deployment
@@ -1337,7 +1634,7 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule   # never both on one node
           labelSelector:
             matchLabels: {app: cloudflared}
       securityContext:
@@ -1372,7 +1669,13 @@ spec:
 ```
 
 Two replicas, one per node, each holding its own connections to Cloudflare.
-Either node can go down without the public site going with it.
+`DoNotSchedule` keeps them apart: with `ScheduleAnyway`, a node restart could
+leave both on one node for good. While a node is down, its replica waits in
+`Pending`, which is the point: the other one is already serving.
+
+Either node can go down without the tunnel going with it. Whether the site
+still works depends on what is behind it (section 1, "What one server
+means").
 
 ### 14.4 Wildcard DNS record
 
@@ -1694,7 +1997,7 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
+          whenUnsatisfiable: DoNotSchedule   # one per node: a node restart never takes both
           labelSelector:
             matchLabels: {app: coregateway-api}
       containers:
@@ -1815,10 +2118,38 @@ not be shared.
 ### 15.4 Web and downstream services
 
 `web` is a two-replica Deployment of the nginx image with a Service on port 80
-and no environment. It needs a writable `/var/cache/nginx` and `/var/run`
-(`emptyDir`) if you set a read-only root filesystem.
+and no environment, spread like the gateway (one per node, `DoNotSchedule`).
+It needs a writable `/var/cache/nginx` and `/var/run` (`emptyDir`) if you set
+a read-only root filesystem.
 
-Each downstream follows the gateway's shape with these differences:
+Where the downstreams run (section 1, "Where things run"):
+
+| Service | Replicas | Placement |
+|---|---|---|
+| `corefinance-api`, `coredraw-api` | 1 | None: any node. Their state is in `coredb` |
+| `coreban-api` | 1 | Pinned to `sirius` while the journal is on: it mounts `~/vault/Personal/Journal` and `~/vault/assets` as `hostPath` volumes of type `Directory` ([`coreban-vault.md`](./coreban-vault.md) section 9). With the journal off it can run anywhere |
+
+The pin for `coreban-api`:
+
+```yaml
+spec:
+  template:
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: sirius          # where ~/vault is (section 3.2)
+      securityContext: {runAsUser: 1000, runAsGroup: 1000}   # the folder's owner
+      volumes:
+        - name: journal
+          hostPath: {path: /home/ejs/vault/Personal/Journal, type: Directory}
+        - name: assets
+          hostPath: {path: /home/ejs/vault/assets, type: Directory}
+```
+
+Mount them at `/journal` and `/assets`. A pinned pod is down while its node
+is, which is accepted for the CORE app: when `sirius` is down, so is the
+database primary.
+
+Each downstream otherwise follows the gateway's shape with these differences:
 
 ```yaml
 env:
@@ -1881,7 +2212,8 @@ the Deployment pins the pod to that node, mounts the folder as a `hostPath`
 of type `Directory`, runs as the folder's owner (`1000:1000`), and keeps one
 replica with the `Recreate` strategy. The template, with the reasons, is
 [`deploy/coreban-vault-worker.yaml`](../../deploy/coreban-vault-worker.yaml).
-Syncthing stays on that node, outside the cluster, as it is now. The steps,
+The node is `sirius`, and Syncthing runs on its host, outside the cluster
+(section 3.2). The steps,
 the sync intervals and troubleshooting are in the runbook,
 [`coreban-vault.md`](./coreban-vault.md).
 
@@ -2023,6 +2355,44 @@ curl -s https://core.ejsadiarin.com/.well-known/jwks.json | head -c 15   # HTML,
 # Attachments: coreban-attachments.md section 8 (log line, private bucket, CORS, phone check)
 ```
 
+### 15.8 Where `coredb` runs
+
+When `coredb` moves into CloudNativePG (section 20), it gets two
+instances, one per node, each on its own node's disk:
+
+```yaml
+# apps/coregateway/coredb.yaml: the placement keys; the rest is in section 20
+spec:
+  instances: 2                       # 3 when zolt joins (section 20)
+  storage:
+    storageClass: local-path-retain  # Postgres replicates itself; Longhorn would copy every write twice more
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: required    # never both on one node (the default, "preferred", allows it)
+```
+
+What two instances buy today, and what they do not:
+
+| Event | With one instance on `sirius` | With two |
+|---|---|---|
+| `homelab` lost | No effect | No effect if the primary is on `sirius`; if it was on `homelab`, CloudNativePG promotes `sirius`'s replica by itself |
+| `sirius` lost | Database down | Database down as well: with the API gone and no other instance reachable, a primary on `homelab` shuts itself down within about 30 s (CloudNativePG's primary isolation check, on by default since 1.27). Nothing can promote without the API either |
+| A disk dies | Restore from B2 | A second live copy, seconds behind, on the other node |
+| `zolt` joins | Must be rebuilt for HA | Raise `instances` to 3: automatic failover, no new design |
+
+Keep the primary on `sirius`. It makes resetting `homelab` (section 20) a
+non-event for the database. If a failover moves it, move it back when
+`sirius` is healthy:
+
+```sh
+kubectl cnpg status coredb -n coregateway                # which instance is primary, and on which node
+kubectl cnpg promote coredb <instance on sirius> -n coregateway
+```
+
+Leave the isolation check on. Turning it off would let a cut-off primary keep
+accepting writes, the split-brain it exists to prevent.
+
 ---
 
 ## 16. Moving a Compose app: ntfy
@@ -2128,7 +2498,7 @@ it; keep the file paths matching the mount.
 Copy the data across:
 
 ```sh
-# core-2
+# homelab
 cd ~/services/ntfy && docker compose stop
 
 # laptop: scale down, mount the claim in a helper pod, copy, scale up
@@ -2137,7 +2507,7 @@ kubectl -n ntfy run copy --image=alpine:3.21 --restart=Never --overrides='
 {"spec":{"containers":[{"name":"copy","image":"alpine:3.21","command":["sleep","3600"],
  "volumeMounts":[{"name":"d","mountPath":"/data"}]}],
  "volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"ntfy-data"}}]}}'
-ssh core-2 'tar -C ~/services/ntfy/cache -cf - .' \
+ssh homelab 'tar -C ~/services/ntfy/cache -cf - .' \
   | kubectl -n ntfy exec -i copy -- tar -C /data -xf -
 kubectl -n ntfy delete pod copy
 kubectl -n ntfy scale deploy/ntfy --replicas=1
@@ -2189,12 +2559,13 @@ grafana:
   persistence: {enabled: true, size: 2Gi}
 # k3s runs these inside one process; the chart's defaults look for pods.
 kubeProxy: {enabled: false}
+# One entry per server: add <HOMELAB_IP> and <ZOLT_IP> in section 20.
 kubeControllerManager:
-  endpoints: [<CORE1_IP>]
+  endpoints: [<SIRIUS_IP>]
 kubeScheduler:
-  endpoints: [<CORE1_IP>]
+  endpoints: [<SIRIUS_IP>]
 kubeEtcd:
-  endpoints: [<CORE1_IP>]
+  endpoints: [<SIRIUS_IP>]
   service: {port: 2381, targetPort: 2381}
 ```
 
@@ -2240,55 +2611,171 @@ watch the cluster from outside it.
 
 | What | How | Where | Schedule |
 |---|---|---|---|
-| Cluster state (etcd) | k3s snapshots | Local disk and `b2://<B2_CLUSTER_BUCKET>/etcd` | Every 6 h, keep 28 |
+| Cluster state (etcd) | k3s snapshots, from every server | Local disk and `b2://<B2_CLUSTER_BUCKET>/etcd` | Every 6 h; 28 kept in the bucket across all servers (84 after section 20) |
 | Manifests and encrypted secrets | Git | GitHub `core-infra` | Every push |
 | Longhorn volumes | `RecurringJob nightly-b2` | `…/longhorn` | Nightly, keep 14 |
 | Immich database | CloudNativePG + Barman Cloud plugin | `…/cnpg/immich` | Continuous WAL, daily base |
-| Immich media | Existing restic job on `core-2` (`,backup-homelab`) | Existing restic bucket | By hand today; nightly once the timer from [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 is installed |
+| Immich media | The restic job (`,backup-homelab`): on `homelab` today, on `sirius` once the library moves (section 3.2) | Existing restic bucket | By hand today; nightly once the timer from [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 is installed |
+| `~/vault` | Syncthing copies on the laptop, the phone and `homelab` (receive-only, 90 days of versions) | Those devices | Continuous. Not in restic unless you add it (section 3.2) |
 | coreban attachments | None yet: R2 holds the only copy | R2 `coreban-attachments` | [`coreban-attachments.md`](./coreban-attachments.md) section 10 |
 | `coredb` | CloudNativePG + Barman Cloud plugin, as for Immich (on Neon: Neon's own history); plus the gateway's own `pg_dump`, last three kept ([`coredb-backup-restore.md`](./coredb-backup-restore.md)) | `…/cnpg/coredb`; PVC `coregateway-backups`, so also in Longhorn's B2 backup | Continuous WAL, daily base; `pg_dump` nightly 02:00 Asia/Manila, and **Back up now** |
-| Keys that unlock everything | Vaultwarden and paper | Off-cluster | On change |
+| Keys that unlock everything | The off-site store (section 2) | Off every node | On change |
 
-**Kept outside the cluster, or nothing above can be restored:**
+**In the off-site store (section 2), or nothing above can be restored:**
 
 - the cluster age key
-- the k3s server token and `config.yaml`
+- the k3s server token and `sirius`'s `config.yaml`
 - the B2 application key
 - the tunnel credentials JSON
 - the restic repository password, its B2 key and the repository address
+- the GPG key that opens `~/.password-store`
 
-"Outside the cluster" must also mean outside `core-2`. Today the restic
-values exist only in `~/services/restic` and `~/.password-store` on that
-machine, both of which are inside the backup they unlock. Vaultwarden is not
-running. Until these live in a password manager hosted elsewhere, plus a
-paper copy, a dead `core-2` means the Immich backup cannot be opened.
+"Off-site" means off every node, `sirius` included. Today the restic values
+exist only in `~/services/restic` and `~/.password-store` on `homelab`, both
+inside the backup they unlock. Copying them to `sirius` (section 3.2) moves
+that problem rather than solving it. Until they are in the off-site store,
+the machine holding them cannot be restored from its own backup.
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 3 tests
 exactly this.
 
 Immich has its own restore procedures and drills:
 [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md).
 
-### Restore drill
+Which restore you need:
 
-Run this once before trusting the cluster with anything, and after every major
-change. Total loss of both nodes:
+| What was lost | Section |
+|---|---|
+| `sirius` (the server, and the disk with Immich and the vault) | 18.2 |
+| `homelab` | 18.3 |
+| Both | 18.4, the restore drill |
 
-1. Reinstall Debian, repeat section 3.
-2. Restore etcd on `core-1`, which brings back every object including Flux:
+### 18.1 Restore etcd onto a new `sirius`
+
+Used by 18.2 and 18.4. A new machine takes `sirius`'s place, with the same
+node name, and gets the cluster back from the newest etcd snapshot in B2.
+Every Kubernetes object returns, Flux and the volume records included. The
+data on `sirius`'s disk does not: that is what 18.2 is for.
+
+1. **The machine.** Debian, host name `sirius`, section 3.1. In the Tailscale
+   admin console, remove the old `sirius` device first, so the new one gets
+   the name. Note its new tailnet address: the new `<SIRIUS_TS_IP>`.
+
+2. **The API record.** In Cloudflare, point `k3s.lab` at the new
+   `<SIRIUS_TS_IP>` (section 2). Nothing else needs the address: `homelab`,
+   Cilium and the laptop all use the name.
+
+3. **The config.** Put `config.yaml` from the off-site store at
+   `/etc/rancher/k3s/config.yaml` (mode `0600`). Change `<SIRIUS_TS_IP>` and
+   `<SIRIUS_IP>` under `tls-san` if they changed, and add the server token
+   from the off-site store, which decrypts the snapshot:
+
+   ```yaml
+   token: <server token from the off-site store>   # must be the original value
+   ```
+
+4. **Find the snapshot.** In the Backblaze web UI, bucket
+   `<B2_CLUSTER_BUCKET>`, folder `etcd/`: the newest file name. Only the name
+   is needed: k3s downloads it with the S3 settings in `config.yaml`.
+
+5. **Restore:**
 
    ```sh
+   [ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.6+k3s1' \
      INSTALL_K3S_SKIP_START=true sh -s - server
-   # config.yaml and the server token restored from Vaultwarden
-   sudo k3s server --cluster-reset \
-     --cluster-reset-restore-path=<snapshot name from `k3s etcd-snapshot ls`> \
-     --etcd-s3 …                                # same flags as config.yaml
+   sudo k3s server --cluster-reset --cluster-reset-restore-path=<snapshot file name>
+   #   ends with: "Managed etcd cluster membership has been reset, restart without --cluster-reset flag now."
    sudo systemctl start k3s
    ```
 
-   Without a usable snapshot, do sections 4–8 instead: a fresh cluster, the
-   `sops-age` Secret from the saved key, and `flux bootstrap` against the same
-   repo rebuilds everything except volume contents.
+   `--cluster-reset` runs once: k3s leaves a `reset-flag` file that stops a
+   second reset by accident, and removes it on the next normal start.
+
+6. **Old node records.** The snapshot remembers the nodes as they were. On
+   the laptop, whose kubeconfig still works (the cluster's certificate
+   authority comes back from the snapshot):
+
+   ```sh
+   kubectl get nodes                       # sirius Ready after a minute
+   ```
+
+   If `sirius` logs "Node password rejected" (`journalctl -u k3s`), its old
+   password record is in the snapshot:
+   `kubectl -n kube-system delete secret sirius.node-password.k3s`, then
+   `sudo systemctl restart k3s`.
+
+**Verify**
+
+```sh
+kubectl get nodes                                   # sirius Ready
+sudo k3s etcd-snapshot save && sudo k3s etcd-snapshot ls   # snapshots work again
+flux get kustomizations                             # all Ready, after a few minutes
+```
+
+### 18.2 `sirius` is lost, `homelab` survives
+
+What still runs, and what does not, is in section 1 ("What one server
+means"). Start the slow part first.
+
+1. **The Immich library**, on the new machine, as soon as it has Debian:
+   restic from B2, [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
+   section 6.4 step 2. Hours for 181 GB; leave it running in `tmux`.
+2. **The cluster:** section 18.1.
+3. **`homelab` reconnects by itself.** Its `config.yaml` names
+   `k3s.lab.ejsadiarin.com` and the token is the same. If it is still
+   `NotReady` after five minutes: `sudo systemctl restart k3s-agent` on
+   `homelab`.
+4. **Host services:** section 3.2 steps 1–2 on the new `sirius`. Its vault
+   comes back from the laptop or `homelab` through Syncthing: on `homelab`,
+   change the folder back to **Send & Receive** until `sirius` is Up to
+   Date, then back to **Receive Only**. Keep the vault worker and
+   `coreban-api` scaled to 0 until then (an almost empty vault folder
+   archives pages: [`coreban-vault.md`](./coreban-vault.md) section 6.4).
+5. **Immich's database:** [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
+   section 6.4 steps 4–6.
+6. **`coredb`.** Its `homelab` instance survived. Once the operator runs,
+   it promotes that instance if the primary was on `sirius`. The `sirius`
+   instance's volume pointed at the old disk: delete that instance's PVC
+   and pod, and CloudNativePG clones a new replica from the primary. Then
+   move the primary back (section 15.8).
+7. **Longhorn** rebuilds `sirius`'s replicas from `homelab`'s copies. Every
+   volume returns to **Healthy** in the UI. If **Node → sirius** shows the
+   old disk as missing, remove it and add `/var/lib/longhorn` again.
+8. **The restic timer** on `sirius` (section 3.2 step 2), and one backup
+   the same day.
+
+### 18.3 `homelab` is lost
+
+`sirius` and the control plane are up, and `homelab`'s pods are rescheduled
+onto `sirius` within about five minutes. Nothing irreplaceable was on
+`homelab` once Immich, the vault and restic have moved to `sirius`. Until
+they have, use [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
+section 6.4 instead.
+
+1. Replace the machine: Debian, host name `homelab`, section 3.1.
+2. Clear the old node record, then rejoin with section 6:
+
+   ```sh
+   kubectl delete node homelab
+   kubectl -n kube-system delete secret homelab.node-password.k3s --ignore-not-found
+   ```
+
+3. `coredb`: delete the `homelab` instance's PVC and pod; CloudNativePG
+   clones a new replica there.
+4. Longhorn rebuilds the second replica of each volume by itself.
+5. Syncthing on the new `homelab`: add it back as a **Receive Only** copy
+   with versioning (section 3.2 step 4).
+
+### 18.4 Both are lost: the restore drill
+
+Run this once before trusting the cluster with anything, and after every major
+change.
+
+1. Reinstall Debian on both, repeat section 3.1.
+2. Restore etcd onto `sirius`: section 18.1. Without a usable snapshot, do
+   sections 4–8 instead: a fresh cluster, the `sops-age` Secret from the
+   saved key, and `flux bootstrap` against the same repo rebuilds everything
+   except volume contents.
 3. Longhorn volumes: in the Longhorn UI, **Backup → Restore** each volume with
    its original name, then create the matching PV/PVC (the UI offers this).
    Do it before the app that owns the claim starts, or scale that app to zero.
@@ -2297,8 +2784,9 @@ change. Total loss of both nodes:
    ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section
    6.2). Change `database.yaml` to its recovery form **before** Flux applies
    `apps`, or an empty database is created instead.
-5. Rejoin `core-2`, restore the Immich library with restic if its disk was
-   lost (same runbook, section 6.4), check the static volumes bind.
+5. Restore the Immich library on `sirius` with restic (same runbook, section
+   6.4) and check the static volume binds. Rejoin `homelab` (section 18.3
+   steps 2–5).
 6. `coredb` in CNPG: recover it like the Immich database (step 4), from
    `…/cnpg/coredb`. Without that, restore the `coregateway-backups` volume
    (step 3), copy the newest file off and restore it into an empty `coredb`
@@ -2307,6 +2795,7 @@ change. Total loss of both nodes:
    [`coredb-backup-restore.md`](./coredb-backup-restore.md) sections 2–5).
    On Neon, `coredb` lives outside the cluster and a cluster loss leaves it
    alone; if Neon itself is lost, restore the same file into a new project.
+7. The vault: section 18.2 step 4, from the laptop's copy.
 
 A drill that is only read is not a drill. The cheap version: restore one
 Longhorn volume to a new name and read a file from it, monthly.
@@ -2506,26 +2995,219 @@ ticking it:
    Anything listed as removed gets fixed (usually a chart bump) before the k3s
    pull request is merged.
 3. Tick the update in the dashboard, merge, and watch
-   `kubectl get nodes -w`: `core-1` upgrades first, then `core-2`.
+   `kubectl get nodes -w`: `sirius` upgrades first, then `homelab`.
 
 
 ### Debian
 
 `unattended-upgrades` applies security updates. Reboots are manual, one node
-at a time: `kubectl drain core-2 --ignore-daemonsets --delete-emptydir-data`,
-reboot, `kubectl uncordon core-2`. Draining `core-1` takes the API down for the
-reboot; running pods on `core-2` keep serving.
+at a time: `kubectl drain homelab --ignore-daemonsets --delete-emptydir-data`,
+reboot, `kubectl uncordon homelab`. With one server, reboot `sirius` without
+draining it: the API and everything pinned to it are down for the reboot
+either way, and come back where they were. Running pods on `homelab` keep
+serving. After section 20, drain and reboot any one server at a time; the
+other two keep etcd's majority.
 
 ---
 
 ## 20. Later phases
 
-**Third node and quorum.** Join the new machine as a server
-(`server: https://<CORE1_IP>:6443` plus the server flags from section 4), then
-convert `core-2` from agent to server the same way. After that: raise
-`operator.replicas` to 2, point `k8sServiceHost` at an address that covers all
-three, and consider 3 Longhorn replicas. Two servers is worse than one: etcd
-needs a majority, so go from one straight to three.
+### 20.1 Three servers: `zolt` joins, `homelab` becomes a server
+
+The end state: `sirius`, `homelab` and `zolt` are all servers and all run
+workloads. etcd has three members and keeps working with any one down. This
+is an addition: `sirius` is not reinstalled, the datastore stays where it
+is, and no certificate changes, because every node joins through the name
+already in `tls-san` (section 4).
+
+k3s cannot turn an agent into a server in place. `homelab`'s agent is
+uninstalled and the machine joins again as a server, under the same name.
+
+**The order keeps the fragile part short.** Two etcd members are worse than
+one: either one down stops both. So `zolt` is prepared completely first, and
+it is started the moment `homelab` has joined. That keeps two members for
+minutes, not for the hour the `homelab` reset takes.
+
+**What the reset touches.** Only k3s's own state on `homelab`. Its home
+directory, Docker, the vault's receive-only copy, `/var/lib/longhorn` and
+`/opt/local-path-provisioner` stay. Never reinstall the OS for this.
+Nothing irreplaceable should be on `homelab` by now: Immich, the vault and
+restic live on `sirius` (section 3.2). Check before you start:
+
+```sh
+kubectl get pods -A -o wide --field-selector spec.nodeName=homelab   # no Immich, vault worker or coreban-api
+ssh homelab 'ls ~/services/immich/library 2>/dev/null | head -1'     # empty, or a copy you have already verified on sirius
+```
+
+#### Before: `zolt` ready but stopped, backups fresh
+
+1. `zolt`: Debian, host name `zolt`, section 3.1, Tailscale up. Note
+   `<ZOLT_IP>` and `<ZOLT_TS_IP>`. Firewalls open between all three
+   (section 3.1), including 2379–2380.
+2. `/etc/rancher/k3s/config.yaml` on `zolt`. It is the server config below
+   with `node-name: zolt` and `zolt`'s addresses under `tls-san`. Install
+   without starting:
+
+   ```sh
+   [ "$(hostname)" = zolt ] && curl -sfL https://get.k3s.io | \
+     INSTALL_K3S_VERSION='<the running k3s version>' INSTALL_K3S_SKIP_START=true sh -s - server
+   ```
+
+3. Fresh backups, from the laptop and `sirius`:
+
+   ```sh
+   ssh sirius sudo k3s etcd-snapshot save                  # an etcd point to return to
+   kubectl cnpg status coredb -n coregateway               # healthy; note which instance is primary
+   ```
+
+   In the Longhorn UI, take a backup of every volume and wait for them to
+   finish.
+
+The server config, the same on `homelab` and `zolt` except the marked lines:
+
+```yaml
+server: https://k3s.lab.ejsadiarin.com:6443   # joins through the name; no cluster-init
+token: <server token from the off-site store>
+node-name: homelab                            # zolt on zolt
+tls-san:
+  - k3s.lab.ejsadiarin.com
+  - <HOMELAB_TS_IP>                           # zolt's on zolt
+  - <HOMELAB_IP>                              # zolt's on zolt
+write-kubeconfig-mode: "0600"
+
+# Must match sirius exactly (section 4, "Settings every server must share").
+secrets-encryption: true
+flannel-backend: none
+disable-network-policy: true
+disable-kube-proxy: true
+disable:
+  - traefik
+  - servicelb
+  - local-storage
+  - coredns
+
+etcd-expose-metrics: true
+kube-controller-manager-arg: ["bind-address=0.0.0.0"]
+kube-scheduler-arg: ["bind-address=0.0.0.0"]
+
+# Every server takes snapshots and uploads them to the same folder.
+etcd-snapshot-schedule-cron: "0 */6 * * *"
+etcd-snapshot-retention: 28
+etcd-s3-retention: 84                         # 3 servers × 28: still 7 days in the bucket
+etcd-s3: true
+etcd-s3-endpoint: s3.<B2_REGION>.backblazeb2.com
+etcd-s3-region: <B2_REGION>
+etcd-s3-bucket: <B2_CLUSTER_BUCKET>
+etcd-s3-folder: etcd
+etcd-s3-access-key: <B2 keyID>
+etcd-s3-secret-key: <B2 applicationKey>
+```
+
+Both files go into the off-site store, like `sirius`'s.
+
+#### Reset `homelab`
+
+4. **`coredb` down to one instance, on `sirius`.** If the primary is on
+   `homelab`, move it first (section 15.8). Then set `instances: 1` in
+   `apps/coregateway/coredb.yaml`, commit, and let Flux apply it.
+   CloudNativePG removes the replica, which is the `homelab` one.
+
+   ```sh
+   kubectl cnpg status coredb -n coregateway   # 1 instance, primary on sirius
+   ```
+
+5. **Drain.** `homelab`'s pods move to `sirius`. The second replica of
+   CoreDNS, `cloudflared`, `coregateway-api` and `web` waits in `Pending`;
+   that is expected. Longhorn allows the drain because each volume's other
+   replica is healthy on `sirius`, and the volumes run **Degraded** until
+   step 8.
+
+   ```sh
+   kubectl drain homelab --ignore-daemonsets --delete-emptydir-data
+   ```
+
+6. **Uninstall the agent and its network leftovers**, on `homelab`. Read
+   the uninstall script first. It should remove only k3s's own directories;
+   if it names `/var/lib/longhorn` or `/opt/local-path-provisioner`, stop
+   and ask why.
+
+   ```sh
+   less /usr/local/bin/k3s-agent-uninstall.sh
+   [ "$(hostname)" = homelab ] && sudo /usr/local/bin/k3s-agent-uninstall.sh
+   [ "$(hostname)" = homelab ] && sudo rm -f /etc/cni/net.d/05-cilium.conflist \
+     /opt/cni/bin/cilium-cni /etc/sysctl.d/99-zzz-override_cilium.conf /etc/rancher/node/password
+   ```
+
+   Then, from the laptop, clear its old node password, so the new join is
+   not rejected. The Node object itself stays, with its labels:
+
+   ```sh
+   kubectl -n kube-system delete secret homelab.node-password.k3s --ignore-not-found
+   ```
+
+#### Join both, back to back
+
+7. **`homelab` joins as a server.** Write the server config above on
+   `homelab`, then:
+
+   ```sh
+   [ "$(hostname)" = homelab ] && curl -sfL https://get.k3s.io | \
+     INSTALL_K3S_VERSION='<the running k3s version>' sh -s - server
+   kubectl get nodes                  # homelab Ready, roles control-plane,etcd
+   ```
+
+   etcd now has two members. **Go straight to step 8.**
+
+8. **`zolt` starts:**
+
+   ```sh
+   [ "$(hostname)" = zolt ] && sudo systemctl enable --now k3s
+   kubectl get nodes                  # three Ready, all control-plane,etcd
+   ```
+
+9. **`sirius`'s snapshot retention.** Add `etcd-s3-retention: 84` to
+   `sirius`'s `config.yaml` and `sudo systemctl restart k3s`. With three
+   members, one server restarting is safe. Update the off-site copy.
+
+10. **The API record.** In Cloudflare, add two more `A` records for
+    `k3s.lab`: `<HOMELAB_TS_IP>` and `<ZOLT_TS_IP>`, DNS only.
+
+11. **Back to work:**
+
+    ```sh
+    kubectl uncordon homelab
+    kubectl label node zolt lab.ejsadiarin.com/class=spare
+    ```
+
+**Verify**
+
+```sh
+kubectl get nodes -o wide                              # 3 Ready, all control-plane,etcd
+dig +short k3s.lab.ejsadiarin.com                      # three tailnet addresses
+for n in sirius homelab zolt; do ssh $n sudo k3s etcd-snapshot ls | tail -2; done   # each lists local and s3
+kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # 2 Running, different nodes
+cilium status                                          # 3/3 agents
+```
+
+Then stop one server for a minute (`sudo systemctl stop k3s` on `zolt`):
+`kubectl get nodes` still answers. Start it again.
+
+#### Raise what now has room
+
+| What | Change | Where |
+|---|---|---|
+| Longhorn | `defaultClassReplicaCount: 3` and `defaultReplicaCount: 3`. Then every existing volume: **Volume → Update Replicas Count → 3** in the UI, or `kubectl -n longhorn-system patch volumes.longhorn.io <name> --type merge -p '{"spec":{"numberOfReplicas":3}}'` | Section 10.2 |
+| `coredb` | `instances: 3`. Failover is automatic from now on | Section 15.8 |
+| Cilium operator | `operator.replicas: 2` | Section 5.2 |
+| Prometheus | `<HOMELAB_IP>` and `<ZOLT_IP>` in the three `endpoints` lists | Section 17 |
+| CoreDNS | Nothing needed; `replicaCount: 3` is optional | Section 5.4 |
+| Immich, the vault, `coreban-api` | Nothing: they stay pinned to `sirius`, where their data is. Three servers keep the cluster running without `sirius`, not those services | Section 1 |
+
+Check every Longhorn volume shows three healthy replicas, and
+`kubectl cnpg status coredb -n coregateway` shows three instances
+streaming.
+
+### 20.2 Other later work
 
 **Signing-key rotation.** The PR-based rotation jobs are ready in
 `deploy/sops-rotation-cronjob.yaml`. Follow `deploy/README.md` section 2 once
@@ -2542,8 +3224,8 @@ and route to the proxy instead of the app.
 **Moving `coredb` into CloudNativePG.** It left Neon on 2026-11-30 for the
 Compose stack's `postgres` ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md));
 CNPG is where it goes when the services move into the cluster. CloudNativePG
-is already installed. Create a `Cluster` named `coredb` in `coregateway`
-with an owner `neondb_owner` and database `coredb`, then create the four
+is already installed. Create a `Cluster` named `coredb` in `coregateway`,
+placed as in section 15.8, with an owner `neondb_owner` and database `coredb`, then create the four
 runtime roles and restore the newest gateway backup, as in
 [`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5, and swap
 every `DATABASE_URL` and `MIGRATION_URL`. Back it up with the Barman Cloud
@@ -2573,15 +3255,16 @@ one record per `HTTPRoute`.
 
 | Symptom | Likely cause | Check |
 |---|---|---|
-| Node stays `NotReady` after install | No CNI yet, or Cilium cannot reach the API | `cilium status`; `k8sServiceHost` must be the node IP, not `127.0.0.1` |
+| Node stays `NotReady` after install | No CNI yet, or Cilium cannot reach the API | `cilium status`; `k8sServiceHost` must be `k3s.lab.ejsadiarin.com`, resolvable on the node (section 2), not `127.0.0.1` |
 | `GatewayClass cilium` missing | CRDs were applied after Cilium started | `kubectl -n kube-system rollout restart deploy/cilium-operator ds/cilium` |
 | Gateway `PROGRAMMED False`, no address | Address pool missing or exhausted | `kubectl get ciliumloadbalancerippool`, `kubectl -n gateway describe svc cilium-gateway-internal` |
 | Connections to a Gateway hang | Missing `xt_TPROXY`/`xt_socket` modules or no `iptables` on the node | `lsmod \| grep TPROXY`; Cilium agent logs |
 | No `lab` device appears on the tailnet | Operator OAuth scopes or tags wrong, or the annotation did not reach the Service | `kubectl -n tailscale logs deploy/operator`; `kubectl -n gateway get svc cilium-gateway-internal -o yaml \| grep tailscale` |
 | `lab` device is online but connections hang | `socketLB.hostNamespaceOnly` is not set in Cilium | `cilium config view \| grep -i sock`; restart the Cilium agents after changing it |
-| `*.lab` does not resolve away from home | Split DNS not set, or AdGuard unreachable over the tailnet | `tailscale dns status`; `dig @<core-2 tailnet IP> hubble.lab.ejsadiarin.com` |
+| `*.lab` does not resolve | The Cloudflare wildcard is missing or points at an old proxy address | `dig +short hubble.lab.ejsadiarin.com` against `tailscale status \| grep -w lab` |
+| `kubectl` or a join cannot reach `k3s.lab.ejsadiarin.com` | The record is missing or stale, or Tailscale is down on either end | `dig +short k3s.lab.ejsadiarin.com`; `tailscale ping sirius`; section 2 |
 | Slow or stalling transfers between pods | Cilium picked up `tailscale0` and its MTU | `cilium config view \| grep -E 'devices\|mtu'`; pin `devices` to the wired card |
-| Certificate stuck `Issuing` | Token scope, or the self-check is resolving through AdGuard | `kubectl -n gateway describe challenge`; the `dns01RecursiveNameservers` values in section 9 |
+| Certificate stuck `Issuing` | Token scope, or the self-check is resolving through a local resolver | `kubectl -n gateway describe challenge`; the `dns01RecursiveNameservers` values in section 9 |
 | Public site returns Cloudflare 1033 or 502 | No healthy connector, or the Gateway has no matching route | `kubectl -n cloudflared logs deploy/cloudflared`; `kubectl -n coregateway describe httproute core` |
 | Public site returns 404 from the Gateway | Namespace lacks the `public` label, or hostname mismatch | `kubectl get ns coregateway --show-labels` |
 | Login works but the session does not stick | `ENV` is not exactly `production`, or `ALLOWED_ORIGINS` does not match the public origin | Pod env; browser cookie flags |
