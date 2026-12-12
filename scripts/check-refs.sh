@@ -58,6 +58,7 @@ check_token() { # file line token
   case "$tok" in
     *'://'*|*'$'*|*'{'*|*'}'*|*'*'*|*'...'*|*'@'*|github.com/*|golang.org/*|go.*/*|honnef.co/*|raw.githubusercontent.com/*) return 0 ;;
     coverage.out|coverage.html|cpu.prof|mem.prof|api.log) return 0 ;;  # generated at runtime
+    export.json) return 0 ;;  # file inside an export zip, not in the repo
     ./bin) return 0 ;;  # created by `make build`
   esac
   case "$path" in

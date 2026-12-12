@@ -113,7 +113,7 @@ it back from a backup, follow
 section 5 instead of the steps below. These are for a brand-new, empty
 database. Do this once per environment. Nothing migrates when a service starts.
 
-1. **Create the cluster** (`coredb-local-postgres.md` section 5, step 1).
+1. **Create the cluster** (`docs/deploy/coredb-local-postgres.md` section 5, step 1).
    The owner role is `neondb_owner`, a name kept from Neon, and the database
    is `coredb`. Add `127.0.0.1 coredb` to `/etc/hosts` so the URLs below
    also work from the host (section 2 there).
