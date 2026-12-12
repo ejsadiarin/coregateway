@@ -136,7 +136,7 @@ so every drill tests the procedure a real loss would use.
 | Longhorn system backup (`nightly-system`) | [`homelab-k3s.md`](./homelab-k3s.md) section 10.2 |
 | Off-site store contents | [`homelab-k3s.md`](./homelab-k3s.md) section 18 |
 | Immich's database | [`immich-migration.md`](./immich-migration.md) section 5.2 |
-| `coredb` | [`homelab-k3s.md`](./homelab-k3s.md) section 20.2, as Immich's |
+| `coredb` | [`homelab-k3s.md`](./homelab-k3s.md) section 15.8 |
 | Both databases' recovery form | Section 2.2 below |
 | restic on `sirius` | [`homelab-k3s.md`](./homelab-k3s.md) section 3.2 step 2 |
 | The daily check | Section 2.3 below |
@@ -618,14 +618,17 @@ and a monthly timer can start one (section 8).
 
 | When | What | Library | Proves |
 |---|---|---|---|
+| Once, at build step 4 | The platform drill: path A stages 0, 1 and 3–5 in drill mode, with one test volume (the build guide's 10.2 probe, backed up and kept) | None | The keys, Git and Flux rebuild the platform, and Longhorn restores a volume with its claim |
+| Once, at build step 8 | The first full drill: all of path A, drill mode | Sample | Everything below, the first time |
 | Monthly | Path A, drill mode, on a separate cluster | Sample (4.4) | Git, the keys, every database, every volume, the vault: the whole procedure |
 | Quarterly | The same | All of it | The library restore and its time, for real |
 | Yearly | [`immich-restore-drill.md`](./immich-restore-drill.md), Compose, no cluster | All of it | The way out of Kubernetes still works |
 | After every major change | The monthly drill | Sample | The change did not break restores |
 
-Until the first drill passes, nothing about the cluster can be called
-backed up. The build guide's order of work makes that drill step 4, before
-any service moves in.
+Until a drill passes, nothing about the cluster can be called backed up.
+The platform drill runs before any service moves in; the full drill once
+the databases, the library and the vault are in place (build guide, order
+of work steps 4 and 8).
 
 ---
 

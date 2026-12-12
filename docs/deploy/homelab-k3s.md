@@ -28,15 +28,42 @@ until it passes.
 | 1 | Build the platform on `sirius` | Sections 2–5 | No |
 | 2 | Join the N100 as `homelab` | Section 6 | Adds k3s beside Docker; Compose keeps running |
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
-| 4 | Platform backups work, and the first restore drill passes | Section 18, [`homelab-backup-restore.md`](./homelab-backup-restore.md) | No |
+| 4 | Platform backups work, and the platform drill passes | Section 18, [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 8 | No |
 | 5 | Syncthing and restic on `sirius` | Section 3.2 | No: `sirius` joins the vault as one more device |
-| 6 | coregateway stack (vault worker and journal on `sirius`), then ntfy | Sections 15–16, then 3.2 step 4 | Moves those services; `homelab`'s vault becomes a receive-only copy |
+| 6 | `coredb` into CloudNativePG, then the coregateway stack (vault worker and journal on `sirius`), then ntfy | Section 15.8, then 15.1–15.7, then 16 and 3.2 step 4 | Moves those services and their database: a short CORE outage at the database move; `homelab`'s vault becomes a receive-only copy |
 | 7 | Immich, library copied to `sirius` | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
-| 8 | Operate | [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | |
+| 8 | The first full restore drill, then operate | [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4 in drill mode; then [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | No: the drill runs on a separate machine |
 | 9 | Later: `zolt` joins and `homelab` becomes a server | Section 20 | Immich keeps running; `homelab`'s pods move for an hour |
 
 Step 0 comes first on purpose. Nothing about how the photos are stored
 changes until the existing backup has rebuilt Immich on another machine.
+
+### For agents following this guide
+
+The owner runs this guide with an agent: the agent runs the commands and
+writes the manifests, the owner does what needs their accounts or their
+say-so. Rules:
+
+1. **One step of the order of work at a time**, and only the step the owner
+   named. Each section's **Verify** must pass before the next section
+   starts. Record progress in `~/k3s-build-state` on the laptop, one line
+   per finished section (`section 5.2 done 2026-12-13T10:04`), and resume
+   from the first section not in it.
+2. **Run hostname-guarded blocks exactly as written**, on the machine the
+   guard names.
+3. **The owner does, the agent waits:** creating accounts, tokens and keys
+   (section 2), Tailscale access rules, Cloudflare records, anything in the
+   off-site store, and pasting secret values into files before `sops -e`.
+   Never print a secret: check that a value is set (`[ -n "$X" ]`,
+   `sops -d … | grep -c KEY`), never its content.
+4. **Ask the owner first, each time,** before anything that touches what
+   runs today: stopping or changing a Compose service, the `coredb` move
+   (15.8), the Immich move, deleting data on `homelab`. Database writes
+   against production (restores, migrations) are the owner's to run.
+5. **The vault rules in `AGENTS.md` apply** (`~/vault`, the journal).
+6. **When the guide is wrong, stop.** Tell the owner what you saw and what
+   you expected. Fix the guide in the same session, once the owner agrees
+   on the fix.
 
 ### Where things stand (2026-11-15)
 
@@ -118,7 +145,7 @@ is not on the tailnet cannot reach `*.lab`.
 | Public traffic | Gateway `public` for `*.ejsadiarin.com` behind one wildcard DNS record and one Cloudflare Tunnel. Cloudflare's edge certificate covers every name; no router port-forward |
 | Remote access | Same as local access: be on the tailnet. No subnet router |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
-| Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 20); Neon stays the fallback |
+| Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), the existing restic repo for Immich media and `~/vault`. No Velero |
 | Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to tailnet addresses (section 13.3) |
 
@@ -255,9 +282,30 @@ somewhere else (the `internal` Gateway). After section 20 the name has one
   server once it has joined (k3s's client-side load balancer), so the name
   is needed only to join and to start Cilium.
 
+**Who may reach the API on the tailnet.** A device sees another in
+`tailscale status` only if the access rules let one of them connect to the
+other. Your own devices (`autogroup:member`) already reach the tagged
+servers. Nodes tagged `tag:server` do **not** reach each other, so
+`homelab` cannot see `sirius` and the agent join (section 6) would hang.
+Add, in the Tailscale admin console under **Access controls**:
+
+```json
+"grants": [
+  {"src": ["tag:server"], "dst": ["tag:server"], "ip": ["tcp:6443"]}
+]
+```
+
+Port 6443 is the API and the join. Nothing else needs the tailnet between
+nodes: once joined, the nodes talk to each other on the LAN (pod traffic,
+kubelet, and etcd after section 20).
+
 ```sh
 dig +short k3s.lab.ejsadiarin.com            # <SIRIUS_TS_IP>
+ssh homelab 'tailscale status | grep -w sirius'   # listed, once the grant is saved
 ```
+
+After section 4, `ssh homelab 'nc -zv k3s.lab.ejsadiarin.com 6443'` must
+connect.
 
 ### The off-site store
 
@@ -1253,7 +1301,10 @@ kubectl get pvc probe             # Bound, 2 healthy replicas in the Longhorn UI
 ```
 
 Trigger one backup from the Longhorn UI and confirm objects appear under
-`longhorn/` in the bucket. Then delete the claim **and** the released volume.
+`longhorn/` in the bucket, then one system backup (**System Backup →
+Create**). Keep the claim: the platform drill (order of work, step 4)
+restores it on another machine. Delete the claim **and** the released volume
+once that drill has passed.
 
 ---
 
@@ -1851,7 +1902,8 @@ Then confirm nothing is exposed directly: the router has no port-forward, and
 ## 15. Deploying the coregateway stack
 
 Six workloads in one namespace, as plain manifests under
-`core-infra/apps/coregateway/`.
+`core-infra/apps/coregateway/`. **Do section 15.8 first:** it moves `coredb`
+into the cluster, and every Secret below points at it.
 
 | Workload | Kind | Image | Port |
 |---|---|---|---|
@@ -1945,7 +1997,10 @@ metadata:
     lab.ejsadiarin.com/public: "true"      # may attach routes to the public Gateway
 ```
 
-One encrypted Secret per workload, holding only what that workload needs:
+One encrypted Secret per workload, holding only what that workload needs.
+The role passwords are the ones created in 15.8 step 3. `corefinance` and
+`coredraw` follow the same shape: their own `<service>_role` in
+`DATABASE_URL`.
 
 ```yaml
 # apps/coregateway/coregateway-api.sops.yaml
@@ -1955,8 +2010,7 @@ metadata:
   name: coregateway-api
   namespace: coregateway
 stringData:
-  # CNPG `coredb` cluster: its read-write Service, no pooler needed.
-  # On Neon instead: <pooler-host> here and <direct-host> below, sslmode=require.
+  # The CNPG `coredb` cluster (15.8): its read-write Service, no pooler.
   DATABASE_URL: postgresql://coregateway_role:…@coredb-rw.coregateway.svc.cluster.local:5432/coredb
   # Owner role: used only by pg_dump for in-app backups
   # (ADR-0006). Leave it out and backups are off; the gateway still runs.
@@ -1965,7 +2019,7 @@ stringData:
   ADMIN_PASSWORD: …
 ```
 
-`DATABASE_URL` is the DML-only role the gateway queries with (pooled, on Neon).
+`DATABASE_URL` is the DML-only role the gateway queries with.
 `MIGRATION_URL` is the database owner. It goes into the gateway's Secret
 only so the gateway can run `pg_dump` for backups
 ([ADR-0006](../adr/0006-gateway-runs-database-backups.md)): the gateway never
@@ -2001,7 +2055,7 @@ metadata:
   name: coreban-api
   namespace: coregateway
 stringData:
-  DATABASE_URL: postgresql://coreban_role:…@<pooler-host>/coredb?sslmode=require
+  DATABASE_URL: postgresql://coreban_role:…@coredb-rw.coregateway.svc.cluster.local:5432/coredb
   NTFY_TOKEN: …
   S3_ENDPOINT: https://<account-id>.r2.cloudflarestorage.com
   S3_BUCKET: coreban-attachments
@@ -2342,7 +2396,8 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
          - ports: [{port: "5432", protocol: TCP}]
    ```
 
-   Or to Neon, by name rather than by address:
+   A pod whose policy names hosts (`toFQDNs`, as coreban's in item 4) also
+   needs DNS through CoreDNS, with Cilium watching the answers:
 
    ```yaml
    egress:
@@ -2354,10 +2409,6 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
          - ports: [{port: "53", protocol: ANY}]
            rules:
              dns: [{matchPattern: "*"}]        # required for toFQDNs to learn addresses
-     - toFQDNs:
-         - matchPattern: "*.neon.tech"
-       toPorts:
-         - ports: [{port: "5432", protocol: TCP}]
    ```
 
 4. coreban's egress also needs ntfy and R2
@@ -2394,22 +2445,220 @@ curl -s https://core.ejsadiarin.com/.well-known/jwks.json | head -c 15   # HTML,
 # Attachments: coreban-attachments.md section 8 (log line, private bucket, CORS, phone check)
 ```
 
-### 15.8 Where `coredb` runs
+### 15.8 `coredb` in CloudNativePG
 
-When `coredb` moves into CloudNativePG (section 20), it gets two
-instances, one per node, each on its own node's disk:
+`coredb` runs today in the Compose stack's `postgres` on `homelab`
+([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md),
+[`coredb-local-postgres.md`](./coredb-local-postgres.md)). It moves into a
+CloudNativePG cluster **before** the services do (15.1–15.7), by dump and
+restore. CORE is down from the move (step 5) until 15.7's **Verify** passes:
+plan an hour.
+
+The version: Postgres 18 or newer (corefinance's ids come from the built-in
+`uuidv7()`), and the same major as the gateway's `pg_dump`
+(`postgresql18-client` in `Dockerfile.coregateway-api`), which cannot back
+up a newer server: raise the two together. No extension is needed, so the
+stock image works. On 2026-11-15 the database was 14 MB.
+
+**1. Secrets**, as `apps/coregateway/coredb.sops.yaml`. The owner keeps the
+name `neondb_owner`, so the dumps and every repo's `bootstrap.sql` work
+unchanged. Give it a new password:
 
 ```yaml
-# apps/coregateway/coredb.yaml: the placement keys; the rest is in section 20
+apiVersion: v1
+kind: Secret
+metadata:
+  name: coredb-owner
+  namespace: coregateway
+type: kubernetes.io/basic-auth
+stringData:
+  username: neondb_owner
+  password: <new owner password>
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: b2-cnpg
+  namespace: coregateway
+stringData:
+  ACCESS_KEY_ID: <B2 keyID>              # the same key as Immich's
+  ACCESS_SECRET_KEY: <B2 applicationKey>
+```
+
+**2. The cluster**, as `apps/coregateway/coredb.yaml`. Two instances, one
+per node, each on its own node's disk:
+
+```yaml
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: coredb-b2
+  namespace: coregateway
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://<B2_CLUSTER_BUCKET>/cnpg/coredb
+    endpointURL: https://s3.<B2_REGION>.backblazeb2.com
+    s3Credentials:
+      accessKeyId: {name: b2-cnpg, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: b2-cnpg, key: ACCESS_SECRET_KEY}
+    wal:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: coredb
+  namespace: coregateway
 spec:
   instances: 2                       # 3 when zolt joins (section 20)
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
   storage:
     storageClass: local-path-retain  # Postgres replicates itself; Longhorn would copy every write twice more
+    size: 5Gi
   affinity:
     enablePodAntiAffinity: true
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: required    # never both on one node (the default, "preferred", allows it)
+  bootstrap:
+    initdb:                          # becomes `recovery` after the first backup (step 6)
+      database: coredb
+      owner: neondb_owner
+      secret: {name: coredb-owner}
+      dataChecksums: true
+  managed:
+    roles:
+      - name: neondb_owner           # a superuser, as on Compose and on Neon
+        ensure: present
+        login: true
+        superuser: true
+        passwordSecret: {name: coredb-owner}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: coredb-b2
+        serverName: coredb
+  resources:
+    requests: {memory: 256Mi, cpu: 100m}
+    limits: {memory: 1Gi}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: coredb-daily
+  namespace: coregateway
+spec:
+  schedule: "0 30 3 * * *"           # six fields: seconds first
+  cluster: {name: coredb}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
 ```
+
+Push, and wait for the cluster. If the primary landed on `homelab`, move it
+(see "Keep the primary on `sirius`" below).
+
+**3. The runtime roles.** Roles are not in a dump. Make four new passwords,
+put them in the services' Secrets (15.2), and create the roles with them.
+From the laptop, with the four passwords in the environment (never on the
+command line or in a file):
+
+```sh
+P=$(kubectl -n coregateway get cluster coredb -o jsonpath='{.status.currentPrimary}')
+kubectl -n coregateway exec -i "$P" -c postgres -- psql -d coredb -v ON_ERROR_STOP=1 \
+  -v gw="$GW_PW" -v cf="$CF_PW" -v cd="$CD_PW" -v cb="$CB_PW" <<'SQL'
+CREATE ROLE coregateway_role LOGIN PASSWORD :'gw';
+CREATE ROLE corefinance_role LOGIN PASSWORD :'cf';
+CREATE ROLE coredraw_role   LOGIN PASSWORD :'cd';
+CREATE ROLE coreban_role    LOGIN PASSWORD :'cb';
+ALTER ROLE coregateway_role SET search_path = coregateway;
+ALTER ROLE corefinance_role SET search_path = corefinance;
+ALTER ROLE coredraw_role   SET search_path = coredraw;
+ALTER ROLE coreban_role    SET search_path = coreban;
+SQL
+unset GW_PW CF_PW CD_PW CB_PW
+```
+
+The passwords come from the environment, so they stay out of the shell's
+history.
+
+**4. A drill restore, while CORE still runs.** The restore script
+(`scripts/coredb-restore.sh`) runs on `homelab`, where the dumps are, and
+connects to `127.0.0.1:5433`. That port belongs to the Compose `postgres`
+until step 5, so the drill uses `5434` and a copy of the script pointed at it:
+
+```sh
+# laptop: the cluster's primary, on the laptop's port 5434, carried to homelab's 5434
+kubectl -n coregateway port-forward svc/coredb-rw 5434:5432 &
+ssh -R 5434:127.0.0.1:5434 homelab
+# homelab, in that ssh session
+cd ~/personal/coregateway
+sed 's/-p 5433/-p 5434/' scripts/coredb-restore.sh > /tmp/coredb-restore-5434.sh
+read -rs PGPASSWORD && export PGPASSWORD     # the new owner password from step 1
+bash /tmp/coredb-restore-5434.sh "$(ls -t ~/services/coregateway/backups/coredb-*.dump | head -1)" coredb_drill
+psql -h 127.0.0.1 -p 5434 -U neondb_owner -d postgres -c 'drop database coredb_drill'
+rm /tmp/coredb-restore-5434.sh
+```
+
+The script compares every table's row count with the dump and fails loudly
+if one differs.
+
+**5. The move.** Ask the owner first: this stops CORE.
+
+```sh
+# homelab
+[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
+cd ~/personal/coregateway
+docker compose stop corefinance-api coredraw-api coreban-api coreban-vault-worker corefinance-cron-worker
+```
+
+Then **Back up now** on the backup page (`web` and the gateway still run, and
+nothing else writes). Then stop the rest and restore that backup into the
+cluster, as in step 4 but on the real database and port `5433`, which is
+free now:
+
+```sh
+docker compose stop web coregateway-api postgres
+# laptop: kubectl -n coregateway port-forward svc/coredb-rw 5433:5432 &  and  ssh -R 5433:127.0.0.1:5433 homelab
+cd ~/personal/coregateway
+read -rs PGPASSWORD && export PGPASSWORD
+scripts/coredb-restore.sh "$(ls -t ~/services/coregateway/backups/coredb-*.dump | head -1)" coredb --replace
+```
+
+From here the Compose stack must stay down: `make stack-up` would start it
+again on the old database, with a second copy of CORE taking writes. Before
+the move, the owner removes the "Redeploy after every push" rule from this
+repository's `AGENTS.md` (or points it at the cluster).
+
+**Rolling back**, until the cluster's services have taken writes:
+`docker compose up -d` on `homelab`. The old database is untouched. After
+that, restore a dump taken from the cluster into Compose first
+([`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5 step 3).
+
+**6. Backups.** Take the first base backup now rather than at 03:30, then
+switch the manifest to its recovery form
+([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 2.2):
+
+```sh
+kubectl cnpg backup coredb -n coregateway --method plugin --plugin-name barman-cloud.cloudnative-pg.io
+kubectl -n coregateway get backups.postgresql.cnpg.io     # phase completed
+```
+
+Keep `~/services/coregateway/pgdata` on `homelab` until the first restore
+drill passes (order of work, step 8).
+
+**Verify**
+
+```sh
+kubectl cnpg status coredb -n coregateway        # 2 instances streaming, primary on sirius, WAL archiving OK
+kubectl -n coregateway exec "$P" -c postgres -- psql -d coredb -Atc '\du' | cut -d'|' -f1
+#   neondb_owner and the four *_role roles
+```
+
+Then go on to 15.1.
+
+#### Placement
 
 What two instances buy today, and what they do not:
 
@@ -3109,26 +3358,6 @@ and route to the proxy instead of the app.
 
 **Logs.** Add Loki or VictoriaLogs with a node log collector when
 `kubectl logs` stops being enough.
-
-**Moving `coredb` into CloudNativePG.** It left Neon on 2026-11-30 for the
-Compose stack's `postgres` ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md));
-CNPG is where it goes when the services move into the cluster. CloudNativePG
-is already installed. Create a `Cluster` named `coredb` in `coregateway`,
-placed as in section 15.8, with an owner `neondb_owner` and database `coredb`, then create the four
-runtime roles and restore the newest gateway backup, as in
-[`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5, and swap
-every `DATABASE_URL` and `MIGRATION_URL`. Back it up with the Barman Cloud
-plugin like Immich ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)),
-to `…/cnpg/coredb`. It needs no extension, so CNPG's standard Postgres 18
-image works as it is, unlike Immich's, which adds VectorChord
-([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md) amendment).
-It must be 18 or newer (corefinance's ids come from the built-in
-`uuidv7()`), and at or below the gateway's `pg_dump` (`postgresql18-client`
-in `Dockerfile.coregateway-api`), which cannot back up a newer server: raise
-the two together.
-
-The Neon pooler notes in `.env.example` do not apply; add a CNPG `Pooler` if
-you ever want one.
 
 **Migration Jobs.** Replace the manual step in 15.6 with a Job per service
 that Flux runs before the Deployment. coreban already has a `migrate`
