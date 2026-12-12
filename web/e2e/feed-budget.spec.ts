@@ -329,6 +329,60 @@ test("an expense's share ticks offline and is paid once the connection is back",
   }
 });
 
+// Ticking a share and unticking it before either sends cancels out
+// (coregateway#176): nothing is sent, and no reimbursement is made only to
+// be deleted.
+test("a share ticked and unticked offline sends nothing and makes no reimbursement", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  const description = unique("offline lunch split");
+  const created = await page.request.post(`${api}/api/budget/expenses`, {
+    data: {
+      amount: 600,
+      currency: "PHP",
+      description,
+      expense_date: new Date().toISOString().slice(0, 10),
+      priority: "want",
+      status: "posted",
+      shares: [{ name: "lee", amount: 200 }],
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const { id } = (await created.json()) as { id: string };
+  const reimbursements = async () => {
+    const res = await page.request.get(`${api}/api/budget/incomes?page=1&page_size=1000`);
+    const body = await res.json();
+    const rows = (Array.isArray(body) ? body : body.data) as { description: string }[];
+    return rows.filter((r) => r.description === `lee: reimbursement for ${description}`).length;
+  };
+  try {
+    await page.reload();
+    const card = noteItem(page, description).filter({ has: page.getByRole("checkbox") });
+    await expect(card.getByRole("checkbox", { name: /lee owes/ })).toBeVisible();
+
+    await goOffline(context, page);
+    await card.getByRole("checkbox", { name: /lee owes/ }).click();
+    await expect(card.getByRole("checkbox", { name: /lee has paid/ })).toBeChecked();
+    await expect(page.getByRole("button", { name: /1 waiting to send/ })).toBeVisible();
+    await card.getByRole("checkbox", { name: /lee has paid/ }).click();
+    await card.getByRole("button", { name: "Unmark" }).click();
+    await expect(card.getByRole("checkbox", { name: /lee owes/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0);
+
+    await goOnline(context);
+    await page.reload();
+    await expect(card.getByRole("checkbox", { name: /lee owes/ })).toBeVisible();
+    expect(await reimbursements()).toBe(0);
+  } finally {
+    await goOnline(context);
+    await page.request.delete(`${api}/api/budget/expenses/${id}`);
+    const expected = /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space/;
+    for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+  }
+});
+
 // keptTags tells, in the page, whether the device's last-seen data holds
 // the tags list.
 const keptTags = () =>

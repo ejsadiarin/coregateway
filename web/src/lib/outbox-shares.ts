@@ -100,3 +100,74 @@ export function withQueuedEntryShares(entries: Entry[], items: OutboxItem[]): En
     return shares === e.shares ? e : { ...e, shares, ...shareTotals(e.amount, shares) };
   });
 }
+
+const shareOf = (i: OutboxItem) => (i.kind === "record-share-paid" ? (i.shows as SharePaidShows | undefined) : undefined);
+
+// cancelledTick is the waiting tick a new one cancels out: ticking a share
+// paid and then unpaid (or the other way) before either sends leaves
+// corefinance as it was, so the waiting one is discarded and nothing is
+// sent, and no reimbursement is made only to be deleted. Undefined when
+// nothing waits for the share, or what waits already says paid.
+export function cancelledTick(items: OutboxItem[], expenseId: string, shareId: string, paid: boolean): OutboxItem | undefined {
+  const waiting = ordered(items).filter((i) => {
+    const s = shareOf(i);
+    return i.state === "waiting" && s?.expense_id === expenseId && s.share_id === shareId;
+  });
+  const last = waiting[waiting.length - 1];
+  return last && shareOf(last)!.paid !== paid ? last : undefined;
+}
+
+// madeIncomeId is the reimbursement a tick paid made, from corefinance's
+// answer: the expense with its shares.
+export function madeIncomeId(item: OutboxItem, answer: unknown): string | undefined {
+  const s = shareOf(item);
+  if (!s?.paid) return undefined;
+  const shares = (answer as { shares?: { id: string; income_id?: string | null }[] } | null)?.shares;
+  return shares?.find((x) => x.id === s.share_id)?.income_id || undefined;
+}
+
+// withIncomeId gives the unticks waiting for a share the reimbursement its
+// tick paid just made, so each can take that income's Feed note with it.
+// It lists only the items it changed.
+export function withIncomeId(items: OutboxItem[], sent: OutboxItem, incomeId: string): OutboxItem[] {
+  const s = shareOf(sent);
+  if (!s) return [];
+  return items.flatMap((i) => {
+    const w = shareOf(i);
+    if (!w || i.key === sent.key || w.paid || w.expense_id !== s.expense_id || w.share_id !== s.share_id) return [];
+    if (w.income_id === incomeId) return [];
+    return [{ ...i, shows: { ...w, income_id: incomeId } }];
+  });
+}
+
+// untickPending tells whether a share's tick paid is already being taken
+// back by an untick still waiting: its reimbursement is about to go, so
+// it gets no Feed note.
+export function untickPending(items: OutboxItem[], sent: OutboxItem): boolean {
+  const s = shareOf(sent);
+  return !!s?.paid && items.some((i) => {
+    const w = shareOf(i);
+    return i.key !== sent.key && i.state === "waiting" && !!w && !w.paid && w.expense_id === s.expense_id && w.share_id === s.share_id;
+  });
+}
+
+// undoOfSharePaid takes back a tick that landed after it was discarded
+// (cancelled by the opposite tick, or Discard, while it was on its way):
+// the opposite tick, so the share ends as the owner left it.
+export function undoOfSharePaid(item: OutboxItem, answer: unknown, now: Date, seq: number): OutboxItem | undefined {
+  const s = shareOf(item);
+  if (!s) return undefined;
+  const incomeId = madeIncomeId(item, answer);
+  return sharePaidItem({
+    account: item.account,
+    expenseId: s.expense_id,
+    shareId: s.share_id,
+    paid: !s.paid,
+    // Paying a share back again takes no date: it sends now, and
+    // corefinance dates it today in the owner's zone.
+    incomeId,
+    name: s.name,
+    now,
+    seq,
+  });
+}

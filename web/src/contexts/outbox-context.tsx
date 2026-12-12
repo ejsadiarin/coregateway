@@ -32,7 +32,14 @@ import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types
 import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
 import { thisWeekKey } from "@/lib/kanban-weeks";
 import { waitingRecordNotes } from "@/lib/outbox-records";
-import type { SharePaidShows } from "@/lib/outbox-shares";
+import {
+  madeIncomeId,
+  undoOfSharePaid,
+  untickPending,
+  withIncomeId,
+  type SharePaidShows,
+} from "@/lib/outbox-shares";
+import { nextSeq } from "@/lib/outbox-notes";
 import { repointTagWrites, type EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
@@ -78,7 +85,13 @@ const announce = () => channel?.postMessage("changed");
 // sent applies what a service confirmed to the views that show it, so it
 // doesn't blink out between leaving the queue and the next read: a note to
 // every Feed view that shows plain notes, a record to its budget list.
-function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merged?: BoardSaveBody) {
+function sent(
+  queryClient: QueryClient,
+  item: OutboxItem,
+  answer: unknown,
+  merged?: BoardSaveBody,
+  queue: OutboxItem[] = [],
+) {
   if (item.kind === "record") return recordSent(queryClient, item, answer);
   if (item.kind === "board-save") return boardSent(queryClient, item, answer, merged);
   if (item.kind === "board" || item.kind === "board-title") {
@@ -149,7 +162,7 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
     return;
   }
   if (item.kind === "record-share-paid") {
-    sharePaidSent(queryClient, item, answer);
+    sharePaidSent(queryClient, item, answer, untickPending(queue, item));
     return;
   }
   if (item.kind === "record-delete") {
@@ -185,11 +198,13 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
 // reads read again, and the reimbursement it made or took away gets or
 // loses its Feed note (coreban ADR-0005). A failed note sync only delays
 // it to the Feed's next sync.
-function sharePaidSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+// A tick paid with an untick already waiting behind it gets no note: its
+// reimbursement is about to go.
+function sharePaidSent(queryClient: QueryClient, item: OutboxItem, answer: unknown, takenBack = false) {
   const shows = item.shows as SharePaidShows | undefined;
   void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
   invalidateMoneyReads(queryClient);
-  if (!shows) return;
+  if (!shows || takenBack) return;
   const view = answer as Expense | null;
   const made = view?.shares?.find((s) => s.id === shows.share_id)?.income_id;
   const note = shows.paid
@@ -417,6 +432,15 @@ async function repointTag(account: string, item: OutboxItem, answer: unknown) {
   if (changed.length > 0) await setMany(changed.map((i) => [i.key, i]), db).catch(() => {});
 }
 
+// fillIncomeId gives the unticks waiting for a share the reimbursement
+// its tick paid just made, so each takes that income's Feed note with it.
+async function fillIncomeId(account: string, item: OutboxItem, answer: unknown) {
+  const incomeId = madeIncomeId(item, answer);
+  if (!incomeId) return;
+  const changed = withIncomeId(await loadItems(account), item, incomeId);
+  if (changed.length > 0) await setMany(changed.map((i) => [i.key, i]), db).catch(() => {});
+}
+
 // removeIfSame deletes the stored item only if it is still the one sent,
 // in one transaction.
 const removeIfSame = (item: OutboxItem) =>
@@ -595,7 +619,9 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         if (outcome === "sent" && stored === undefined) {
           // Discarded while it was on its way, yet it landed: take a create
           // back with a delete, and show nothing of it (coregateway#97).
-          const undo = undoOfCreate(next, new Date(), newId());
+          // A share's tick is taken back with the opposite tick.
+          const undo =
+            undoOfCreate(next, new Date(), newId()) ?? undoOfSharePaid(next, r.body, new Date(), nextSeq());
           if (undo) await set(undo.key, undo, db).catch(() => {});
           await removeIfSame(next).catch(() => {});
           await reload();
@@ -605,7 +631,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
         if (outcome === "sent") {
           if (next.kind === "kanban-label") await repointKanbanLabel(account, next, r.body);
           if (next.kind === "tag") await repointTag(account, next, r.body);
-          sent(queryClient, next, r.body, r.merged);
+          if (next.kind === "record-share-paid") await fillIncomeId(account, next, r.body);
+          sent(queryClient, next, r.body, r.merged, all);
           // A delete that fails would send the same item again at once:
           // stop, and let the next wake try. The item's files go with it.
           const gone = await removeIfSame(next).then(

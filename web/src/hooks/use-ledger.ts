@@ -33,7 +33,7 @@ import {
   tagItem,
 } from "@/lib/outbox-edits";
 import { SETTLE_MS, type OutboxItem } from "@/lib/outbox";
-import { sharePaidItem, withQueuedEntryShares } from "@/lib/outbox-shares";
+import { cancelledTick, sharePaidItem, withQueuedEntryShares } from "@/lib/outbox-shares";
 import { todayIn } from "@/lib/kanban-schedule";
 import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
@@ -595,6 +595,14 @@ export function useSetSharePaid() {
     }): Promise<Expense | undefined> => {
       if (isGuest) throw new GuestBlockedError();
       if (!outbox.enabled || !user) return setExpenseSharePaid(expenseId, shareId, { paid, ...(date && { date }) });
+      // The opposite tick still waiting cancels out: nothing is sent, and
+      // no reimbursement is made only to be deleted. One already on its
+      // way is taken back by the queue once it lands (undoOfSharePaid).
+      const cancelled = cancelledTick(outbox.items, expenseId, shareId, paid);
+      if (cancelled) {
+        await outbox.discard(cancelled.key);
+        return undefined;
+      }
       const now = new Date();
       const item = sharePaidItem({
         account: user.id,
