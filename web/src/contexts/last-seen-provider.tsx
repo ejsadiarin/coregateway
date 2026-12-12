@@ -4,6 +4,7 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { useAuth } from "@/contexts/auth-context";
 import { lastSeenPersister, queryClient } from "@/contexts/query-context";
 import { LAST_SEEN_VERSION, keepsLastSeen, queriesToDrop } from "@/lib/last-seen";
+import { refreshPickers } from "@/hooks/use-budget";
 
 // LastSeenProvider gives the dashboard its QueryClient, restoring the
 // signed-in account's last-seen data from the device first and keeping it
@@ -50,8 +51,13 @@ export function LastSeenProvider({ children }: { children: ReactNode }) {
       }}
       // What the device kept shows at once, but it is never taken as fresh:
       // a change made just before the app closed (sent, or made on another
-      // device) is read again as soon as there is a connection.
-      onSuccess={() => void queryClient.invalidateQueries()}
+      // device) is read again as soon as there is a connection. The budget
+      // categories and tags are read whether or not a page shows them, so
+      // they are on the device for the next offline record.
+      onSuccess={() => {
+        void queryClient.invalidateQueries();
+        refreshPickers(queryClient);
+      }}
     >
       {children}
     </PersistQueryClientProvider>

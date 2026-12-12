@@ -276,3 +276,107 @@ test("an expense's shares tick off from its Feed card", async ({ page }) => {
     await page.request.delete(`${api}/api/budget/expenses/${id}`);
   }
 });
+
+// A share ticks offline like any other write (ADR-0009): it shows paid at
+// once, waits in the Outbox queue, and makes its reimbursement once online.
+test("an expense's share ticks offline and is paid once the connection is back", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  const description = unique("offline dinner");
+  const created = await page.request.post(`${api}/api/budget/expenses`, {
+    data: {
+      amount: 900,
+      currency: "PHP",
+      description,
+      expense_date: new Date().toISOString().slice(0, 10),
+      priority: "want",
+      status: "posted",
+      shares: [{ name: "kim", amount: 300 }],
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const { id, shares } = (await created.json()) as { id: string; shares: { id: string }[] };
+  const share = `${api}/api/budget/expenses/${id}/shares/${shares[0].id}/paid`;
+  const paid = async () =>
+    ((await (await page.request.get(`${api}/api/budget/expenses/${id}`)).json()) as { shares: { paid: boolean }[] })
+      .shares[0].paid;
+  try {
+    await page.reload();
+    const card = noteItem(page, description).filter({ has: page.getByRole("checkbox") });
+    await expect(card.getByRole("checkbox", { name: /kim owes/ })).toBeVisible();
+
+    await goOffline(context, page);
+    await card.getByRole("checkbox", { name: /kim owes/ }).click();
+    await expect(card.getByRole("checkbox", { name: /kim has paid/ })).toBeChecked();
+    await expect(card).toContainText("₱600.00");
+    await expect(page.getByRole("button", { name: /1 waiting to send/ })).toBeVisible();
+    expect(await paid()).toBe(false);
+
+    await goOnline(context);
+    await page.reload();
+    await expect(page.getByRole("button", { name: /waiting to send/ })).toHaveCount(0, { timeout: 20_000 });
+    await expect.poll(paid, { timeout: 20_000 }).toBe(true);
+    await expect(noteItem(page, `kim: reimbursement for ${description}`)).toBeVisible({ timeout: 20_000 });
+  } finally {
+    await goOnline(context);
+    // The reimbursement goes first: a paid share keeps the expense.
+    await page.request.put(share, { data: { paid: false } });
+    await page.request.delete(`${api}/api/budget/expenses/${id}`);
+    const expected = /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space/;
+    for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+  }
+});
+
+// keptTags tells, in the page, whether the device's last-seen data holds
+// the tags list.
+const keptTags = () =>
+  new Promise<boolean>((resolve) => {
+    const open = indexedDB.open("core-last-seen");
+    open.onerror = () => resolve(false);
+    open.onsuccess = () => {
+      const all = open.result.transaction("last-seen", "readonly").objectStore("last-seen").getAll();
+      all.onerror = () => resolve(false);
+      all.onsuccess = () => resolve(JSON.stringify(all.result).includes('"tags","list"'));
+    };
+  });
+
+// The categories and tags are read when the app opens, whatever page it
+// opens on, and kept on the device, so a record made offline can pick from
+// them even if the entry sheet never opened online here (ADR-0009).
+test("an expense made offline picks from the categories and tags read when the app opened", async ({
+  page,
+  context,
+  consoleErrors,
+}) => {
+  const tag = unique("trip").replace(" ", "-");
+  const made = await page.request.post(`${api}/api/budget/tags`, { data: { name: tag } });
+  expect(made.ok()).toBe(true);
+  const { id: tagId } = await made.json();
+  try {
+    // A fresh device: nothing kept yet, and it opens on a page that reads
+    // no budget data.
+    await page.evaluate(() => indexedDB.deleteDatabase("core-last-seen"));
+    await page.goto("/dashboard/kanban");
+    await expect(page.getByRole("heading", { level: 1, name: "Boards" })).toBeVisible();
+    // Wait until the device has kept the tags it read.
+    await expect.poll(() => page.evaluate(keptTags), { timeout: 15_000 }).toBe(true);
+
+    await goOffline(context, page);
+    await page.goto("/dashboard/feed");
+    await expect(page.getByRole("heading", { level: 1, name: "Feed" })).toBeVisible();
+    await page.getByRole("textbox", { name: "New note" }).fill(unique("offline taxi"));
+    await captureButton(page, "Budget").click();
+    const dialog = page.getByRole("dialog", { name: "New expense" });
+    await expect(dialog.getByRole("button", { name: "food", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: `#${tag}` }).click();
+    await expect(dialog.getByRole("button", { name: `#${tag}` })).toHaveAttribute("aria-pressed", "true");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+  } finally {
+    await goOnline(context);
+    await page.request.delete(`${api}/api/budget/tags/${tagId}`);
+    const expected = /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space/;
+    for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+  }
+});

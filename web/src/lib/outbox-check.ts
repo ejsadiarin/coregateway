@@ -1,12 +1,11 @@
-import type { OutboxItem } from "@/lib/outbox";
+import { SETTLE_MS, type OutboxItem } from "@/lib/outbox";
 import { KanbanRequestError } from "@/lib/kanban";
 
 // enqueueChecked keeps an online refusal in front of the owner: a 400/409
 // is discarded so the form can be fixed and saved again; a 404 stays in the
 // queue as deleted on another device, with its content (ADR-0009).
-// A form waits this long for the service's first answer before letting the
-// write carry on in the queue.
-const SETTLE_MS = 8000;
+// A form waits up to SETTLE_MS for the service's first answer before
+// letting the write carry on in the queue.
 
 export type QueueIO = {
   enqueue(item: OutboxItem): Promise<void>;

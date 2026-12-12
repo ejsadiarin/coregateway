@@ -1,0 +1,102 @@
+import { outboxKey, ordered, type OutboxItem } from "@/lib/outbox";
+import { shareTotals, type Entry, type Share } from "@/lib/ledger";
+import { newId } from "@/lib/new-id";
+
+// Ticking a share paid, or unticking it, through the Outbox queue
+// (ADR-0009), so it works offline like any other write. corefinance's PUT
+// is idempotent: marking a paid share paid again, or an unpaid one unpaid,
+// changes nothing, so a resend is safe and no id is needed beyond the
+// share's own (which the web picked when the share was made).
+
+// SharePaidShows is what a queued tick shows while it waits.
+export interface SharePaidShows {
+  expense_id: string;
+  share_id: string;
+  paid: boolean;
+  // The reimbursement income an untick deletes, for its Feed note.
+  income_id?: string;
+  name?: string;
+}
+
+// sharePaidItem marks one share of an expense paid (dated date, the day
+// the money arrived, in the owner's zone) or unpaid. It waits for the
+// expense's create while that is still in the queue.
+export function sharePaidItem({
+  account,
+  expenseId,
+  shareId,
+  paid,
+  date,
+  incomeId,
+  name,
+  now,
+  seq,
+}: {
+  account: string;
+  expenseId: string;
+  shareId: string;
+  paid: boolean;
+  date?: string;
+  incomeId?: string;
+  name?: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  // Each tick is its own write, sent in order: ticking, then unticking,
+  // offline sends both, and the last one is what corefinance keeps.
+  const write = `${expenseId}:share:${shareId}:${paid ? "paid" : "unpaid"}:${seq}:${newId()}`;
+  const shows: SharePaidShows = {
+    expense_id: expenseId,
+    share_id: shareId,
+    paid,
+    ...(incomeId && { income_id: incomeId }),
+    ...(name && { name }),
+  };
+  return {
+    key: outboxKey(account, write),
+    id: write,
+    account,
+    kind: "record-share-paid",
+    method: "PUT",
+    path: `/api/budget/expenses/${expenseId}/shares/${shareId}/paid`,
+    body: { paid, ...(paid && date && { date }) },
+    shows,
+    after: [expenseId],
+    made_at: now.toISOString(),
+    seq,
+    state: "waiting",
+    attempts: 0,
+  };
+}
+
+// queuedSharePaid maps each share of expenseId with a tick still waiting
+// to what its latest tick says. A refused tick shows nothing: the share is
+// as corefinance has it, and the queue lists the refusal.
+export function queuedSharePaid(items: OutboxItem[], expenseId: string): Map<string, boolean> {
+  const out = new Map<string, boolean>();
+  for (const i of ordered(items)) {
+    if (i.kind !== "record-share-paid" || i.state !== "waiting") continue;
+    const shows = i.shows as SharePaidShows | undefined;
+    if (shows?.expense_id === expenseId) out.set(shows.share_id, shows.paid);
+  }
+  return out;
+}
+
+// withQueuedShares is an expense's shares as the owner last ticked them,
+// the ticks still waiting to send included.
+export function withQueuedShares(shares: Share[], items: OutboxItem[], expenseId: string): Share[] {
+  const ticks = queuedSharePaid(items, expenseId);
+  if (!shares.some((s) => ticks.has(s.id) && ticks.get(s.id) !== s.paid)) return shares;
+  return shares.map((s) => (ticks.has(s.id) && ticks.get(s.id) !== s.paid ? { ...s, paid: ticks.get(s.id)! } : s));
+}
+
+// withQueuedEntryShares applies waiting ticks to a list's expenses, their
+// totals too.
+export function withQueuedEntryShares(entries: Entry[], items: OutboxItem[]): Entry[] {
+  if (!items.some((i) => i.kind === "record-share-paid" && i.state === "waiting")) return entries;
+  return entries.map((e) => {
+    if (!e.shares?.length) return e;
+    const shares = withQueuedShares(e.shares, items, e.id);
+    return shares === e.shares ? e : { ...e, shares, ...shareTotals(e.amount, shares) };
+  });
+}

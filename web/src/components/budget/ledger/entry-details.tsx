@@ -111,7 +111,7 @@ export function EntryDetails({
       {entry.notes && <p className="rounded-2xl bg-background px-3.5 py-3 text-[15px] leading-relaxed text-foreground/90">{entry.notes}</p>}
 
       {shares.length > 0 && (
-        <SharesChecklist expenseId={entry.id} amount={entry.amount} currency={entry.currency} shares={shares} waiting={!!queued} />
+        <SharesChecklist expenseId={entry.id} amount={entry.amount} currency={entry.currency} shares={shares} />
       )}
 
       {rule && (

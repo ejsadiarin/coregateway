@@ -18,9 +18,10 @@ export interface OutboxItem {
   // note-delete and note-snapshot: a change to one. record: a new expense or income, with
   // its parts record-tag (a tag on it), record-note (the Feed note a
   // capture posts for it) and record-sync (placing its note on its date);
-  // record-edit, record-delete, record-note-delete and record-tag-change:
-  // a change to one. board, board-title and board-save: a draw board's
-  // create, rename and save.
+  // record-edit, record-delete, record-note-delete, record-tag-change and
+  // record-share-paid (ticking a share paid or unpaid): a change to one.
+  // board, board-title and board-save: a draw board's create, rename and
+  // save.
   kind: ItemKind;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   // Same-origin path, e.g. /api/coreban/notes.
@@ -66,6 +67,7 @@ export type ItemKind =
   | "record-delete"
   | "record-note-delete"
   | "record-tag-change"
+  | "record-share-paid"
   | "record-tag"
   | "record-note"
   | "record-sync"
@@ -96,6 +98,19 @@ export type ItemKind =
   | "board-save"
   | "board-delete"
   | "undo-create";
+
+// SETTLE_MS is how long a form waits for a write's first answer before
+// letting it carry on in the queue: long enough that an online refusal the
+// owner can fix shows in the form, short enough that a save with no
+// connection still feels instant.
+export const SETTLE_MS = 1000;
+
+// unreachable tells whether the queue already knows its services can't be
+// reached: an item is waiting out a retry after a network error (no
+// answer at all). A phone can say it is online with no way through (a
+// dead Wi-Fi, a captive portal), so navigator.onLine alone can't tell.
+export const unreachable = (items: OutboxItem[]) =>
+  items.some((i) => i.state === "waiting" && i.attempts > 0 && i.status === undefined);
 
 export const outboxKey = (account: string, id: string) => `${account}:${id}`;
 
@@ -215,6 +230,7 @@ const FOLLOWERS = new Set<ItemKind>([
   "record-delete",
   "record-note-delete",
   "record-tag-change",
+  "record-share-paid",
   "kanban-board",
   "kanban-board-title",
   "kanban-board-cadence",

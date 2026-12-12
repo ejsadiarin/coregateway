@@ -136,6 +136,24 @@ export function useIncomeCategories() {
   });
 }
 
+// refreshPickers reads the categories and tags again whether or not a page
+// shows them, so a record made offline can pick from them even on a device
+// that never opened the entry sheet online (ADR-0009). They are always kept
+// on the device (alwaysKept); offline the reads wait for the connection.
+export function refreshPickers(queryClient: QueryClient) {
+  void queryClient.prefetchQuery({
+    queryKey: categoryListKey('expense'),
+    queryFn: async () => (await fetchExpenseCategories()) ?? [],
+    staleTime: 300000
+  });
+  void queryClient.prefetchQuery({
+    queryKey: categoryListKey('income'),
+    queryFn: async () => (await fetchIncomeCategories()) ?? [],
+    staleTime: 300000
+  });
+  void queryClient.prefetchQuery({ queryKey: budgetKeys.tagsList(), queryFn: fetchTags, staleTime: 300000 });
+}
+
 // Tags
 
 // useTags lists the owner's tags, with the ones still waiting in the

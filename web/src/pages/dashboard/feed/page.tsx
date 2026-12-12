@@ -2,6 +2,7 @@ import { type DragEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, use
 import { useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
 import { canSkip, entryOf, sharesOf, shareTotals } from "@/lib/ledger";
 import { SharesChecklist } from "@/components/budget/ledger/shares-checklist";
+import { withQueuedShares } from "@/lib/outbox-shares";
 import { budgetChips } from "@/lib/feed-rail";
 import { CategoryChip, RuleChip, StatusChip, TagChip } from "@/components/budget/ledger/chips";
 import { FeedRail } from "./feed-rail";
@@ -252,6 +253,7 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
   const categories = useKindCategories(kind).data;
   const tagIds = useEntryTags(kind);
   const tags = useTags().data;
+  const outboxItems = useOutbox().items;
   const ctx = useMemo(
     () => ({
       ruleById: new Map((rules ?? []).map((x) => [x.id, x])),
@@ -269,7 +271,9 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
   const muted = status !== "posted";
   // A fronted bill reads as what it cost the owner: the bill less the
   // shares paid back, with the bill beside it once any are (corefinance#35).
-  const shares = !income && "expense_date" in r ? (sharesOf(r) ?? []) : [];
+  const served = !income && "expense_date" in r ? (sharesOf(r) ?? []) : [];
+  // Ticks still waiting to send count already.
+  const shares = withQueuedShares(served, outboxItems, r.id);
   const { paidBack, ownerCost } = shareTotals(Number(r.amount), shares);
   return (
     <span className={cn("block min-w-0 text-left", muted && "opacity-60")}>
@@ -677,7 +681,6 @@ function LiveNote({
               amount={Number(shared.amount)}
               currency={shared.currency}
               shares={shares}
-              waiting={!!queued}
             />
             {recordTime}
           </div>

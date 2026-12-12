@@ -1,38 +1,42 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Check, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/toast";
 import { useSetSharePaid } from "@/hooks/use-ledger";
+import { useOutbox } from "@/contexts/outbox-context";
+import { withQueuedShares } from "@/lib/outbox-shares";
 import { money, shareTotals, type Share } from "@/lib/ledger";
 
 // SharesChecklist is an expense's shares (corefinance#35) as a checklist:
 // ticking one marks it paid, which writes its reimbursement income and takes
 // it off the owner's cost; unticking asks first, since it deletes that
-// income. The entry's popup shows it in full, a Feed card compact.
+// income. The entry's popup shows it in full, a Feed card compact. A tick
+// goes through the Outbox queue (ADR-0009): it shows at once, offline too,
+// and sends after the expense if that is still waiting.
 export function SharesChecklist({
   expenseId,
   amount,
   currency,
-  shares,
-  waiting = false,
+  shares: served,
   compact = false,
 }: {
   expenseId: string;
   amount: number;
   currency: string;
   shares: Share[];
-  // The expense is still in the Outbox queue: nothing to mark yet.
-  waiting?: boolean;
   compact?: boolean;
 }) {
   const { showToast } = useToast();
   const setSharePaid = useSetSharePaid();
+  const { items } = useOutbox();
+  // Ticks still waiting to send show as ticked.
+  const shares = useMemo(() => withQueuedShares(served, items, expenseId), [served, items, expenseId]);
   const [unmark, setUnmark] = useState<Share | null>(null);
   const { paidBack, stillOwed, ownerCost } = shareTotals(amount, shares);
 
   const mark = async (share: Share, paid: boolean) => {
     try {
-      await setSharePaid.mutateAsync({ expenseId, shareId: share.id, paid, incomeId: share.incomeId });
+      await setSharePaid.mutateAsync({ expenseId, shareId: share.id, paid, incomeId: share.incomeId, name: share.name });
       setUnmark(null);
       showToast(
         paid ? `${share.name}'s ${money(share.amount, currency)} is marked paid` : `${share.name}'s share is owed again`,
@@ -71,7 +75,7 @@ export function SharesChecklist({
               role="checkbox"
               aria-checked={s.paid}
               aria-label={`${s.name}${s.paid ? " has paid" : " owes"} ${money(s.amount, currency)}`}
-              disabled={setSharePaid.isPending || waiting}
+              disabled={setSharePaid.isPending}
               onClick={() => (s.paid ? setUnmark(s) : void mark(s, true))}
               className="-my-1 -ml-2.5 grid h-11 w-11 shrink-0 place-items-center disabled:opacity-50"
             >
@@ -121,11 +125,6 @@ export function SharesChecklist({
             <p className="mt-0.5 font-mono text-sm font-semibold">{money(ownerCost, currency)}</p>
           </div>
         </div>
-      )}
-      {waiting && (
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Waiting to send: the shares can be marked paid once the expense reaches your budget.
-        </p>
       )}
       {unmark && (
         <div className="flex flex-col gap-2 rounded-xl border border-destructive/35 bg-destructive/10 p-3">

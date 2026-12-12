@@ -35,6 +35,15 @@ export const lastSeenKey = (userId: string) => `last-seen:${userId}`;
 // backups), which only an admin may see and which needs a connection anyway.
 const NEVER_KEPT = new Set(["users", "backups"]);
 
+// Reads every device keeps whatever else it drops: the budget categories
+// and tags, which a record made offline is picked from. They are small and
+// rarely change, so they are never what a page gives way to.
+export function alwaysKept(queryKey: readonly unknown[]): boolean {
+  if (queryKey[0] !== "budget" || queryKey.length !== 3) return false;
+  if (queryKey[1] === "categories") return queryKey[2] === "expense" || queryKey[2] === "income";
+  return queryKey[1] === "tags" && queryKey[2] === "list";
+}
+
 const startsWith = (key: readonly unknown[], prefix: readonly unknown[]) => prefix.every((p, i) => key[i] === p);
 
 // keepsLastSeen says whether a read is kept as last-seen data. A Feed search
@@ -85,13 +94,14 @@ const bytesOf = (q: StoredQuery) => {
 };
 
 // queriesToDrop names the queries past their family's ten (the previews'
-// PREVIEWS_KEPT) and past the
-// account's size, by queryHash: the oldest reads go first, so what a page
-// was last shown stays. The same rule bounds the cache in memory and the
+// PREVIEWS_KEPT) and past the account's size, by queryHash: the oldest
+// reads go first, so what a page was last shown stays. The always-kept
+// reads are never named. The same rule bounds the cache in memory and the
 // copy on the device.
 export function queriesToDrop(queries: StoredQuery[]): Set<string> {
   const families = new Map<string, StoredQuery[]>();
   for (const q of queries) {
+    if (alwaysKept(q.queryKey)) continue;
     const family = familyOf(q.queryKey);
     families.set(family, [...(families.get(family) ?? []), q]);
   }
@@ -105,7 +115,7 @@ export function queriesToDrop(queries: StoredQuery[]): Set<string> {
       .forEach((q) => drop.add(q.queryHash));
   }
 
-  const kept = queries.filter((q) => !drop.has(q.queryHash));
+  const kept = queries.filter((q) => !drop.has(q.queryHash) && !alwaysKept(q.queryKey));
   let total = kept.reduce((n, q) => n + bytesOf(q), 0);
   for (const q of [...kept].sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)) {
     if (total <= LAST_SEEN_MAX_BYTES) break;

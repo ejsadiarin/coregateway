@@ -9,6 +9,7 @@ import {
   forAccount,
   outboxKey,
   undoOfCreate,
+  unreachable,
 } from "@/lib/outbox";
 
 const item = (id: string, over: Partial<OutboxItem> = {}): OutboxItem => ({
@@ -178,5 +179,17 @@ describe("undoOfCreate", () => {
   it("has nothing to undo for an edit or a write without an id", () => {
     expect(undoOfCreate(item("e", { method: "PATCH", body: { id: "x" } }), now, "u")).toBeUndefined();
     expect(undoOfCreate(item("t", { body: { tag_id: "t1" } }), now, "u")).toBeUndefined();
+  });
+});
+
+describe("unreachable", () => {
+  it("is set by a write waiting out a retry after a network error", () => {
+    expect(unreachable([item("a")])).toBe(false);
+    expect(unreachable([item("a", { attempts: 1 })])).toBe(true);
+  });
+
+  it("is not set by a service that answered, or a refusal", () => {
+    expect(unreachable([item("a", { attempts: 1, status: 502 })])).toBe(false);
+    expect(unreachable([item("a", { attempts: 1, state: "refused", status: 400 })])).toBe(false);
   });
 });

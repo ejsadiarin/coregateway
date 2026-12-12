@@ -11,6 +11,8 @@ import { safeFormat } from "@/lib/utils";
 import { formatPeso, formatSigned } from "@/lib/format";
 import { shareTotals } from "@/lib/ledger";
 import { useSetSharePaid } from "@/hooks/use-ledger";
+import { useOutbox } from "@/contexts/outbox-context";
+import { queuedSharePaid } from "@/lib/outbox-shares";
 import { EditExpenseDialog } from "./expense-edit-dialog";
 
 interface ExpenseDetailDialogProps {
@@ -34,10 +36,13 @@ export function ExpenseDetailDialog({
 }: ExpenseDetailDialogProps) {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const setSharePaid = useSetSharePaid();
+  const { items } = useOutbox();
 
   if (!expense) return null;
 
-  const shares = expense.shares ?? [];
+  // Ticks still waiting in the Outbox queue show as ticked.
+  const ticks = queuedSharePaid(items, expense.id);
+  const shares = (expense.shares ?? []).map((s) => (ticks.has(s.id) ? { ...s, paid: ticks.get(s.id)! } : s));
   const { paidBack, stillOwed, ownerCost } = shareTotals(Number(expense.amount), shares.map((s) => ({
     id: s.id,
     name: s.name,
@@ -52,7 +57,7 @@ export function ExpenseDetailDialog({
     }
     if (share.paid && !window.confirm(`Unmark ${share.name}'s share? This deletes the reimbursement income it made.`)) return;
     try {
-      await setSharePaid.mutateAsync({ expenseId: expense.id, shareId: share.id, paid: !share.paid, incomeId: share.income_id });
+      await setSharePaid.mutateAsync({ expenseId: expense.id, shareId: share.id, paid: !share.paid, incomeId: share.income_id, name: share.name });
       showToast?.(share.paid ? "Share marked unpaid" : "Share marked paid", "success");
     } catch (e) {
       showToast?.(`Couldn't change the share: ${(e as Error).message}`, "error");

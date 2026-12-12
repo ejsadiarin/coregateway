@@ -32,7 +32,9 @@ import {
   recordTagItem,
   tagItem,
 } from "@/lib/outbox-edits";
-import type { OutboxItem } from "@/lib/outbox";
+import { SETTLE_MS, type OutboxItem } from "@/lib/outbox";
+import { sharePaidItem, withQueuedEntryShares } from "@/lib/outbox-shares";
+import { todayIn } from "@/lib/kanban-schedule";
 import { loadRates } from "@/lib/exchange";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
@@ -54,10 +56,11 @@ export function useEntries(kind: LedgerKind) {
   const q = useServedEntries(kind);
   const { items } = useOutbox();
   const waiting = useMemo(() => waitingEntries(items, kind), [items, kind]);
-  const data = useMemo(
-    () => (q.data ? withWaiting(q.data, waiting) : waiting.length > 0 ? waiting : undefined),
-    [q.data, waiting],
-  );
+  // Shares ticked while their tick waits to send show ticked.
+  const data = useMemo(() => {
+    const all = q.data ? withWaiting(q.data, waiting) : waiting.length > 0 ? waiting : undefined;
+    return all && withQueuedEntryShares(all, items);
+  }, [q.data, waiting, items]);
   // Waiting entries with nothing else to show (offline, nothing loaded
   // here yet) are the list, not a list still loading or failing.
   const shown = !q.data && waiting.length > 0;
@@ -292,7 +295,7 @@ export function useSaveEntry(kind: LedgerKind) {
         // create does, so a refusal the owner can fix shows here and the
         // edit is taken back out of the queue (with what it queued).
         if (edit && navigator.onLine) {
-          const refused = refusalOf(await outbox.settled(edit.key, 8000));
+          const refused = refusalOf(await outbox.settled(edit.key, SETTLE_MS));
           if (refused) {
             for (const i of items) await outbox.discard(i.key);
             throw refused;
@@ -360,7 +363,7 @@ export function useSaveEntry(kind: LedgerKind) {
             // Refused, or a rate corefinance can't fetch now (502): the
             // sheet says so as before, and what this save queued goes.
             // Anything else waiting retries.
-            const refused = refusalOf(await outbox.settled(items[0].key, 8000));
+            const refused = refusalOf(await outbox.settled(items[0].key, SETTLE_MS));
             if (refused) {
               for (const i of items) await outbox.discard(i.key);
               throw refused;
@@ -562,18 +565,61 @@ export function entryInput(e: Entry, change: Partial<EntryInput> = {}, timeZone?
 }
 
 // useSetSharePaid marks a share paid, creating its reimbursement income, or
-// unpaid, deleting it (corefinance#35). The expense and income lists and
-// every money read change.
+// unpaid, deleting it (corefinance#35). It goes through the Outbox queue
+// (ADR-0009), so a share ticks offline too and shows ticked at once; the
+// queue sends it after the expense's create if that is still waiting.
+// Online, it waits a moment for corefinance's answer, so a refusal (a
+// skipped expense) is said here and the tick taken back. Demo guests go
+// straight to corefinance.
 export function useSetSharePaid() {
   const qc = useQueryClient();
-  const { isGuest } = useAuth();
+  const { user, isGuest } = useAuth();
+  const outbox = useOutbox();
+  const zone = useUserTimezone().data?.timezone;
   return useMutation({
     // incomeId is the paid share's reimbursement, when unmarking it.
-    mutationFn: ({ expenseId, shareId, paid, date }: { expenseId: string; shareId: string; paid: boolean; date?: string; incomeId?: string }) => {
+    mutationFn: async ({
+      expenseId,
+      shareId,
+      paid,
+      date,
+      incomeId,
+      name,
+    }: {
+      expenseId: string;
+      shareId: string;
+      paid: boolean;
+      date?: string;
+      incomeId?: string;
+      name?: string;
+    }): Promise<Expense | undefined> => {
       if (isGuest) throw new GuestBlockedError();
-      return setExpenseSharePaid(expenseId, shareId, { paid, ...(date && { date }) });
+      if (!outbox.enabled || !user) return setExpenseSharePaid(expenseId, shareId, { paid, ...(date && { date }) });
+      const now = new Date();
+      const item = sharePaidItem({
+        account: user.id,
+        expenseId,
+        shareId,
+        paid,
+        // The day the money arrived is the day it was ticked, in the
+        // owner's zone, however late it syncs.
+        date: date ?? (zone ? todayIn(now, zone) : today()),
+        incomeId,
+        name,
+        now,
+        seq: nextSeq(),
+      });
+      await outbox.enqueue(item);
+      const answer = await outbox.settled(item.key, SETTLE_MS);
+      if (typeof answer === "object" && answer.state === "refused") {
+        await outbox.discard(answer.key);
+        throw new Error(answer.reason ?? "corefinance refused it");
+      }
+      return undefined;
     },
     onSuccess: (view, { expenseId, shareId, paid, incomeId }) => {
+      // Through the queue, the queue applies it once sent.
+      if (!view) return;
       qc.invalidateQueries({ queryKey: recordsKey("expense") });
       qc.invalidateQueries({ queryKey: recordsKey("income") });
       qc.invalidateQueries({ queryKey: budgetKeys.expenseDetail(expenseId) });

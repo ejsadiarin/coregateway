@@ -134,6 +134,24 @@ describe("trimForStorage bounds each family and the whole account", () => {
     // Three reads are past the limit; the two newest stay.
     expect(trimmed.clientState.queries.map((q) => q.queryKey[0])).toEqual(["three", "four"]);
   });
+
+  it("keeps the budget categories and tags however old, past the size limit", () => {
+    const big = "x".repeat(3 * 1024 * 1024);
+    const reads = [
+      query(["budget", "categories", "expense"], [{ id: "c1", name: "food" }], 1),
+      query(["budget", "categories", "income"], [{ id: "c2", name: "salary" }], 1),
+      query(["budget", "tags", "list"], [{ id: "t1", name: "trip" }], 1),
+      query(["one"], big, 2),
+      query(["two"], big, 3),
+    ];
+    const kept = trimForStorage(client(...reads)).clientState.queries.map((q) => q.queryKey);
+    expect(kept).toEqual([
+      ["budget", "categories", "expense"],
+      ["budget", "categories", "income"],
+      ["budget", "tags", "list"],
+      ["two"],
+    ]);
+  });
 });
 
 describe("createLastSeenPersister", () => {

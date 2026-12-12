@@ -2,9 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { createStore, del, entries, get, promisifyRequest, set, setMany } from "idb-keyval";
 import { useAuth } from "@/contexts/auth-context";
-import { apiBaseUrl } from "@/lib/api";
+import { apiBaseUrl, fetchIncome } from "@/lib/api";
 import { appendNote, feedKey, isFeedData, removeNote, replaceNote, type FeedData } from "@/lib/feed";
-import { syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
+import { deleteBudgetNote, syncBudgetNotes, syncRecordOf } from "@/lib/budget-sync";
 import { newId } from "@/lib/new-id";
 import {
   type OutboxItem,
@@ -18,6 +18,7 @@ import {
   sameItem,
   undoOfCreate,
   sendable,
+  unreachable,
   withFailure,
 } from "@/lib/outbox";
 import { announceBoardSaved, boardKey, boardOf } from "@/lib/outbox-boards";
@@ -31,6 +32,7 @@ import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types
 import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
 import { thisWeekKey } from "@/lib/kanban-weeks";
 import { waitingRecordNotes } from "@/lib/outbox-records";
+import type { SharePaidShows } from "@/lib/outbox-shares";
 import { repointTagWrites, type EditShows } from "@/lib/outbox-edits";
 import { ATTACHMENTS_PATH, type FileIO, refusedFile, sendFiles, withoutReasons } from "@/lib/outbox-files";
 import type { Note } from "@/types/feed";
@@ -146,6 +148,10 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
     }
     return;
   }
+  if (item.kind === "record-share-paid") {
+    sharePaidSent(queryClient, item, answer);
+    return;
+  }
   if (item.kind === "record-delete") {
     recordRemoved(queryClient, item);
     void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
@@ -173,6 +179,27 @@ function sent(queryClient: QueryClient, item: OutboxItem, answer: unknown, merge
   }
   if (item.kind !== "note" || !answer || typeof answer !== "object") return;
   noteSent(queryClient, answer as Note, ["all", "notes"]);
+}
+
+// sharePaidSent applies a share ticked paid or unpaid: the lists and money
+// reads read again, and the reimbursement it made or took away gets or
+// loses its Feed note (coreban ADR-0005). A failed note sync only delays
+// it to the Feed's next sync.
+function sharePaidSent(queryClient: QueryClient, item: OutboxItem, answer: unknown) {
+  const shows = item.shows as SharePaidShows | undefined;
+  void queryClient.invalidateQueries({ queryKey: budgetKeys.all });
+  invalidateMoneyReads(queryClient);
+  if (!shows) return;
+  const view = answer as Expense | null;
+  const made = view?.shares?.find((s) => s.id === shows.share_id)?.income_id;
+  const note = shows.paid
+    ? made
+      ? fetchIncome(made).then((income) => syncBudgetNotes([syncRecordOf("income", income)]))
+      : Promise.resolve()
+    : shows.income_id
+      ? deleteBudgetNote("income", shows.income_id)
+      : Promise.resolve();
+  void note.catch(() => {}).finally(() => queryClient.invalidateQueries({ queryKey: feedKey }));
 }
 
 // noteSent puts a just-sent note into the Feed views that show it, by id,
@@ -509,6 +536,9 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const account = user && !isGuest ? user.id : undefined;
   const [items, setItems] = useState<OutboxItem[]>([]);
+  // The same items, for callbacks that must not wait on a render.
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
   const [uploaded, setUploaded] = useState<Record<string, number>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const asked = useRef(false);
@@ -695,14 +725,36 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   );
 
   const settled = useCallback(async (key: string, ms: number) => {
-    const until = Date.now() + ms;
-    for (;;) {
-      const item = (await get(key, db).catch(() => undefined)) as OutboxItem | undefined;
-      if (!item) return "sent" as const;
-      if (item.state === "refused" || (item.attempts > 0 && item.status !== undefined)) return item;
-      // A retry on the network, or no answer yet.
-      if (item.attempts > 0 || Date.now() >= until) return "waiting" as const;
-      await new Promise((r) => setTimeout(r, 150));
+    // With no connection, or one the queue already knows is down (a
+    // network error on an earlier write), there is no answer to wait for:
+    // the write carries on in the queue at once. The queue as this tab
+    // last loaded it says so; reading it again can be slow.
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return "waiting" as const;
+    if (unreachable(itemsRef.current)) return "waiting" as const;
+    // Never longer than ms, however slow the device's storage is.
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"waiting">((resolve) => {
+      timer = setTimeout(() => {
+        over = true;
+        resolve("waiting");
+      }, ms);
+    });
+    const poll = async (): Promise<"sent" | "waiting" | OutboxItem> => {
+      while (!over) {
+        const item = (await get(key, db).catch(() => undefined)) as OutboxItem | undefined;
+        if (!item) return "sent";
+        if (item.state === "refused" || (item.attempts > 0 && item.status !== undefined)) return item;
+        // A retry on the network.
+        if (item.attempts > 0) return "waiting";
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return "waiting";
+    };
+    try {
+      return await Promise.race([poll(), timeout]);
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
 
