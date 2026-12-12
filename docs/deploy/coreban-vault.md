@@ -1,7 +1,8 @@
 # Runbook: the coreban page vault and its worker
 
 The page vault keeps one admin's Feed pages as plain Markdown files on the
-homelab's disk, both ways, so they open in Obsidian or any editor and
+disk of the machine holding `~/vault` (`homelab` today, `sirius` after
+[`homelab-k3s.md`](./homelab-k3s.md) section 3.2), both ways, so they open in Obsidian or any editor and
 Syncthing carries them to other devices (coreban#60, coreban ADR-0009). The
 `coreban-vault-worker` keeps it. This runbook covers how it works, when it
 syncs, how it runs on compose today, and how to move it to k3s.

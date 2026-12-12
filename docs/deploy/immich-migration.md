@@ -18,8 +18,8 @@ Prerequisites:
    can rebuild it.
 2. Sections 1–13 of the main guide are done and verified (CloudNativePG,
    `local-path-retain`, the internal Gateway, tailnet access and DNS).
-3. `sirius` has room for the library and a year of growth (main guide,
-   section 10.2), and the restic job is ready on `sirius` (main guide,
+3. `sirius` has room for the library (its 512 GB disk does: main guide,
+   section 10.2), and the restic env file is on `sirius` (main guide,
    section 3.2 step 2).
 
 Once Immich runs in the cluster, backups and every kind of restore are in

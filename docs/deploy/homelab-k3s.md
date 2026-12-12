@@ -46,13 +46,13 @@ wins.
 | Topic | Today | What it means for this guide |
 |---|---|---|
 | Machines | One server in use: `homelab` (N100, 12 GB, Debian 12). `sirius` (i5-7500T, 16 GB) is not on the tailnet yet | Both keep their host names; the node names match them (sections 4 and 6). `zolt` is the third node, later |
-| Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. No data drives are attached | Skip "Data drives" in section 3. Read the space note in section 10.2 before installing Longhorn |
+| Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. `sirius`: one 512 GB disk. No data drives are attached | Skip "Data drives" in section 3. Section 10.2 has the space budget for both |
 | Immich | `v3.4.1` on Compose on `homelab`. Library at `~/services/immich/library` on that NVMe: 181 GB, 49,215 assets | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven |
 | Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | |
 | Not running | AdGuard Home (stopped for months; dropped from this design), Vaultwarden, Authentik, Uptime Kuma, Beszel | Secrets this guide says to keep "off-site" go in the off-site store (section 2), never on a node |
 | Internal DNS | `*.local.ejsadiarin.com` is a public Cloudflare record pointing at `homelab`'s tailnet address | Section 13.3 does the same for `*.lab` |
 | Vault | `~/vault` on `homelab`, synced by Syncthing | Moves to `sirius` (section 3.2); `homelab` keeps a receive-only copy |
-| Backups | restic to B2 through `,backup-homelab`, run by hand. No timer | The job moves to `sirius` with the library (section 3.2); add the timer before step 7 |
+| Backups | restic to B2 through `,backup-homelab`, run by hand. No timer | `~/vault` joins its targets (section 3.2); the job moves to `sirius` with the library |
 | `core-infra` | The repository checked out at `~/services`; public on GitHub | Everything secret goes in as sops-encrypted files (section 7). The pre-commit guard there is not optional |
 
 - [1. Design](#1-design)
@@ -119,7 +119,7 @@ is not on the tailnet cannot reach `*.lab`.
 | Remote access | Same as local access: be on the tailnet. No subnet router |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
 | Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 20); Neon stays the fallback |
-| Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), existing restic repo for Immich media. No Velero |
+| Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), the existing restic repo for Immich media and `~/vault`. No Velero |
 | Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to tailnet addresses (section 13.3) |
 
 ### Where things run
@@ -269,8 +269,8 @@ its own backup with it.
 
 "The off-site store" in this guide means both of:
 
-1. a password manager whose vault is not hosted on `sirius`, `homelab` or
-   `zolt` (a hosted service, or one on the laptop that syncs elsewhere);
+1. your password manager, which is hosted off-site: nothing of it runs on
+   `sirius`, `homelab` or `zolt`;
 2. a paper copy of the same values, kept at home.
 
 Section 18 lists what goes in it. A self-hosted Vaultwarden on a node does
@@ -376,7 +376,7 @@ findmnt /mnt/Storage1                      # only if drives are attached: mounte
 | What | On `sirius` | Who uses it |
 |---|---|---|
 | `~/vault` (pages in `~/vault/core`, the journal in `~/vault/Personal/Journal` and `~/vault/assets`) | Local disk, owned `1000:1000` | Syncthing; `coreban-vault-worker` and `coreban-api` through `hostPath` volumes (section 15.4) |
-| The restic job (`,backup-homelab`, its env file, the timer) | Same paths as on `homelab` today. The script lives under `~/vault`, so Syncthing brings it | The host's systemd timer, not the cluster |
+| The restic job (`,backup-homelab`, its env file, the timer): backs up the Immich library and `~/vault` | Same paths as on `homelab` today. The script lives under `~/vault`, so Syncthing brings it | The host's systemd timer, not the cluster |
 | `~/.password-store` | Home directory | You, on the host |
 | The Immich library | `/home/ejs/services/immich/library` | Immich, through a static volume ([`immich-migration.md`](./immich-migration.md)) |
 
@@ -401,7 +401,19 @@ Accept the existing vault folder at `/home/ejs/vault`, with the same folder
 ID, as **Send & Receive**. Wait for **Up to Date**. Until step 4, `homelab`
 stays an ordinary peer: Compose's coreban still writes there.
 
-**2. restic.** Copy `,backup-homelab`'s env file from `homelab` to the same
+**2. restic.** Add `/home/ejs/vault` to `,backup-homelab`'s targets, with
+`--exclude .stversions` (Syncthing's old versions on `homelab`, step 4). The
+script is synced, so `homelab` and `sirius` run the same list, and
+`homelab`'s job backs up its up-to-date copy of the vault until `sirius`
+takes over. restic encrypts before anything leaves the machine. Run it once
+and check the vault is in the snapshot:
+
+```sh
+source ~/services/restic/restic-env
+sudo -E restic ls latest /home/ejs/vault | wc -l      # more than 0
+```
+
+Copy `,backup-homelab`'s env file from `homelab` to the same
 path on `sirius`, owned by `ejs`, mode `0600`. Put its values in the off-site
 store (section 2) as well. Install the timer from
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 on `sirius`
@@ -429,9 +441,8 @@ vault: Compose's `coreban-api` and `coreban-vault-worker` are stopped. In
   into `.stversions` and keeps them for up to 90 days. Without it, a
   deletion on the laptop deletes `homelab`'s copy too.
 - Sync is still not backup. A file damaged on `sirius` reaches `homelab` as
-  a new version, and the 90-day history is the only way back. restic to B2
-  is the backup. `~/vault` is not in its targets today; adding it is your
-  call (restic encrypts before upload).
+  a new version. The 90-day history is one way back; restic to B2 (step 2)
+  is the backup, and the only copy that survives losing every device.
 
 **Verify**
 
@@ -1158,16 +1169,29 @@ guide creates add up to about 34 GB (Prometheus 20, machine-learning cache
 
 The library moves to `sirius` ([`immich-migration.md`](./immich-migration.md)),
 and `homelab`'s copy is deleted once the move is proven. That frees
-`homelab`, and puts the library's 181 GB, growing, on `sirius`'s disk. Before
-installing Longhorn, check `sirius` can hold the library, its growth for a
-year, the Immich database, and these replicas above the floor:
+`homelab`, and puts the library's 181 GB, growing, on `sirius`'s disk.
+
+`sirius`'s budget. Its 512 GB disk shows as about 477 GiB. Longhorn keeps 25 %
+free (about 119 GB), which leaves about 358 GB for everything on it:
+
+| What | GB |
+|---|---|
+| Immich library (2026-11-15) | 181 |
+| Immich database volume | 20 |
+| Longhorn replicas this guide creates | 34 |
+| Left for the OS, `~/vault` and growth | about 120 |
+
+That is enough today. Once the OS takes its share, the library can grow by
+roughly 100 GB before Longhorn stops placing replicas on `sirius`; Immich
+itself keeps working past that. Check the real figures on `sirius` before
+installing Longhorn, and again every few months:
 
 ```sh
-ssh sirius 'df -h / /var/lib/longhorn 2>/dev/null; lsblk -d -o NAME,SIZE,MODEL'
+ssh sirius 'df -h / /var/lib/longhorn 2>/dev/null; sudo du -sh /home/ejs/services/immich/library 2>/dev/null'
 ```
 
-If it cannot, give the library its own drive on `sirius` (section 3.1,
-"Data drives") before the Immich move. Until `homelab`'s copy is deleted,
+When the library nears that, give it its own drive on `sirius` (section 3.1,
+"Data drives"). Until `homelab`'s copy is deleted,
 either free space on `homelab` (`docker system df`, old images, the 5.6 GB of
 upload leftovers noted in the Immich guide) or give Prometheus a
 single-replica volume pinned to `sirius`, with a `StorageClass` whose
@@ -2616,7 +2640,7 @@ watch the cluster from outside it.
 | Longhorn volumes | `RecurringJob nightly-b2` | `…/longhorn` | Nightly, keep 14 |
 | Immich database | CloudNativePG + Barman Cloud plugin | `…/cnpg/immich` | Continuous WAL, daily base |
 | Immich media | The restic job (`,backup-homelab`): on `homelab` today, on `sirius` once the library moves (section 3.2) | Existing restic bucket | By hand today; nightly once the timer from [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 is installed |
-| `~/vault` | Syncthing copies on the laptop, the phone and `homelab` (receive-only, 90 days of versions) | Those devices | Continuous. Not in restic unless you add it (section 3.2) |
+| `~/vault` | Syncthing copies on the laptop, the phone and `homelab` (receive-only, 90 days of versions); the restic job (section 3.2 step 2) | Those devices; the restic bucket | Syncthing continuous; restic nightly with the library |
 | coreban attachments | None yet: R2 holds the only copy | R2 `coreban-attachments` | [`coreban-attachments.md`](./coreban-attachments.md) section 10 |
 | `coredb` | CloudNativePG + Barman Cloud plugin, as for Immich (on Neon: Neon's own history); plus the gateway's own `pg_dump`, last three kept ([`coredb-backup-restore.md`](./coredb-backup-restore.md)) | `…/cnpg/coredb`; PVC `coregateway-backups`, so also in Longhorn's B2 backup | Continuous WAL, daily base; `pg_dump` nightly 02:00 Asia/Manila, and **Back up now** |
 | Keys that unlock everything | The off-site store (section 2) | Off every node | On change |
@@ -2728,7 +2752,10 @@ means"). Start the slow part first.
 4. **Host services:** section 3.2 steps 1–2 on the new `sirius`. Its vault
    comes back from the laptop or `homelab` through Syncthing: on `homelab`,
    change the folder back to **Send & Receive** until `sirius` is Up to
-   Date, then back to **Receive Only**. Keep the vault worker and
+   Date, then back to **Receive Only**. If no device has a good copy, restore
+   it from restic first (the restic restore command in
+   [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section
+   6.3, with `--include /home/ejs/vault`), then let Syncthing take over. Keep the vault worker and
    `coreban-api` scaled to 0 until then (an almost empty vault folder
    archives pages: [`coreban-vault.md`](./coreban-vault.md) section 6.4).
 5. **Immich's database:** [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)
@@ -2795,7 +2822,7 @@ change.
    [`coredb-backup-restore.md`](./coredb-backup-restore.md) sections 2–5).
    On Neon, `coredb` lives outside the cluster and a cluster loss leaves it
    alone; if Neon itself is lost, restore the same file into a new project.
-7. The vault: section 18.2 step 4, from the laptop's copy.
+7. The vault: section 18.2 step 4, from the laptop's copy or from restic.
 
 A drill that is only read is not a drill. The cheap version: restore one
 Longhorn volume to a new name and read a file from it, monthly.
