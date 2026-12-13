@@ -463,7 +463,7 @@ kubectl -n immich get cluster immich-database -w       # the same
 
 The databases recover by themselves, because Git holds them in recovery
 form (2.2). Immich binds its static volume to the library restored in stage
-2; `coreban-api` and the vault worker find the vault there.
+2; `coreban-journal` and the vault worker find the vault there.
 
 **Verify:** pass bar checks 2, 3, 4 and 7.
 
@@ -567,7 +567,7 @@ flux get kustomizations                             # all Ready, after a few min
    `NotReady` after five minutes: `sudo systemctl restart k3s-agent` on
    `homelab`.
 2. **The vault:** as stage 2 of path A says for real mode (4.4). Keep the
-   vault worker and `coreban-api` scaled to 0 until the folder is **Up to
+   vault worker and `coreban-journal` scaled to 0 until the folder is **Up to
    Date**: an almost empty vault folder archives pages
    ([`coreban-vault.md`](./coreban-vault.md) section 6.4).
 3. **Immich:** [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md)

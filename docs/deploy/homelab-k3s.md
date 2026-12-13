@@ -426,7 +426,7 @@ findmnt /mnt/Storage1                      # only if drives are attached: mounte
 
 | What | On `sirius` | Who uses it |
 |---|---|---|
-| `~/vault` (pages in `~/vault/core`, the journal in `~/vault/Personal/Journal` and `~/vault/assets`) | Local disk, owned `1000:1000` | Syncthing; `coreban-vault-worker` and `coreban-api` through `hostPath` volumes (section 15.4) |
+| `~/vault` (pages in `~/vault/core`, the journal in `~/vault/Personal/Journal` and `~/vault/assets`) | Local disk, owned `1000:1000` | Syncthing; `coreban-vault-worker` (`~/vault/core`) and `coreban-journal` (the journal) through `hostPath` volumes (section 15.4) |
 | The restic job (`,backup-homelab`, its env file, the timer): backs up the Immich library and `~/vault` | Same paths as on `homelab` today. The script lives under `~/vault`, so Syncthing brings it | The host's systemd timer, not the cluster |
 | `~/.password-store` | Home directory | You, on the host |
 | The Immich library | `/home/ejs/services/immich/library` | Immich, through a static volume ([`immich-migration.md`](./immich-migration.md)) |
@@ -480,12 +480,12 @@ off-site store.
 the cluster with coreban (section 15.4): pinned to `sirius`, reading
 `sirius`'s `~/vault`. Follow
 [`coreban-vault.md`](./coreban-vault.md) section 6 with `sirius` as the node.
-Compose's `coreban-vault-worker` and `coreban-api` on `homelab` must be
-stopped first (15.8 step 6 stops them): once step 4 makes `homelab`'s copy
+Compose's `coreban-vault-worker` and `coreban-journal` on `homelab` must
+be stopped first (15.8 step 6 stops them): once step 4 makes `homelab`'s copy
 receive-only, a worker there would be keeping an out-of-date folder.
 
 **4. `homelab` becomes a cold copy**, once nothing on `homelab` writes the
-vault: Compose's `coreban-api` and `coreban-vault-worker` are stopped. In
+vault: Compose's `coreban-journal` and `coreban-vault-worker` are stopped. In
 `homelab`'s Syncthing, change the folder's type to **Receive Only**, and set
 **File Versioning → Staggered** with a maximum age of 90 days.
 
@@ -2855,7 +2855,7 @@ if one differs.
 # homelab
 [ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
 cd ~/personal/coregateway
-docker compose stop corefinance-api coredraw-api coreban-api coreban-vault-worker corefinance-cron-worker
+docker compose stop corefinance-api coredraw-api coreban-api coreban-journal coreban-vault-worker corefinance-cron-worker
 ```
 
 Then **Back up now** on the backup page (`web` and the gateway still run, and
@@ -2897,6 +2897,7 @@ drill passes (order of work, step 8).
 
 ```sh
 kubectl cnpg status coredb -n coregateway        # 2 instances streaming, primary on sirius, WAL archiving OK
+P=$(kubectl -n coregateway get cluster coredb -o jsonpath='{.status.currentPrimary}')
 kubectl -n coregateway exec "$P" -c postgres -- psql -d coredb -Atc '\du' | cut -d'|' -f1
 #   neondb_owner, the four *_role roles, and cnpg_pooler_pgbouncer
 kubectl -n coregateway get pooler coredb-pooler-rw -o jsonpath='{.status.image}{"\n"}'
@@ -3595,7 +3596,8 @@ Then stop one server for a minute (`sudo systemctl stop k3s` on `zolt`):
 | Cilium operator | `operator.replicas: 2` | Section 5.2 |
 | Prometheus | `<HOMELAB_IP>` and `<ZOLT_IP>` in the three `endpoints` lists | Section 17 |
 | CoreDNS | Nothing needed; `replicaCount: 3` is optional | Section 5.4 |
-| Immich, the vault, `coreban-api` | Nothing: they stay pinned to `sirius`, where their data is. Three servers keep the cluster running without `sirius`, not those services | Section 1 |
+| Immich, `coreban-vault-worker`, `coreban-journal` | Nothing: they stay pinned to `sirius`, where their data is. Three servers keep the cluster running without `sirius`, not those services | Section 1 |
+| `coreban-api` and the other stateless services | Spread across the three nodes | [#180](https://github.com/ejsadiarin/coregateway/issues/180) |
 
 Check every Longhorn volume shows three healthy replicas, and
 `kubectl cnpg status coredb -n coregateway` shows three instances
