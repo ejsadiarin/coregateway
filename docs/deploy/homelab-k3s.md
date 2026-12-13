@@ -3779,6 +3779,24 @@ watch the cluster from outside it.
 | Gitea | Repositories: Longhorn `nightly-b2` (`gitea-data`). Database: CloudNativePG + Barman Cloud plugin (section 16.4) | `…/longhorn`; `…/cnpg/gitea` | Nightly; continuous WAL, daily base |
 | Keys that unlock everything | The off-site store (section 2) | Off every node | On change |
 
+**Known gaps (2026-12-13).** Two things about the restic job are not done
+yet. Neither blocks the migration:
+
+1. **It does not run by itself.** `homelab` has no timer; `,backup-homelab`
+   runs only when you run it. The timer goes on `sirius` right after the
+   Immich cutover (section 3.2 step 2, timer from
+   [`immich-restore-drill.md`](./immich-restore-drill.md) section 12). Until
+   then, run `,backup-homelab` and `,verify-backup` by hand, and always
+   before a step that moves data (15.8 step 6, the Immich cutover, 16.4).
+2. **Nothing is ever deleted from the repository.** There is no
+   `restic forget`: 87 snapshots on 2026-12-13, growing with every run. Once
+   the timer runs on `sirius`, add a weekly prune to the job:
+   `restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune`,
+   then `restic check`. Old snapshot groups from before the current
+   target list (for example one from 2024 with only `~/wizardry`) are
+   pruned by the same rule, so look at `restic snapshots` once before the
+   first run.
+
 **In the off-site store (section 2), or nothing above can be restored:**
 
 - the cluster age key
