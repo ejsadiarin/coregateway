@@ -73,7 +73,7 @@ wins.
 | Topic | Today | What it means for this guide |
 |---|---|---|
 | Machines | One server in use: `homelab` (N100, 12 GB, Debian 12). `sirius` (i5-7500T, 16 GB) is not on the tailnet yet | Both keep their host names; the node names match them (sections 4 and 6). `zolt` is the third node, later |
-| Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. `sirius`: one 512 GB disk. No data drives are attached | Skip "Data drives" in section 3. Section 10.2 has the space budget for both |
+| Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. `sirius`: one 512 GB SSD (checked: etcd needs fast disk writes). No data drives are attached | Skip "Data drives" in section 3. Section 10.2 has the space budget for both |
 | Immich | `v3.4.1` on Compose on `homelab`. Library at `~/services/immich/library` on that NVMe: 181 GB, 49,215 assets | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven |
 | Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | |
 | Not running | AdGuard Home (stopped for months; dropped from this design), Vaultwarden, Authentik, Uptime Kuma, Beszel | Secrets this guide says to keep "off-site" go in the off-site store (section 2), never on a node |
