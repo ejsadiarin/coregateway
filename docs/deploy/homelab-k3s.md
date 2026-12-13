@@ -161,7 +161,8 @@ copies and the spare halves of what has two replicas, so it can be reset
 | Immich server and database, Immich library | 1 | Pinned to `sirius` | The library is plain files on `sirius`'s disk ([`immich-migration.md`](./immich-migration.md)) |
 | Immich machine learning | 1 | Prefers `sirius` | CPU-heavy; Immich only calls it for new uploads and searches |
 | `coreban-vault-worker` | 1, `Recreate` | Pinned to `sirius` | It mirrors `~/vault/core` through a `hostPath`: one folder, one writer ([`coreban-vault.md`](./coreban-vault.md) section 6) |
-| `coreban-api` | 2 | Both pinned to `sirius` while the journal is on | The journal is a `hostPath` of `~/vault/Personal/Journal` ([`coreban-vault.md`](./coreban-vault.md) section 9). Its writes wait on a database lock (coreban#65), so two pods on the one folder are safe and an update rolls without downtime. With the journal off it can run anywhere |
+| `coreban-journal` | 2 | Both pinned to `sirius` | The only pods that touch the journal: `hostPath`s of `~/vault/Personal/Journal` and `~/vault/assets` ([`coreban-vault.md`](./coreban-vault.md) section 9). Each write waits on a database lock (coreban#65), so two on one folder are safe and an update rolls without downtime |
+| `coreban-api` | 2 | One per node | Holds no folder: it forwards the journal to `coreban-journal` (coreban#71). Its reminders and shutdown are safe on several pods (coreban#67, #68) |
 | `coregateway-api`, `web` | 2 | One per node | The front door: a node can restart without taking the login down |
 | `corefinance-api`, `coredraw-api` | 1 | Anywhere | Stateless; their data is in `coredb` |
 | `coredb` (CloudNativePG) | 2 (3 after section 20) | One per node, `local-path-retain` | Section 15.8 |
@@ -475,8 +476,9 @@ snapshot by host name; nothing is uploaded twice. Copy `~/.password-store` and
 the GPG key that opens it the same way, and keep a copy of both in the
 off-site store.
 
-**3. The vault worker and the journal** move to the cluster with coreban
-(section 15.4): pinned to `sirius`, reading `sirius`'s `~/vault`. Follow
+**3. The vault worker and the journal service** (`coreban-journal`) move to
+the cluster with coreban (section 15.4): pinned to `sirius`, reading
+`sirius`'s `~/vault`. Follow
 [`coreban-vault.md`](./coreban-vault.md) section 6 with `sirius` as the node.
 Compose's `coreban-vault-worker` and `coreban-api` on `homelab` must be
 stopped first (15.8 step 6 stops them): once step 4 makes `homelab`'s copy
@@ -1906,7 +1908,7 @@ Then confirm nothing is exposed directly: the router has no port-forward, and
 
 ## 15. Deploying the coregateway stack
 
-Seven workloads in one namespace, as plain manifests under
+Eight workloads in one namespace, as plain manifests under
 `core-infra/apps/coregateway/`. **Do section 15.8 first:** it moves `coredb`
 into the cluster and puts PgBouncer in front of it, and every Secret below
 points at one or the other.
@@ -1917,7 +1919,8 @@ points at one or the other.
 | `web` | Deployment | `ghcr.io/ejsadiarin/coregateway-web` | 80 |
 | `corefinance-api` | Deployment | `ghcr.io/ejsadiarin/corefinance-api` | 6969 |
 | `coredraw-api` | Deployment | `ghcr.io/ejsadiarin/coredraw-api` | 6971 |
-| `coreban-api` | Deployment (two replicas, pinned to a node while the journal is on) | `ghcr.io/ejsadiarin/coreban-api` | 6972 |
+| `coreban-api` | Deployment (two replicas, one per node) | `ghcr.io/ejsadiarin/coreban-api` | 6972 |
+| `coreban-journal` | Deployment (`journal`, two replicas, pinned to `sirius`) | `ghcr.io/ejsadiarin/coreban-api` | 6973 |
 | `corefinance-worker` | CronJob (`--once`) | `ghcr.io/ejsadiarin/corefinance-cron-worker` | none |
 | `coreban-vault-worker` | Deployment (`vault`, one replica, pinned to a node) | `ghcr.io/ejsadiarin/coreban-api` | none |
 
@@ -2245,55 +2248,134 @@ Where the downstreams run (section 1, "Where things run"):
 | Service | Replicas | Placement |
 |---|---|---|
 | `corefinance-api`, `coredraw-api` | 1 | None: any node. Their state is in `coredb` |
-| `coreban-api` | 2 | Both pinned to `sirius` while the journal is on: it mounts `~/vault/Personal/Journal` and `~/vault/assets` as `hostPath` volumes of type `Directory` ([`coreban-vault.md`](./coreban-vault.md) section 9). With the journal off it can run anywhere, spread like the gateway |
+| `coreban-api` | 2 | One per node, spread like the gateway. It mounts no folder |
+| `coreban-journal` | 2 | Both pinned to `sirius`, where the journal's folders are |
 
-`coreban-api`'s shape, with the pin:
+**The journal service** (coreban#71, [`coreban-vault.md`](./coreban-vault.md)
+section 9). The journal is the owner's Obsidian journal, read and written in
+place in `~/vault/Personal/Journal` and `~/vault/assets` on `sirius`. Only
+`coreban-journal` touches those folders: it is coreban's image run with
+`journal`, serving just the journal's routes, behind the same token check
+as `coreban-api`. `coreban-api` forwards every `/api/coreban/journal/*`
+request to it unchanged, so the gateway and the web know nothing of it.
+
+```yaml
+# apps/coregateway/coreban-journal.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: coreban-journal
+  namespace: coregateway
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # a new pod is ready before an old one stops
+  selector:
+    matchLabels: {app: coreban-journal}
+  template:
+    metadata:
+      labels: {app: coreban-journal}
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: sirius          # where ~/vault is (section 3.2)
+      terminationGracePeriodSeconds: 30         # coreban drains requests for up to 20 s on SIGTERM
+      securityContext:                          # the folders' owner; fsGroup doesn't re-own a hostPath
+        runAsUser: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+      containers:
+        - name: journal
+          image: ghcr.io/ejsadiarin/coreban-api:sha-<short>
+          args: ["./coreban-api", "journal"]
+          envFrom:
+            - secretRef: {name: coreban-api}    # DATABASE_URL (the pooler); it ignores the rest
+          env:
+            - {name: PORT, value: "6973"}
+            - {name: JWT_ISSUER, value: "https://gateway.internal"}
+            - {name: JWT_AUDIENCE, value: coreban}   # it checks coreban's tokens, forwarded as they came
+            - name: JWT_JWKS_URL
+              value: http://coregateway-api.coregateway.svc.cluster.local:8080/.well-known/jwks.json
+          ports: [{containerPort: 6973}]
+          readinessProbe:
+            httpGet: {path: /health, port: 6973}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true        # it writes only in /journal and /assets
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: journal, mountPath: /journal}   # JOURNAL_DIR's default
+            - {name: assets, mountPath: /assets}     # JOURNAL_ASSETS_DIR's default
+      volumes:
+        - name: journal
+          hostPath: {path: /home/ejs/vault/Personal/Journal, type: Directory}   # waits rather than make an empty one
+        - name: assets
+          hostPath: {path: /home/ejs/vault/assets, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: coreban-journal
+  namespace: coregateway
+spec:
+  selector: {app: coreban-journal}
+  ports: [{port: 6973, targetPort: 6973}]
+```
+
+`coreban-api` then needs only, beyond the shape below:
 
 ```yaml
 spec:
   replicas: 2
   strategy:
     type: RollingUpdate
-    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # a new pod is ready before an old one stops
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
   template:
     spec:
-      nodeSelector:
-        kubernetes.io/hostname: sirius          # where ~/vault is (section 3.2)
-      terminationGracePeriodSeconds: 30         # coreban drains requests for up to 20 s on SIGTERM
-      securityContext: {runAsUser: 1000, runAsGroup: 1000}   # the folder's owner
-      volumes:
-        - name: journal
-          hostPath: {path: /home/ejs/vault/Personal/Journal, type: Directory}
-        - name: assets
-          hostPath: {path: /home/ejs/vault/assets, type: Directory}
+      terminationGracePeriodSeconds: 30
+      topologySpreadConstraints:                # one per node, as the gateway
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: {app: coreban-api}
+      containers:
+        - name: coreban-api
+          env:
+            - {name: JOURNAL_URL, value: "http://coreban-journal:6973"}   # forward the journal; mount nothing
 ```
 
-Mount them at `/journal` and `/assets` (coreban's defaults for
-`JOURNAL_DIR` and `JOURNAL_ASSETS_DIR`). A pinned pod is down while its node
-is, which is accepted for the CORE app: when `sirius` is down, so is the
-database primary.
+If `coreban-journal` is down, the journal answers 503 and the rest of Core
+is unaffected. A pinned pod is down while its node is, and while `sirius`
+is down so is the database primary ("What one server means", section 1), so
+spreading `coreban-api` buys little until a third server exists: the
+follow-up is [#180](https://github.com/ejsadiarin/coregateway/issues/180).
 
-Why two pods on one folder are safe, and what the image must include:
+Why several coreban pods are safe, and what the image must include:
 
 - **The journal** (coreban#65): a write reads the entry, compares it with
   the text the edit started from, and renames a new file over it. Two pods
   doing that at once could each miss the other's edit. Each write now holds
   a database lock (`pg_advisory_xact_lock`, which works through the
   pooler), so the second waits and then merges or keeps a conflict copy.
-- **Reminders** (coreban#68): each pod runs a dispatcher. Claims already
-  skip rows another pod holds; a claim now also records the occurrence, so a
-  timezone change while the other pod sends can't send it twice. It needs
-  migration `00040`.
+- **Reminders** (coreban#68): each `coreban-api` pod runs a dispatcher.
+  Claims already skip rows another pod holds; a claim now also records the
+  occurrence, so a timezone change while the other pod sends can't send it
+  twice. It needs migration `00040`.
 - **Shutdown** (coreban#67): on SIGTERM coreban stops taking requests,
   finishes those under way and any reminder it already claimed, then exits.
   With `maxUnavailable: 0`, an update never has zero ready pods.
+- **The journal service** (coreban#71): `journal` and `JOURNAL_URL` exist
+  from coreban commit `53a111d` (2026-12-13).
 
-All three are in coreban from commit `408b07c` (2026-12-13), with
-migrations `00040` and `00041`. Apply those on Compose before the move (the
-dump in 15.8 step 6 then carries them); an image from that commit fails
-reminders and the vault without them. An older image must run with
-`replicas: 1` and `strategy: {type: Recreate}`: two of those on the journal
-can lose an edit.
+Use an image from `53a111d` or later, with migrations `00040` and `00041`
+applied (done on Compose on 2026-12-13, so the dump in 15.8 step 6 carries
+them). An image from before the journal service can't split this way: run
+it as one `coreban-api` pod pinned to `sirius` with the two `hostPath`
+volumes and `strategy: {type: Recreate}`.
 
 Each downstream otherwise follows the gateway's shape with these differences:
 
@@ -2480,7 +2562,7 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
    If you put a policy on the pooler's own pods, they need the second rule
    to reach `coredb`.
 
-   A pod whose policy names hosts (`toFQDNs`, as coreban's in item 4) also
+   A pod whose policy names hosts (`toFQDNs`, as coreban's in item 5) also
    needs DNS through CoreDNS, with Cilium watching the answers:
 
    ```yaml
@@ -2495,7 +2577,30 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
              dns: [{matchPattern: "*"}]        # required for toFQDNs to learn addresses
    ```
 
-4. coreban's egress also needs ntfy and R2
+4. `coreban-journal` takes requests from `coreban-api` only; nothing else
+   (the gateway included) talks to it. `coreban-api`'s egress, if it has a
+   policy, needs the reverse:
+
+   ```yaml
+   apiVersion: cilium.io/v2
+   kind: CiliumNetworkPolicy
+   metadata:
+     name: coreban-journal
+     namespace: coregateway
+   spec:
+     endpointSelector:
+       matchLabels: {app: coreban-journal}
+     ingress:
+       - fromEndpoints:
+           - matchLabels: {app: coreban-api}
+         toPorts:
+           - ports: [{port: "6973", protocol: TCP}]
+   ```
+
+   Its own egress is the pooler, DNS and the gateway's JWKS (`coregateway-api`
+   on 8080); it calls nothing outside the cluster.
+
+5. coreban's egress also needs ntfy and R2
    ([`coreban-attachments.md`](./coreban-attachments.md) section 6). The
    cleaner and the upload check call R2 from the pod; the phone's own
    uploads do not pass through the cluster:
@@ -3324,7 +3429,7 @@ Nothing irreplaceable should be on `homelab` by now: Immich, the vault and
 restic live on `sirius` (section 3.2). Check before you start:
 
 ```sh
-kubectl get pods -A -o wide --field-selector spec.nodeName=homelab   # no Immich, vault worker or coreban-api
+kubectl get pods -A -o wide --field-selector spec.nodeName=homelab   # no Immich, vault worker or coreban-journal
 ssh homelab 'ls ~/services/immich/library 2>/dev/null | head -1'     # empty, or a copy you have already verified on sirius
 ```
 

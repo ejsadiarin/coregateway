@@ -372,10 +372,19 @@ reads and writes its files directly, on every request.
 - Without migration `00039`, the journal answers 503 "needs its database
   migration" and nothing else changes; `make migrate-up` (the user runs it)
   turns it on.
-- Without the folders (k3s today, or a host without them), Settings says
-  coreban can't see the folder. To run it on k3s, `coreban-api` needs the
-  same two folders as `hostPath` volumes, pinned to their node like the
-  vault worker (section 6): `sirius`, as in `homelab-k3s.md` section 15.4.
+- Without the folders (a host without them), Settings says coreban can't
+  see the folder.
+- **On k3s, a journal service holds the folders, not `coreban-api`**
+  (coreban#71). `coreban-api journal`, the same image, serves only the
+  journal's routes from the two folders, mounted as `hostPath` volumes and
+  pinned to their node like the vault worker (section 6): `sirius`.
+  `coreban-api` gets `JOURNAL_URL=http://coreban-journal:6973` and forwards
+  the journal's requests there unchanged, token included; it mounts nothing
+  and runs on any node. Two journal replicas on `sirius` are safe: each
+  write takes a database lock (coreban#65). If the journal service is down,
+  the journal answers 503 and the rest of Core works.
+  `homelab-k3s.md` section 15.4 has the manifests. Without `JOURNAL_URL`, as
+  on Compose, `coreban-api` reads the folders itself.
 - Writes go to a hidden `.core-journal-*.tmp` file renamed over the entry.
   An edit that clashes with one made in Obsidian on the same lines leaves
   the entry as it is and is saved beside it as
