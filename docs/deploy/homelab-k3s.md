@@ -145,7 +145,7 @@ is not on the tailnet cannot reach `*.lab`.
 | Public traffic | Gateway `public` for `*.ejsadiarin.com` behind one wildcard DNS record and one Cloudflare Tunnel. Cloudflare's edge certificate covers every name; no router port-forward |
 | Remote access | Same as local access: be on the tailnet. No subnet router |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
-| Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback |
+| Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback. The services reach `coredb` through PgBouncer in transaction mode (CloudNativePG's `Pooler`, section 15.8 step 3); migrations, backups and the vault worker connect directly |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), the existing restic repo for Immich media and `~/vault`. No Velero |
 | Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to tailnet addresses (section 13.3) |
 
@@ -160,10 +160,12 @@ copies and the spare halves of what has two replicas, so it can be reset
 | Control plane, etcd | 1 | `sirius` | The only server until section 20 |
 | Immich server and database, Immich library | 1 | Pinned to `sirius` | The library is plain files on `sirius`'s disk ([`immich-migration.md`](./immich-migration.md)) |
 | Immich machine learning | 1 | Prefers `sirius` | CPU-heavy; Immich only calls it for new uploads and searches |
-| `coreban-vault-worker`, and `coreban-api` while the journal is on | 1 | Pinned to `sirius` | They read `~/vault` through a `hostPath` ([`coreban-vault.md`](./coreban-vault.md) sections 6 and 9) |
+| `coreban-vault-worker` | 1, `Recreate` | Pinned to `sirius` | It mirrors `~/vault/core` through a `hostPath`: one folder, one writer ([`coreban-vault.md`](./coreban-vault.md) section 6) |
+| `coreban-api` | 2 | Both pinned to `sirius` while the journal is on | The journal is a `hostPath` of `~/vault/Personal/Journal` ([`coreban-vault.md`](./coreban-vault.md) section 9). Its writes wait on a database lock (coreban#65), so two pods on the one folder are safe and an update rolls without downtime. With the journal off it can run anywhere |
 | `coregateway-api`, `web` | 2 | One per node | The front door: a node can restart without taking the login down |
 | `corefinance-api`, `coredraw-api` | 1 | Anywhere | Stateless; their data is in `coredb` |
 | `coredb` (CloudNativePG) | 2 (3 after section 20) | One per node, `local-path-retain` | Section 15.8 |
+| `coredb-pooler-rw` (PgBouncer) | 2 | One per node | Section 15.8 step 3. The services' only way to `coredb` |
 | CoreDNS | 2 | One per node | Section 5.4 |
 | `cloudflared` | 2 | One per node | Section 14.3 |
 | Cilium agent and its Gateway proxy | 1 per node | Every node | DaemonSet |
@@ -476,6 +478,9 @@ off-site store.
 **3. The vault worker and the journal** move to the cluster with coreban
 (section 15.4): pinned to `sirius`, reading `sirius`'s `~/vault`. Follow
 [`coreban-vault.md`](./coreban-vault.md) section 6 with `sirius` as the node.
+Compose's `coreban-vault-worker` and `coreban-api` on `homelab` must be
+stopped first (15.8 step 6 stops them): once step 4 makes `homelab`'s copy
+receive-only, a worker there would be keeping an out-of-date folder.
 
 **4. `homelab` becomes a cold copy**, once nothing on `homelab` writes the
 vault: Compose's `coreban-api` and `coreban-vault-worker` are stopped. In
@@ -1901,9 +1906,10 @@ Then confirm nothing is exposed directly: the router has no port-forward, and
 
 ## 15. Deploying the coregateway stack
 
-Six workloads in one namespace, as plain manifests under
+Seven workloads in one namespace, as plain manifests under
 `core-infra/apps/coregateway/`. **Do section 15.8 first:** it moves `coredb`
-into the cluster, and every Secret below points at it.
+into the cluster and puts PgBouncer in front of it, and every Secret below
+points at one or the other.
 
 | Workload | Kind | Image | Port |
 |---|---|---|---|
@@ -1911,7 +1917,7 @@ into the cluster, and every Secret below points at it.
 | `web` | Deployment | `ghcr.io/ejsadiarin/coregateway-web` | 80 |
 | `corefinance-api` | Deployment | `ghcr.io/ejsadiarin/corefinance-api` | 6969 |
 | `coredraw-api` | Deployment | `ghcr.io/ejsadiarin/coredraw-api` | 6971 |
-| `coreban-api` | Deployment | `ghcr.io/ejsadiarin/coreban-api` | 6972 |
+| `coreban-api` | Deployment (two replicas, pinned to a node while the journal is on) | `ghcr.io/ejsadiarin/coreban-api` | 6972 |
 | `corefinance-worker` | CronJob (`--once`) | `ghcr.io/ejsadiarin/corefinance-cron-worker` | none |
 | `coreban-vault-worker` | Deployment (`vault`, one replica, pinned to a node) | `ghcr.io/ejsadiarin/coreban-api` | none |
 
@@ -1998,9 +2004,24 @@ metadata:
 ```
 
 One encrypted Secret per workload, holding only what that workload needs.
-The role passwords are the ones created in 15.8 step 3. `corefinance` and
+The role passwords are the ones created in 15.8 step 4. `corefinance` and
 `coredraw` follow the same shape: their own `<service>_role` in
 `DATABASE_URL`.
+
+Two hosts, and which one a URL names matters:
+
+| Host | What it is | Who uses it |
+|---|---|---|
+| `coredb-pooler-rw.coregateway.svc.cluster.local:5432` | PgBouncer, transaction mode (15.8 step 3) | Every service's `DATABASE_URL` |
+| `coredb-rw.coregateway.svc.cluster.local:5432` | The primary, direct | `MIGRATION_URL` (goose, `pg_dump`), and the vault worker (`DATABASE_DIRECT_URL` below) |
+
+Anything that holds a lock or a setting for a whole session must go direct:
+behind a transaction-mode pooler, the next statement may run on another
+server connection. Today that is goose's migration lock, `pg_dump`, and the
+vault worker's lock. Everything the services run per request is
+transaction-scoped (their advisory locks are `pg_advisory_xact_lock`, and
+each role's `search_path` is set on the role, not per connection), so it
+works through the pooler.
 
 ```yaml
 # apps/coregateway/coregateway-api.sops.yaml
@@ -2010,10 +2031,11 @@ metadata:
   name: coregateway-api
   namespace: coregateway
 stringData:
-  # The CNPG `coredb` cluster (15.8): its read-write Service, no pooler.
-  DATABASE_URL: postgresql://coregateway_role:…@coredb-rw.coregateway.svc.cluster.local:5432/coredb
+  # Through PgBouncer (15.8 step 3).
+  DATABASE_URL: postgresql://coregateway_role:…@coredb-pooler-rw.coregateway.svc.cluster.local:5432/coredb
   # Owner role: used only by pg_dump for in-app backups
   # (ADR-0006). Leave it out and backups are off; the gateway still runs.
+  # Direct, never the pooler: pg_dump needs one session for the whole dump.
   MIGRATION_URL: postgresql://neondb_owner:<pw>@coredb-rw.coregateway.svc.cluster.local:5432/coredb
   ADMIN_EMAIL: …
   ADMIN_PASSWORD: …
@@ -2055,7 +2077,10 @@ metadata:
   name: coreban-api
   namespace: coregateway
 stringData:
-  DATABASE_URL: postgresql://coreban_role:…@coredb-rw.coregateway.svc.cluster.local:5432/coredb
+  DATABASE_URL: postgresql://coreban_role:…@coredb-pooler-rw.coregateway.svc.cluster.local:5432/coredb
+  # The same role, direct to the primary: read only by coreban-vault-worker
+  # (15.4), whose lock lasts as long as its connection.
+  DATABASE_DIRECT_URL: postgresql://coreban_role:…@coredb-rw.coregateway.svc.cluster.local:5432/coredb
   NTFY_TOKEN: …
   S3_ENDPOINT: https://<account-id>.r2.cloudflarestorage.com
   S3_BUCKET: coreban-attachments
@@ -2220,16 +2245,21 @@ Where the downstreams run (section 1, "Where things run"):
 | Service | Replicas | Placement |
 |---|---|---|
 | `corefinance-api`, `coredraw-api` | 1 | None: any node. Their state is in `coredb` |
-| `coreban-api` | 1 | Pinned to `sirius` while the journal is on: it mounts `~/vault/Personal/Journal` and `~/vault/assets` as `hostPath` volumes of type `Directory` ([`coreban-vault.md`](./coreban-vault.md) section 9). With the journal off it can run anywhere |
+| `coreban-api` | 2 | Both pinned to `sirius` while the journal is on: it mounts `~/vault/Personal/Journal` and `~/vault/assets` as `hostPath` volumes of type `Directory` ([`coreban-vault.md`](./coreban-vault.md) section 9). With the journal off it can run anywhere, spread like the gateway |
 
-The pin for `coreban-api`:
+`coreban-api`'s shape, with the pin:
 
 ```yaml
 spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # a new pod is ready before an old one stops
   template:
     spec:
       nodeSelector:
         kubernetes.io/hostname: sirius          # where ~/vault is (section 3.2)
+      terminationGracePeriodSeconds: 30         # coreban drains requests for up to 20 s on SIGTERM
       securityContext: {runAsUser: 1000, runAsGroup: 1000}   # the folder's owner
       volumes:
         - name: journal
@@ -2238,9 +2268,32 @@ spec:
           hostPath: {path: /home/ejs/vault/assets, type: Directory}
 ```
 
-Mount them at `/journal` and `/assets`. A pinned pod is down while its node
+Mount them at `/journal` and `/assets` (coreban's defaults for
+`JOURNAL_DIR` and `JOURNAL_ASSETS_DIR`). A pinned pod is down while its node
 is, which is accepted for the CORE app: when `sirius` is down, so is the
 database primary.
+
+Why two pods on one folder are safe, and what the image must include:
+
+- **The journal** (coreban#65): a write reads the entry, compares it with
+  the text the edit started from, and renames a new file over it. Two pods
+  doing that at once could each miss the other's edit. Each write now holds
+  a database lock (`pg_advisory_xact_lock`, which works through the
+  pooler), so the second waits and then merges or keeps a conflict copy.
+- **Reminders** (coreban#68): each pod runs a dispatcher. Claims already
+  skip rows another pod holds; a claim now also records the occurrence, so a
+  timezone change while the other pod sends can't send it twice. It needs
+  migration `00040`.
+- **Shutdown** (coreban#67): on SIGTERM coreban stops taking requests,
+  finishes those under way and any reminder it already claimed, then exits.
+  With `maxUnavailable: 0`, an update never has zero ready pods.
+
+All three are in coreban from commit `408b07c` (2026-12-13), with
+migrations `00040` and `00041`. Apply those on Compose before the move (the
+dump in 15.8 step 6 then carries them); an image from that commit fails
+reminders and the vault without them. An older image must run with
+`replicas: 1` and `strategy: {type: Recreate}`: two of those on the journal
+can lose an edit.
 
 Each downstream otherwise follows the gateway's shape with these differences:
 
@@ -2310,6 +2363,22 @@ The node is `sirius`, and Syncthing runs on its host, outside the cluster
 the sync intervals and troubleshooting are in the runbook,
 [`coreban-vault.md`](./coreban-vault.md).
 
+Two things differ from `coreban-api`:
+
+- **It connects directly, not through the pooler.** It holds a session
+  advisory lock for as long as it runs, so only one worker keeps the vault;
+  behind a transaction-mode pooler that lock would be taken on one server
+  connection and checked on another. The template sets `DATABASE_URL` from
+  the Secret's `DATABASE_DIRECT_URL` key (an `env` entry wins over
+  `envFrom`).
+- **More replicas would not help.** There is one folder on one disk, and a
+  pass takes milliseconds. The lock makes a second worker wait, and since
+  coreban#66 a worker started on an out-of-date copy of the folder keeps
+  Core's text (the old file becomes a conflict copy) and archives nothing on
+  its first pass. That is a safety net, not a way to run two: **stop the
+  Compose worker before the cluster's starts** (15.8 step 6 does), and never
+  point a worker at `homelab`'s receive-only copy.
+
 ### 15.5 Routes
 
 ```yaml
@@ -2349,6 +2418,12 @@ make migrate-up
 Then push the tag bump. Migrations must be backward compatible with the
 running version, because old pods serve traffic until the new ones are ready.
 
+`MIGRATION_URL` names `coredb-rw` directly, never the pooler: goose holds
+a session lock while it migrates (coreban's since coreban#70), so two runs
+at once wait for each other instead of both applying a version. To reach
+`coredb-rw` from the laptop, port-forward it as in 15.8 step 5 and put
+`127.0.0.1` in the URL.
+
 The cluster's copy of `MIGRATION_URL` (15.2) is for backups only; nothing in
 the cluster runs migrations
 ([ADR-0006](../adr/0006-gateway-runs-database-backups.md)).
@@ -2382,19 +2457,28 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
            - ports: [{port: "8080", protocol: TCP}]
    ```
 
-3. Database egress on every pod that has an egress policy. To the CNPG
-   `coredb` cluster, by its pods' labels (`cnpg.io/cluster` is set by the
-   operator):
+3. Database egress on every pod that has an egress policy. The services
+   go to the pooler's pods; the vault worker (and anything else on
+   `coredb-rw`) to the cluster's. The operator sets both labels:
 
    ```yaml
    egress:
      - toEndpoints:
          - matchLabels:
              k8s:io.kubernetes.pod.namespace: coregateway
+             cnpg.io/poolerName: coredb-pooler-rw
+       toPorts:
+         - ports: [{port: "5432", protocol: TCP}]
+     - toEndpoints:                          # coreban-vault-worker only
+         - matchLabels:
+             k8s:io.kubernetes.pod.namespace: coregateway
              cnpg.io/cluster: coredb
        toPorts:
          - ports: [{port: "5432", protocol: TCP}]
    ```
+
+   If you put a policy on the pooler's own pods, they need the second rule
+   to reach `coredb`.
 
    A pod whose policy names hosts (`toFQDNs`, as coreban's in item 4) also
    needs DNS through CoreDNS, with Cilium watching the answers:
@@ -2451,7 +2535,7 @@ curl -s https://core.ejsadiarin.com/.well-known/jwks.json | head -c 15   # HTML,
 ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md),
 [`coredb-local-postgres.md`](./coredb-local-postgres.md)). It moves into a
 CloudNativePG cluster **before** the services do (15.1–15.7), by dump and
-restore. CORE is down from the move (step 5) until 15.7's **Verify** passes:
+restore. CORE is down from the move (step 6) until 15.7's **Verify** passes:
 plan an hour.
 
 The version: Postgres 18 or newer (corefinance's ids come from the built-in
@@ -2521,7 +2605,7 @@ spec:
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: required    # never both on one node (the default, "preferred", allows it)
   bootstrap:
-    initdb:                          # becomes `recovery` after the first backup (step 6)
+    initdb:                          # becomes `recovery` after the first backup (step 7)
       database: coredb
       owner: neondb_owner
       secret: {name: coredb-owner}
@@ -2559,7 +2643,63 @@ spec:
 Push, and wait for the cluster. If the primary landed on `homelab`, move it
 (see "Keep the primary on `sirius`" below).
 
-**3. The runtime roles.** Roles are not in a dump. Make four new passwords,
+**3. PgBouncer in front**, as `apps/coregateway/coredb-pooler.yaml`. Every
+service process keeps its own pool of up to 20 connections, so two gateway
+pods, two `coreban-api` pods and the rest could pass Postgres's
+`max_connections` (100) at once. PgBouncer takes all of them and shares a
+few server connections between them, handing one out per transaction:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: coredb-pooler-rw             # also the Service name the services connect to
+  namespace: coregateway
+spec:
+  cluster: {name: coredb}            # immutable once created
+  instances: 2
+  type: rw                           # to the primary, wherever it is
+  pgbouncer:
+    poolMode: transaction
+    parameters:
+      # pgx (every service's driver) prepares its statements; PgBouncer
+      # 1.21+ keeps them across server connections in transaction mode.
+      # 512 matches pgx's statement cache.
+      max_prepared_statements: "512"
+      max_client_conn: "500"         # every pod's pool, with room for a rollout's extra pods
+      default_pool_size: "10"        # server connections per role, per PgBouncer pod
+      max_db_connections: "40"       # per PgBouncer pod: 2 x 40, well under max_connections
+  template:
+    metadata:
+      labels: {app: coredb-pooler}
+    spec:
+      containers: []
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:   # one per node
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels: {app: coredb-pooler}
+```
+
+The operator does the authentication: it creates the role
+`cnpg_pooler_pgbouncer` and a lookup function in the `postgres` database,
+and PgBouncer checks each service's own password through them. The service
+roles of step 4 need nothing extra.
+
+What does not go through it, and why (15.2 has the URLs):
+
+- **Migrations** (`MIGRATION_URL`): goose holds a session lock while it
+  migrates.
+- **The gateway's `pg_dump`** (`MIGRATION_URL`): one session for the whole
+  dump.
+- **`coreban-vault-worker`** (`DATABASE_DIRECT_URL`): its lock lasts as long
+  as its connection.
+
+The Compose stack keeps connecting directly until it is retired; it gets no
+PgBouncer.
+
+**4. The runtime roles.** Roles are not in a dump. Make four new passwords,
 put them in the services' Secrets (15.2), and create the roles with them.
 From the laptop, with the four passwords in the environment (never on the
 command line or in a file):
@@ -2583,10 +2723,10 @@ unset GW_PW CF_PW CD_PW CB_PW
 The passwords come from the environment, so they stay out of the shell's
 history.
 
-**4. A drill restore, while CORE still runs.** The restore script
+**5. A drill restore, while CORE still runs.** The restore script
 (`scripts/coredb-restore.sh`) runs on `homelab`, where the dumps are, and
 connects to `127.0.0.1:5433`. That port belongs to the Compose `postgres`
-until step 5, so the drill uses `5434` and a copy of the script pointed at it:
+until step 6, so the drill uses `5434` and a copy of the script pointed at it:
 
 ```sh
 # laptop: the cluster's primary, on the laptop's port 5434, carried to homelab's 5434
@@ -2604,7 +2744,7 @@ rm /tmp/coredb-restore-5434.sh
 The script compares every table's row count with the dump and fails loudly
 if one differs.
 
-**5. The move.** Ask the owner first: this stops CORE.
+**6. The move.** Ask the owner first: this stops CORE.
 
 ```sh
 # homelab
@@ -2615,7 +2755,7 @@ docker compose stop corefinance-api coredraw-api coreban-api coreban-vault-worke
 
 Then **Back up now** on the backup page (`web` and the gateway still run, and
 nothing else writes). Then stop the rest and restore that backup into the
-cluster, as in step 4 but on the real database and port `5433`, which is
+cluster, as in step 5 but on the real database and port `5433`, which is
 free now:
 
 ```sh
@@ -2636,7 +2776,7 @@ repository's `AGENTS.md` (or points it at the cluster).
 that, restore a dump taken from the cluster into Compose first
 ([`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5 step 3).
 
-**6. Backups.** Take the first base backup now rather than at 03:30, then
+**7. Backups.** Take the first base backup now rather than at 03:30, then
 switch the manifest to its recovery form
 ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 2.2):
 
@@ -2653,7 +2793,18 @@ drill passes (order of work, step 8).
 ```sh
 kubectl cnpg status coredb -n coregateway        # 2 instances streaming, primary on sirius, WAL archiving OK
 kubectl -n coregateway exec "$P" -c postgres -- psql -d coredb -Atc '\du' | cut -d'|' -f1
-#   neondb_owner and the four *_role roles
+#   neondb_owner, the four *_role roles, and cnpg_pooler_pgbouncer
+kubectl -n coregateway get pooler coredb-pooler-rw -o jsonpath='{.status.image}{"\n"}'
+#   pgbouncer 1.21 or newer (max_prepared_statements needs it)
+kubectl -n coregateway get pods -l cnpg.io/poolerName=coredb-pooler-rw -o wide
+#   two Running, one on each node
+# Through the pooler, as a service role. laptop, with psql
+# (or carry the port to homelab with ssh -R, as in step 5):
+kubectl -n coregateway port-forward svc/coredb-pooler-rw 5435:5432 &
+read -rs PGPASSWORD && export PGPASSWORD     # coreban_role's password from step 4
+psql -h 127.0.0.1 -p 5435 -U coreban_role -d coredb -Atc 'show search_path'
+#   coreban: the role's own setting, applied through the pooler
+unset PGPASSWORD; kill %1
 ```
 
 Then go on to 15.1.

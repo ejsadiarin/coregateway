@@ -5,7 +5,10 @@
 # The runbook, with the steps and sync intervals: docs/deploy/coreban-vault.md.
 # A template: copy it to core-infra as apps/coregateway/coreban-vault-worker.yaml.
 # The same image as coreban-api, run with `vault`, reading the same Secret
-# (DATABASE_URL and the S3_* settings; it needs no JWT settings).
+# (the S3_* settings; it needs no JWT settings). Its DATABASE_URL is the
+# Secret's DATABASE_DIRECT_URL, straight to the primary: the worker's lock
+# is a session advisory lock, which a transaction-mode pooler (PgBouncer,
+# which coreban-api's DATABASE_URL goes through) would break.
 #
 # The folder lives on one node, so:
 # - the pod is pinned to that node (set the hostname below);
@@ -17,10 +20,12 @@
 #   hostPath's ownership, so the uid and gid must match the folder's;
 # - one replica, replaced with Recreate, so two never write at once. The
 #   worker also holds a Postgres advisory lock: a second one only waits.
+#   The lock is per database, not per folder: stop any other worker (the
+#   Compose one) before this one starts (coreban-vault.md section 6.2).
 #
-# It serves nothing, so it needs no Service, and the downstream network
-# policy (cilium-networkpolicy.yaml) needs nothing for it beyond egress to
-# Postgres and the attachment bucket, which coreban-api already has.
+# It serves nothing, so it needs no Service. Its network policy needs egress
+# to the coredb cluster's pods (not the pooler's) and the attachment bucket
+# (homelab-k3s.md section 15.7).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -54,6 +59,9 @@ spec:
             - secretRef: {name: coreban-api}
           env:
             - {name: VAULT_DIR, value: /vault}
+            # env wins over envFrom: direct, not through the pooler.
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: coreban-api, key: DATABASE_DIRECT_URL}}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

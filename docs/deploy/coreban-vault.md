@@ -78,6 +78,27 @@ keep it awake: raise `Every` there.
   its lock goes with its connection, and another takes over within 30 s.
   The running one checks every 5 s that it still holds the lock, and stops
   mid-pass if it doesn't. Extra replicas add nothing but standby.
+- The lock is a **session** lock, so the worker needs a direct connection
+  to Postgres. Behind a transaction-mode pooler (PgBouncer, as on k3s) it
+  would be taken on one server connection and checked on another. On k3s
+  its `DATABASE_URL` is the `coreban-api` Secret's `DATABASE_DIRECT_URL`
+  (section 6.2).
+- The lock means one worker per **database**, not one that sees the right
+  **folder**. A worker that takes over on an out-of-date copy of the folder
+  (a Compose worker left running on `homelab`, whose copy is receive-only;
+  a rollback onto the wrong node) is kept from doing harm (coreban#66):
+  - a page's file that changed but is **older** than the file the worker
+    last wrote or read there (`vault_pages.file_mtime`) is not applied. Its
+    text becomes a conflict copy of the page, and Core's text is written
+    back. Syncthing keeps a file's modification time, so an edit made on
+    another device after the worker's write is newer and goes in as usual;
+  - a page's file that is missing archives the page only if **this
+    process** saw the file before. On its first pass a worker writes
+    missing files again instead. The cost: a file deleted while no worker
+    ran comes back once.
+
+  That is a safety net, not a way to run two workers on two folders: stop
+  the old worker before the new one starts (section 6.2 step 3).
 
 ## 3. What one pass does
 
@@ -91,7 +112,8 @@ keep it awake: raise `Every` there.
 | A file whose `core_id` the vault knows at another path | Moved or renamed: the page keeps the file at its new path. If the old path still exists too, the file is a copy and becomes a new page. |
 | A file whose `core_id` is one of the owner's pages the vault didn't hold | Restored: the page is made a page again and un-archived. |
 | A file whose `core_id` is another account's | Left alone, and reported as a problem. |
-| A known file gone | Its page is **archived**, never deleted, and the vault stops keeping a file for it. |
+| A known file gone | Its page is **archived**, never deleted, and the vault stops keeping a file for it. Only once this worker process has seen the file: on a worker's first pass, a missing file is written again (section 2). |
+| A known file changed, but older than the file the worker last wrote or read there | Not applied: kept as a conflict copy of the page, and the page's text written back (section 2). |
 | A file moved into `archive/` | Its page is archived. Edits to it there wait. |
 | A file moved out of `archive/` | Its page is restored, with any edits made while it was archived. |
 | A new file dropped into `archive/` | Becomes an archived page. |
@@ -223,11 +245,13 @@ with Syncthing on the host ([`homelab-k3s.md`](./homelab-k3s.md) section 3.2).
 
 ### 6.1 Before
 
-- [ ] Migrations `00035_page_vault` and `00036_conflict_copies` are applied to the database the cluster
-      uses (`make migrate-up`, run by the user). Without it the worker logs
-      `relation "vault" does not exist` every 5 s.
+- [ ] Migrations up to `00041_vault_file_mtime` are applied to the database the cluster
+      uses (`make migrate-up` in `services/coreban`, run by the user). Without them the worker logs
+      `relation "vault" does not exist` or `column "file_mtime" … does not exist` every 5 s.
 - [ ] `coreban-api` already runs on k3s with its `coreban-api` Secret, which
-      the worker reuses (`DATABASE_URL`, `S3_*`). It needs no JWT settings.
+      the worker reuses (`S3_*`, and `DATABASE_DIRECT_URL`, the direct
+      connection: [`homelab-k3s.md`](./homelab-k3s.md) section 15.2). It
+      needs no JWT settings.
 - [ ] `sirius` holds `/home/ejs/vault/core`, Syncthing runs on its host,
       outside the cluster, and the folder shows **Up to Date** there.
 - [ ] That node's folder is owned by uid:gid `1000:1000`
@@ -248,13 +272,19 @@ with Syncthing on the host ([`homelab-k3s.md`](./homelab-k3s.md) section 3.2).
      a rollout.
    - `readOnlyRootFilesystem: true` works, because the worker writes only
      under `/vault`, temporary files included.
-3. Stop the compose worker first:
-   `docker compose -f compose.yml stop coreban-vault-worker`. Then remove its
-   service from `compose.yml`, or leave the compose stack behind entirely.
-   - Two workers can't both run: the second waits on the Postgres advisory
-     lock and logs "another worker keeps the vault; waiting".
+3. **Stop the compose worker before the cluster's starts.** This is a
+   step, not advice:
+   `docker compose -f compose.yml stop coreban-vault-worker`, then check
+   `docker compose ps coreban-vault-worker` shows nothing running. Then
+   remove its service from `compose.yml`, or leave the compose stack behind
+   entirely.
+   - Two workers can't both sync at once: the second waits on the Postgres
+     advisory lock and logs "another worker keeps the vault; waiting".
    - But a compose worker left running takes over whenever the cluster's
-     worker loses the lock, so stop it on purpose.
+     worker loses the lock (a restart, a network blip), and once
+     `homelab`'s copy is receive-only it is the wrong folder. Since
+     coreban#66 it no longer reverts pages from it, but each page it finds
+     older becomes a conflict copy to clean up.
 4. Commit and let Flux apply it.
 
 ### 6.3 Check

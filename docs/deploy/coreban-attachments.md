@@ -41,6 +41,12 @@ Cloudflare account with R2 enabled. The dashboard's public origin is
   to the declared type and size; read links last 1 hour.
 - Objects are keyed `<user-id>/<attachment-id>`, plus `<…>.poster` for a
   video's poster frame.
+- The bucket belongs to production alone. Keys carry no environment
+  prefix, so another `coreban-api` writing with a read-write token (a
+  staging stack, a restore drill) would queue production's objects for
+  deletion through its own cleaner. Any other environment gets its own
+  bucket, or a read-only token as the restore drill does
+  ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.1).
 - Each user has a 5 GB quota (`ATTACHMENT_QUOTA`); admins have none. Files
   waiting to be deleted still count.
 - The cleaner runs inside `coreban-api`. When a note is permanently deleted,
@@ -118,7 +124,9 @@ metadata:
   name: coreban-api
   namespace: coregateway
 stringData:
-  DATABASE_URL: postgresql://coreban_role:…@<pooler-host>/coredb?sslmode=require
+  # Through PgBouncer (homelab-k3s.md section 15.8 step 3); 15.2 there has
+  # the full Secret, with DATABASE_DIRECT_URL for the vault worker.
+  DATABASE_URL: postgresql://coreban_role:…@coredb-pooler-rw.coregateway.svc.cluster.local:5432/coredb
   NTFY_TOKEN: …
   S3_ENDPOINT: https://<account-id>.r2.cloudflarestorage.com
   S3_BUCKET: coreban-attachments

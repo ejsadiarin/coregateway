@@ -273,6 +273,7 @@ back an empty or partial database.
 | Tailscale proxy | Device `lab` | Device `lab-drill` |
 | Certificates | `letsencrypt-prod` | `letsencrypt-staging`, so drills never touch production's rate limits |
 | coreban attachments | The real R2 token | A read-only R2 token: the attachment cleaner cannot delete production files |
+| coreban reminders | Sent | Not sent: a `CiliumNetworkPolicy` in `clusters/drill` denies `coreban-api` egress outside the cluster, below. The restored `coredb` holds the Web Push keys, the devices' subscriptions and the ntfy topics, and the drill has internet: its dispatcher would send every missed reminder, late, to the owner's phone |
 | CronJobs | Run | Suspended (`corefinance-worker` and anything else with outside effects) |
 | Syncthing | Runs on `sirius` | Never installed |
 | Names in DNS and Tailscale | Updated (4.9) | Unchanged |
@@ -280,6 +281,33 @@ back an empty or partial database.
 `clusters/drill/` holds the same three Kustomizations as `clusters/homelab/`,
 with Flux `patches` that make these changes. It is
 written once, next to the real one, and every drill uses it unchanged.
+
+The reminder block is one extra manifest in `clusters/drill`, not a patch.
+Allowing only in-cluster egress denies everything outside (Web Push, R2),
+and an `egressDeny`, which wins over any allow, keeps the drill's own ntfy
+out too. Attachments then fail to load in the drill, which the drill
+accepts:
+
+```yaml
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: drill-coreban-no-outside
+  namespace: coregateway
+spec:
+  endpointSelector:
+    matchLabels: {app: coreban-api}
+  egress:
+    - toEntities: [cluster]          # coredb, its pooler, the gateway's JWKS, DNS
+  egressDeny:
+    - toEndpoints:                   # the drill's ntfy: it could still reach a phone
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ntfy
+```
+
+Check it before the drill's `coreban-api` has run for a minute:
+`hubble observe -n coregateway --from-label app=coreban-api --verdict DROPPED`
+shows the push services' and ntfy's addresses being dropped.
 
 ### 4.2 Stage 0: preflight
 
