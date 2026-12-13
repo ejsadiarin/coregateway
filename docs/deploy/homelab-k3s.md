@@ -28,7 +28,7 @@ of it: it grows the cluster once a third machine, `zolt`, exists.
 
 | Step | What | Where | Touches the running services? |
 |---|---|---|---|
-| 0 | Prove the backup restores | [`immich-restore-drill.md`](./immich-restore-drill.md) | No |
+| 0 | Prove the backup restores | **Done 2026-12-13**: `~/services/RESTORE.md` in drill mode, `homelab` → `sirius` (its run log). It ran the checks of [`immich-restore-drill.md`](./immich-restore-drill.md) section 9 and more | No |
 | 1 | Build the platform on `sirius` | Sections 2–5 | No |
 | 2 | Join the N100 as `homelab` | Section 6 | Adds k3s beside Docker; Compose keeps running |
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
@@ -47,6 +47,8 @@ and expansion", whenever that machine exists, and is tracked in
 
 Step 0 comes first on purpose. Nothing about how the photos are stored
 changes until the existing backup has rebuilt Immich on another machine.
+It has: the 2026-12-13 drill restored all 222 GiB from B2 onto `sirius`
+and matched every Immich original's SHA-1 ("Where things stand").
 
 ### For agents following this guide
 
@@ -75,21 +77,23 @@ say-so. Rules:
    you expected. Fix the guide in the same session, once the owner agrees
    on the fix.
 
-### Where things stand (2026-11-15)
+### Where things stand (2026-12-13)
 
-Checked on the N100. Where a later section assumes something else, this table
-wins.
+Checked on `homelab` on 2026-12-13, and from the Compose restore drill onto
+`sirius` the same day (`~/services/RESTORE.md`, its run log). Where a later
+section assumes something else, this table wins.
 
 | Topic | Today | What it means for this guide |
 |---|---|---|
-| Machines | One server in use: `homelab` (N100, 12 GB, Debian 12). `sirius` (i5-7500T, 16 GB) is not on the tailnet yet | Both keep their host names; the node names match them (sections 4 and 6). `zolt` is the third node, later |
-| Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. `sirius`: one 512 GB SSD (checked: etcd needs fast disk writes). No data drives are attached | Skip "Data drives" in section 3. Section 10.2 has the space budget for both |
-| Immich | `v3.4.1` on Compose on `homelab`. Library at `~/services/immich/library` on that NVMe: 181 GB, 49,215 assets | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven |
+| Machines | `homelab` (N100, 12 GB, Debian 12) runs everything. `sirius` (i5-7500T, 16 GB, **Ubuntu 26.04**) is on the tailnet; it ran the restore drill and its teardown left it empty, with Docker and restic installed and a fresh clone of `~/services`. There is no SSH between the two servers | Both keep their host names; the node names match them (sections 4 and 6). Section 3.1 has what differs on Ubuntu and what the drill left. `zolt` is a third node, later (section 20) |
+| Disks | `homelab`: one 477 GB NVMe (467 GB usable), **90 % full, 49 GB free**: the Immich library, and about 100 GB of Docker leftovers (build cache 47, unused images 38, unused volumes 14). `sirius`: one 512 GB SSD (checked: etcd needs fast disk writes). No data drives are attached | Longhorn places nothing on `homelab` until its leftovers are freed: section 10.2 says how, before Longhorn goes in. Skip "Data drives" in section 3 |
+| Immich | `v3.4.1` on Compose on `homelab`. Library at `~/services/immich/library` on that NVMe: **209 GB** (176 GB of originals), 52,388 assets. It was 181 GB on 2026-11-15 | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven. Its growth decides when `sirius` needs a data drive (section 10.2) |
 | Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | Each moves: the coregateway stack in section 15, Immich in its own guide, the rest in section 16. Section 16.5 then empties Compose and retires Traefik |
 | Not running | AdGuard Home (stopped for months; dropped from this design), Vaultwarden, Authentik, Uptime Kuma, Beszel | Secrets this guide says to keep "off-site" go in the off-site store (section 2), never on a node |
 | Internal DNS | `*.local.ejsadiarin.com` is a public Cloudflare record pointing at `homelab`'s tailnet address | Section 13.3 does the same for `*.lab` |
 | Vault | `~/vault` on `homelab`, synced by Syncthing | Moves to `sirius` (section 3.2); `homelab` keeps a receive-only copy |
-| Backups | restic to B2 through `,backup-homelab`, run by hand. No timer | `~/vault` joins its targets (section 3.2); the job moves to `sirius` with the library |
+| Backups | restic to B2 through `,backup-homelab`, run by hand; no timer. Its 12 targets already include `~/vault`; `,verify-backup` checks a snapshot | The job moves to `sirius` with the library (section 3.2) |
+| Restore drill | `~/services/RESTORE.md`, `homelab` → `sirius`, 2026-12-13: **PASS**. 222 GiB restored in 3 h 42 min; Immich rows equal, every original's SHA-1 matched; `coredb` 41/41 tables; Gitea clone and push | Step 0 is done. The times are the yardstick for restoring from restic ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.4) |
 | `core-infra` | The repository checked out at `~/services`; public on GitHub | Everything secret goes in as sops-encrypted files (section 7). The pre-commit guard there is not optional |
 
 - [1. Design](#1-design)
@@ -345,8 +349,10 @@ not count.
 
 ### 3.1 Every node
 
-Run on **every** Debian node (`sirius`, `homelab`, later `zolt`) unless
-noted. The host names stay as they are; each node's Kubernetes name is the
+Run on **every** node unless noted: `homelab` (Debian 12), `sirius` (Ubuntu
+26.04), later `zolt`. The commands are the same on both; on Ubuntu,
+`unattended-upgrades` is already installed, and `multipathd` runs by default
+(the blacklist below applies). The host names stay as they are; each node's Kubernetes name is the
 same word, set by `node-name` in its k3s config.
 
 ```sh
@@ -359,6 +365,24 @@ sudo apt install -y curl open-iscsi nfs-common cryptsetup dmsetup jq \
 sudo systemctl enable --now iscsid
 sudo dpkg-reconfigure -plow unattended-upgrades
 ```
+
+**On `sirius`, what the restore drill left.** Its teardown removed every
+container, the restored data and `/etc/restic`, and cloned `~/services`
+again. Docker is still installed. Nothing may run beside k3s on `sirius`,
+and Docker's firewall rules get in Cilium's way (section 6), so stop it:
+
+```sh
+[ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
+. /etc/os-release; echo "$PRETTY_NAME"                    # Ubuntu 26.04…
+docker ps -aq | wc -l                                     # 0: the teardown removed every container
+ls -d ~/services/immich/library ~/vault 2>&1 | grep -c 'No such'   # 2: the drill's copies are gone
+git -C ~/services status --short | wc -l                  # 0: a clean clone
+df -h / | tail -1                                         # most of the disk free
+sudo systemctl disable --now docker.service docker.socket
+systemctl is-active docker                                # inactive
+```
+
+Keep the restic binary (the drill installed 0.18.1): section 3.2 uses it.
 
 `open-iscsi` and `nfs-common` are Longhorn requirements. `iptables` must also
 be present: Cilium's Gateway API proxy uses it for transparent proxying unless
@@ -464,25 +488,28 @@ Accept the existing vault folder at `/home/ejs/vault`, with the same folder
 ID, as **Send & Receive**. Wait for **Up to Date**. Until step 4, `homelab`
 stays an ordinary peer: Compose's coreban still writes there.
 
-**2. restic.** Add `/home/ejs/vault` to `,backup-homelab`'s targets, with
-`--exclude .stversions` (Syncthing's old versions on `homelab`, step 4). The
-script is synced, so `homelab` and `sirius` run the same list, and
-`homelab`'s job backs up its up-to-date copy of the vault until `sirius`
-takes over. restic encrypts before anything leaves the machine. Run it once
-and check the vault is in the snapshot:
+**2. restic.** `,backup-homelab` already backs up `/home/ejs/vault` (its
+`VAULT` target; checked 2026-12-13). Add one exclude it lacks,
+`--exclude /home/ejs/vault/.stversions` (Syncthing's old versions on
+`homelab`, step 4). The script is synced, so `homelab` and `sirius` run the
+same list, and `homelab`'s job backs up its up-to-date copy of the vault
+until `sirius` takes over. restic encrypts before anything leaves the
+machine. Run it once on `homelab` and check the snapshot:
 
 ```sh
-source ~/services/restic/restic-env
-sudo -E restic ls latest /home/ejs/vault | wc -l      # more than 0
+,backup-homelab        # "[SUCCESS] Restic backup successful."
+,verify-backup         # "ALL … CHECKS PASSED"
 ```
 
-Copy `,backup-homelab`'s env file from `homelab` to the same
-path on `sirius`, owned by `ejs`, mode `0600`. Put its values in the off-site
+On `sirius`, create `,backup-homelab`'s env files at the same paths
+(`~/services/restic/`), owned by `ejs`, mode `0600`, typing the values from
+the off-site store: there is no SSH between the servers, and RESTORE.md
+section 3.2 does the same. Put its values in the off-site
 store (section 2) as well. Install the timer from
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 12 on `sirius`
 right after the Immich cutover ([`immich-migration.md`](./immich-migration.md)
-section 6), once the library is there. `homelab`'s timer keeps running until
-that guide's decommission step turns it off. The first run from
+section 6), once the library is there. `homelab` has no timer: run the job there by hand,
+as today, until that guide's decommission step retires it. The first run from
 `sirius` reads the whole library once, because restic finds its previous
 snapshot by host name; nothing is uploaded twice. Copy `~/.password-store` and
 the GPG key that opens it the same way, and keep a copy of both in the
@@ -1226,43 +1253,60 @@ Longhorn stores replicas on the root SSDs under `/var/lib/longhorn`, shared
 with the OS, so the 25 % floor matters. Every volume keeps a replica on both
 nodes, so the node with less free space caps the whole cluster.
 
-**Space, before and after the Immich move.** On 2026-11-15 `homelab`'s disk
-had 147 GB free of 467 GB, with the 181 GB Immich library on it. The 25 %
-floor is about 117 GB, and Longhorn also holds back a share of a root disk
-for the OS (`storageReservedPercentageForDefaultDisk`, 30 % unless you set
-it), which leaves under 10 GB for replicas there today. The volumes this
-guide creates add up to about 46 GB (Prometheus 20, machine-learning cache
-10, Gitea 10, Grafana 2, ntfy 2, Gitea's database 2).
+**Space, before and after the Immich move.** On 2026-12-13 `homelab`'s disk
+(467 GB) had **49 GB free**: the 209 GB Immich library, and about 100 GB of
+Docker leftovers. Longhorn stops placing replicas on a disk with less than
+25 % free (about 117 GB here), and also holds back 30 % of a root disk for
+the OS when it counts what it may schedule
+(`storageReservedPercentageForDefaultDisk`). As it stands, `homelab` takes
+**no** replicas, and every two-replica volume, starting with this section's
+probe claim, stays degraded.
 
-The library moves to `sirius` ([`immich-migration.md`](./immich-migration.md)),
-and `homelab`'s copy is deleted once the move is proven. That frees
-`homelab`, and puts the library's 181 GB, growing, on `sirius`'s disk.
+**Before installing Longhorn**, free `homelab`'s Docker leftovers. Ask the
+owner first. Nothing running uses them, and `image prune -a` keeps every
+image a container uses:
+
+```sh
+# homelab
+[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
+docker system df                 # RECLAIMABLE: build cache ~47 GB, images ~38 GB
+docker builder prune -a -f
+docker image prune -a -f
+df -h / | tail -1                # 130 GB or more free
+```
+
+Leave the volumes: one is Immich's model cache, and the rest need a look
+first. That leaves roughly 15 GB above the floor: room for the probe claim,
+ntfy (2 GB) and the gateway's backups (5 GB), and not for Prometheus
+(section 17), which comes after the library has moved. The library's move
+to `sirius` ([`immich-migration.md`](./immich-migration.md)) and the
+deletion of `homelab`'s copy afterwards free 209 GB. The volumes this guide
+creates add up to about 46 GB (Prometheus 20, machine-learning cache 10,
+Gitea 10, Grafana 2, ntfy 2, Gitea's database 2).
 
 `sirius`'s budget. Its 512 GB disk shows as about 477 GiB. Longhorn keeps 25 %
 free (about 119 GB), which leaves about 358 GB for everything on it:
 
 | What | GB |
 |---|---|
-| Immich library (2026-11-15) | 181 |
+| Immich library (2026-12-13) | 209 |
 | Immich database volume | 20 |
 | Longhorn replicas this guide creates | 46 |
-| Left for the OS, `~/vault` and growth | about 110 |
+| Left for the OS, `~/vault` and growth | about 80 |
 
-That is enough today. Once the OS takes its share, the library can grow by
-roughly 90 GB before Longhorn stops placing replicas on `sirius`; Immich
-itself keeps working past that. Check the real figures on `sirius` before
-installing Longhorn, and again every few months:
+That is enough to move, not for long. Once the OS takes its share, the
+library can grow by roughly 60 GB before Longhorn stops placing replicas on
+`sirius`; Immich itself keeps working past that. The library grew 28 GB
+from 2026-11-15 to 2026-12-13: at that pace, `sirius` needs a data drive
+for it within a few months. Check the real figures on `sirius` before
+installing Longhorn, and again every month:
 
 ```sh
 ssh sirius 'df -h / /var/lib/longhorn 2>/dev/null; sudo du -sh /home/ejs/services/immich/library 2>/dev/null'
 ```
 
 When the library nears that, give it its own drive on `sirius` (section 3.1,
-"Data drives"). Until `homelab`'s copy is deleted,
-either free space on `homelab` (`docker system df`, old images, the 5.6 GB of
-upload leftovers noted in the Immich guide) or give Prometheus a
-single-replica volume pinned to `sirius`, with a `StorageClass` whose
-`numberOfReplicas` is `"1"`.
+"Data drives").
 
 Check with `df -h /var/lib/longhorn` on both nodes and the schedulable
 figure under **Node** in the Longhorn UI.
@@ -3961,9 +4005,12 @@ ticking it:
    `kubectl get nodes -w`: `sirius` upgrades first, then `homelab`.
 
 
-### Debian
+### The OS: Debian on `homelab`, Ubuntu on `sirius`
 
-`unattended-upgrades` applies security updates. Reboots are manual, one node
+`unattended-upgrades` applies security updates on both. A release upgrade
+(Debian 13, or the next Ubuntu LTS) is a planned reboot like any other,
+one node at a time; check Cilium's and Longhorn's kernel requirements
+first. Reboots are manual, one node
 at a time: `kubectl drain homelab --ignore-daemonsets --delete-emptydir-data`,
 reboot, `kubectl uncordon homelab`. With one server, reboot `sirius` without
 draining it: the API and everything pinned to it are down for the reboot

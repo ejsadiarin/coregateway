@@ -597,4 +597,5 @@ Add a row after every drill.
 
 | Date | Snapshot | Dump used | Immich | Restore time | Result | Notes |
 |---|---|---|---|---|---|---|
+| 2026-12-13 | 32453227 | The Immich dump from `~/services/RESTORE.md` D1 | v3.4.1 | 3h42m for all 222.2 GiB (every service, not Immich alone) | PASS | Run as part of `~/services/RESTORE.md`'s drill onto `sirius` (its run log): rows equal to the baseline, SHA-1 of all 52,369 originals OK, 115,165 generated files present |
 | | | | | | | |

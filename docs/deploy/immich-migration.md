@@ -42,7 +42,7 @@ Once Immich runs in the cluster, backups and every kind of restore are in
 
 | Piece | Compose today | In the cluster |
 |---|---|---|
-| Photos and videos | `/home/ejs/services/immich/library` on `homelab`'s NVMe, about 181 GB | The same path on `sirius`, copied with `rsync` (section 4.1), mounted through a static local volume |
+| Photos and videos | `/home/ejs/services/immich/library` on `homelab`'s NVMe, about 209 GB (2026-12-13) | The same path on `sirius`, copied with `rsync` (section 4.1), mounted through a static local volume |
 | Server | `immich_server` container | Official Helm chart, pinned to `sirius` |
 | Machine learning | `immich_machine_learning` | Same chart, prefers `sirius` |
 | Redis | `redis:6.2` container | Valkey from the chart, no persistence |
@@ -264,8 +264,24 @@ On 2026-11-15: 49,215 assets, 44 albums, 1,941 faces, 1 user.
 
 ### 4.1 Copy the library to `sirius`
 
-The first copy runs while Compose keeps serving; it takes hours for 181 GB.
+The first copy runs while Compose keeps serving; it takes hours for 209 GB.
 The cutover (section 6.2) repeats it, and then only moves what changed.
+
+**SSH from `sirius` to `homelab` first.** There is none today (the
+2026-12-13 restore drill found no SSH between the servers). `sirius`'s root
+pulls, so give root on `sirius` a key for this move only, and let `homelab`'s
+`ejs` accept it:
+
+```sh
+# sirius
+sudo ssh-keygen -t ed25519 -N '' -C immich-move -f /root/.ssh/immich-move
+sudo cat /root/.ssh/immich-move.pub        # a public key: safe to copy
+```
+
+Append that one line to `~/.ssh/authorized_keys` on `homelab` (through the
+laptop, or by pasting it), then check from `sirius`:
+`sudo ssh -i /root/.ssh/immich-move ejs@<HOMELAB_IP> hostname` prints
+`homelab`. "Decommission Compose" removes both.
 
 The files are owned by root (3.6), so `rsync` runs as root on both ends. On
 `homelab`, allow that one command without a password prompt for the move, in
@@ -281,7 +297,7 @@ Then on `sirius`, in `tmux`:
 [ "$(hostname)" = sirius ] || echo "STOP: run this on sirius"
 sudo install -d -o ejs -g ejs /home/ejs/services /home/ejs/services/immich
 sudo rsync -aHAX --numeric-ids --info=progress2 --rsync-path='sudo rsync' \
-  ejs@<HOMELAB_IP>:/home/ejs/services/immich/library/ /home/ejs/services/immich/library/
+  -e 'ssh -i /root/.ssh/immich-move' ejs@<HOMELAB_IP>:/home/ejs/services/immich/library/ /home/ejs/services/immich/library/
 ```
 
 The LAN address is faster than the tailnet. `--numeric-ids` keeps the owner
@@ -560,7 +576,7 @@ Final library copy, on `sirius`: the section 4.1 command again, now with
 ```sh
 [ "$(hostname)" = sirius ] || echo "STOP: run this on sirius"
 sudo rsync -aHAX --numeric-ids --delete --info=progress2 --rsync-path='sudo rsync' \
-  ejs@<HOMELAB_IP>:/home/ejs/services/immich/library/ /home/ejs/services/immich/library/
+  -e 'ssh -i /root/.ssh/immich-move' ejs@<HOMELAB_IP>:/home/ejs/services/immich/library/ /home/ejs/services/immich/library/
 ```
 
 From here on, `homelab`'s library is frozen as it was at cutover. Remove the
@@ -852,9 +868,13 @@ database drill (section 7) once before decommissioning Compose.
 After two weeks without problems, one successful restic run **from
 `sirius`**, one successful CNPG backup and one passed database drill:
 
-0. Turn off `homelab`'s restic timer
-   (`sudo systemctl disable --now backup-homelab.timer` on `homelab`), so one
-   machine backs up the library, not two.
+0. Stop backing up from `homelab`, so one machine backs up the library, not
+   two: it has no timer (2026-12-13), so stop running `,backup-homelab` there
+   by hand (and if a timer was added since,
+   `sudo systemctl disable --now backup-homelab.timer`). Remove the move's
+   SSH access too: the `immich-move` line from `homelab`'s
+   `~/.ssh/authorized_keys`, and `sudo rm /root/.ssh/immich-move*` on
+   `sirius`.
 
 1. Remove the Immich containers and leave a note in `core-infra/immich/` that
    the Compose file is retired:
@@ -877,7 +897,7 @@ After two weeks without problems, one successful restic run **from
 3. Remove the `immich_model-cache` Docker volume. The `immich.local` Traefik
    labels go away with the containers.
 
-4. `homelab`'s library is now a stale copy. Delete it to free 181 GB, which
+4. `homelab`'s library is now a stale copy. Delete it to free 209 GB, which
    the main guide's section 10.2 counts on, only after the checks above:
 
    ```sh
