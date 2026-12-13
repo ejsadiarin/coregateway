@@ -68,15 +68,16 @@ that can destroy data starts with a hostname guard. **Agents: read
 | Keys | age key, k3s token and `config.yaml`, restic credentials, tunnel JSON, GPG key | Off-site store | Password manager + paper ([`homelab-k3s.md`](./homelab-k3s.md) section 2) | On change | Forever | Nothing |
 | Databases | `coredb`, Immich's database, `gitea-db` | CloudNativePG, Barman Cloud plugin | `b2://<B2_CLUSTER_BUCKET>/cnpg/<db>` | WAL continuously, base daily | 30 days, any second in it | Minutes |
 | Databases, second copy | Logical dumps | The gateway's `pg_dump`; Immich's nightly dump | Longhorn volume `coregateway-backups`; `library/backups` | Nightly | 3; 14 | A day |
-| Volumes | Every Longhorn volume (ntfy, gateway dumps, Gitea, Grafana, Prometheus, ML cache) | Longhorn backups | `…/longhorn` | 02:30 | 14 | A day |
+| Volumes | Every Longhorn volume (ntfy, gateway dumps, Gitea, Grafana, ML cache) | Longhorn backups | `…/longhorn` | 02:30 | 14 | A day |
 | Volume records | Longhorn's PVs, PVCs, volumes, recurring jobs | Longhorn system backup | `…/longhorn` | 03:15 | 7 | A day |
 | Host files on `sirius` | Immich library, `~/vault` | restic (`,backup-homelab`) | The restic bucket | 03:00 | Until pruned | A day (the phone keeps new photos) |
 | Cluster state | Every Kubernetes object | k3s etcd snapshots | `…/etcd` | Every 6 h | 7 days | 6 hours; used by path B only |
 
-Backed up but not restored, because they rebuild themselves: Prometheus's
-and Grafana's volumes (kube-prometheus-stack sits in `infra-controllers`
-and creates new ones before the restore; dashboards live in Git), Valkey's
-queue, container images.
+Not restored, because they rebuild themselves: Grafana's volume (backed
+up, but victoria-metrics-k8s-stack sits in `infra-controllers` and creates a
+new one before the restore; dashboards live in Git), the metrics and logs
+volumes (on `local-path`, never backed up), Valkey's queue, container
+images.
 
 The two database rows give `coredb` and Immich's database two independent
 copies, made by different tools, in different buckets. Section 3 uses that:
@@ -412,7 +413,7 @@ flux suspend kustomization apps
 
 ```sh
 flux get kustomizations                     # infra-controllers, infra-configs Ready; apps suspended
-kubectl get pvc -A                          # only kube-prometheus-stack's, in monitoring
+kubectl get pvc -A                          # only victoria-metrics-k8s-stack's, in monitoring
 ```
 
 Those new monitoring claims are expected: the restore skips them and they

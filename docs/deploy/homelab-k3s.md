@@ -160,6 +160,7 @@ is not on the tailnet cannot reach `*.lab`.
 | Remote access | Same as local access: be on the tailnet. No subnet router |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
 | Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback. The services reach `coredb` through PgBouncer in transaction mode (CloudNativePG's `Pooler`, section 15.8 step 3); migrations, backups and the vault worker connect directly |
+| Observability | victoria-metrics-k8s-stack: VictoriaMetrics and VictoriaLogs on `local-path` on `sirius`, Grafana, alerts to ntfy, a Healthchecks.io dead-man check by email (section 17) |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), the existing restic repo for Immich media and `~/vault`. No Velero |
 | Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to tailnet addresses (section 13.3) |
 
@@ -220,7 +221,8 @@ server.
 | Longhorn | `1.13.0` | |
 | local-path-provisioner | `v0.0.37` | Installed by Flux, not the k3s bundled copy |
 | CloudNativePG | chart `0.29.1` (operator 1.30.1) | Barman Cloud plugin chart `0.9.0` |
-| kube-prometheus-stack | chart `93.1.1` | |
+| victoria-metrics-k8s-stack | chart `0.100.2` | VictoriaMetrics `v1.158.0`; checked 2026-12-13 |
+| prometheus-operator-crds | chart `33.0.2` | Prometheus Operator `v0.95.2` CRDs only; checked 2026-12-13 |
 | Reloader | chart `2.2.19` | |
 | system-upgrade-controller | `v0.21.0` | |
 | cloudflared | `2026.10.7` | |
@@ -1134,7 +1136,7 @@ spec:
 **CRDs on upgrade.** Helm creates the CRDs in a chart's `crds/` directory on
 install and never touches them again. Flux does the same unless told
 otherwise, so a chart bump can ship new controllers against stale CRDs and
-nothing reports it. kube-prometheus-stack is the known case in this cluster.
+nothing reports it. The monitoring charts (section 17) are the known case in this cluster.
 The `patches` block on the `infra-controllers` and `apps` Kustomizations
 (section 8.3) sets `install.crds` and `upgrade.crds` to `CreateReplace` on
 every HelmRelease, so no release needs it written out. Charts that keep CRDs
@@ -1154,7 +1156,8 @@ The full set:
 | `reloader` | `reloader` (`https://stakater.github.io/stakater-charts`) | `2.2.19` | `reloader` | Defaults |
 | `cnpg` | `cloudnative-pg` (`https://cloudnative-pg.github.io/charts`) | `0.29.1` | `cnpg-system` | Defaults |
 | `cnpg-barman` | `plugin-barman-cloud` (same repository) | `0.9.0` | `cnpg-system` | Needs cert-manager; add `dependsOn` |
-| `monitoring` | `kube-prometheus-stack` (`https://prometheus-community.github.io/helm-charts`) | `93.1.1` | `monitoring` | Section 17 |
+| `prometheus-crds` | `prometheus-operator-crds` (`https://prometheus-community.github.io/helm-charts`) | `33.0.2` | `monitoring` | Defaults. CRDs only, so charts' `ServiceMonitor`s apply |
+| `monitoring` | `victoria-metrics-k8s-stack` (`https://victoriametrics.github.io/helm-charts`) | `0.100.2` | `monitoring` | Section 17; `releaseName: vmks`; `dependsOn` `prometheus-crds` |
 | `system-upgrade` | Plain manifests from the release page | `v0.21.0` | `system-upgrade` | Section 19 |
 
 Adopting Cilium: when the `HelmRelease` named `cilium` in `kube-system`
@@ -1180,6 +1183,7 @@ kubectl get pods -A | grep -v Running | grep -v Completed   # nothing stuck
 |---|---|---|---|
 | `longhorn` (default) | Longhorn, 2 replicas (one per node; 3 after section 20) | Retain | Anything that should survive a node loss and follow a pod between nodes |
 | `local-path-retain` | A directory on one node's SSD | Retain | Data tied to one node where local speed matters (Immich's database) |
+| `local-path` | The same, deleted with its claim | Delete | Data you can lose: metrics and logs (section 17) |
 | Static local PV | An existing directory | Retain | Data that already exists and must stay as plain files (Immich library) |
 
 `Retain` means deleting a claim never deletes data. The cost is manual
@@ -1277,12 +1281,12 @@ df -h / | tail -1                # 130 GB or more free
 
 Leave the volumes: one is Immich's model cache, and the rest need a look
 first. That leaves roughly 15 GB above the floor: room for the probe claim,
-ntfy (2 GB) and the gateway's backups (5 GB), and not for Prometheus
-(section 17), which comes after the library has moved. The library's move
+ntfy (2 GB) and the gateway's backups (5 GB). Metrics and logs (section 17)
+are on `local-path` on `sirius`, outside Longhorn. The library's move
 to `sirius` ([`immich-migration.md`](./immich-migration.md)) and the
 deletion of `homelab`'s copy afterwards free 209 GB. The volumes this guide
-creates add up to about 46 GB (Prometheus 20, machine-learning cache 10,
-Gitea 10, Grafana 2, ntfy 2, Gitea's database 2).
+creates add up to about 26 GB (machine-learning cache 10, Gitea 10,
+Grafana 2, ntfy 2, Gitea's database 2).
 
 `sirius`'s budget. Its 512 GB disk shows as about 477 GiB. Longhorn keeps 25 %
 free (about 119 GB), which leaves about 358 GB for everything on it:
@@ -1291,8 +1295,9 @@ free (about 119 GB), which leaves about 358 GB for everything on it:
 |---|---|
 | Immich library (2026-12-13) | 209 |
 | Immich database volume | 20 |
-| Longhorn replicas this guide creates | 46 |
-| Left for the OS, `~/vault` and growth | about 80 |
+| Longhorn replicas this guide creates | 26 |
+| Metrics and logs on `local-path` (section 17) | 15 |
+| Left for the OS, `~/vault` and growth | about 85 |
 
 That is enough to move, not for long. Once the OS takes its share, the
 library can grow by roughly 60 GB before Longhorn stops placing replicas on
@@ -1822,6 +1827,17 @@ spec:
           configMap: {name: cloudflared}
         - name: creds
           secret: {secretName: cloudflared-credentials}
+---
+# A drain (section 19's upgrades) waits rather than take the last connector.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cloudflared
+  namespace: cloudflared
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: cloudflared}
 ```
 
 Two replicas, one per node, each holding its own connections to Cloudflare.
@@ -3687,79 +3703,289 @@ Then `homelab` is a k3s node and nothing else, ready for section 20.
 
 - **Hubble UI** at `hubble.lab.ejsadiarin.com` for live flows and policy
   verdicts. CLI: `cilium hubble port-forward &` then `hubble observe`.
-- **kube-prometheus-stack** for metrics, dashboards and alerts.
+- **victoria-metrics-k8s-stack** for metrics, logs, dashboards and alerts:
+  one chart and an operator. The pieces are:
+  - vmagent scrapes the nodes, pods and control plane;
+  - VMSingle stores metrics and answers PromQL;
+  - vlagent tails every pod's log on every node;
+  - VLSingle (VictoriaLogs) stores the logs;
+  - VMAlert runs the kube-prometheus alert rules (about 200);
+  - Alertmanager sends what fires to ntfy;
+  - Grafana shows both.
 
-`HelmRelease` values worth setting:
+**Why not kube-prometheus-stack.** Dashboards, alert rules and PromQL are
+the same; VictoriaMetrics needs roughly half to a third of the RAM and disk.
+On a 3-node homelab the whole stack, logs included, measured about 1.3 GiB
+an hour after install, and Grafana was the largest single piece. Loki would
+add object storage and more memory for the same logs. What you learn
+carries to Prometheus at work. The operator reads the same
+`ServiceMonitor`, `PodMonitor` and `PrometheusRule` objects and converts
+them, and every query is PromQL.
+
+### 17.1 Before the chart
+
+**Control-plane metrics** are already exposed by section 4's
+`config.yaml`:
+- `etcd-expose-metrics` serves etcd's metrics on plain HTTP, port 2381;
+- the `bind-address` arguments put the controller manager (10257) and the
+  scheduler (10259) on the node's address.
+
+Nothing else is needed on k3s.
+
+**Prometheus Operator CRDs.** Cilium, cert-manager, Longhorn and
+CloudNativePG create `ServiceMonitor` or `PodMonitor` objects when their
+`serviceMonitor`/`monitoring` values are on, and those kinds come from the
+Prometheus Operator, not from this chart. Install only the CRDs; the
+VictoriaMetrics operator turns each object into its own kind. It's the
+`prometheus-crds` row in section 9.
+
+**Storage.** Metrics and logs can be lost without harm, and they are
+written all the time. So they go on `local-path` (section 10.1): one copy,
+on the node, no Longhorn replica traffic, no nightly backup, deleted with
+the claim. Pin them to `sirius`, which has the room. Grafana's small volume
+(users and preferences; dashboards come from Git) stays on `longhorn`.
+
+### 17.2 The HelmRelease
+
+`infrastructure/controllers/monitoring/`, with `releaseName: vmks` so the
+names below are predictable:
 
 ```yaml
-prometheus:
-  prometheusSpec:
-    retention: 15d
-    resources:
-      requests: {memory: 1Gi}
-    affinity:
-      nodeAffinity:
-        preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            preference:
-              matchExpressions:
-                - {key: lab.ejsadiarin.com/class, operator: In, values: [compute]}
-    storageSpec:
-      volumeClaimTemplate:
-        spec:
-          resources: {requests: {storage: 20Gi}}
-    # Pick up ServiceMonitors from every namespace, not only this release's.
-    serviceMonitorSelectorNilUsesHelmValues: false
-    podMonitorSelectorNilUsesHelmValues: false
+# Values for victoria-metrics-k8s-stack 0.100.2
+vmsingle:
+  spec:
+    retentionPeriod: 15d
+    storage:
+      storageClassName: local-path
+      resources: {requests: {storage: 10Gi}}
+    nodeSelector: {lab.ejsadiarin.com/class: compute}
+vlsingle:
+  enabled: true
+  spec:
+    retentionPeriod: 14d
+    storage:
+      storageClassName: local-path
+      resources: {requests: {storage: 5Gi}}
+    nodeSelector: {lab.ejsadiarin.com/class: compute}
+vlagent:
+  enabled: true                   # the chart wires it to VLSingle
+alertmanager:
+  spec:
+    configSecret: alertmanager-config     # below; the chart's `config` is then ignored
 grafana:
-  persistence: {enabled: true, size: 2Gi}
-# k3s runs these inside one process; the chart's defaults look for pods.
-kubeProxy: {enabled: false}
-# One entry per server: add <HOMELAB_IP> and <ZOLT_IP> in section 20.
+  plugins: [victoriametrics-logs-datasource]   # the chart adds the logs data source only if this is installed
+  persistence: {enabled: true, storageClassName: longhorn, size: 2Gi}
+  deploymentStrategy: {type: Recreate}         # its Longhorn volume attaches to one pod at a time
+  admin: {existingSecret: grafana-admin}       # sops Secret with admin-user / admin-password
+kubeProxy: {enabled: false}       # Cilium replaced it
+# k3s runs these inside its own process, not as pods: point at the server.
+# One entry per server; add <HOMELAB_IP> and <ZOLT_IP> in section 20.
 kubeControllerManager:
   endpoints: [<SIRIUS_IP>]
+  vmScrape:
+    spec:
+      endpoints:
+        - port: http-metrics
+          scheme: https
+          bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          tlsConfig: {insecureSkipVerify: true}   # self-signed serving certificate
 kubeScheduler:
   endpoints: [<SIRIUS_IP>]
+  vmScrape:
+    spec:
+      endpoints:
+        - port: http-metrics
+          scheme: https
+          bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+          tlsConfig: {insecureSkipVerify: true}
 kubeEtcd:
   endpoints: [<SIRIUS_IP>]
   service: {port: 2381, targetPort: 2381}
+  vmScrape:
+    spec:
+      endpoints:
+        - port: http-metrics
+          scheme: http              # etcd-expose-metrics is plain HTTP
 ```
 
-Add routes for `grafana.lab.ejsadiarin.com` (Service
-`kube-prometheus-stack-grafana:80`). Grafana has its own login; change the
-default admin password through a sops Secret and `grafana.admin.existingSecret`.
+Helm replaces lists instead of merging them. That's why each `endpoints`
+entry above is written out in full.
 
-Enable `serviceMonitor.enabled: true` in the Cilium, cert-manager, Longhorn
-and CloudNativePG charts after this release is up (the CRD must exist first).
+Add a route for `grafana.lab.ejsadiarin.com` to Service `vmks-grafana:80`
+on the internal Gateway. Grafana has its own login, but it still stays off
+the public Gateway.
 
-**Alerts to ntfy.** Alertmanager posts JSON; ntfy turns it into a readable
-notification with its built-in template:
+After this release is up, turn on `serviceMonitor.enabled` (CloudNativePG:
+`monitoring.enablePodMonitor` on each `Cluster`) in the Cilium,
+cert-manager, Longhorn and CloudNativePG values.
+
+**Network policies block scrapes without an error.** A namespace with a
+default-deny policy (section 15.7) drops vmagent's requests, and its
+targets just stay down. Each such namespace needs an ingress rule from
+pods labelled `app.kubernetes.io/name: vmagent` in `monitoring` to its
+metrics port, for example CloudNativePG's 9187.
+
+### 17.3 Alerts to ntfy, and a dead-man check
+
+`infrastructure/controllers/monitoring/alertmanager.sops.yaml`, a Secret
+named `alertmanager-config` with one key, `alertmanager.yaml`:
 
 ```yaml
-alertmanager:
-  config:
-    route:
-      receiver: ntfy
-      group_by: [alertname, namespace]
-      repeat_interval: 12h
-    receivers:
-      - name: ntfy
-        webhook_configs:
-          - url: http://ntfy.ntfy.svc.cluster.local/alerts?template=alertmanager
-            http_config:
-              authorization:
-                type: Bearer
-                credentials_file: /etc/alertmanager/secrets/ntfy-token/token
-  alertmanagerSpec:
-    secrets: [ntfy-token]
+route:
+  receiver: ntfy
+  group_by: [alertname, namespace]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: [alertname = "Watchdog"]      # always firing, by design
+      receiver: deadman
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+    - matchers: [alertname = "InfoInhibitor"]
+      receiver: blackhole
+receivers:
+  - name: ntfy
+    webhook_configs:
+      - url: http://ntfy.ntfy.svc.cluster.local/alerts?template=alertmanager
+        http_config:
+          authorization: {type: Bearer, credentials: <NTFY_TOKEN>}
+  - name: deadman
+    webhook_configs:
+      - url: https://hc-ping.com/<UUID>
+        send_resolved: false
+  - name: blackhole
+inhibit_rules:
+  # A critical alert mutes the matching warning.
+  - source_matchers: [severity = "critical"]
+    target_matchers: [severity = "warning"]
+    equal: [alertname, namespace]
+  # Info alerts (CPU throttling and the like) stay in Grafana, off the phone.
+  - source_matchers: [alertname = "InfoInhibitor"]
+    target_matchers: [severity = "info"]
+    equal: [namespace]
 ```
 
-Confirm the template name against the ntfy docs for your version; if it is
-missing, use a small bridge such as `ntfy-alertmanager` instead.
+`?template=alertmanager` is one of ntfy's built-in templates, so the
+notification reads as text, not JSON.
+
+**The dead-man check** catches what no in-cluster alert can: Alertmanager,
+the cluster or the power being down, which otherwise looks just like a quiet
+night. Create a free Healthchecks.io check with a 1-minute period and a
+5-minute grace time, notifying by email, and put its ping URL in `<UUID>`.
+Watchdog pings it every minute; when the pings stop, the email comes. It
+must notify by email, not ntfy: when the check fires, ntfy (in the cluster)
+may be down too.
+
+**Flux failures to ntfy.** A sync that fails, or a HelmRelease stuck on an
+upgrade, otherwise shows only in `flux get`. Flux's notification
+controller posts those events. ntfy has no Flux template, so the URL
+carries an inline one: the title and message in `t=` and `m=`.
+`infrastructure/configs/flux-alerts.yaml`, with its token Secret
+sops-encrypted beside it:
+
+```yaml
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Provider
+metadata: {name: ntfy, namespace: flux-system}
+spec:
+  type: generic
+  # t = "Flux: {{.involvedObject.kind}} {{.involvedObject.namespace}}/{{.involvedObject.name}}"
+  # m = "{{.reason}}: {{.message}}"
+  address: "http://ntfy.ntfy.svc.cluster.local/flux?tpl=1&t=Flux%3A%20%7B%7B.involvedObject.kind%7D%7D%20%7B%7B.involvedObject.namespace%7D%7D%2F%7B%7B.involvedObject.name%7D%7D&m=%7B%7B.reason%7D%7D%3A%20%7B%7B.message%7D%7D"
+  secretRef: {name: ntfy-flux}    # key `headers`: "Authorization: Bearer <NTFY_TOKEN>"
+---
+apiVersion: notification.toolkit.fluxcd.io/v1beta3
+kind: Alert
+metadata: {name: errors, namespace: flux-system}
+spec:
+  providerRef: {name: ntfy}
+  eventSeverity: error
+  eventSources:
+    - {kind: GitRepository, name: "*"}
+    - {kind: Kustomization, name: "*"}
+    - {kind: HelmRelease, name: "*", namespace: "*"}
+```
+
+Both need ntfy, so they come after section 16.1. Until then, use
+`flux get all -A --status-selector ready=false`.
+
+### 17.4 Verify
+
+```sh
+kubectl -n monitoring get pods,pvc         # vmsingle and vlsingle claims Bound on local-path, on sirius
+kubectl -n monitoring port-forward svc/vmagent-vmks-victoria-metrics-k8s-stack 8429 &
+# http://localhost:8429/targets: apiserver, controller manager, scheduler, etcd,
+# kubelet, node-exporter (one per node), CoreDNS, kube-state-metrics: all up.
+# "connection refused" on 10257/10259/2381 means section 4's config is missing a line.
+```
+
+Prove the alert path end to end with a rule that always fires:
+
+```sh
+kubectl apply -f - <<'YAML'
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata: {name: test-alert, namespace: monitoring}
+spec:
+  groups:
+    - name: test
+      rules:
+        - alert: HomelabTestAlert
+          expr: vector(1)
+          labels: {severity: warning}
+          annotations: {summary: Test alert from the homelab}
+YAML
+# within a minute: a notification on the ntfy "alerts" topic
+kubectl -n monitoring delete vmrule test-alert   # then a "resolved" one
+```
+
+Then the dead-man check. Healthchecks.io should show a ping every minute.
+Scale Alertmanager to zero and wait for the email:
+
+```sh
+kubectl -n monitoring patch vmalertmanager vmks-victoria-metrics-k8s-stack \
+  --type merge -p '{"spec":{"replicaCount":0}}'
+# about 6 minutes later: the email. Then back:
+kubectl -n monitoring patch vmalertmanager vmks-victoria-metrics-k8s-stack \
+  --type merge -p '{"spec":{"replicaCount":1}}'
+```
+
+Check the Flux path once too. Push a HelmRelease with a chart version that
+doesn't exist, watch the `flux` topic, then revert.
+
+Logs: in Grafana's Explore, choose the VictoriaLogs data source.
+`_stream:{kubernetes.pod_namespace="coregateway"} error` finds the errors in
+one namespace. Filtering on the stream first is the fast path. Lines that
+are JSON have their keys turned into fields (`level:error`). For
+`key=value` lines (logfmt), add `| unpack_logfmt`.
+
+### 17.5 What it costs, measured
+
+An hour after install, in Explore on the VictoriaMetrics data source:
+
+```promql
+sum by (pod) (container_memory_working_set_bytes{namespace="monitoring", container!=""})
+```
+
+Expect about 1–1.5 GiB in total, with Grafana and VMSingle the largest.
+After a few days, check the disk:
+
+```promql
+sum(vm_data_size_bytes)                                # heading past 10Gi in 15 days? see below
+topk(10, count by (__name__) ({__name__=~".+"}))       # the metrics with the most series
+```
+
+The API server's latency histograms are usually most of it. If the disk is
+filling up, drop the heaviest ones that no dashboard or rule reads with a
+`metricRelabelConfigs` drop rule under `kubeApiServer.vmScrape.spec`. Copy
+the chart's endpoint whole, because lists replace. Or shorten
+`retentionPeriod`. VictoriaLogs typically compresses logs about 50 to 100
+times, so its 5 Gi lasts.
 
 Uptime Kuma and Beszel on Compose (neither is running as of 2026-11-15) are
-worth bringing back: they
-watch the cluster from outside it.
+worth bringing back: they watch the cluster from outside it.
 
 ---
 
@@ -4234,7 +4460,7 @@ Then stop one server for a minute (`sudo systemctl stop k3s` on `zolt`):
 | Longhorn | `defaultClassReplicaCount: 3` and `defaultReplicaCount: 3`. Then every existing volume: **Volume → Update Replicas Count → 3** in the UI, or `kubectl -n longhorn-system patch volumes.longhorn.io <name> --type merge -p '{"spec":{"numberOfReplicas":3}}'` | Section 10.2 |
 | `coredb` | `instances: 3`. Failover is automatic from now on | Section 15.8 |
 | Cilium operator | `operator.replicas: 2` | Section 5.2 |
-| Prometheus | `<HOMELAB_IP>` and `<ZOLT_IP>` in the three `endpoints` lists | Section 17 |
+| VictoriaMetrics | `<HOMELAB_IP>` and `<ZOLT_IP>` in the three `endpoints` lists | Section 17.2 |
 | CoreDNS | Nothing needed; `replicaCount: 3` is optional | Section 5.4 |
 | Immich, `coreban-vault-worker`, `coreban-journal` | Nothing: they stay pinned to `sirius`, where their data is. Three servers keep the cluster running without `sirius`, not those services | Section 1 |
 | `coreban-api` and the other stateless services | Spread across the three nodes | [#180](https://github.com/ejsadiarin/coregateway/issues/180) |
@@ -4253,9 +4479,6 @@ the platform has been stable for a few weeks.
 forward-auth filter, so the Authentik-on-Traefik pattern does not carry over.
 Put `oauth2-proxy` in front of Hubble UI and Longhorn UI, backed by Authentik,
 and route to the proxy instead of the app.
-
-**Logs.** Add Loki or VictoriaLogs with a node log collector when
-`kubectl logs` stops being enough.
 
 **Migration Jobs.** Replace the manual step in 15.6 with a Job per service
 that Flux runs before the Deployment. coreban already has a `migrate`
