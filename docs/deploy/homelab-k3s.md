@@ -417,6 +417,8 @@ blacklist {
     devnode "^sd[a-z0-9]+"
 }
 EOF
+# multipathd reads its config only at start: restart it, or the blacklist waits for a reboot
+systemctl is-active multipathd && sudo systemctl restart multipathd && systemctl is-active multipathd   # active
 ```
 
 If a host firewall is on, allow between all nodes: TCP 6443, 10250,
