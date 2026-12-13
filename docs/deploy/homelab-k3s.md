@@ -921,7 +921,8 @@ kubectl get gatewayclass cilium                 # ACCEPTED True
 kubectl -n kube-system get ds kube-proxy        # NotFound
 kubectl -n kube-system get svc kube-dns         # CLUSTER-IP 10.43.0.10
 kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # one Running; the second Pending until section 6
-kubectl run dnstest --rm -it --restart=Never --image=busybox:1.37 -- nslookup kubernetes.default
+kubectl run dnstest --rm -i --restart=Never --image=busybox:1.37 -- nslookup kubernetes.default.svc.cluster.local
+#   Address: 10.43.0.1. Use the full name: busybox's nslookup skips the search domains
 cilium connectivity test                        # passes (takes several minutes)
 ```
 
