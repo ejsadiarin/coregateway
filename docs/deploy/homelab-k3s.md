@@ -239,7 +239,7 @@ Before raising k3s to a new minor, check
 |---|---|
 | `<SIRIUS_IP>`, `<HOMELAB_IP>`, `<ZOLT_IP>` | Static LAN addresses of the nodes |
 | `<SIRIUS_TS_IP>`, `<HOMELAB_TS_IP>`, `<ZOLT_TS_IP>` | Tailnet (`100.x`) addresses of the nodes: `tailscale ip -4` on each |
-| `<NIC>` | Wired interface name on a node (`ip -br link`), e.g. `enp1s0` |
+| `<SIRIUS_NIC>`, `<HOMELAB_NIC>`, `<ZOLT_NIC>` | Wired interface name on each node (`ip -br -4 addr`): `eno1` on `sirius`, `enp2s0` on `homelab`. They differ, so section 5.2 matches them with a wildcard |
 | `<B2_REGION>` | B2 region of the cluster bucket, e.g. `us-west-004` |
 | `<B2_CLUSTER_BUCKET>` | New bucket for etcd, Longhorn and CNPG |
 | `<TUNNEL_ID>` | UUID printed by `cloudflared tunnel create` |
@@ -473,7 +473,8 @@ sudo systemctl daemon-reload && sudo systemctl enable --now k3s-lan-guard
 sudo nft list table inet k3s_lan_guard | grep -c drop     # 2
 ```
 
-`<NIC>` is the wired card, the same name as in section 5.2. The file loads
+`<NIC>` is this node's wired card: `<SIRIUS_NIC>` on `sirius`, `<HOMELAB_NIC>`
+on `homelab`. The file loads
 whole or not at all, and running it again replaces the table. Check it once
 k3s runs (section 4): from a laptop on the home network,
 `nc -zv -w3 <SIRIUS_IP> 6443` times out, while `kubectl get nodes` over the
@@ -739,7 +740,12 @@ operator:
 # tailscale0 too: tailnet devices reach the internal Gateway's address
 # through a node's Tailscale (section 13), and Cilium must handle what
 # arrives there.
-devices: [<NIC>, tailscale0]
+#
+# The wired cards are named differently on each node (eno1 on sirius, enp2s0
+# on homelab), and Cilium needs one list for all of them: "en+" matches
+# both. The first match wins, so "!enp1s0" keeps homelab's unused second
+# port out. A new node's wired card must match "en+" (section 20).
+devices: ["!enp1s0", "en+", tailscale0]
 # tailscale0's MTU is 1280. Without this, Cilium sizes every pod's network
 # for it (1230 with VXLAN), and cloudflared's QUIC connections fail.
 MTU: 1500
@@ -765,8 +771,8 @@ helm install cilium cilium/cilium --version 1.20.5 \
   --namespace kube-system -f infrastructure/controllers/cilium/values.yaml
 
 cilium status --wait
-kubectl -n kube-system exec ds/cilium -- cilium-dbg shell -- db/show devices | grep -E '<NIC>|tailscale0'
-#   both: Selected true
+kubectl -n kube-system exec ds/cilium -- cilium-dbg shell -- db/show devices | grep -E '<SIRIUS_NIC>|tailscale0'
+#   both: Selected true (section 6 checks <HOMELAB_NIC> on homelab)
 kubectl run mtu --rm -it --restart=Never --image=busybox -- cat /sys/class/net/eth0/mtu
 #   1450 (1500 less VXLAN's 50), not 1230
 ```
@@ -950,6 +956,10 @@ Both program packet filtering on `homelab`. What to expect:
 ```sh
 kubectl get nodes -o wide                       # both Ready
 cilium status                                   # 2/2 agents
+kubectl -n kube-system exec "$(kubectl -n kube-system get pod -l k8s-app=cilium \
+    --field-selector spec.nodeName=homelab -o name)" -- cilium-dbg shell -- db/show devices \
+  | grep -E '<HOMELAB_NIC>|enp1s0|tailscale0'
+#   <HOMELAB_NIC> and tailscale0: Selected true; enp1s0: false (section 5.2's devices)
 kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # 2 Running, one per node
 cilium connectivity test                        # passes across both nodes
 # On homelab: Compose apps still answer
@@ -4418,7 +4428,8 @@ ssh homelab 'ls ~/services/immich/library 2>/dev/null | head -1'     # empty, or
 #### Before: `zolt` ready but stopped, backups fresh
 
 1. `zolt`: Debian, host name `zolt`, section 3.1, Tailscale up. Note
-   `<ZOLT_IP>` and `<ZOLT_TS_IP>`. Firewalls open between all three
+   `<ZOLT_IP>`, `<ZOLT_TS_IP>` and `<ZOLT_NIC>`: the last must match
+   Cilium's `en+` (section 5.2), and must not be `enp1s0`. Firewalls open between all three
    (section 3.1), including 2379–2380: add `<ZOLT_IP>` to the `cluster` set
    in `/etc/k3s-lan-guard.nft` on **every** node and
    `sudo systemctl restart k3s-lan-guard`, or etcd cannot reach its peers.
