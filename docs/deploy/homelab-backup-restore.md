@@ -544,7 +544,7 @@ A new machine takes `sirius`'s place, with the same node name.
    ```sh
    [ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
    # INSTALL_K3S_VERSION: the version that took the snapshot
-   curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.6+k3s1' \
+   curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.7+k3s1' \
      INSTALL_K3S_SKIP_START=true sh -s - server
    sudo k3s server --cluster-reset --cluster-reset-restore-path=<snapshot file name>
    #   ends with: "Managed etcd cluster membership has been reset, restart without --cluster-reset flag now."
