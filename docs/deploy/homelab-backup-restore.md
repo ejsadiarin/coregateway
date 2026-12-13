@@ -208,8 +208,11 @@ shows the server unreachable.
 
 It is not written yet. Put it at `core-infra/scripts/backup-check`, with its
 unit and timer beside it, and install it when the first platform backups run
-(build guide, order of work step 4). It posts to `https://ntfy.lab.ejsadiarin.com/homelab-backups`
-with a token from its env file. Read the CloudNativePG times from the
+(build guide, order of work step 4). It posts to the topic `homelab-backups`
+with a token from its env file: at `https://ntfy.local.ejsadiarin.com` (the
+Compose ntfy) until ntfy moves into the cluster (build guide, section 16),
+then at `https://ntfy.lab.ejsadiarin.com`. Keep the address in the env file,
+so the move is a one-line change. Read the CloudNativePG times from the
 `Backup` objects, not from the `Cluster` status: with the Barman Cloud
 plugin, the `Cluster`'s `lastSuccessfulBackup` fields are deprecated and stop
 updating. Give the restic timer an `OnFailure=` unit that posts to the same
