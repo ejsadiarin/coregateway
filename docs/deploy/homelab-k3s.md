@@ -846,12 +846,15 @@ service:
   name: kube-dns
   clusterIP: 10.43.0.10            # k3s's cluster-dns: every pod's resolv.conf points here
 priorityClassName: system-cluster-critical
-topologySpreadConstraints:
-  - maxSkew: 1
-    topologyKey: kubernetes.io/hostname
-    whenUnsatisfiable: DoNotSchedule   # never both on one node
-    labelSelector:
-      matchLabels: {k8s-app: kube-dns}
+# A hard rule, not a topology spread: a spread balances only across nodes
+# that exist, so with sirius alone both replicas would land there and stay
+# there after homelab joins (nothing moves a running pod).
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - topologyKey: kubernetes.io/hostname   # never both on one node
+        labelSelector:
+          matchLabels: {k8s-app: kube-dns}
 podDisruptionBudget:
   maxUnavailable: 1                # a drain takes one at a time
 servers:
