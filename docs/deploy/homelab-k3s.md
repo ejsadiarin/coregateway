@@ -671,10 +671,14 @@ The token joins every other node, and it is the only key to the etcd
 snapshots: the cluster's certificates and keys inside each snapshot are
 encrypted with it, and a restore onto a new machine needs the same value. Never let the only copy sit on `sirius`.
 
-Copy the kubeconfig to the laptop and point it at the API address:
+Copy the kubeconfig to the laptop and point it at the API address. `sudo`
+on `sirius` asks for a password, which a plain `ssh sirius sudo …` has no
+terminal for, so the copy goes through your home folder there:
 
 ```sh
-ssh sirius sudo cat /etc/rancher/k3s/k3s.yaml \
+mkdir -p ~/.kube
+ssh -t sirius 'sudo install -m 600 -o "$USER" /etc/rancher/k3s/k3s.yaml ~/k3s.yaml'
+ssh sirius 'cat ~/k3s.yaml && rm ~/k3s.yaml' \
   | sed "s/127.0.0.1/k3s.lab.ejsadiarin.com/" > ~/.kube/homelab.yaml
 chmod 600 ~/.kube/homelab.yaml
 export KUBECONFIG=~/.kube/homelab.yaml
