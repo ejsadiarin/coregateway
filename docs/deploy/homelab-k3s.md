@@ -95,6 +95,7 @@ section assumes something else, this table wins.
 | Backups | restic to B2 through `,backup-homelab`, run by hand; no timer. Its 12 targets already include `~/vault`; `,verify-backup` checks a snapshot | The job moves to `sirius` with the library (section 3.2) |
 | Restore drill | `~/services/RESTORE.md`, `homelab` → `sirius`, 2026-12-13: **PASS**. 222 GiB restored in 3 h 42 min; Immich rows equal, every original's SHA-1 matched; `coredb` 41/41 tables; Gitea clone and push | Step 0 is done. The times are the yardstick for restoring from restic ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.4) |
 | `core-infra` | The repository checked out at `~/services`; public on GitHub | Everything secret goes in as sops-encrypted files (section 7). The pre-commit guard there is not optional |
+| Ubuntu 26.04 and k3s's containerd | On 2026-12-14, section 5's `cilium connectivity test` failed on `sirius`: AppArmor denied every signal between processes in one container ([k3s#15079](https://github.com/k3s-io/k3s/issues/15079), [containerd#14485](https://github.com/containerd/containerd/issues/14485)). Ubuntu's `kernel.apparmor_restrict_unprivileged_unconfined=1` stacks each container's label (`cri-containerd.apparmor.d//&unconfined`), and containerd's profile before `v2.3.8` allows signals only to the plain name. k3s `v1.36.7+k3s1` bundles containerd `v2.3.7`; `v1.36.8+k3s1` bundles `v2.3.8` | A node on Ubuntu 26.04 needs k3s with containerd `v2.3.8` or later, and a reboot after the upgrade (a loaded profile survives it). Without it PostgreSQL 18 hangs, so `coredb` and Immich's database cannot run on `sirius`. Section 5's Verify waits for `v1.36.8+k3s1`; section 21 has the symptom |
 
 - [1. Design](#1-design)
 - [2. Before you start](#2-before-you-start)
@@ -4647,6 +4648,7 @@ one record per `HTTPRoute`.
 
 | Symptom | Likely cause | Check |
 |---|---|---|
+| `cilium connectivity test` fails `waiting for lookup … exit code 139 … kill: Permission denied`; PostgreSQL hangs or `pg_ctl` cannot signal; `kill` of a child inside a pod gives `Permission denied` | AppArmor on Ubuntu 26.04 stacks the container label, and containerd before `v2.3.8` does not allow signals to the stacked name ("Where things stand") | On the node: `journalctl -k \| grep 'apparmor="DENIED" operation="signal"'` shows `peer="cri-containerd.apparmor.d//&unconfined"`; `sysctl kernel.apparmor_restrict_unprivileged_unconfined` is `1`. Fix: k3s with containerd `v2.3.8` or later (`v1.36.8+k3s1`), then reboot the node |
 | Node stays `NotReady` after install | No CNI yet, or Cilium cannot reach the API | `cilium status`; `k8sServiceHost` must be `k3s.lab.ejsadiarin.com`, resolvable on the node (section 2), not `127.0.0.1` |
 | `GatewayClass cilium` missing | CRDs were applied after Cilium started | `kubectl -n kube-system rollout restart deploy/cilium-operator ds/cilium` |
 | Gateway `PROGRAMMED False`, no address | Address pool missing or exhausted | `kubectl get ciliumloadbalancerippool`, `kubectl -n gateway describe svc cilium-gateway-internal` |
