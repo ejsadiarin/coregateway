@@ -15,6 +15,7 @@ import {
   type CalendarFeedInput,
 } from "@/lib/calendar-feeds";
 import { kanbanErrorText } from "@/lib/kanban";
+import { newId } from "@/lib/new-id";
 import { cn } from "@/lib/utils";
 import type { KanbanLabelColor } from "@/types/kanban";
 import { Button } from "@/components/ui/button";
@@ -297,9 +298,12 @@ function FeedForm({ feed, onDone, onCancel }: { feed?: CalendarFeed; onDone: () 
   const [address, setAddress] = useState("");
   const [color, setColor] = useState<KanbanLabelColor | null>(feed?.color ?? null);
   const idBase = feed ? `feed-${feed.id}` : "feed-new";
+  // One id for this form's new feed, so submitting again after a failed
+  // request can't add it twice.
+  const [newFeedId] = useState(newId);
 
   const mutation = useMutation({
-    mutationFn: (input: CalendarFeedInput) => (feed ? editCalendarFeed(feed.id, input) : createCalendarFeed(input)),
+    mutationFn: (input: CalendarFeedInput) => (feed ? editCalendarFeed(feed.id, input) : createCalendarFeed({ ...input, id: newFeedId })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: calendarEventsKey });
       onDone();

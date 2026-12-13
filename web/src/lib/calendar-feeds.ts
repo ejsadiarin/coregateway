@@ -41,6 +41,9 @@ export interface CalendarEvent {
 }
 
 export interface CalendarFeedInput {
+  // id names a new feed (ADR-0009): sending the same create again, after a
+  // request was cut, answers with the feed it made instead of a second one.
+  id?: string;
   name?: string;
   color?: KanbanLabelColor | null;
   shown?: boolean;
