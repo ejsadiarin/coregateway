@@ -776,7 +776,9 @@ helm repo add cilium https://helm.cilium.io && helm repo update
 helm install cilium cilium/cilium --version 1.20.5 \
   --namespace kube-system -f infrastructure/controllers/cilium/values.yaml
 
-cilium status --wait
+# Hubble Relay needs cluster DNS, which arrives in 5.4: until then it is not
+# ready, and `cilium status --wait` would wait for it. Wait for the rest instead.
+kubectl -n kube-system rollout status ds/cilium ds/cilium-envoy deploy/cilium-operator --timeout=5m
 kubectl -n kube-system exec ds/cilium -- cilium-dbg shell -- db/show devices | grep -E '<SIRIUS_NIC>|tailscale0'
 #   both: Selected true (section 6 checks <HOMELAB_NIC> on homelab)
 kubectl run mtu --rm -it --restart=Never --image=busybox -- cat /sys/class/net/eth0/mtu
@@ -886,7 +888,8 @@ helm install coredns coredns/coredns --version 1.50.8 \
 ```
 
 With one node, the second replica stays `Pending` until `homelab` joins
-(section 6). That is expected.
+(section 6). That is expected. Hubble Relay, not ready since 5.2 because it
+could not resolve `hubble-peer`, recovers by itself within a minute.
 
 What changes compared with k3s's copy:
 
