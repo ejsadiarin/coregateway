@@ -258,7 +258,7 @@ Install on the laptop: `kubectl`, `helm`, `flux`, `cilium` (cilium-cli),
 | What | Where | Scope |
 |---|---|---|
 | Cloudflare API token `cert-manager-dns01` | Cloudflare → My Profile → API Tokens | `Zone / DNS / Edit` and `Zone / Zone / Read`, limited to the `ejsadiarin.com` zone |
-| B2 bucket `<B2_CLUSTER_BUCKET>` | Backblaze | Private, default encryption on |
+| B2 bucket `<B2_CLUSTER_BUCKET>` | Backblaze | Private, default encryption on, Object Lock off. Lifecycle Settings: "Keep only the last version of the file": k3s, Longhorn and CloudNativePG prune their own backups, and the default "Keep all versions" keeps every pruned file as a billed hidden version |
 | B2 application key `homelab-cluster` | Backblaze | Read and write, restricted to that bucket only. It must not reach the restic bucket |
 | R2 bucket `coreban-attachments` and its API token | Cloudflare → R2 | Private bucket; token with Object Read & Write on that bucket only. [`coreban-attachments.md`](./coreban-attachments.md) sections 2–4 |
 | GitHub fine-grained token for bootstrap | GitHub → Developer settings | `core-infra` only: Administration (read/write, to add the deploy key) and Contents (read/write). Delete it after bootstrap |
