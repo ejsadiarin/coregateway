@@ -781,8 +781,9 @@ helm install cilium cilium/cilium --version 1.20.5 \
 kubectl -n kube-system rollout status ds/cilium ds/cilium-envoy deploy/cilium-operator --timeout=5m
 kubectl -n kube-system exec ds/cilium -- cilium-dbg shell -- db/show devices | grep -E '<SIRIUS_NIC>|tailscale0'
 #   both: Selected true (section 6 checks <HOMELAB_NIC> on homelab)
-kubectl run mtu --rm -it --restart=Never --image=busybox -- cat /sys/class/net/eth0/mtu
-#   1450 (1500 less VXLAN's 50), not 1230
+kubectl -n kube-system exec ds/cilium -- cilium-dbg shell -- db/show mtu
+#   RouteMTU 1450 (1500 less VXLAN's 50), not 1230. A pod's eth0 shows 1500:
+#   Cilium takes the tunnel's overhead off the route, not the interface
 ```
 
 Tailscale must be up before k3s starts on a node; section 2 already needs it
