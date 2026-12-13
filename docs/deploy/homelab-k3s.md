@@ -809,6 +809,7 @@ kind: CiliumLoadBalancerIPPool
 metadata:
   name: gateways
 spec:
+  allowFirstLastIPs: "No"          # LB-IPAM uses every address by default: keep .0 and .15 out
   blocks:
     - cidr: "172.31.255.0/28"      # any range unused on your LAN and tailnet
 ```
@@ -816,7 +817,9 @@ spec:
 Three addresses are fixed in Git, because DNS records and the tailnet's
 routes name them: `172.31.255.1` the `internal` Gateway, `172.31.255.2`
 Gitea SSH, `172.31.255.3` the `public` Gateway (sections 12, 13, 16.4). The
-first and last of the range are reserved, so no Service gets `.0` or `.15`.
+first and last of the range are reserved (`allowFirstLastIPs: "No"`), so no Service
+gets `.0` or `.15`: `kubectl get ciliumloadbalancerippool gateways` shows 14
+addresses available.
 
 L2 announcements stay off (the chart default), and must: they would put
 these addresses on the LAN, where any device at home could open `*.lab`
