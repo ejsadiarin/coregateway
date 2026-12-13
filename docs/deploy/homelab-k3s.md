@@ -20,6 +20,10 @@ services, and the self-hosted apps moving out of Docker Compose.
 Work top to bottom. Every phase ends with a **Verify** block; do not continue
 until it passes.
 
+The migration is sections 1–19 on two nodes, `sirius` and `homelab`: build
+the cluster, then move every Compose service into it. Section 20 is not part
+of it: it grows the cluster once a third machine, `zolt`, exists.
+
 ### Order of work
 
 | Step | What | Where | Touches the running services? |
@@ -35,7 +39,11 @@ until it passes.
 | 8 | Glance, BentoPDF, then Gitea | Sections 16.2–16.4 | Each is down for minutes, Gitea for its copy; their `*.local` names stop. Gitea waits for room on `homelab` (Immich's decommission frees it) |
 | 9 | The first full restore drill, then operate | [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4 in drill mode; then [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | No: the drill runs on a separate machine |
 | 10 | Empty `homelab`'s Compose | Section 16.5 | Traefik and every `*.local` name stop; the old copies of the moved data on `homelab` are deleted |
-| 11 | Later: `zolt` joins and `homelab` becomes a server | Section 20 | Immich keeps running; `homelab`'s pods move for an hour |
+
+Step 10 ends the migration: every service runs on the two nodes, and
+`homelab` runs nothing outside k3s. Adding `zolt` is section 20, "Scaling
+and expansion", whenever that machine exists, and is tracked in
+[#180](https://github.com/ejsadiarin/coregateway/issues/180).
 
 Step 0 comes first on purpose. Nothing about how the photos are stored
 changes until the existing backup has rebuilt Immich on another machine.
@@ -103,7 +111,7 @@ wins.
 - [17. Observability](#17-observability)
 - [18. Backups](#18-backups)
 - [19. Upgrades](#19-upgrades)
-- [20. Later phases](#20-later-phases)
+- [20. Scaling and expansion](#20-scaling-and-expansion)
 - [21. Troubleshooting](#21-troubleshooting)
 
 ---
@@ -3965,7 +3973,14 @@ other two keep etcd's majority.
 
 ---
 
-## 20. Later phases
+## 20. Scaling and expansion
+
+**Not part of the migration.** Everything above runs on two nodes, and the
+migration ends at step 10 of the order of work. Start here only when `zolt`
+exists and is on the tailnet; the checks before starting, and what spreads
+once it has joined, are in
+[#180](https://github.com/ejsadiarin/coregateway/issues/180). The other
+items in 20.2 can be done in any order, once the migration is finished.
 
 ### 20.1 Three servers: `zolt` joins, `homelab` becomes a server
 
