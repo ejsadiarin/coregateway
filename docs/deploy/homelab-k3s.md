@@ -30,10 +30,12 @@ until it passes.
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
 | 4 | Platform backups work, and the platform drill passes | Section 18, [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 8 | No |
 | 5 | Syncthing and restic on `sirius` | Section 3.2 | No: `sirius` joins the vault as one more device |
-| 6 | `coredb` into CloudNativePG, then the coregateway stack (vault worker and journal on `sirius`), then ntfy | Section 15.8, then 15.1–15.7, then 16 and 3.2 step 4 | Moves those services and their database: a short CORE outage at the database move; `homelab`'s vault becomes a receive-only copy |
+| 6 | `coredb` into CloudNativePG, then the coregateway stack (vault worker and journal on `sirius`), then ntfy | Section 15.8, then 15.1–15.7, then 16.1 and 3.2 step 4 | Moves those services and their database: a short CORE outage at the database move; `homelab`'s vault becomes a receive-only copy |
 | 7 | Immich, library copied to `sirius` | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
-| 8 | The first full restore drill, then operate | [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4 in drill mode; then [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | No: the drill runs on a separate machine |
-| 9 | Later: `zolt` joins and `homelab` becomes a server | Section 20 | Immich keeps running; `homelab`'s pods move for an hour |
+| 8 | Glance, BentoPDF, then Gitea | Sections 16.2–16.4 | Each is down for minutes, Gitea for its copy; their `*.local` names stop. Gitea waits for room on `homelab` (Immich's decommission frees it) |
+| 9 | The first full restore drill, then operate | [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4 in drill mode; then [`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md), sections 17 and 19 | No: the drill runs on a separate machine |
+| 10 | Empty `homelab`'s Compose | Section 16.5 | Traefik and every `*.local` name stop; the old copies of the moved data on `homelab` are deleted |
+| 11 | Later: `zolt` joins and `homelab` becomes a server | Section 20 | Immich keeps running; `homelab`'s pods move for an hour |
 
 Step 0 comes first on purpose. Nothing about how the photos are stored
 changes until the existing backup has rebuilt Immich on another machine.
@@ -75,7 +77,7 @@ wins.
 | Machines | One server in use: `homelab` (N100, 12 GB, Debian 12). `sirius` (i5-7500T, 16 GB) is not on the tailnet yet | Both keep their host names; the node names match them (sections 4 and 6). `zolt` is the third node, later |
 | Disks | `homelab`: one 477 GB NVMe, 67 % full, 147 GB free. `sirius`: one 512 GB SSD (checked: etcd needs fast disk writes). No data drives are attached | Skip "Data drives" in section 3. Section 10.2 has the space budget for both |
 | Immich | `v3.4.1` on Compose on `homelab`. Library at `~/services/immich/library` on that NVMe: 181 GB, 49,215 assets | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven |
-| Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | |
+| Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | Each moves: the coregateway stack in section 15, Immich in its own guide, the rest in section 16. Section 16.5 then empties Compose and retires Traefik |
 | Not running | AdGuard Home (stopped for months; dropped from this design), Vaultwarden, Authentik, Uptime Kuma, Beszel | Secrets this guide says to keep "off-site" go in the off-site store (section 2), never on a node |
 | Internal DNS | `*.local.ejsadiarin.com` is a public Cloudflare record pointing at `homelab`'s tailnet address | Section 13.3 does the same for `*.lab` |
 | Vault | `~/vault` on `homelab`, synced by Syncthing | Moves to `sirius` (section 3.2); `homelab` keeps a receive-only copy |
@@ -97,7 +99,7 @@ wins.
 - [13. Tailnet access and internal DNS](#13-tailnet-access-and-internal-dns)
 - [14. Cloudflare Tunnel](#14-cloudflare-tunnel)
 - [15. Deploying the coregateway stack](#15-deploying-the-coregateway-stack)
-- [16. Moving a Compose app: ntfy](#16-moving-a-compose-app-ntfy)
+- [16. Moving the Compose apps](#16-moving-the-compose-apps)
 - [17. Observability](#17-observability)
 - [18. Backups](#18-backups)
 - [19. Upgrades](#19-upgrades)
@@ -135,7 +137,7 @@ is not on the tailnet cannot reach `*.lab`.
 
 | Area | Choice |
 |---|---|
-| Nodes | `sirius` = i5-7500T, 16 GB: the only server (embedded etcd) and the home of the data that matters (Immich library, the vault, restic). `homelab` = N100, 12 GB: agent; runs the Compose stack until it is emptied, then holds spare replicas. Not HA: see "What one server means" below. `zolt`, later, makes three servers (section 20) |
+| Nodes | `sirius` = i5-7500T, 16 GB: the only server (embedded etcd) and the home of the data that matters (Immich library, the vault, restic). `homelab` = N100, 12 GB: agent; runs the Compose stack until it is emptied (section 16.5), then holds spare replicas. Not HA: see "What one server means" below. `zolt`, later, makes three servers (section 20) |
 | Kubernetes | k3s, no taint on the server; heavy pods prefer `sirius`, disk-bound pods are pinned ("Where things run" below) |
 | API address | `https://k3s.lab.ejsadiarin.com:6443` everywhere: joins, kubeconfig, Cilium. A DNS-only record to the servers' tailnet addresses (section 2). No kube-vip |
 | CNI | Cilium: kube-proxy replacement, Hubble, Gateway API. LB IPAM only hands the Gateways cluster-internal addresses; no L2 announcements |
@@ -169,6 +171,8 @@ copies and the spare halves of what has two replicas, so it can be reset
 | `coredb-pooler-rw` (PgBouncer) | 2 | One per node | Section 15.8 step 3. The services' only way to `coredb` |
 | CoreDNS | 2 | One per node | Section 5.4 |
 | `cloudflared` | 2 | One per node | Section 14.3 |
+| Glance, BentoPDF | 1 | Anywhere | Stateless (sections 16.2, 16.3) |
+| Gitea, and its database `gitea-db` | 1 each | Anywhere | Both on Longhorn, so their data is on both nodes (section 16.4) |
 | Cilium agent and its Gateway proxy | 1 per node | Every node | DaemonSet |
 | Tailscale proxy for the `internal` Gateway | 1 | Anywhere | Section 13.4 |
 | Longhorn volumes | 2 copies | One per node | Section 10.2 |
@@ -1219,8 +1223,8 @@ had 147 GB free of 467 GB, with the 181 GB Immich library on it. The 25 %
 floor is about 117 GB, and Longhorn also holds back a share of a root disk
 for the OS (`storageReservedPercentageForDefaultDisk`, 30 % unless you set
 it), which leaves under 10 GB for replicas there today. The volumes this
-guide creates add up to about 34 GB (Prometheus 20, machine-learning cache
-10, Grafana 2, ntfy 2).
+guide creates add up to about 46 GB (Prometheus 20, machine-learning cache
+10, Gitea 10, Grafana 2, ntfy 2, Gitea's database 2).
 
 The library moves to `sirius` ([`immich-migration.md`](./immich-migration.md)),
 and `homelab`'s copy is deleted once the move is proven. That frees
@@ -1233,11 +1237,11 @@ free (about 119 GB), which leaves about 358 GB for everything on it:
 |---|---|
 | Immich library (2026-11-15) | 181 |
 | Immich database volume | 20 |
-| Longhorn replicas this guide creates | 34 |
-| Left for the OS, `~/vault` and growth | about 120 |
+| Longhorn replicas this guide creates | 46 |
+| Left for the OS, `~/vault` and growth | about 110 |
 
 That is enough today. Once the OS takes its share, the library can grow by
-roughly 100 GB before Longhorn stops placing replicas on `sirius`; Immich
+roughly 90 GB before Longhorn stops placing replicas on `sirius`; Immich
 itself keeps working past that. Check the real figures on `sirius` before
 installing Longhorn, and again every few months:
 
@@ -1593,9 +1597,11 @@ every other. To be explicit, grant only the Gateway's ports:
 
 ```json
 "grants": [
-  {"src": ["autogroup:member"], "dst": ["tag:k8s"], "ip": ["tcp:443", "tcp:80"]}
+  {"src": ["autogroup:member"], "dst": ["tag:k8s"], "ip": ["tcp:443", "tcp:80", "tcp:22"]}
 ]
 ```
+
+Port 22 is Gitea's SSH, on its own device (section 16.4).
 
 Devices you share the tailnet with can then be included or left out by
 changing `src`.
@@ -1617,7 +1623,8 @@ Every name the homelab answers to, and what each depends on:
 | `k3s.lab.ejsadiarin.com` | `<SIRIUS_TS_IP>` (each server's, after section 20) | The server it names. Section 2 |
 | `*.lab.ejsadiarin.com` | `<LAB_TS_IP>`, the Tailscale proxy pod | That pod; it moves with the pod (13.4) |
 | `*.ejsadiarin.com` (proxied) | The Cloudflare Tunnel | Either `cloudflared` replica (section 14) |
-| `*.local.ejsadiarin.com` | `homelab`'s tailnet address: Compose's Traefik | `homelab`. Delete the record when Traefik is empty |
+| `gitea-ssh.lab.ejsadiarin.com` | The `gitea-ssh` tailnet device (section 16.4) | Its proxy pod, like `lab` |
+| `*.local.ejsadiarin.com` | `homelab`'s tailnet address: Compose's Traefik | `homelab`. Deleted in section 16.5 |
 
 An exact record (`k3s.lab`) always wins over the wildcard beside it.
 
@@ -2399,7 +2406,7 @@ its pods restart until the gateway is ready. That is expected and settles in
 under a minute.
 
 coreban also takes `NTFY_URL` and `NTFY_TOKEN`; point `NTFY_URL` at
-`http://ntfy.ntfy.svc.cluster.local` once section 16 is done. Its
+`http://ntfy.ntfy.svc.cluster.local` once section 16.1 is done. Its
 attachment cleaner runs inside `coreban-api` and deletes files of deleted
 notes from R2; it is safe on several replicas (each queued file is leased to
 one at a time).
@@ -2891,7 +2898,7 @@ kubectl -n coregateway get backups.postgresql.cnpg.io     # phase completed
 ```
 
 Keep `~/services/coregateway/pgdata` on `homelab` until the first restore
-drill passes (order of work, step 8).
+drill passes (order of work, step 9).
 
 **Verify**
 
@@ -2940,7 +2947,14 @@ accepting writes, the split-brain it exists to prevent.
 
 ---
 
-## 16. Moving a Compose app: ntfy
+## 16. Moving the Compose apps
+
+What runs on `homelab`'s Compose besides the coregateway stack (section 15)
+and Immich (its own guide) moves here: ntfy (16.1), Glance (16.2), BentoPDF
+(16.3) and Gitea (16.4). Then 16.5 empties Compose: Traefik stops, `*.local`
+goes, and the old copies of the data are deleted.
+
+### 16.1 The recipe, and ntfy
 
 The recipe for any Compose service, using ntfy as the worked case because
 coreban depends on it.
@@ -3070,6 +3084,551 @@ curl -s -H "Authorization: Bearer <token>" -d "hello from k3s" \
   https://ntfy.lab.ejsadiarin.com/coreban-test      # arrives on the phone
 ```
 
+### 16.2 Glance
+
+Today: `glanceapp/glance` with no tag, at `glance.local.ejsadiarin.com`.
+Its only state is its config, `glance/config/glance.yml` in `core-infra`
+(the `assets` mount is commented out). It keeps nothing else, so the move
+is new pod, then stop the old one.
+
+**1. Pin the image** to the one running now, on `homelab`:
+
+```sh
+docker image inspect glanceapp/glance --format '{{index .RepoDigests 0}}'   # glanceapp/glance@sha256:…
+```
+
+Use that digest, or the release tag it matches on Glance's releases page.
+
+**2. The config.** Copy it to `apps/glance/glance.yml` in `core-infra` and
+change it there; Compose keeps reading the old file until step 4.
+
+- Its links go from `*.local.ejsadiarin.com` to `*.lab.ejsadiarin.com`: nine
+  sites in the `monitor` widget and the Beszel `iframe` (2026-12-13).
+  Portainer, Uptime Kuma, Authentik, Beszel, Vaultwarden and the Traefik
+  dashboard don't run (section "Where things stand"): remove them, or keep
+  them shown as down, as today.
+- The `monitor` widget checks each site from inside the pod. A `*.lab` name
+  points at a tailnet address, and pods are not on the tailnet, so give
+  each site that runs in the cluster a `check-url` with its Service:
+
+  ```yaml
+  - title: Immich
+    url: https://immich.lab.ejsadiarin.com
+    check-url: http://immich-server.immich.svc.cluster.local:2283/api/server/ping
+  - title: Gitea
+    url: https://gitea.lab.ejsadiarin.com
+    check-url: http://gitea.gitea.svc.cluster.local:3000/api/healthz
+  - title: ntfy
+    url: https://ntfy.lab.ejsadiarin.com
+    check-url: http://ntfy.ntfy.svc.cluster.local/v1/health
+  ```
+
+- The `server-stats` widget now shows the node the pod is on.
+
+The file holds no secrets (checked 2026-12-13), so a ConfigMap is right.
+If a widget ever needs a token, Glance reads `${NAME}` from its
+environment: put the token in a sops Secret and pass it with `envFrom`.
+
+```sh
+# core-infra
+kubectl create configmap glance -n glance --from-file=glance.yml=apps/glance/glance.yml \
+  --dry-run=client -o yaml > apps/glance/config.yaml
+```
+
+Run it again after every change to `glance.yml`; Reloader then rolls the
+pod.
+
+**3. The workload**, as `apps/glance/glance.yaml`:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: glance
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glance
+  namespace: glance
+  annotations:
+    reloader.stakater.com/auto: "true"      # roll when the ConfigMap changes
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: glance}
+  template:
+    metadata:
+      labels: {app: glance}
+    spec:
+      containers:
+        - name: glance
+          image: glanceapp/glance@sha256:<digest from step 1>
+          env:
+            - {name: TZ, value: Asia/Manila}
+          ports: [{containerPort: 8080}]
+          readinessProbe:
+            tcpSocket: {port: 8080}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: config, mountPath: /app/config, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: glance}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: glance
+  namespace: glance
+spec:
+  selector: {app: glance}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: glance
+  namespace: glance
+spec:
+  parentRefs: [{name: internal, namespace: gateway, sectionName: https}]
+  hostnames: [glance.lab.ejsadiarin.com]
+  rules:
+    - backendRefs: [{name: glance, port: 8080}]
+```
+
+**4. Cut over.** Once the Verify below passes, stop the old one:
+`cd ~/services/glance && docker compose stop` on `homelab`. Section 16.5
+removes it.
+
+**Verify**
+
+```sh
+kubectl -n glance get pods                          # 1 Running
+curl -sI https://glance.lab.ejsadiarin.com | head -1   # 200
+```
+
+In the browser, the monitor widget shows Immich, Gitea (once 16.4 is done)
+and ntfy as up.
+
+### 16.3 BentoPDF
+
+Today: `ghcr.io/alam00000/bentopdf:latest`, at
+`bentopdf.local.ejsadiarin.com`, port 8080. No volumes and no environment:
+it works on PDFs in the browser, so nothing is copied.
+
+Pin the image the same way as Glance's (on `homelab`,
+`docker image inspect ghcr.io/alam00000/bentopdf:latest --format '{{index .RepoDigests 0}}'`).
+Then `apps/bentopdf/bentopdf.yaml`: the same shape as Glance's manifest with
+these differences:
+
+- the name `bentopdf` everywhere (namespace, Deployment, Service, route,
+  labels), and the host `bentopdf.lab.ejsadiarin.com`;
+- `image: ghcr.io/alam00000/bentopdf@sha256:<digest>`;
+- no Reloader annotation, no `env`, no volumes.
+
+Then stop the old one: `cd ~/services/bentopdf && docker compose stop` on
+`homelab`.
+
+**Verify**
+
+```sh
+kubectl -n bentopdf get pods                          # 1 Running
+curl -sI https://bentopdf.lab.ejsadiarin.com | head -1   # 200
+```
+
+In the browser, merge two small PDFs.
+
+### 16.4 Gitea
+
+Today: `gitea/gitea:1.23.4` with its own `postgres:14` (`gitea-db`), at
+`gitea.local.ejsadiarin.com`, and SSH on `homelab`'s port 2221. On
+2026-12-13, `~/services/gitea/data` held 3.5 GB (repositories, `app.ini`,
+the SSH host keys) and `~/services/gitea/gitea-db` 75 MB. It has no push
+mirrors and no webhooks (checked 2026-12-12), so nothing outside notices
+the move. Actions is on, with no runner.
+
+| Today | In the cluster |
+|---|---|
+| `./data` bind mount | Longhorn claim `gitea-data`, 10 Gi |
+| `postgres:14` container | CloudNativePG cluster `gitea-db`: one instance, Postgres 18, on Longhorn, backed up to B2 like `coredb` |
+| `gitea.local…` through Traefik | `gitea.lab.ejsadiarin.com` on the `internal` Gateway |
+| SSH on `homelab:2221` | Its own tailnet device, `gitea-ssh`, port 22, named `gitea-ssh.lab.ejsadiarin.com` |
+
+- **The same Gitea image.** The move changes where it runs, not its
+  version. Upgrade afterwards, on its own.
+- **One database instance.** Nothing else depends on Gitea, and Longhorn
+  keeps both volumes on both nodes. If a node dies, Gitea's pod moves by
+  itself (section 10.2's `nodeDownPodDeletionPolicy`). The database's pod
+  belongs to CloudNativePG, not to a Deployment: if it stays
+  `Terminating` on the dead node, delete it with `--force` and it starts
+  on the other.
+- **Postgres 18 from a 14 dump.** `pg_restore` 18 reads it; Gitea supports
+  Postgres 12 and newer. The Compose copy stays untouched for rollback.
+- **SSH over the tailnet.** `gitea.lab` resolves to the `internal`
+  Gateway, which carries HTTP only, so SSH gets its own tailnet device
+  from the Tailscale operator (section 13.1) and its own exact DNS record.
+  Section 13.2's grant includes `tcp:22` for it.
+
+**Before you start.** Two Longhorn copies of 12 Gi need room on `homelab`,
+which has little until its old Immich library is deleted
+([`immich-migration.md`](./immich-migration.md), "Decommission Compose",
+step 4; section 10.2). In the Longhorn UI under **Node**, `homelab` must
+have at least 15 GB schedulable. Ask the owner first: Gitea is down from
+step 2 to the Verify.
+
+**1. Manifests**, in `apps/gitea/`. The B2 Secret is a copy of `coredb`'s
+(15.8 step 1) in this namespace, `apps/gitea/b2-cnpg.sops.yaml`, with
+`namespace: gitea`. Then `apps/gitea/gitea.yaml`, with the Deployment at
+**`replicas: 0`** for now, so Gitea doesn't set up a new, empty install
+before the data is in:
+
+```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gitea
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gitea-data
+  namespace: gitea
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}     # longhorn by default
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: gitea-b2
+  namespace: gitea
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://<B2_CLUSTER_BUCKET>/cnpg/gitea
+    endpointURL: https://s3.<B2_REGION>.backblazeb2.com
+    s3Credentials:
+      accessKeyId: {name: b2-cnpg, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: b2-cnpg, key: ACCESS_SECRET_KEY}
+    wal:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: gitea-db
+  namespace: gitea
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie   # coredb's
+  storage:
+    storageClass: longhorn           # one instance: Longhorn's second copy lets it start on the other node
+    size: 2Gi
+  bootstrap:
+    initdb:                          # becomes `recovery` after the first backup (step 5)
+      database: gitea
+      owner: gitea                   # the operator puts its password in the Secret gitea-db-app
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: gitea-b2
+        serverName: gitea-db
+  resources:
+    requests: {memory: 128Mi, cpu: 50m}
+    limits: {memory: 512Mi}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: gitea-db-daily
+  namespace: gitea
+spec:
+  schedule: "0 45 3 * * *"           # after coredb's
+  cluster: {name: gitea-db}
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  replicas: 0                        # 1 in step 4, once the data is in
+  strategy: {type: Recreate}         # one writer on a ReadWriteOnce volume
+  selector:
+    matchLabels: {app: gitea}
+  template:
+    metadata:
+      labels: {app: gitea}
+    spec:
+      containers:
+        - name: gitea
+          image: gitea/gitea:1.23.4
+          env:
+            - {name: USER_UID, value: "1000"}
+            - {name: USER_GID, value: "1000"}
+            - {name: TZ, value: Asia/Manila}
+            - {name: GITEA__database__DB_TYPE, value: postgres}
+            - {name: GITEA__database__HOST, value: "gitea-db-rw:5432"}
+            - {name: GITEA__database__NAME, value: gitea}
+            - name: GITEA__database__USER
+              valueFrom: {secretKeyRef: {name: gitea-db-app, key: username}}
+            - name: GITEA__database__PASSWD
+              valueFrom: {secretKeyRef: {name: gitea-db-app, key: password}}
+            - {name: GITEA__server__ROOT_URL, value: "https://gitea.lab.ejsadiarin.com/"}
+            - {name: GITEA__server__SSH_DOMAIN, value: gitea-ssh.lab.ejsadiarin.com}
+            - {name: GITEA__server__SSH_PORT, value: "22"}   # shown in clone URLs; sshd listens on 22 in the container
+            - {name: GITEA__actions__ENABLED, value: "true"}
+          ports:
+            - {name: http, containerPort: 3000}
+            - {name: ssh, containerPort: 22}
+          readinessProbe:
+            httpGet: {path: /api/healthz, port: 3000}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: gitea-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  selector: {app: gitea}
+  ports: [{name: http, port: 3000, targetPort: 3000}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gitea-ssh
+  namespace: gitea
+  annotations:
+    # The Tailscale operator publishes this Service as the tailnet device "gitea-ssh".
+    tailscale.com/expose: "true"
+    tailscale.com/hostname: gitea-ssh
+    tailscale.com/tags: "tag:k8s"
+spec:
+  selector: {app: gitea}
+  ports: [{name: ssh, port: 22, targetPort: 22}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gitea
+  namespace: gitea
+spec:
+  parentRefs: [{name: internal, namespace: gateway, sectionName: https}]
+  hostnames: [gitea.lab.ejsadiarin.com]
+  rules:
+    - backendRefs: [{name: gitea, port: 3000}]
+      timeouts: {request: 600s}      # a large push or clone over HTTPS
+```
+
+Push, then:
+
+```sh
+kubectl -n gitea get cluster gitea-db -w        # "Cluster in healthy state"
+kubectl -n gitea get pvc gitea-data             # Bound
+tailscale status | grep -w gitea-ssh            # 100.x.y.z  gitea-ssh  tagged-devices
+```
+
+In Cloudflare DNS: `gitea-ssh.lab` → `A` → that `100.x.y.z`, **DNS only**.
+The exact record wins over the `*.lab` wildcard.
+
+**2. Stop Gitea and take its data.** The `pg_dump` runs with the
+container's own settings, so no credential is typed:
+
+```sh
+# homelab
+[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
+cd ~/services/gitea
+docker compose stop server                      # the database keeps running for the dump
+docker exec gitea-db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/gitea-db.dump
+docker exec gitea-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select count(*) from pg_tables where schemaname = current_schema()"'   # note the number
+docker compose stop db
+sudo tar -C ~/services/gitea/data --numeric-owner -cpf ~/gitea-data.tar .
+sudo chown "$USER" ~/gitea-data.tar && chmod 600 ~/gitea-data.tar ~/gitea-db.dump   # app.ini's secrets, the SSH host keys
+ls -l ~/gitea-db.dump ~/gitea-data.tar          # both owned by you, mode 600; the tar about 3.5 GB
+```
+
+**3. Load them into the cluster**, from the laptop:
+
+```sh
+P=$(kubectl -n gitea get cluster gitea-db -o jsonpath='{.status.currentPrimary}')
+ssh homelab 'cat ~/gitea-db.dump' | kubectl -n gitea exec -i "$P" -c postgres -- \
+  pg_restore --no-owner --no-acl --role=gitea -d gitea --exit-on-error
+echo "exit=$?"                                  # exit=0
+kubectl -n gitea exec "$P" -c postgres -- psql -d gitea -Atc \
+  "select count(*) from pg_tables where schemaname='public' and tableowner='gitea'"   # the number from step 2
+
+kubectl -n gitea run copy --image=debian:trixie-slim --restart=Never --overrides='
+{"spec":{"containers":[{"name":"copy","image":"debian:trixie-slim","command":["sleep","3600"],
+ "volumeMounts":[{"name":"d","mountPath":"/data"}]}],
+ "volumes":[{"name":"d","persistentVolumeClaim":{"claimName":"gitea-data"}}]}}'
+kubectl -n gitea wait --for=condition=Ready pod/copy
+ssh homelab 'cat ~/gitea-data.tar' | kubectl -n gitea exec -i copy -- tar -C /data --numeric-owner -xpf -
+kubectl -n gitea exec copy -- sh -c 'du -sh /data; ls /data'   # about 3.5G; git gitea ssh
+kubectl -n gitea delete pod copy
+```
+
+`--role=gitea` makes the cluster's `gitea` role own what the dump creates,
+whatever the old role was called. `debian` has GNU `tar`, which keeps the
+files' numeric owners (`root` and `1000`).
+
+**4. Start it.** Set `replicas: 1` in `apps/gitea/gitea.yaml` and push.
+On start, Gitea writes the cluster's database settings into its `app.ini`.
+
+```sh
+flux reconcile kustomization apps --with-source
+kubectl -n gitea rollout status deploy/gitea
+kubectl -n gitea logs deploy/gitea | grep -i -E 'error|fatal' | head   # nothing
+kubectl -n gitea exec deploy/gitea -- su git -c 'gitea doctor check'  # no [E] lines
+```
+
+**Rolling back**, until anyone pushes to the new Gitea: scale it to 0 in
+Git, then `cd ~/services/gitea && docker compose start` on `homelab`. After
+a push, the new one has commits the old lacks.
+
+**5. Backups.** Take the first base backup, then switch `gitea-db` to its
+recovery form, as for `coredb`
+([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 2.2,
+with `barmanObjectName: gitea-b2` and `serverName: gitea-db`):
+
+```sh
+kubectl cnpg backup gitea-db -n gitea --method plugin --plugin-name barman-cloud.cloudnative-pg.io
+kubectl -n gitea get backups.postgresql.cnpg.io   # phase completed
+```
+
+`gitea-data` is in Longhorn's nightly backup like every volume.
+
+**6. Clients.** Point each clone's remote at the new names (on each
+machine with clones):
+
+```sh
+git remote -v                                   # in a clone: which use gitea.local
+git remote set-url origin git@gitea-ssh.lab.ejsadiarin.com:<owner>/<repo>.git
+```
+
+The host key is the old one (it came with the data), under a new name, so
+the first `ssh` asks to trust it. Compare its fingerprint with the old
+entry first: `ssh-keygen -lF '[gitea.local.ejsadiarin.com]:2221'`.
+
+Then delete the copies on `homelab`:
+`rm ~/gitea-db.dump ~/gitea-data.tar`. The Compose data stays until 16.5.
+
+**Verify**
+
+```sh
+curl -sI https://gitea.lab.ejsadiarin.com | head -1                 # 200
+curl -s https://gitea.lab.ejsadiarin.com/api/healthz | head -c 40   # {"status":"pass"…
+dig +short gitea-ssh.lab.ejsadiarin.com                             # the gitea-ssh device's 100.x address
+ssh -T git@gitea-ssh.lab.ejsadiarin.com     # "Hi there, <user>! You've successfully authenticated…"
+git ls-remote git@gitea-ssh.lab.ejsadiarin.com:<owner>/<repo>.git | head -1   # a commit hash
+```
+
+In the browser, log in: your repositories, issues and settings are there.
+
+### 16.5 Empty `homelab`'s Compose
+
+The last Compose step. When it is done, nothing on `homelab` runs outside
+k3s, `*.local` is gone, and the old copies of the moved data are deleted.
+
+**Before you start**, every one of these:
+
+- the coregateway stack has run on the cluster since 15.8 step 6, and its
+  Compose services are stopped;
+- ntfy, Glance, BentoPDF and Gitea (16.1–16.4) each passed their Verify;
+- Immich's "Decommission Compose"
+  ([`immich-migration.md`](./immich-migration.md)) is done;
+- the first full restore drill passed (order of work, step 9), and the
+  backup check (`homelab-backup-restore.md` section 2.3) reports the
+  cluster's backups fresh, including `gitea-db` and `gitea-data`.
+
+Ask the owner first: steps 3 and 4 delete data.
+
+**1. What is left.**
+
+```sh
+# homelab
+[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
+docker ps --format '{{.Names}}'                 # only traefik
+docker compose ls -a                            # traefik running; the others exited or absent
+```
+
+Anything else still running is a service this guide doesn't know about:
+stop and ask the owner.
+
+**2. Stop Traefik, and remove the stopped stacks' containers.** `down`
+without `-v` keeps every named volume and bind-mounted folder:
+
+```sh
+cd ~/services/traefik && docker compose down
+for d in ntfy glance bentopdf gitea; do (cd ~/services/$d && docker compose down); done
+cd ~/personal/coregateway && docker compose down
+```
+
+Then in Cloudflare DNS, delete the `*.local` record (section 13.3).
+`homelab`'s ports 80 and 443 are free from now on.
+
+**3. Delete the old data.** Each one has a newer copy in the cluster and in
+B2:
+
+| On `homelab` | Its copy now |
+|---|---|
+| `~/services/coregateway/pgdata` | `coredb` (CloudNativePG, B2) |
+| `~/services/coregateway/backups` | The `coregateway-backups` volume (15.3) |
+| `~/services/gitea/data`, `gitea-db`, `backups` | `gitea-data`, `gitea-db` (16.4) |
+| `~/services/ntfy/cache` | `ntfy-data` (16.1) |
+
+```sh
+[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
+sudo rm -rf ~/services/coregateway/pgdata ~/services/coregateway/backups \
+  ~/services/gitea/data ~/services/gitea/gitea-db ~/services/gitea/backups \
+  ~/services/ntfy/cache
+docker volume ls                                # leftovers of the stacks above: remove each, after a look
+```
+
+The Compose files and Traefik's `acme.json` stay in `core-infra`'s checkout:
+they are the way back to Compose. In `core-infra`, add a note to each moved
+app's Compose folder that it is retired, with the section that moved it.
+
+**4. restic.** `,backup-homelab` lists `~/services` folders that are now
+empty or gone (`traefik`, `gitea`, `ntfy`, `glance`, `bentopdf`,
+`coregateway`). The cluster's backups cover them now: take them out of its
+targets (the owner edits the script). Its run on `sirius` must still pass.
+
+**5. Docker stays installed** on `homelab`, with nothing running and
+nothing restarting at boot: `scripts/coredb-restore.sh` runs `pg_restore`
+in a container. Section 6's notes on Docker beside Cilium still apply.
+
+**6. The redeploy rule.** `AGENTS.md`'s "Redeploy after every push" was
+removed or pointed at the cluster before 15.8 step 6. Check that it says
+so, and that no agent runs `make stack-up` on `homelab` from now on.
+
+**Verify**
+
+```sh
+ssh homelab 'docker ps -q | wc -l'                         # 0
+ssh homelab 'docker compose ls -a -q | wc -l'              # 0
+dig +short anything.local.ejsadiarin.com                   # nothing
+ssh homelab 'df -h /'                                       # the freed space
+kubectl get pods -A | grep -v -E 'Running|Completed'        # only the header
+```
+
+Then `homelab` is a k3s node and nothing else, ready for section 20.
+
 ---
 
 ## 17. Observability
@@ -3165,6 +3724,7 @@ watch the cluster from outside it.
 | `~/vault` | Syncthing copies on the laptop, the phone and `homelab` (receive-only, 90 days of versions); the restic job (section 3.2 step 2) | Those devices; the restic bucket | Syncthing continuous; restic nightly with the library |
 | coreban attachments | None yet: R2 holds the only copy | R2 `coreban-attachments` | [`coreban-attachments.md`](./coreban-attachments.md) section 10 |
 | `coredb` | CloudNativePG + Barman Cloud plugin, as for Immich (on Neon: Neon's own history); plus the gateway's own `pg_dump`, last three kept ([`coredb-backup-restore.md`](./coredb-backup-restore.md)) | `…/cnpg/coredb`; PVC `coregateway-backups`, so also in Longhorn's B2 backup | Continuous WAL, daily base; `pg_dump` nightly 02:00 Asia/Manila, and **Back up now** |
+| Gitea | Repositories: Longhorn `nightly-b2` (`gitea-data`). Database: CloudNativePG + Barman Cloud plugin (section 16.4) | `…/longhorn`; `…/cnpg/gitea` | Nightly; continuous WAL, daily base |
 | Keys that unlock everything | The off-site store (section 2) | Off every node | On change |
 
 **In the off-site store (section 2), or nothing above can be restored:**

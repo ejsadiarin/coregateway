@@ -66,9 +66,9 @@ that can destroy data starts with a hostname guard. **Agents: read
 |---|---|---|---|---|---|---|
 | Services | Every manifest, chart version, and Secret (sops-encrypted) | Git | GitHub `core-infra` | Every push | Full history | Nothing |
 | Keys | age key, k3s token and `config.yaml`, restic credentials, tunnel JSON, GPG key | Off-site store | Password manager + paper ([`homelab-k3s.md`](./homelab-k3s.md) section 2) | On change | Forever | Nothing |
-| Databases | `coredb`, Immich's database | CloudNativePG, Barman Cloud plugin | `b2://<B2_CLUSTER_BUCKET>/cnpg/<db>` | WAL continuously, base daily | 30 days, any second in it | Minutes |
+| Databases | `coredb`, Immich's database, `gitea-db` | CloudNativePG, Barman Cloud plugin | `b2://<B2_CLUSTER_BUCKET>/cnpg/<db>` | WAL continuously, base daily | 30 days, any second in it | Minutes |
 | Databases, second copy | Logical dumps | The gateway's `pg_dump`; Immich's nightly dump | Longhorn volume `coregateway-backups`; `library/backups` | Nightly | 3; 14 | A day |
-| Volumes | Every Longhorn volume (ntfy, gateway dumps, Grafana, Prometheus, ML cache) | Longhorn backups | `…/longhorn` | 02:30 | 14 | A day |
+| Volumes | Every Longhorn volume (ntfy, gateway dumps, Gitea, Grafana, Prometheus, ML cache) | Longhorn backups | `…/longhorn` | 02:30 | 14 | A day |
 | Volume records | Longhorn's PVs, PVCs, volumes, recurring jobs | Longhorn system backup | `…/longhorn` | 03:15 | 7 | A day |
 | Host files on `sirius` | Immich library, `~/vault` | restic (`,backup-homelab`) | The restic bucket | 03:00 | Until pruned | A day (the phone keeps new photos) |
 | Cluster state | Every Kubernetes object | k3s etcd snapshots | `…/etcd` | Every 6 h | 7 days | 6 hours; used by path B only |
@@ -78,9 +78,9 @@ and Grafana's volumes (kube-prometheus-stack sits in `infra-controllers`
 and creates new ones before the restore; dashboards live in Git), Valkey's
 queue, container images.
 
-The two database rows give each database two independent copies, made by
-different tools, in different buckets. Section 3 uses that: a restore passes
-only when the two agree.
+The two database rows give `coredb` and Immich's database two independent
+copies, made by different tools, in different buckets. Section 3 uses that:
+a restore passes only when the two agree. `gitea-db` has only the first.
 
 ### 1.2 Why these tools, and not Velero
 
@@ -137,7 +137,8 @@ so every drill tests the procedure a real loss would use.
 | Off-site store contents | [`homelab-k3s.md`](./homelab-k3s.md) section 18 |
 | Immich's database | [`immich-migration.md`](./immich-migration.md) section 5.2 |
 | `coredb` | [`homelab-k3s.md`](./homelab-k3s.md) section 15.8 |
-| Both databases' recovery form | Section 2.2 below |
+| `gitea-db` | [`homelab-k3s.md`](./homelab-k3s.md) section 16.4 |
+| Every database's recovery form | Section 2.2 below |
 | restic on `sirius` | [`homelab-k3s.md`](./homelab-k3s.md) section 3.2 step 2 |
 | The daily check | Section 2.3 below |
 
@@ -185,7 +186,7 @@ writes, so it changes neither (4.1).
 **Verify**, after switching each database:
 
 ```sh
-grep -A2 'bootstrap:' apps/coregateway/coredb.yaml apps/immich/database.yaml   # both: recovery
+grep -A2 'bootstrap:' apps/coregateway/coredb.yaml apps/immich/database.yaml apps/gitea/gitea.yaml   # all: recovery
 flux get kustomization apps                         # Ready: the change was accepted and ignored
 ```
 
@@ -200,7 +201,7 @@ shows the server unreachable.
 | Check | Fails when |
 |---|---|
 | etcd | `k3s etcd-snapshot ls` has no `s3` snapshot newer than 7 hours |
-| CloudNativePG | For `coredb` and Immich: no `Backup` in phase `completed` newer than 26 hours, or the cluster's `ContinuousArchiving` condition is not `True` |
+| CloudNativePG | For `coredb`, Immich and `gitea-db`: no `Backup` in phase `completed` newer than 26 hours, or the cluster's `ContinuousArchiving` condition is not `True` |
 | Longhorn volumes | Any volume's newest backup is older than 26 hours (`kubectl -n longhorn-system get backups.longhorn.io`) |
 | Longhorn system | No `SystemBackup` in state `Ready` newer than 26 hours |
 | restic | `restic snapshots --host sirius --latest 1` is older than 26 hours |
@@ -246,7 +247,7 @@ replace public URLs with requests to the drill cluster's `public` Gateway
 | 5 | Immich's library | Every original matches its stored SHA-1 ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section 8.2). In a sample drill, every restored original does |
 | 6 | The vault | The file count under the restored `~/vault` equals the count in the restic snapshot it came from (`restic ls <id> /home/ejs/vault \| wc -l`, file lines only) |
 | 7 | Longhorn volumes | Every restored volume attached and `Healthy` (or `Degraded` on a one-node drill) |
-| 8 | Services answer | `core.ejsadiarin.com` returns 200, and logging in through `/api/auth/` with the admin account works; Immich `/api/server/ping` answers `pong`; ntfy `/v1/health` is healthy; coreban's Settings → Vault reports the worker running |
+| 8 | Services answer | `core.ejsadiarin.com` returns 200, and logging in through `/api/auth/` with the admin account works; Immich `/api/server/ping` answers `pong`; ntfy `/v1/health` is healthy; Gitea `/api/healthz` reports `pass`; coreban's Settings → Vault reports the worker running |
 | 9 | Backups resume (real only) | The section 2.3 check passes the next morning |
 
 Two independent copies of each database must agree (checks 2 and 4). That
@@ -445,20 +446,21 @@ Flux adopts the namespaces when `apps` resumes.
 **Verify**
 
 ```sh
-kubectl get pvc -A                 # ntfy-data, coregateway-backups, the ML cache: Bound
+kubectl get pvc -A                 # ntfy-data, coregateway-backups, gitea-data, the ML cache: Bound
 kubectl -n longhorn-system get volumes.longhorn.io    # all present; detached until their pods start
 ```
 
 ### 4.8 Stage 6: databases and apps
 
 **real:** first move each database's write side to the next lineage
-(2.2): under `plugins`, `serverName: coredb-g<n+1>` and
-`immich-database-g<n+1>`. Commit and push. Then:
+(2.2): under `plugins`, `serverName: coredb-g<n+1>`,
+`immich-database-g<n+1>` and `gitea-db-g<n+1>`. Commit and push. Then:
 
 ```sh
 flux resume kustomization apps
 kubectl -n coregateway get cluster coredb -w           # recovers from B2, then "Cluster in healthy state"
 kubectl -n immich get cluster immich-database -w       # the same
+kubectl -n gitea get cluster gitea-db -w               # the same
 ```
 
 The databases recover by themselves, because Git holds them in recovery
