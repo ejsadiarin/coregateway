@@ -43,8 +43,8 @@ that can destroy data starts with a hostname guard. **Agents: read
 3. **A drill never writes to production's backups or names.** No
    `restic backup`, `forget` or `prune`; no CloudNativePG archiving; no
    Longhorn recurring jobs; no etcd snapshots to the `etcd/` folder; no
-   change to the `k3s.lab` or `*.lab` records; no `lab` tailnet device; no
-   `cloudflared`; no Syncthing.
+   change to the `k3s.lab` or `*.lab` records; no tailnet routes advertised
+   (`tailscale set --advertise-routes`); no `cloudflared`; no Syncthing.
 4. **The vault holds the owner's journal** (`AGENTS.md`, "Homelab vault").
    Restoring `~/vault` copies the journal, so ask the owner before stage 2
    **each run**, and run the restic restore only with their yes. Check the
@@ -272,7 +272,7 @@ back an empty or partial database.
 | restic | Restore, then the timer resumes | Restore only. Never `backup`, `forget` or `prune` |
 | Library | All of it | A sample (4.4), or all of it on the quarterly full drill |
 | `cloudflared` | Runs | Removed: it would join the production tunnel and serve real visitors |
-| Tailscale proxy | Device `lab` | Device `lab-drill` |
+| Tailnet routes | Every node advertises `172.31.255.1/32` and `.2/32` ([`homelab-k3s.md`](./homelab-k3s.md) section 13.2), once it is `Ready` | **Never.** The drill machine is `tag:server`, so its routes would be approved at once and tailnet devices could be sent to the drill. Its `*.lab` checks run from a pod with `--resolve <name>:443:172.31.255.1` |
 | Certificates | `letsencrypt-prod` | `letsencrypt-staging`, so drills never touch production's rate limits |
 | coreban attachments | The real R2 token | A read-only R2 token: the attachment cleaner cannot delete production files |
 | coreban reminders | Sent | Not sent: a `CiliumNetworkPolicy` in `clusters/drill` denies `coreban-api` egress outside the cluster, below. The restored `coredb` holds the Web Push keys, the devices' subscriptions and the ntfy topics, and the drill has internet: its dispatcher would send every missed reminder, late, to the owner's phone |
@@ -475,11 +475,12 @@ form (2.2). Immich binds its static volume to the library restored in stage
 | What | Change |
 |---|---|
 | `k3s.lab` | `A` record to the new `<SIRIUS_TS_IP>` |
-| `*.lab` | Remove the old `lab` device in Tailscale before stage 6, so the new proxy gets the name. Then point the wildcard at the new `<LAB_TS_IP>` (`tailscale status \| grep -w lab`) |
+| `*.lab` | Nothing in DNS: the address is fixed in Git. On each node, once it is `Ready`, [`homelab-k3s.md`](./homelab-k3s.md) section 13.2's `tailscale set --advertise-routes` |
+| Section 3.1's LAN rule | If a node's LAN address changed, update the `nodes` set in `/etc/k3s-lan-guard.nft` on every node |
 | `*.ejsadiarin.com` | Nothing: `cloudflared` reconnects to the same tunnel with the credentials in Git |
 | Phone and laptop | Nothing: the names are the same |
 
-**Verify:** `dig +short k3s.lab.ejsadiarin.com` and `dig +short immich.lab.ejsadiarin.com` return the new addresses.
+**Verify:** `dig +short k3s.lab.ejsadiarin.com` returns the new address; from a laptop on the tailnet, `curl -sI https://immich.lab.ejsadiarin.com` answers (section 13.2's checks).
 
 ### 4.10 Stage 8: verify, then finish
 
@@ -497,8 +498,8 @@ Run the whole pass bar (section 3).
 **drill**, once it passes, or when it is abandoned:
 
 1. The run log, with each stage's time.
-2. Tear down: delete the VM or wipe the machine. Remove the `lab-drill` and
-   `drill` devices in Tailscale, and the deploy key bootstrap added to
+2. Tear down: delete the VM or wipe the machine. Remove the `drill` device
+   in Tailscale, and the deploy key bootstrap added to
    `core-infra` (GitHub → Settings → Deploy keys).
 
 ---
@@ -517,7 +518,11 @@ A new machine takes `sirius`'s place, with the same node name.
 1. **The machine.** Debian, host name `sirius`,
    [`homelab-k3s.md`](./homelab-k3s.md) section 3.1. In the Tailscale admin
    console, remove the old `sirius` device first, so the new one gets the
-   name. Note its new tailnet address: the new `<SIRIUS_TS_IP>`.
+   name. Note its new tailnet address: the new `<SIRIUS_TS_IP>`. Don't
+   advertise its tailnet routes yet: `homelab` serves `*.lab` meanwhile.
+   Run [`homelab-k3s.md`](./homelab-k3s.md) section 13.2 once the node is
+   `Ready`. If its LAN address changed, update the `nodes` set in
+   `/etc/k3s-lan-guard.nft` on `homelab` too.
 2. **Start the slow part now:** stage 2 of path A (4.4), real mode.
 3. **The API record.** In Cloudflare, point `k3s.lab` at the new
    `<SIRIUS_TS_IP>`. Nothing else needs the address: `homelab`, Cilium and
@@ -676,7 +681,7 @@ of work steps 4 and 8).
 | A database recovery fails: "Expected empty archive" | The write side's lineage already has files | 4.8: move the write side to the next lineage. In a drill, `plugins` was not removed |
 | A database recovery finds no backup | The read-side `serverName` is not the lineage in the bucket | Look in the bucket: `cnpg/<db>/<serverName>/base/` |
 | Pass bar check 2 or 4 fails | The recovered database is behind or partial | Compare its recovery end time with the newest WAL in B2; recover again with an explicit target |
-| The drill's `lab-drill` device never appears | The drill overlay did not patch the Gateway's Tailscale annotation | `kubectl -n gateway get svc cilium-gateway-internal -o yaml \| grep tailscale` |
+| Production's `*.lab` answers from the drill, or stalls, during a drill | The drill machine advertised the tailnet routes | On the drill: `sudo tailscale set --advertise-routes=` at once; check `tailscale debug prefs \| jq .AdvertiseRoutes` is `null` |
 | `cloudflared` running in a drill | The overlay did not remove it | Delete the namespace at once: it is serving production traffic |
 | `homelab` logs "Node password rejected" | Old node record still exists | Section 6 step 2 |
 

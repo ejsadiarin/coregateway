@@ -127,9 +127,9 @@ section assumes something else, this table wins.
                    │                                    (laptop, phone: at home or away)
             Cloudflare edge                                       │
         *.ejsadiarin.com (proxied)                  DNS: *.lab.ejsadiarin.com
-                   │ tunnel (outbound only)               → tailnet address 100.x
+                   │ tunnel (outbound only)          → 172.31.255.1, a subnet route
    ┌───────────────┼──────────────────────────────────────────────┼──────────────┐
-   │        cloudflared (2 pods)                     Tailscale operator proxy    │
+   │        cloudflared (2 pods)                  tailscale0 on either node      │
    │               │ http                                         │ https        │
    │      Gateway "public"                             Gateway "internal"        │
    │        core.ejsadiarin.com                        *.lab.ejsadiarin.com      │
@@ -141,9 +141,11 @@ section assumes something else, this table wins.
    └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Neither Gateway has an address on the LAN. The only ways in are the Cloudflare
-Tunnel (public) and the tailnet (internal). A device on the home network that
-is not on the tailnet cannot reach `*.lab`.
+Neither Gateway has an address on the LAN, and neither opens a port on the
+nodes' LAN addresses. The only ways in are the Cloudflare Tunnel (public) and
+the tailnet (internal). A device on the home network that is not on the
+tailnet cannot reach `*.lab`. Tailscale runs on the nodes only: no Tailscale
+pod, no operator.
 
 ### Decisions
 
@@ -155,14 +157,14 @@ is not on the tailnet cannot reach `*.lab`.
 | CNI | Cilium: kube-proxy replacement, Hubble, Gateway API. LB IPAM only hands the Gateways cluster-internal addresses; no L2 announcements |
 | GitOps | Flux, tree in `core-infra` under `clusters/homelab` |
 | Secrets | sops + age, two recipients (cluster key, personal key) |
-| Internal traffic | Gateway `internal`, `*.lab.ejsadiarin.com`, Let's Encrypt wildcard. **Tailnet-only**: published by the Tailscale Kubernetes operator at its own tailnet address |
+| Internal traffic | Gateway `internal`, `*.lab.ejsadiarin.com`, Let's Encrypt wildcard. **Tailnet-only**: its fixed in-cluster address `172.31.255.1` is a subnet route that both nodes advertise to the tailnet, and nothing announces it on the LAN (section 13) |
 | Public traffic | Gateway `public` for `*.ejsadiarin.com` behind one wildcard DNS record and one Cloudflare Tunnel. Cloudflare's edge certificate covers every name; no router port-forward |
-| Remote access | Same as local access: be on the tailnet. No subnet router |
+| Remote access | Same as local access: be on the tailnet. The nodes are the subnet routers, for the Gateway's address and Gitea SSH's only; k3s's own ports answer only the other nodes on the LAN (section 3.1) |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
 | Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback. The services reach `coredb` through PgBouncer in transaction mode (CloudNativePG's `Pooler`, section 15.8 step 3); migrations, backups and the vault worker connect directly |
 | Observability | victoria-metrics-k8s-stack: VictoriaMetrics and VictoriaLogs on `local-path` on `sirius`, Grafana, alerts to ntfy, a Healthchecks.io dead-man check by email (section 17) |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), the existing restic repo for Immich media and `~/vault`. No Velero |
-| Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to tailnet addresses (section 13.3) |
+| Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to addresses only the tailnet can reach (section 13.3) |
 
 ### Where things run
 
@@ -187,7 +189,6 @@ copies and the spare halves of what has two replicas, so it can be reset
 | Glance, BentoPDF | 1 | Anywhere | Stateless (sections 16.2, 16.3) |
 | Gitea, and its database `gitea-db` | 1 each | Anywhere | Both on Longhorn, so their data is on both nodes (section 16.4) |
 | Cilium agent and its Gateway proxy | 1 per node | Every node | DaemonSet |
-| Tailscale proxy for the `internal` Gateway | 1 | Anywhere | Section 13.4 |
 | Longhorn volumes | 2 copies | One per node | Section 10.2 |
 
 ### What one server means
@@ -226,7 +227,6 @@ server.
 | Reloader | chart `2.2.19` | |
 | system-upgrade-controller | `v0.21.0` | |
 | cloudflared | `2026.10.7` | |
-| Tailscale operator | `1.104.5` | Chart `tailscale-operator` |
 | sops / age | `v3.13.3` / `v1.3.2` | |
 | ntfy | `v2.37.2` | |
 
@@ -261,14 +261,14 @@ Install on the laptop: `kubectl`, `helm`, `flux`, `cilium` (cilium-cli),
 | B2 bucket `<B2_CLUSTER_BUCKET>` | Backblaze | Private, default encryption on |
 | B2 application key `homelab-cluster` | Backblaze | Read and write, restricted to that bucket only. It must not reach the restic bucket |
 | R2 bucket `coreban-attachments` and its API token | Cloudflare → R2 | Private bucket; token with Object Read & Write on that bucket only. [`coreban-attachments.md`](./coreban-attachments.md) sections 2–4 |
-| Tailscale OAuth client `k8s-operator` | Tailscale admin → Settings → OAuth clients | Section 13.1 |
 | GitHub fine-grained token for bootstrap | GitHub → Developer settings | `core-infra` only: Administration (read/write, to add the deploy key) and Contents (read/write). Delete it after bootstrap |
 
 ### Network reservations
 
 On the router, give the nodes static DHCP leases (`<SIRIUS_IP>`,
-`<HOMELAB_IP>`, later `<ZOLT_IP>`). Nothing else is reserved: no Gateway has
-a LAN address, and there is no virtual IP.
+`<HOMELAB_IP>`, later `<ZOLT_IP>`); section 3.1's firewall lists them.
+Nothing else is reserved: no Gateway has a LAN address, and there is no
+virtual IP.
 
 ### API address
 
@@ -298,8 +298,8 @@ somewhere else (the `internal` Gateway). After section 20 the name has one
   name. If that ever bites, add `<SIRIUS_TS_IP> k3s.lab.ejsadiarin.com` to
   that node's `/etc/hosts` until it is back.
 - **No kube-vip.** Its control-plane address is a LAN address announced over
-  ARP: tailnet devices could not reach it without a subnet router, which
-  this design avoids. Each agent also keeps its own connections to every
+  ARP, so it would be reachable from the LAN, which this design avoids for
+  the API. Each agent also keeps its own connections to every
   server once it has joined (k3s's client-side load balancer), so the name
   is needed only to join and to start Cilium.
 
@@ -423,6 +423,57 @@ If a host firewall is on, allow between all nodes: TCP 6443, 10250,
 2379–2380, 4240, 4244; UDP 8472. Simplest is to trust the other nodes' LAN
 and tailnet addresses. 2379–2380 (etcd) matter as soon as a second server
 exists (section 20).
+
+**k3s's ports: the other nodes only, on the LAN.** k3s listens on every
+interface. The API (6443), the kubelet (10250), etcd (2379–2380) and the
+metrics ports section 17 opens (2381, 10257, 10259) would answer any device
+on the home network. Most need a certificate or a token, but etcd's metrics
+on 2381 need nothing. The rule below drops those ports on the network card
+unless the sender is a node. The tailnet (`tailscale0`, governed by
+Tailscale's access rules) and pods are not affected, so `kubectl` over
+`k3s.lab` works as before. Its own table, so it never touches Docker's or
+Cilium's rules:
+
+```sh
+sudo apt install -y nftables          # the nft tool; leave nftables.service as it is
+cat <<'EOF' | sudo tee /etc/k3s-lan-guard.nft
+add table inet k3s_lan_guard
+delete table inet k3s_lan_guard
+table inet k3s_lan_guard {
+  set nodes {
+    type ipv4_addr
+    elements = { <SIRIUS_IP>, <HOMELAB_IP> }   # add <ZOLT_IP> in section 20
+  }
+  chain input {
+    type filter hook input priority -10; policy accept;
+    iifname "<NIC>" tcp dport { 2379-2381, 6443, 10250, 10257, 10259 } ip saddr != @nodes drop
+    iifname "<NIC>" meta nfproto ipv6 tcp dport { 2379-2381, 6443, 10250, 10257, 10259 } drop
+  }
+}
+EOF
+cat <<'EOF' | sudo tee /etc/systemd/system/k3s-lan-guard.service
+[Unit]
+Description=k3s ports answer only the other nodes on the LAN
+Before=k3s.service k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/k3s-lan-guard.nft
+ExecStop=/usr/sbin/nft delete table inet k3s_lan_guard
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload && sudo systemctl enable --now k3s-lan-guard
+sudo nft list table inet k3s_lan_guard | grep -c drop     # 2
+```
+
+`<NIC>` is the wired card, the same name as in section 5.2. The file loads
+whole or not at all, and running it again replaces the table. Check it once
+k3s runs (section 4): from a laptop on the home network,
+`nc -zv -w3 <SIRIUS_IP> 6443` times out, while `kubectl get nodes` over the
+tailnet answers; from `homelab`, `nc -zv -w3 <SIRIUS_IP> 6443` connects.
 
 #### Data drives (none attached yet)
 
@@ -678,14 +729,13 @@ operator:
   prometheus:
     enabled: true
 
-# The nodes run Tailscale on the host. Without this, Cilium may pick
-# tailscale0 and inherit its small MTU.
-devices: [<NIC>]
-
-# Required by the Tailscale operator under kube-proxy replacement: without it,
-# its proxy pods cannot forward to Service addresses.
-socketLB:
-  hostNamespaceOnly: true
+# tailscale0 too: tailnet devices reach the internal Gateway's address
+# through a node's Tailscale (section 13), and Cilium must handle what
+# arrives there.
+devices: [<NIC>, tailscale0]
+# tailscale0's MTU is 1280. Without this, Cilium sizes every pod's network
+# for it (1230 with VXLAN), and cloudflared's QUIC connections fail.
+MTU: 1500
 
 gatewayAPI:
   enabled: true
@@ -708,7 +758,16 @@ helm install cilium cilium/cilium --version 1.20.4 \
   --namespace kube-system -f infrastructure/controllers/cilium/values.yaml
 
 cilium status --wait
+kubectl -n kube-system exec ds/cilium -- cilium-dbg shell -- db/show devices | grep -E '<NIC>|tailscale0'
+#   both: Selected true
+kubectl run mtu --rm -it --restart=Never --image=busybox -- cat /sys/class/net/eth0/mtu
+#   1450 (1500 less VXLAN's 50), not 1230
 ```
+
+Tailscale must be up before k3s starts on a node; section 2 already needs it
+for the API name. If a node came up without it and `tailscale0` is not
+`Selected`, restart that node's Cilium agent once Tailscale is up
+(`kubectl -n kube-system delete pod -l k8s-app=cilium --field-selector spec.nodeName=<node>`).
 
 With kube-proxy gone, Cilium is what makes the API reachable inside the
 cluster, so it needs the API's real address. It gets the name, which section
@@ -732,9 +791,14 @@ spec:
     - cidr: "172.31.255.0/28"      # any range unused on your LAN and tailnet
 ```
 
-L2 announcements stay off (the chart default). If you ever want a Service
-reachable from the LAN without Tailscale, that is the feature to enable, with
-a pool inside `192.168.68.0/22` and a `CiliumL2AnnouncementPolicy`.
+Three addresses are fixed in Git, because DNS records and the tailnet's
+routes name them: `172.31.255.1` the `internal` Gateway, `172.31.255.2`
+Gitea SSH, `172.31.255.3` the `public` Gateway (sections 12, 13, 16.4). The
+first and last of the range are reserved, so no Service gets `.0` or `.15`.
+
+L2 announcements stay off (the chart default), and must: they would put
+these addresses on the LAN, where any device at home could open `*.lab`
+without Tailscale.
 
 ### 5.4 CoreDNS, two replicas
 
@@ -1152,7 +1216,6 @@ The full set:
 | `cert-manager` | `cert-manager` (`https://charts.jetstack.io`) | `v1.21.3` | `cert-manager` | Above |
 | `local-path` | Plain manifests, see section 10 | `v0.0.37` | `local-path-storage` | |
 | `longhorn` | `longhorn` (`https://charts.longhorn.io`) | `1.13.0` | `longhorn-system` | Section 10 |
-| `tailscale` | `tailscale-operator` (`https://pkgs.tailscale.com/helmcharts`) | `1.104.5` | `tailscale` | Section 13.1 |
 | `reloader` | `reloader` (`https://stakater.github.io/stakater-charts`) | `2.2.19` | `reloader` | Defaults |
 | `cnpg` | `cloudnative-pg` (`https://cloudnative-pg.github.io/charts`) | `0.29.1` | `cnpg-system` | Defaults |
 | `cnpg-barman` | `plugin-barman-cloud` (same repository) | `0.9.0` | `cnpg-system` | Needs cert-manager; add `dependsOn` |
@@ -1477,12 +1540,12 @@ metadata:
 spec:
   gatewayClassName: cilium
   infrastructure:
-    annotations:
-      # Copied onto the Gateway's Service: the Tailscale operator publishes it
-      # to the tailnet as the device "lab".
-      tailscale.com/expose: "true"
-      tailscale.com/hostname: lab
-      tailscale.com/tags: "tag:k8s"
+    annotations:                               # copied onto the Gateway's Service
+      # Fixed: *.lab and the nodes' tailnet routes point here (section 13).
+      io.cilium/lb-ipam-ips: "172.31.255.1"
+      # This address only. Without it Cilium also opens a NodePort on every
+      # node's LAN address, a way into *.lab that skips the tailnet.
+      service.cilium.io/type: LoadBalancer
   listeners:
     - name: http
       protocol: HTTP
@@ -1518,8 +1581,14 @@ metadata:
   namespace: gateway
 spec:
   gatewayClassName: cilium
-  # No Tailscale annotations: reachable only from inside the cluster,
-  # which in practice means the cloudflared pods.
+  # Reachable only from inside the cluster, which in practice means the
+  # cloudflared pods. Never advertised to the tailnet.
+  infrastructure:
+    annotations:
+      io.cilium/lb-ipam-ips: "172.31.255.3"    # cloudflared's target (section 14.3)
+      # No NodePort: a LAN device could otherwise skip Cloudflare's
+      # rate limits (section 14.6).
+      service.cilium.io/type: LoadBalancer
   listeners:
     - name: http
       protocol: HTTP
@@ -1535,8 +1604,13 @@ spec:
 
 Notes:
 
-- Cilium creates a Service per Gateway named `cilium-gateway-<name>`. The
-  tunnel targets `cilium-gateway-public.gateway.svc.cluster.local:80`.
+- Cilium creates a Service per Gateway named `cilium-gateway-<name>`.
+  `service.cilium.io/type: LoadBalancer` makes Cilium serve only its
+  `172.31.255.x` address: no NodePort and no in-cluster name
+  (`cilium-gateway-public.gateway.svc` does not answer). So the tunnel
+  targets `http://172.31.255.3:80`, which pods reach like any other
+  address. Kubernetes still lists a node port in `kubectl get svc`;
+  Cilium does not open it.
 - The public listener is plain HTTP: TLS ends at Cloudflare and the tunnel is
   encrypted end to end. Nothing on the LAN can reach that listener.
 - The public listener accepts any `*.ejsadiarin.com` name, and a wildcard DNS
@@ -1572,14 +1646,22 @@ see section 20 for adding a login on top.
 
 ```sh
 kubectl -n gateway get gateway
-# internal  PROGRAMMED True  ADDRESS 172.31.255.x
-# public    PROGRAMMED True  ADDRESS 172.31.255.x
+# internal  PROGRAMMED True  ADDRESS 172.31.255.1
+# public    PROGRAMMED True  ADDRESS 172.31.255.3
 
-# From inside the cluster, before Tailscale and DNS exist:
+# From inside the cluster, before the tailnet routes and DNS exist:
 kubectl run probe --rm -it --restart=Never --image=curlimages/curl -- \
-  curl -sI --resolve hubble.lab.ejsadiarin.com:443:<internal ADDRESS> \
+  curl -sI --resolve hubble.lab.ejsadiarin.com:443:172.31.255.1 \
   https://hubble.lab.ejsadiarin.com                    # 200, valid certificate
+
+# No NodePort on the LAN. Take the port Kubernetes lists for 443:
+kubectl -n gateway get svc cilium-gateway-internal   # 443:3xxxx/TCP
+# then from a laptop at home: curl -m5 -k https://<SIRIUS_IP>:3xxxx   times out
 ```
+
+If the probe fails, remove the `service.cilium.io/type` line from both
+Gateways and try again. If it then passes, that line is the cause: report it,
+and treat the NodePort gap as open until it is closed another way.
 
 ---
 
@@ -1590,105 +1672,116 @@ well: a device must be signed in to the tailnet to open any `*.lab` address.
 On the same network Tailscale connects devices directly, so there is no speed
 penalty at home.
 
-Tailscale already runs on your devices and on the nodes. That makes the
-**nodes** reachable over the tailnet, but the Gateway is not a node: it is a
-virtual Service address inside the cluster. Something has to give that Service
-a tailnet address of its own. The Tailscale Kubernetes operator does exactly
-that, and nothing more is needed: no subnet router, no advertised routes.
+Tailscale runs on the nodes, on the host, as it does today; nothing about it
+runs in the cluster. The Gateway is not a node: its address, `172.31.255.1`,
+exists only inside the cluster (sections 5.3 and 12). Each node tells the
+tailnet "send traffic for that one address to me": a subnet route of a
+single address. Cilium watches `tailscale0` (section 5.2) and hands what
+arrives there to the Gateway. Both nodes advertise the same routes, so when
+one goes down the tailnet moves them to the other.
 
-### 13.1 Tailscale operator
+| Address | What | Advertised | Ports allowed |
+|---|---|---|---|
+| `172.31.255.1` | Gateway `internal`, every `*.lab` name | Yes, by every node | 80, 443 |
+| `172.31.255.2` | Gitea SSH (section 16.4) | Yes, by every node | 22 |
+| `172.31.255.3` | Gateway `public`, cloudflared's target | **Never** | None |
 
-In the Tailscale admin console:
+### 13.1 Access rules
 
-1. **Access controls**: add the two tags the operator uses.
-
-   ```json
-   "tagOwners": {
-     "tag:k8s-operator": [],
-     "tag:k8s":          ["tag:k8s-operator"]
-   }
-   ```
-
-2. **Settings → OAuth clients → Generate**: scopes `Devices: Core` (write) and
-   `Keys: Auth Keys` (write), tag `tag:k8s-operator`. Save the client ID and
-   secret.
-
-Check both steps against the operator quickstart
-(<https://tailscale.com/kb/1236/kubernetes-operator>); scope names in the
-console change from time to time.
-
-`infrastructure/controllers/tailscale/oauth.sops.yaml`:
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: operator-oauth
-  namespace: tailscale
-stringData:
-  client_id: <OAuth client ID>
-  client_secret: <OAuth client secret>
-```
-
-The `HelmRelease` (chart `tailscale-operator`, repository
-`https://pkgs.tailscale.com/helmcharts`, version `1.104.5`, namespace
-`tailscale`) needs no values: the chart reads the Secret named
-`operator-oauth` when no credentials are passed inline.
-
-Once it runs, the operator sees the `tailscale.com/expose` annotation on
-`cilium-gateway-internal`, starts a small proxy pod, and registers it on the
-tailnet as the device **`lab`**.
-
-```sh
-kubectl -n tailscale get pods                 # operator + one ts-cilium-gateway-internal-… proxy
-tailscale status | grep -w lab                # 100.x.y.z  lab  tagged-devices
-```
-
-Write down that `100.x.y.z` address: it is `<LAB_TS_IP>` below. It stays the
-same as long as the proxy's state Secret in the `tailscale` namespace exists.
-
-### 13.2 Who on the tailnet may connect
-
-By default your access rules probably allow every device of yours to reach
-every other. To be explicit, grant only the Gateway's ports:
+In the Tailscale admin console under **Access controls**, beside section 2's
+grant for `tag:server`:
 
 ```json
+"autoApprovers": {
+  "routes": {
+    "172.31.255.0/28": ["tag:server"]
+  }
+},
 "grants": [
-  {"src": ["autogroup:member"], "dst": ["tag:k8s"], "ip": ["tcp:443", "tcp:80", "tcp:22"]}
+  {"src": ["autogroup:member"], "dst": ["172.31.255.1/32"], "ip": ["tcp:443", "tcp:80"]},
+  {"src": ["autogroup:member"], "dst": ["172.31.255.2/32"], "ip": ["tcp:22"]}
 ]
 ```
 
-Port 22 is Gitea's SSH, on its own device (section 16.4).
+- **`autoApprovers`**: a route a `tag:server` node advertises inside that
+  range is approved as it appears, so a reinstalled node needs no click in
+  the console. It approves only what a node advertises: 13.2 decides that.
+- **The grants** are the only way to those addresses. They narrow access
+  only if the policy has no allow-all rule (the default policy's
+  `"src": ["*"], "dst": ["*"]`). With one, every device of yours reaches
+  every port. Devices you share the tailnet with can be included or left
+  out by changing `src`.
 
-Devices you share the tailnet with can then be included or left out by
-changing `src`.
+### 13.2 Advertise the routes (each node)
+
+On `sirius` and `homelab`, and on `zolt` when it joins (section 20):
+
+```sh
+hostname                                   # sirius, homelab or zolt: never a drill machine
+sudo tailscale set --advertise-routes=172.31.255.1/32,172.31.255.2/32
+tailscale debug prefs | jq '{AdvertiseRoutes, RouteAll}'
+#   AdvertiseRoutes: both addresses; RouteAll: false
+```
+
+- **Leave `--accept-routes` off on the nodes** (`RouteAll: false`, the Linux
+  default; `tailscale set` changes only the flags it is given). A node that
+  accepts the routes would send traffic for its own Gateway to the other
+  node.
+- **A restore drill never runs this.** Its machine is also `tag:server`, so
+  its routes would be approved, and tailnet devices could be sent to the
+  drill instead of production ([`homelab-backup-restore.md`](./homelab-backup-restore.md)
+  section 4.1).
+- `net.ipv4.ip_forward = 1`, which Tailscale wants for a subnet router, is
+  already set (section 3.1).
+
+**On your devices:** macOS, iOS, Android and Windows use advertised routes
+by default. Linux does not: run `sudo tailscale set --accept-routes` once on
+each Linux laptop.
+
+**Verify**, from a laptop on the tailnet:
+
+```sh
+tailscale status --json | jq -r '.Peer[] | select(.HostName == "sirius" or .HostName == "homelab") | "\(.HostName) \(.PrimaryRoutes)"'
+#   one node lists both addresses (it is serving them), the other null (standby)
+curl -sI --resolve hubble.lab.ejsadiarin.com:443:172.31.255.1 https://hubble.lab.ejsadiarin.com | head -1   # 200
+```
+
+Then the failover. On the node that is serving the routes,
+`sudo tailscale set --advertise-routes=`; within a few seconds the other
+node lists them and the `curl` answers again. Put the routes back with the
+`tailscale set` line above.
 
 ### 13.3 DNS
 
-Every `*.lab` name must resolve to `<LAB_TS_IP>`. One public record does it,
+Every `*.lab` name must resolve to `172.31.255.1`. One public record does it,
 the same way `*.local` works today. There is no AdGuard in this design.
 
-In Cloudflare DNS: `*.lab` → `A` → `<LAB_TS_IP>`, **DNS only** (grey cloud).
-The address is in Tailscale's private range and is useless to anyone off your
-tailnet, but the name and address are publicly visible. Internal DNS depends
-on no node being up.
+In Cloudflare DNS: `*.lab` → `A` → `172.31.255.1`, **DNS only** (grey cloud).
+The address is private and useless to anyone off your tailnet, but the name
+and address are publicly visible. It is fixed in Git, so a rebuild or
+restore never changes the record. Internal DNS depends on no node being up.
+
+Nodes and pods resolve the same record and reach the address inside the
+cluster, without the tailnet: a timer on `sirius` posting to
+`ntfy.lab.ejsadiarin.com` works.
 
 Every name the homelab answers to, and what each depends on:
 
 | Record | Points at | Depends on |
 |---|---|---|
 | `k3s.lab.ejsadiarin.com` | `<SIRIUS_TS_IP>` (each server's, after section 20) | The server it names. Section 2 |
-| `*.lab.ejsadiarin.com` | `<LAB_TS_IP>`, the Tailscale proxy pod | That pod; it moves with the pod (13.4) |
+| `*.lab.ejsadiarin.com` | `172.31.255.1`, the `internal` Gateway | Either node: the tailnet uses whichever is up (13.2) |
 | `*.ejsadiarin.com` (proxied) | The Cloudflare Tunnel | Either `cloudflared` replica (section 14) |
-| `gitea-ssh.lab.ejsadiarin.com` | The `gitea-ssh` tailnet device (section 16.4) | Its proxy pod, like `lab` |
+| `gitea-ssh.lab.ejsadiarin.com` | `172.31.255.2`, Gitea SSH (section 16.4) | Either node, like `*.lab` |
 | `*.local.ejsadiarin.com` | `homelab`'s tailnet address: Compose's Traefik | `homelab`. Deleted in section 16.5 |
 
-An exact record (`k3s.lab`) always wins over the wildcard beside it.
+An exact record (`k3s.lab`, `gitea-ssh.lab`) always wins over the wildcard
+beside it.
 
 **Verify**
 
 ```sh
-dig +short hubble.lab.ejsadiarin.com            # <LAB_TS_IP>
+dig +short hubble.lab.ejsadiarin.com            # 172.31.255.1
 curl -sI https://hubble.lab.ejsadiarin.com | head -1     # 200, valid certificate
 tailscale down && curl -m5 -sI https://hubble.lab.ejsadiarin.com; tailscale up
 #   times out with Tailscale off, even on the home network
@@ -1699,20 +1792,25 @@ loads.
 
 ### 13.4 What "tailnet-only" does and does not guarantee
 
-- Nothing announces the Gateway's `172.31.255.x` address, so ordinary LAN
-  devices have no route to it.
+- Nothing announces `172.31.255.x` on the LAN (no L2 announcements, section
+  5.3), so ordinary LAN devices have no route to it. Only tailnet devices
+  get one, from Tailscale, and only to the two advertised addresses.
+- Neither Gateway opens a NodePort (section 12), so there is no side door
+  on the nodes' LAN addresses either. k3s's own ports answer only the other
+  nodes on the LAN (section 3.1); over the tailnet, section 2's grants decide.
+- On the tailnet, the grants in 13.1 decide who reaches which port.
 - A LAN device whose owner deliberately adds a static route for that range
   through a node could still reach the listener, because Cilium accepts
   traffic for load-balancer addresses on the node's network card. Closing that
   fully takes a Cilium policy on the reserved `ingress` identity that admits
-  only in-cluster sources. Treat that as a hardening step for later and test
-  it carefully: the same policy governs the public Gateway.
-- All internal traffic passes through one proxy pod. If `homelab` goes down
-  while the pod is there, `sirius` reschedules it and it keeps its address:
-  expect a few minutes of interruption. If it is on `sirius` and `sirius`
-  goes down, nothing reschedules it: `*.lab` is down until `sirius` is back
-  (section 18). Most of what `*.lab` serves (Immich) is on `sirius` anyway.
-  With three servers (section 20) either case heals itself.
+  only in-cluster and tailnet sources. Treat that as a hardening step for
+  later and test it carefully: the same policy governs the public Gateway.
+- If a node goes down, the tailnet moves the routes to the other within
+  seconds, and Cilium on that node serves the Gateway. The tailnet knows
+  only whether a node's Tailscale is up, not its Cilium: before taking k3s
+  off a node that stays on, withdraw its routes (section 20 does). Whether a page then
+  loads depends on where its pods run (section 1, "What one server means");
+  most of what `*.lab` serves (Immich) is on `sirius` anyway.
 
 ---
 
@@ -1775,7 +1873,8 @@ data:
     ingress:
       # Every hostname pointed at this tunnel goes to the public Gateway,
       # which decides by Host header. Unknown hosts get the Gateway's 404.
-      - service: http://cilium-gateway-public.gateway.svc.cluster.local:80
+      # Its fixed address, not a Service name: the Gateway has none (section 12).
+      - service: http://172.31.255.3:80
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -3176,8 +3275,9 @@ change it there; Compose keeps reading the old file until step 4.
   dashboard don't run (section "Where things stand"): remove them, or keep
   them shown as down, as today.
 - The `monitor` widget checks each site from inside the pod. A `*.lab` name
-  points at a tailnet address, and pods are not on the tailnet, so give
-  each site that runs in the cluster a `check-url` with its Service:
+  works from a pod too (section 13.3), but a check through the Gateway says
+  only that the Gateway answers. Give each site that runs in the cluster a
+  `check-url` with its Service, so the check reaches the app itself:
 
   ```yaml
   - title: Immich
@@ -3323,7 +3423,7 @@ the move. Actions is on, with no runner.
 | `./data` bind mount | Longhorn claim `gitea-data`, 10 Gi |
 | `postgres:14` container | CloudNativePG cluster `gitea-db`: one instance, Postgres 18, on Longhorn, backed up to B2 like `coredb` |
 | `gitea.local…` through Traefik | `gitea.lab.ejsadiarin.com` on the `internal` Gateway |
-| SSH on `homelab:2221` | Its own tailnet device, `gitea-ssh`, port 22, named `gitea-ssh.lab.ejsadiarin.com` |
+| SSH on `homelab:2221` | Its own fixed address `172.31.255.2`, port 22, advertised to the tailnet like the Gateway's, named `gitea-ssh.lab.ejsadiarin.com` |
 
 - **The same Gitea image.** The move changes where it runs, not its
   version. Upgrade afterwards, on its own.
@@ -3336,9 +3436,10 @@ the move. Actions is on, with no runner.
 - **Postgres 18 from a 14 dump.** `pg_restore` 18 reads it; Gitea supports
   Postgres 12 and newer. The Compose copy stays untouched for rollback.
 - **SSH over the tailnet.** `gitea.lab` resolves to the `internal`
-  Gateway, which carries HTTP only, so SSH gets its own tailnet device
-  from the Tailscale operator (section 13.1) and its own exact DNS record.
-  Section 13.2's grant includes `tcp:22` for it.
+  Gateway, which carries HTTP only, so SSH gets its own `LoadBalancer`
+  address, which the nodes already advertise (section 13.2), and its own
+  exact DNS record. Section 13.1's grant allows `tcp:22` to it, and only
+  that.
 
 **Before you start.** Two Longhorn copies of 12 Gi need room on `homelab`,
 which has little until its old Immich library is deleted
@@ -3483,11 +3584,10 @@ metadata:
   name: gitea-ssh
   namespace: gitea
   annotations:
-    # The Tailscale operator publishes this Service as the tailnet device "gitea-ssh".
-    tailscale.com/expose: "true"
-    tailscale.com/hostname: gitea-ssh
-    tailscale.com/tags: "tag:k8s"
+    lbipam.cilium.io/ips: "172.31.255.2"       # advertised by the nodes (section 13.2)
+    service.cilium.io/type: LoadBalancer       # no NodePort on the LAN (section 12)
 spec:
+  type: LoadBalancer
   selector: {app: gitea}
   ports: [{name: ssh, port: 22, targetPort: 22}]
 ---
@@ -3509,10 +3609,10 @@ Push, then:
 ```sh
 kubectl -n gitea get cluster gitea-db -w        # "Cluster in healthy state"
 kubectl -n gitea get pvc gitea-data             # Bound
-tailscale status | grep -w gitea-ssh            # 100.x.y.z  gitea-ssh  tagged-devices
+kubectl -n gitea get svc gitea-ssh             # EXTERNAL-IP 172.31.255.2
 ```
 
-In Cloudflare DNS: `gitea-ssh.lab` → `A` → that `100.x.y.z`, **DNS only**.
+In Cloudflare DNS: `gitea-ssh.lab` → `A` → `172.31.255.2`, **DNS only**.
 The exact record wins over the `*.lab` wildcard.
 
 **2. Stop Gitea and take its data.** The `pg_dump` runs with the
@@ -3601,7 +3701,7 @@ Then delete the copies on `homelab`:
 ```sh
 curl -sI https://gitea.lab.ejsadiarin.com | head -1                 # 200
 curl -s https://gitea.lab.ejsadiarin.com/api/healthz | head -c 40   # {"status":"pass"…
-dig +short gitea-ssh.lab.ejsadiarin.com                             # the gitea-ssh device's 100.x address
+dig +short gitea-ssh.lab.ejsadiarin.com                             # 172.31.255.2
 ssh -T git@gitea-ssh.lab.ejsadiarin.com     # "Hi there, <user>! You've successfully authenticated…"
 git ls-remote git@gitea-ssh.lab.ejsadiarin.com:<owner>/<repo>.git | head -1   # a commit hash
 ```
@@ -4304,7 +4404,10 @@ ssh homelab 'ls ~/services/immich/library 2>/dev/null | head -1'     # empty, or
 
 1. `zolt`: Debian, host name `zolt`, section 3.1, Tailscale up. Note
    `<ZOLT_IP>` and `<ZOLT_TS_IP>`. Firewalls open between all three
-   (section 3.1), including 2379–2380.
+   (section 3.1), including 2379–2380: add `<ZOLT_IP>` to the `nodes` set
+   in `/etc/k3s-lan-guard.nft` on **every** node and
+   `sudo systemctl restart k3s-lan-guard`, or etcd cannot reach its peers.
+   Section 13.2's `tailscale set --advertise-routes` on `zolt` too.
 2. `/etc/rancher/k3s/config.yaml` on `zolt`. It is the server config below
    with `node-name: zolt` and `zolt`'s addresses under `tls-san`. Install
    without starting:
@@ -4377,7 +4480,11 @@ Both files go into the off-site store, like `sirius`'s.
    kubectl cnpg status coredb -n coregateway   # 1 instance, primary on sirius
    ```
 
-5. **Drain.** `homelab`'s pods move to `sirius`. The second replica of
+5. **Withdraw `homelab`'s tailnet routes, then drain.** Its Tailscale stays
+   up while k3s is off it, and the tailnet cannot tell: if `homelab` were
+   serving `*.lab` (section 13.2), `*.lab` would stop answering. On
+   `homelab`: `sudo tailscale set --advertise-routes=`. Step 11 puts them
+   back. `homelab`'s pods move to `sirius`. The second replica of
    CoreDNS, `cloudflared`, `coregateway-api` and `web` waits in `Pending`;
    that is expected. Longhorn allows the drain because each volume's other
    replica is healthy on `sirius`, and the volumes run **Degraded** until
@@ -4440,6 +4547,9 @@ Both files go into the off-site store, like `sirius`'s.
     kubectl label node zolt lab.ejsadiarin.com/class=spare
     ```
 
+    And on `homelab`, its routes again (section 13.2):
+    `sudo tailscale set --advertise-routes=172.31.255.1/32,172.31.255.2/32`.
+
 **Verify**
 
 ```sh
@@ -4498,11 +4608,13 @@ one record per `HTTPRoute`.
 | `GatewayClass cilium` missing | CRDs were applied after Cilium started | `kubectl -n kube-system rollout restart deploy/cilium-operator ds/cilium` |
 | Gateway `PROGRAMMED False`, no address | Address pool missing or exhausted | `kubectl get ciliumloadbalancerippool`, `kubectl -n gateway describe svc cilium-gateway-internal` |
 | Connections to a Gateway hang | Missing `xt_TPROXY`/`xt_socket` modules or no `iptables` on the node | `lsmod \| grep TPROXY`; Cilium agent logs |
-| No `lab` device appears on the tailnet | Operator OAuth scopes or tags wrong, or the annotation did not reach the Service | `kubectl -n tailscale logs deploy/operator`; `kubectl -n gateway get svc cilium-gateway-internal -o yaml \| grep tailscale` |
-| `lab` device is online but connections hang | `socketLB.hostNamespaceOnly` is not set in Cilium | `cilium config view \| grep -i sock`; restart the Cilium agents after changing it |
-| `*.lab` does not resolve | The Cloudflare wildcard is missing or points at an old proxy address | `dig +short hubble.lab.ejsadiarin.com` against `tailscale status \| grep -w lab` |
+| `*.lab` times out from a tailnet device, works from a pod | The device does not use the routes (Linux without `--accept-routes`), no node advertises them, or a grant is missing | `tailscale status --json` on the device (13.2's check); the console's Machines page shows each node's routes as approved; section 13.1 |
+| `*.lab` times out, the routes are fine | Cilium does not handle `tailscale0` | `cilium-dbg shell -- db/show devices` in the agent: `tailscale0` `Selected true` (section 5.2) |
+| Gateway address is not `172.31.255.1` or `.3` | The annotation did not reach the Service, or another Service took the address first | `kubectl -n gateway get svc -o wide`; `kubectl get svc -A \| grep 172.31.255` |
+| `*.lab` does not resolve | The Cloudflare wildcard is missing | `dig +short hubble.lab.ejsadiarin.com`: `172.31.255.1` |
+| A node or laptop at home cannot reach the API on a LAN address | Section 3.1's rule: only the nodes may | Use `k3s.lab` (the tailnet); add a new node's address to `/etc/k3s-lan-guard.nft` on every node |
 | `kubectl` or a join cannot reach `k3s.lab.ejsadiarin.com` | The record is missing or stale, or Tailscale is down on either end | `dig +short k3s.lab.ejsadiarin.com`; `tailscale ping sirius`; section 2 |
-| Slow or stalling transfers between pods | Cilium picked up `tailscale0` and its MTU | `cilium config view \| grep -E 'devices\|mtu'`; pin `devices` to the wired card |
+| Slow or stalling transfers between pods, cloudflared's QUIC failing | Cilium sized pods for `tailscale0`'s MTU | `cilium config view \| grep -E 'devices\|mtu'`: `MTU: 1500` must be in section 5.2's values |
 | Certificate stuck `Issuing` | Token scope, or the self-check is resolving through a local resolver | `kubectl -n gateway describe challenge`; the `dns01RecursiveNameservers` values in section 9 |
 | Public site returns Cloudflare 1033 or 502 | No healthy connector, or the Gateway has no matching route | `kubectl -n cloudflared logs deploy/cloudflared`; `kubectl -n coregateway describe httproute core` |
 | Public site returns 404 from the Gateway | Namespace lacks the `public` label, or hostname mismatch | `kubectl get ns coregateway --show-labels` |
