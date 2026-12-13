@@ -272,7 +272,7 @@ back an empty or partial database.
 | restic | Restore, then the timer resumes | Restore only. Never `backup`, `forget` or `prune` |
 | Library | All of it | A sample (4.4), or all of it on the quarterly full drill |
 | `cloudflared` | Runs | Removed: it would join the production tunnel and serve real visitors |
-| Tailnet routes | Every node advertises `172.31.255.1/32` and `.2/32` ([`homelab-k3s.md`](./homelab-k3s.md) section 13.2), once it is `Ready` | **Never.** The drill machine is `tag:server`, so its routes would be approved at once and tailnet devices could be sent to the drill. Its `*.lab` checks run from a pod with `--resolve <name>:443:172.31.255.1` |
+| Tailnet routes | Every node advertises `172.31.255.1/32` and `.2/32` ([`homelab-k3s.md`](./homelab-k3s.md) section 13.2), once it is `Ready` | **Never.** If the drill machine carries `tag:server`, its routes would be approved at once and tailnet devices could be sent to the drill. Its `*.lab` checks run from a pod with `--resolve <name>:443:172.31.255.1` |
 | Certificates | `letsencrypt-prod` | `letsencrypt-staging`, so drills never touch production's rate limits |
 | coreban attachments | The real R2 token | A read-only R2 token: the attachment cleaner cannot delete production files |
 | coreban reminders | Sent | Not sent: a `CiliumNetworkPolicy` in `clusters/drill` denies `coreban-api` egress outside the cluster, below. The restored `coredb` holds the Web Push keys, the devices' subscriptions and the ntfy topics, and the drill has internet: its dispatcher would send every missed reminder, late, to the owner's phone |
@@ -476,11 +476,11 @@ form (2.2). Immich binds its static volume to the library restored in stage
 |---|---|
 | `k3s.lab` | `A` record to the new `<SIRIUS_TS_IP>` |
 | `*.lab` | Nothing in DNS: the address is fixed in Git. On each node, once it is `Ready`, [`homelab-k3s.md`](./homelab-k3s.md) section 13.2's `tailscale set --advertise-routes` |
-| Section 3.1's LAN rule | If a node's LAN address changed, update the `nodes` set in `/etc/k3s-lan-guard.nft` on every node |
+| Section 3.1's LAN rule | If a node's LAN address changed, update the `cluster` set in `/etc/k3s-lan-guard.nft` on every node |
 | `*.ejsadiarin.com` | Nothing: `cloudflared` reconnects to the same tunnel with the credentials in Git |
 | Phone and laptop | Nothing: the names are the same |
 
-**Verify:** `dig +short k3s.lab.ejsadiarin.com` returns the new address; from a laptop on the tailnet, `curl -sI https://immich.lab.ejsadiarin.com` answers (section 13.2's checks).
+**Verify:** `dig +short k3s.lab.ejsadiarin.com` returns the new address; from a laptop on the tailnet, `curl -sI https://immich.lab.ejsadiarin.com` answers ([`homelab-k3s.md`](./homelab-k3s.md) section 13.2's checks).
 
 ### 4.10 Stage 8: verify, then finish
 
@@ -521,7 +521,7 @@ A new machine takes `sirius`'s place, with the same node name.
    name. Note its new tailnet address: the new `<SIRIUS_TS_IP>`. Don't
    advertise its tailnet routes yet: `homelab` serves `*.lab` meanwhile.
    Run [`homelab-k3s.md`](./homelab-k3s.md) section 13.2 once the node is
-   `Ready`. If its LAN address changed, update the `nodes` set in
+   `Ready`. If its LAN address changed, update the `cluster` set in
    `/etc/k3s-lan-guard.nft` on `homelab` too.
 2. **Start the slow part now:** stage 2 of path A (4.4), real mode.
 3. **The API record.** In Cloudflare, point `k3s.lab` at the new

@@ -429,7 +429,9 @@ interface. The API (6443), the kubelet (10250), etcd (2379–2380) and the
 metrics ports section 17 opens (2381, 10257, 10259) would answer any device
 on the home network. Most need a certificate or a token, but etcd's metrics
 on 2381 need nothing. The rule below drops those ports on the network card
-unless the sender is a node. The tailnet (`tailscale0`, governed by
+unless the sender is a node or a pod. Pods count because Cilium does not
+masquerade a pod's traffic to another node's address: a controller on
+`homelab` reaches the API on `sirius` from its `10.42.x` address. The tailnet (`tailscale0`, governed by
 Tailscale's access rules) and pods are not affected, so `kubectl` over
 `k3s.lab` works as before. Its own table, so it never touches Docker's or
 Cilium's rules:
@@ -440,13 +442,15 @@ cat <<'EOF' | sudo tee /etc/k3s-lan-guard.nft
 add table inet k3s_lan_guard
 delete table inet k3s_lan_guard
 table inet k3s_lan_guard {
-  set nodes {
+  set cluster {
     type ipv4_addr
-    elements = { <SIRIUS_IP>, <HOMELAB_IP> }   # add <ZOLT_IP> in section 20
+    flags interval
+    elements = { <SIRIUS_IP>, <HOMELAB_IP>,    # add <ZOLT_IP> in section 20
+                 10.42.0.0/16 }                # the pod range (section 5.2)
   }
   chain input {
     type filter hook input priority -10; policy accept;
-    iifname "<NIC>" tcp dport { 2379-2381, 6443, 10250, 10257, 10259 } ip saddr != @nodes drop
+    iifname "<NIC>" tcp dport { 2379-2381, 6443, 10250, 10257, 10259 } ip saddr != @cluster drop
     iifname "<NIC>" meta nfproto ipv6 tcp dport { 2379-2381, 6443, 10250, 10257, 10259 } drop
   }
 }
@@ -474,6 +478,9 @@ whole or not at all, and running it again replaces the table. Check it once
 k3s runs (section 4): from a laptop on the home network,
 `nc -zv -w3 <SIRIUS_IP> 6443` times out, while `kubectl get nodes` over the
 tailnet answers; from `homelab`, `nc -zv -w3 <SIRIUS_IP> 6443` connects.
+After section 6, a pod on `homelab` still reaches the API:
+`kubectl run api --rm -it --restart=Never --image=curlimages/curl --overrides='{"spec":{"nodeName":"homelab"}}' -- curl -sk -m5 https://kubernetes.default/healthz`
+prints `ok` or a 401 (an answer, not a timeout).
 
 #### Data drives (none attached yet)
 
@@ -1727,9 +1734,9 @@ tailscale debug prefs | jq '{AdvertiseRoutes, RouteAll}'
   default; `tailscale set` changes only the flags it is given). A node that
   accepts the routes would send traffic for its own Gateway to the other
   node.
-- **A restore drill never runs this.** Its machine is also `tag:server`, so
-  its routes would be approved, and tailnet devices could be sent to the
-  drill instead of production ([`homelab-backup-restore.md`](./homelab-backup-restore.md)
+- **A restore drill never runs this.** If its machine carries
+  `tag:server`, its routes would be approved at once, and tailnet devices
+  could be sent to the drill instead of production ([`homelab-backup-restore.md`](./homelab-backup-restore.md)
   section 4.1).
 - `net.ipv4.ip_forward = 1`, which Tailscale wants for a subnet router, is
   already set (section 3.1).
@@ -1761,9 +1768,15 @@ The address is private and useless to anyone off your tailnet, but the name
 and address are publicly visible. It is fixed in Git, so a rebuild or
 restore never changes the record. Internal DNS depends on no node being up.
 
-Nodes and pods resolve the same record and reach the address inside the
-cluster, without the tailnet: a timer on `sirius` posting to
-`ntfy.lab.ejsadiarin.com` works.
+Nodes and pods resolve the same record. Pods reach the address inside the
+cluster (section 12's probe). A node's own processes should too, through
+Cilium's socket load balancing, but that is not proven for the Gateways'
+proxy. One host process needs it: the backup check on `sirius`
+([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 2.3),
+which posts to `ntfy.lab`. It is in the checks below; if it fails, point
+that check's env file at ntfy's in-cluster address instead
+(`kubectl -n ntfy get svc ntfy -o jsonpath='{.spec.clusterIP}'`, plain
+HTTP), which the host reaches like any Service.
 
 Every name the homelab answers to, and what each depends on:
 
@@ -1785,6 +1798,7 @@ dig +short hubble.lab.ejsadiarin.com            # 172.31.255.1
 curl -sI https://hubble.lab.ejsadiarin.com | head -1     # 200, valid certificate
 tailscale down && curl -m5 -sI https://hubble.lab.ejsadiarin.com; tailscale up
 #   times out with Tailscale off, even on the home network
+ssh sirius 'curl -m5 -sI https://hubble.lab.ejsadiarin.com | head -1'   # 200: a node reaches it too
 ```
 
 Repeat the last check from a phone on mobile data with Tailscale on: the page
@@ -4404,7 +4418,7 @@ ssh homelab 'ls ~/services/immich/library 2>/dev/null | head -1'     # empty, or
 
 1. `zolt`: Debian, host name `zolt`, section 3.1, Tailscale up. Note
    `<ZOLT_IP>` and `<ZOLT_TS_IP>`. Firewalls open between all three
-   (section 3.1), including 2379–2380: add `<ZOLT_IP>` to the `nodes` set
+   (section 3.1), including 2379–2380: add `<ZOLT_IP>` to the `cluster` set
    in `/etc/k3s-lan-guard.nft` on **every** node and
    `sudo systemctl restart k3s-lan-guard`, or etcd cannot reach its peers.
    Section 13.2's `tailscale set --advertise-routes` on `zolt` too.
@@ -4612,7 +4626,8 @@ one record per `HTTPRoute`.
 | `*.lab` times out, the routes are fine | Cilium does not handle `tailscale0` | `cilium-dbg shell -- db/show devices` in the agent: `tailscale0` `Selected true` (section 5.2) |
 | Gateway address is not `172.31.255.1` or `.3` | The annotation did not reach the Service, or another Service took the address first | `kubectl -n gateway get svc -o wide`; `kubectl get svc -A \| grep 172.31.255` |
 | `*.lab` does not resolve | The Cloudflare wildcard is missing | `dig +short hubble.lab.ejsadiarin.com`: `172.31.255.1` |
-| A node or laptop at home cannot reach the API on a LAN address | Section 3.1's rule: only the nodes may | Use `k3s.lab` (the tailnet); add a new node's address to `/etc/k3s-lan-guard.nft` on every node |
+| A node or laptop at home cannot reach the API on a LAN address | Section 3.1's rule: only the nodes may | Use `k3s.lab` (the tailnet); add a new node's address to the `cluster` set in `/etc/k3s-lan-guard.nft` on every node |
+| Pods on one node time out reaching the API or metrics on another | Section 3.1's rule without the pod range | `sudo nft list set inet k3s_lan_guard cluster` lists `10.42.0.0/16` |
 | `kubectl` or a join cannot reach `k3s.lab.ejsadiarin.com` | The record is missing or stale, or Tailscale is down on either end | `dig +short k3s.lab.ejsadiarin.com`; `tailscale ping sirius`; section 2 |
 | Slow or stalling transfers between pods, cloudflared's QUIC failing | Cilium sized pods for `tailscale0`'s MTU | `cilium config view \| grep -E 'devices\|mtu'`: `MTU: 1500` must be in section 5.2's values |
 | Certificate stuck `Issuing` | Token scope, or the self-check is resolving through a local resolver | `kubectl -n gateway describe challenge`; the `dns01RecursiveNameservers` values in section 9 |
