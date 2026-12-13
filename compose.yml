@@ -183,10 +183,6 @@ services:
       context: ./services/coreban
       dockerfile: Dockerfile.coreban-api
       target: api
-    # The journal's owner (coregateway#177): coreban reads and writes the
-    # journal's files in place, so it runs as the user who owns them, and
-    # what it writes stays theirs for Obsidian and Syncthing.
-    user: "1000:1000"
     ports:
       # Not needed outside this machine (gateway reaches it by service name).
       - "127.0.0.1:6972:6972"
@@ -197,10 +193,40 @@ services:
       - GODEBUG=netdns=go
       # Dev override: reach the gateway by compose service name over plain HTTP.
       - JWT_JWKS_URL=http://coregateway-api:8080/.well-known/jwks.json
-    # The journal (coregateway#177): an admin's Obsidian journal and the
-    # vault's assets folder, read and written in place, never copied. Only
-    # the admin who switches the journal on in Settings can read them. The
-    # container fails to start rather than create either folder.
+      # The journal is coreban-journal's (coreban#71): coreban-api forwards
+      # its routes there and mounts no folder, as on k3s.
+      - JOURNAL_URL=http://coreban-journal:6973
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
+    depends_on:
+      coregateway-api:
+        condition: service_healthy
+      coreban-journal:
+        condition: service_healthy
+
+  # The journal service (coreban#71, coregateway#177): an admin's Obsidian
+  # journal and the vault's assets folder, read and written in place, never
+  # copied. The only container that touches them; coreban-api forwards the
+  # journal's requests here, as on k3s (docs/deploy/homelab-k3s.md 15.4).
+  # Same image, run with `journal`; no host port, only coreban-api calls it.
+  # It runs as the folders' owner, so what it writes stays theirs for
+  # Obsidian and Syncthing, and fails to start rather than create either
+  # folder. Only the admin who switches the journal on in Settings can read
+  # them.
+  coreban-journal:
+    build:
+      context: ./services/coreban
+      dockerfile: Dockerfile.coreban-api
+      target: api
+    command: ["./coreban-api", "journal"]
+    user: "1000:1000"
+    env_file:
+      - ./services/coreban/.env
+    environment:
+      - PORT=6973
+      - GODEBUG=netdns=go
+      - JWT_JWKS_URL=http://coregateway-api:8080/.well-known/jwks.json
     volumes:
       - type: bind
         source: ~/vault/Personal/Journal
@@ -212,6 +238,13 @@ services:
         target: /assets
         bind:
           create_host_path: false
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:6973/health"]
+      interval: 60s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
     sysctls:
       - net.ipv6.conf.all.disable_ipv6=1
       - net.ipv6.conf.default.disable_ipv6=1

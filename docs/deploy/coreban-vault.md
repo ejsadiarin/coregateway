@@ -357,34 +357,39 @@ node with the folder. Nothing in the vault depends on where the worker runs.
 ## 9. The journal: read in place, no worker
 
 The journal (coregateway#177, coreban ADR-0011) is different from the page
-vault: it is an admin's Obsidian journal, and nothing syncs it. `coreban-api`
-reads and writes its files directly, on every request.
+vault: it is an admin's Obsidian journal, and nothing syncs it. The journal
+service, `coreban-journal` (coreban#71), reads and writes its files directly,
+on every request, and `coreban-api` forwards the journal's routes to it. The
+same split runs on Compose and on k3s.
 
 | What | Where |
 |---|---|
-| Entries (`YYYYMMDD Title.md`, Templater's `date`/`tags` front matter) | `~/vault/Personal/Journal`, bound to `/journal` in `coreban-api` (`JOURNAL_DIR`, default `/journal`) |
+| Entries (`YYYYMMDD Title.md`, Templater's `date`/`tags` front matter) | `~/vault/Personal/Journal`, bound to `/journal` in `coreban-journal` (`JOURNAL_DIR`, default `/journal`) |
 | Attachments (`<entry>-<YYYYMMDDHHmmssSSS>.<ext>`) | `~/vault/assets`, bound to `/assets` (`JOURNAL_ASSETS_DIR`, default `/assets`) |
 | Who holds it | the `journal` table (migration `00039_journal`): one admin, switched on in Settings → Journal |
 
-- `coreban-api` runs as `1000:1000` in compose, so what it writes stays the
-  owner's. Both binds use `create_host_path: false`: a missing folder stops
-  the container rather than getting an empty one.
+- `coreban-journal` runs as `1000:1000`, so what it writes stays the
+  owner's. On Compose both binds use `create_host_path: false`: a missing
+  folder stops the container (and `coreban-api`, which waits for it)
+  rather than getting an empty one.
 - Without migration `00039`, the journal answers 503 "needs its database
   migration" and nothing else changes; `make migrate-up` (the user runs it)
   turns it on.
 - Without the folders (a host without them), Settings says coreban can't
   see the folder.
-- **On k3s, a journal service holds the folders, not `coreban-api`**
+- **The journal service holds the folders, not `coreban-api`**
   (coreban#71). `coreban-api journal`, the same image, serves only the
-  journal's routes from the two folders, mounted as `hostPath` volumes and
-  pinned to their node like the vault worker (section 6): `sirius`.
+  journal's routes from the two folders, on port 6973 with no host port.
   `coreban-api` gets `JOURNAL_URL=http://coreban-journal:6973` and forwards
-  the journal's requests there unchanged, token included; it mounts nothing
-  and runs on any node. Two journal replicas on `sirius` are safe: each
-  write takes a database lock (coreban#65). If the journal service is down,
-  the journal answers 503 and the rest of Core works.
-  `homelab-k3s.md` section 15.4 has the manifests. Without `JOURNAL_URL`, as
-  on Compose, `coreban-api` reads the folders itself.
+  the journal's requests there unchanged, token included; it mounts nothing.
+  On k3s the folders are `hostPath` volumes, pinned to their node like the
+  vault worker (section 6): `sirius`, and `coreban-api` runs on any node.
+  Two journal replicas on `sirius` are safe: each write takes a database
+  lock (coreban#65). If the journal service is down, the journal answers 503
+  and the rest of Core works. `homelab-k3s.md` section 15.4 has the
+  manifests; `compose.yml` the Compose equivalent, and `scripts/e2e-up.sh`
+  runs the same split for the browser tests. Without `JOURNAL_URL`,
+  `coreban-api` reads the folders itself (a single-process fallback).
 - Writes go to a hidden `.core-journal-*.tmp` file renamed over the entry.
   An edit that clashes with one made in Obsidian on the same lines leaves
   the entry as it is and is saved beside it as

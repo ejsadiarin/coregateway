@@ -12,8 +12,9 @@
 #   gateway   127.0.0.1:18080   COREBAN_URL -> :16972
 #   coreban   127.0.0.1:16972   REMINDER_CAP=5 (low, so the cap is testable)
 #   coreban-vault-worker         keeps .e2e/vault, the page vault (coreban#60)
-#                                (coreban itself reads .e2e/journal and .e2e/assets,
-#                                the journal, coregateway#177)
+#   coreban-journal 127.0.0.1:16973  reads .e2e/journal and .e2e/assets, the
+#                                journal (coregateway#177); coreban forwards
+#                                the journal to it, as on k3s (coreban#71)
 #   corefinance 127.0.0.1:16969 (the Feed's expense and income notes)
 #   coredraw  127.0.0.1:16971   (the Draw editor's board storage)
 #   rates      127.0.0.1:16970   fake ECB rates for corefinance (corefinance ADR-0003)
@@ -65,7 +66,7 @@ for cmd in docker goose go pnpm curl openssl node; do
   command -v "$cmd" >/dev/null || die "missing $cmd"
 done
 [ -f "$E2E/pids" ] && die "a stack is already up; run scripts/e2e-down.sh first"
-for port in 55432 18090 19070 18080 16972 16969 16970 16971 3001; do
+for port in 55432 18090 19070 18080 16972 16973 16969 16970 16971 3001; do
   ss -ltn "sport = :$port" | grep -q LISTEN && die "port $port is in use"
 done
 
@@ -172,7 +173,11 @@ ENV
 # The journal's folders (coregateway#177), as the homelab's
 # ~/vault/Personal/Journal and ~/vault/assets would be: e2e specs fill them.
 rm -rf "$E2E/journal" "$E2E/assets" && mkdir -p "$E2E/journal" "$E2E/assets"
-env -i PATH="$PATH" HOME="$HOME" $(cat "$E2E/coreban.env") "$E2E/bin/coreban" > "$E2E/coreban.log" 2>&1 &
+# The journal service (coreban#71) alone reads them; coreban forwards to it.
+env -i PATH="$PATH" HOME="$HOME" $(cat "$E2E/coreban.env") PORT=16973 "$E2E/bin/coreban" journal > "$E2E/coreban-journal.log" 2>&1 &
+echo "coreban-journal $!" >> "$E2E/pids"
+wait_for coreban-journal 30 curl -sf http://localhost:16973/health
+env -i PATH="$PATH" HOME="$HOME" $(cat "$E2E/coreban.env") JOURNAL_URL=http://localhost:16973 "$E2E/bin/coreban" > "$E2E/coreban.log" 2>&1 &
 echo "coreban $!" >> "$E2E/pids"
 
 # The page vault worker (coreban#60), keeping .e2e/vault: e2e specs read
