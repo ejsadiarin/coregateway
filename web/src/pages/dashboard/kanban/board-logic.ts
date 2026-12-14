@@ -220,6 +220,26 @@ export function saveView(view: View) {
   }
 }
 
+// Subtasks on the board's columns (coregateway#187): hidden, inside their
+// parent, until shown; a choice kept on this device.
+const subtasksKey = "kanban.subtasks";
+
+export function readShowSubtasks(): boolean {
+  try {
+    return localStorage.getItem(subtasksKey) === "shown";
+  } catch {
+    return false;
+  }
+}
+
+export function saveShowSubtasks(show: boolean) {
+  try {
+    localStorage.setItem(subtasksKey, show ? "shown" : "hidden");
+  } catch {
+    // A private window may refuse storage; the choice still applies.
+  }
+}
+
 // The calendars show a month or one week (coregateway#151): a choice kept
 // on this device, a month until changed.
 export type CalendarMode = "month" | "week";

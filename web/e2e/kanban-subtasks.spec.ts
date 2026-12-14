@@ -105,6 +105,13 @@ test("a card moves to another board with its subtasks, and opens there", async (
   await expect(editor.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Internship documents");
   await expect(editor.getByRole("button", { name: "CTP", exact: true })).toBeVisible();
   await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
+  // Closed, the card's new board stays open.
+  await expect(page).toHaveURL(new RegExp(`/dashboard/kanban/${to}$`));
+  await expect(main.getByText("Internship documents", { exact: true })).toBeVisible();
+  // Subtasks show on the board once shown.
+  await expect(main.getByText("CTP", { exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: "Show subtasks" }).click();
   await expect(main.getByText("CTP", { exact: true })).toBeVisible();
 
   await deleteBoard(page, other);
@@ -148,6 +155,7 @@ test("a subtask's status changes from its row", async ({ page }) => {
   await expect(editor.getByRole("button", { name: "Status of Personal sign: Done. Change it" })).toBeVisible();
   await page.screenshot({ path: "/tmp/claude-1000/s/914913620638/scratchpad/status-done.png" });
   await editor.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Show subtasks" }).click();
   await expect(column(page, "Done", "Done").getByText("Personal sign", { exact: true })).toBeVisible();
   await deleteBoard(page, name);
 });
@@ -185,5 +193,49 @@ test("a subtask opened from its card goes back to that card", async ({ page }) =
   await editor.getByRole("button", { name: "Cancel" }).click();
   await expect(editor).toHaveCount(0);
   await expect(page).not.toHaveURL(/card=/);
+  await deleteBoard(page, name);
+});
+
+test("subtasks stay inside their parent on the board until shown", async ({ page }) => {
+  const name = await newBoard(page, "Hidden subtasks");
+  await addCard(page, "Internship");
+  const main = page.getByRole("main");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await main.getByText("Internship", { exact: true }).click();
+  await editor.getByLabel("New subtask", { exact: true }).fill("Email Tim");
+  await editor.getByLabel("New subtask", { exact: true }).press("Enter");
+  await expect(editor.getByRole("button", { name: "Email Tim", exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
+
+  // Hidden on the board, in the List view too; the parent shows its progress.
+  const show = main.getByRole("button", { name: "Show subtasks" });
+  await expect(show).toHaveAttribute("aria-pressed", "false");
+  await expect(main.getByText("Email Tim", { exact: true })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^Internship,/ })).toBeVisible();
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
+  await expect(main.getByText("Email Tim", { exact: true })).toHaveCount(0);
+  await main.getByRole("group", { name: "View" }).getByRole("button", { name: "Board" }).click();
+
+  // The filter finds it through its parent.
+  await main.getByRole("searchbox", { name: "Filter cards" }).fill("tim");
+  await expect(main.getByRole("status", { name: "1 of 1 cards" })).toBeVisible();
+  await expect(main.getByRole("button", { name: /^Internship,/ })).toBeVisible();
+  await main.getByRole("searchbox", { name: "Filter cards" }).fill("");
+
+  // Shown, and the choice stays after a reload.
+  await show.click();
+  await expect(main.getByText("Email Tim", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(main.getByText("Email Tim", { exact: true })).toBeVisible();
+  await main.getByRole("button", { name: "Show subtasks" }).click();
+  await expect(main.getByText("Email Tim", { exact: true })).toHaveCount(0);
+
+  // Taken out of its parent, it shows on the board.
+  await main.getByText("Internship", { exact: true }).click();
+  await editor.getByRole("button", { name: "Remove Email Tim from the subtasks" }).click();
+  await expect(editor.getByRole("button", { name: "Email Tim", exact: true })).toHaveCount(0);
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(main.getByText("Email Tim", { exact: true })).toBeVisible();
   await deleteBoard(page, name);
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cardMatches, filterColumns, isFiltering } from "@/lib/kanban-filter";
+import { boardColumns, cardMatches, filterColumns, isFiltering, noFilter } from "@/lib/kanban-filter";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
 
 const card = (id: string, title: string, description = "", labels: string[] = []): KanbanCard => ({
@@ -54,5 +54,39 @@ describe("filterColumns", () => {
     const got = filterColumns(columns, { text: "bet", labels: [] });
     expect(got.map((c) => c.id)).toEqual(["c"]);
     expect(got[0].cards?.map((k) => k.title)).toEqual(["Beta"]);
+  });
+});
+
+describe("boardColumns (coregateway#187)", () => {
+  const under = (k: KanbanCard, parent: string): KanbanCard => ({ ...k, parent_id: parent });
+  const columns: KanbanColumn[] = [
+    {
+      id: "c",
+      name: "Todo",
+      status: "todo",
+      position: 0,
+      cards: [
+        card("top", "Internship"),
+        under(card("ctp", "CTP"), "top"),
+        under(card("sign", "Sign", "send to Tim"), "ctp"),
+        under(card("lost", "Parent in another week"), "elsewhere"),
+        card("other", "Groceries"),
+      ],
+    },
+  ];
+  const titles = (cols: KanbanColumn[]) => cols[0].cards?.map((k) => k.title);
+
+  it("hides the cards whose parent is on the board, and only those", () => {
+    expect(titles(boardColumns(columns, noFilter, false))).toEqual(["Internship", "Parent in another week", "Groceries"]);
+  });
+
+  it("shows every card when subtasks are shown", () => {
+    expect(boardColumns(columns, noFilter, true)).toBe(columns);
+  });
+
+  it("shows the top card for a hidden subtask the filter matches", () => {
+    expect(titles(boardColumns(columns, { text: "tim", labels: [] }, false))).toEqual(["Internship"]);
+    expect(titles(boardColumns(columns, { text: "tim", labels: [] }, true))).toEqual(["Sign"]);
+    expect(titles(boardColumns(columns, { text: "groc", labels: [] }, false))).toEqual(["Groceries"]);
   });
 });

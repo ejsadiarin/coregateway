@@ -12,6 +12,7 @@ import {
   Keyboard,
   LayoutTemplate,
   ListFilter,
+  ListTree,
   Plus,
   Rows3,
   Search,
@@ -42,7 +43,7 @@ import {
   KanbanBoardNotFoundError,
   kanbanErrorText as errorText,
 } from "@/lib/kanban";
-import { cardMatches, filterColumns, isFiltering, noFilter, type KanbanFilter } from "@/lib/kanban-filter";
+import { boardColumns, cardMatches, isFiltering, noFilter, type KanbanFilter } from "@/lib/kanban-filter";
 import { cardDueLabel } from "@/lib/kanban-schedule";
 import { dueCards } from "@/lib/due-calendar";
 import { primary } from "@/lib/outbox";
@@ -58,7 +59,9 @@ import {
   defaultBoardOf,
   progressOf,
   readDefaultBoardCalendars,
+  readShowSubtasks,
   readView,
+  saveShowSubtasks,
   saveView,
   type DueLabel,
   type Move,
@@ -125,6 +128,12 @@ export default function KanbanBoardPage() {
   };
   const shortcutsOpen = panel === "shortcuts";
   const [filter, setFilter] = useState<KanbanFilter>(noFilter);
+  // Subtasks show inside their parent, off the columns, until shown.
+  const [showSubtasks, setShowSubtasksState] = useState(readShowSubtasks);
+  const setShowSubtasks = (show: boolean) => {
+    setShowSubtasksState(show);
+    saveShowSubtasks(show);
+  };
   const filterRef = useRef<HTMLInputElement>(null);
   // Right after the board switches to weekly: offer its plan and review
   // reminders.
@@ -143,7 +152,7 @@ export default function KanbanBoardPage() {
   // (coregateway#97).
   const board = withQueuedBoard(boardQuery.data, outbox.items, boardId);
   const columns = board?.columns ?? [];
-  const shown = filterColumns(columns, filter);
+  const shown = boardColumns(columns, filter, showSubtasks);
   const filtering = isFiltering(filter);
   const queue = useKanbanQueue(boardId, columns);
   usePageTitle(board?.name);
@@ -345,7 +354,7 @@ export default function KanbanBoardPage() {
   // A drop or key move made while a filter hides cards names its slot among
   // the cards shown: place it among all of them.
   const requestShownMove = (move: Move) => {
-    if (!filtering) return requestMove(move);
+    if (shown === columns) return requestMove(move);
     const ids = (cols: KanbanColumn[]) => (cols.find((c) => c.id === move.columnId)?.cards ?? []).map((k) => k.id);
     requestMove({ ...move, index: fullIndex(ids(columns), ids(shown), move.cardId, move.index) });
   };
@@ -412,6 +421,8 @@ export default function KanbanBoardPage() {
 
   const cards = columns.flatMap((c) => c.cards ?? []);
   const progress = progressOf(cards);
+  // The cards the columns hold as shown, subtasks hidden or not.
+  const boardCount = boardColumns(columns, noFilter, showSubtasks).reduce((n, c) => n + (c.cards?.length ?? 0), 0);
   const shownCount = shown.reduce((n, c) => n + (c.cards?.length ?? 0), 0);
   const columnMenu = (column: KanbanColumn, i: number) => (
     <ColumnMenu
@@ -582,6 +593,22 @@ export default function KanbanBoardPage() {
           />
           <Kbd className="pointer-events-none absolute right-2">/</Kbd>
         </label>
+        {view !== "calendar" && (
+          <Button
+            variant="ghost"
+            aria-pressed={showSubtasks}
+            aria-label="Show subtasks"
+            title={showSubtasks ? "Subtasks show on the board: hide them in their parents" : "Subtasks show inside their parents: show them on the board too"}
+            className={cn(
+              "h-11 min-w-11 shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8 md:min-w-0",
+              showSubtasks && "bg-muted text-foreground",
+            )}
+            onClick={() => setShowSubtasks(!showSubtasks)}
+          >
+            <ListTree className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline">Subtasks</span>
+          </Button>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -631,9 +658,9 @@ export default function KanbanBoardPage() {
             <span
               className="shrink-0 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground"
               role="status"
-              aria-label={`${shownCount} of ${cards.length} cards`}
+              aria-label={`${shownCount} of ${boardCount} cards`}
             >
-              {shownCount}/{cards.length}
+              {shownCount}/{boardCount}
             </span>
             <Button
               variant="ghost"
@@ -855,13 +882,13 @@ export default function KanbanBoardPage() {
           cardEntry && entry?.from && fromCard ? { title: fromCard.title, onBack: () => navigate(-1) } : undefined
         }
         // The card, moved to another board, opens there (coregateway#183).
-        onTransferred={(target) =>
-          editing &&
-          navigate(`/dashboard/kanban/${target}?card=${encodeURIComponent(editing.id)}`, {
-            replace: cardEntry,
-            state: { cardEntry: true },
-          })
-        }
+        // Closing it there leaves that board open: the card's entry gives
+        // way to the board, and the card opens over it.
+        onTransferred={(target) => {
+          if (!editing) return;
+          navigate(`/dashboard/kanban/${target}`, { replace: true });
+          navigate(`/dashboard/kanban/${target}?card=${encodeURIComponent(editing.id)}`, { state: { cardEntry: true } });
+        }}
         // In the middle of the screen at every width, as New card opens
         // (coregateway#182).
         asSheet
