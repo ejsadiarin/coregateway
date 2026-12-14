@@ -383,7 +383,7 @@ describe("subtasks (coreban#72)", () => {
     columns: board.columns!.map((c) => (c.id === "c1" ? { ...c, cards: [parent] } : c)),
   };
   const subtasksOf = (b: KanbanBoard, id: string) =>
-    b.columns!.flatMap((c) => c.cards ?? []).find((k) => k.id === id)?.subtasks?.map((s) => [s.title, s.status]);
+    (b.columns!.flatMap((c) => c.cards ?? []).find((k) => k.id === id)?.subtasks ?? []).map((s) => [s.title, s.status]);
 
   it("joins its parent when made, and shows where it stands as it moves", () => {
     const sub = card({ id: "s1", title: "CTP", parent_id: "p1", parent: { id: "p1", title: parent.title } });
@@ -428,5 +428,43 @@ describe("subtasks (coreban#72)", () => {
     const back = withQueuedBoard(withSub, [unlink, relink], "b1")!;
     expect(subtasksOf(back, "p1")).toEqual([["MOA", "todo"]]);
     expect(back.columns![0].cards!.find((k) => k.id === "k2")!.parent?.title).toBe("Internship documents");
+  });
+
+  it("moves a nested subtask, with its own, from one parent to another (coreban#73)", () => {
+    const other = card({ id: "o1", title: "Other" });
+    const nested: KanbanBoard = {
+      ...base,
+      columns: base.columns!.map((c) =>
+        c.id === "c1"
+          ? {
+              ...c,
+              cards: [
+                {
+                  ...parent,
+                  subtasks: [
+                    {
+                      id: "ctp",
+                      title: "CTP",
+                      status: "todo",
+                      column_id: "c1",
+                      subtasks: [{ id: "sign", title: "Sign", status: "done", column_id: "c3" }],
+                    },
+                  ],
+                },
+                other,
+              ],
+            }
+          : c,
+      ),
+    };
+    const ctp = card({ id: "ctp", title: "CTP", parent_id: "p1" });
+    const move = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: ctp, edit: { parent_id: "o1" }, now, seq: s }),
+    );
+    const got = withQueuedBoard(nested, [move], "b1")!;
+    expect(subtasksOf(got, "p1")).toEqual([]);
+    const moved = got.columns![0].cards!.find((k) => k.id === "o1")!.subtasks!;
+    expect(moved.map((s) => s.title)).toEqual(["CTP"]);
+    expect(moved[0].subtasks!.map((s) => s.title)).toEqual(["Sign"]);
   });
 });

@@ -52,6 +52,8 @@ export interface KanbanSubtask {
   title: string;
   status: KanbanStatus;
   column_id: string;
+  // Its own unarchived subtasks (coreban#73).
+  subtasks?: KanbanSubtask[];
 }
 
 // KanbanLabel is a named tag defined on one board and applied to its cards.

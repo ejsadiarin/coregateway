@@ -833,6 +833,9 @@ export default function KanbanBoardPage() {
         // A subtask or parent opens in the card's place: Back still lands
         // on the board.
         onOpenCard={(id) => setParam("card", id)}
+        // In the middle of the screen at every width, as New card opens
+        // (coregateway#182).
+        asSheet
         // New card over the open card, its parent picked: on a weekly
         // board, in the parent's week (the current one for an ended week).
         onNewSubtask={(parent) => {

@@ -26,6 +26,7 @@ import { CardSheet } from "./card-sheet";
 import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
 import { applyTemplate, useBoardTemplates } from "./template-logic";
 import { TemplateSummary } from "./templates";
+import { byStatus } from "./subtask-logic";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
@@ -196,15 +197,16 @@ export function NewCardForm({
     setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
   };
   const [chosen, setChosen] = useState<string[]>([]);
-  // The card it is a subtask of (coreban#72), picked from the board's cards
-  // that aren't subtasks themselves. It stays picked through Create more,
+  // The card it is a subtask of (coreban#72), picked from the board's
+  // cards. It stays picked through Create more,
   // so a card's subtasks can be added one after another.
   const [parentId, setParentId] = useState(initialParentId ?? "");
   const boardCards = useQuery({
     queryKey: ["kanban", "board", boardId, "cards"],
     queryFn: () => fetchKanbanCards(boardId),
   });
-  const parents = (boardCards.data ?? []).filter((k) => !k.parent_id);
+  // Any card can take a subtask (coreban#73), In progress first.
+  const parents = byStatus(boardCards.data ?? []);
   // None once the Feed's picker moves to another board.
   const parent = parents.find((k) => k.id === parentId);
   // The board's card templates (coreban#58); picking one fills the composer.

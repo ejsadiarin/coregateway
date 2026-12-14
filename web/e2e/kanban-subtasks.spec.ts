@@ -1,0 +1,83 @@
+import { addCard, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+
+// Subtasks (coreban#72, #73): a card under another on its board, nested at
+// any depth, linked from either end.
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+});
+
+test("a card is put under a parent, taken out, and put under another", async ({ page }) => {
+  const name = await newBoard(page, "Subtasks");
+  await addCard(page, "Alpha");
+  await addCard(page, "Bravo");
+  await addCard(page, "Charlie");
+  const main = page.getByRole("main");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+
+  await main.getByText("Charlie", { exact: true }).click();
+  await editor.getByRole("button", { name: "Make a subtask of another card" }).click();
+  await page.getByRole("menuitem", { name: "Alpha" }).click();
+  await expect(editor.getByTitle("Open the parent card")).toHaveText("Alpha");
+
+  await editor.getByRole("button", { name: "Remove from parent" }).click();
+  await editor.getByRole("button", { name: "Make a subtask of another card" }).click();
+  await page.getByRole("menuitem", { name: "Bravo" }).click();
+  await expect(editor.getByTitle("Open the parent card")).toHaveText("Bravo");
+
+  // It holds after a reload: coreban has it.
+  await page.reload();
+  await expect(editor.getByTitle("Open the parent card")).toHaveText("Bravo");
+  // The parent row opens the parent, which lists it.
+  await editor.getByTitle("Open the parent card").click();
+  await expect(editor.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Bravo");
+  await expect(editor.getByRole("button", { name: /Charlie/ }).first()).toBeVisible();
+  await deleteBoard(page, name);
+});
+
+test("subtasks nest, fold, and take New card with the parent picked", async ({ page }) => {
+  const name = await newBoard(page, "Nested");
+  await addCard(page, "Internship documents");
+  const main = page.getByRole("main");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+
+  await main.getByText("Internship documents", { exact: true }).click();
+  await editor.getByLabel("New subtask", { exact: true }).fill("CTP");
+  await editor.getByLabel("New subtask", { exact: true }).press("Enter");
+  await expect(editor.getByRole("button", { name: "CTP", exact: true })).toBeVisible();
+
+  // A subtask under the subtask, from its row.
+  await editor.getByRole("button", { name: "Add a subtask under CTP" }).click();
+  await editor.getByLabel("New subtask under CTP").fill("Sign it myself");
+  await editor.getByLabel("New subtask under CTP").press("Enter");
+  await expect(editor.getByRole("button", { name: "Sign it myself", exact: true })).toBeVisible();
+
+  // Folding CTP hides its subtasks.
+  await editor.getByRole("button", { name: "Fold the subtasks of CTP" }).click();
+  await expect(editor.getByRole("button", { name: "Sign it myself", exact: true })).toBeHidden();
+  await editor.getByRole("button", { name: "Unfold the subtasks of CTP" }).click();
+  await expect(editor.getByRole("button", { name: "Sign it myself", exact: true })).toBeVisible();
+
+  // New card opens with this card as its parent.
+  await editor.getByRole("button", { name: "New card as a subtask" }).click();
+  const composer = page.getByRole("dialog", { name: "New card" });
+  await expect(composer.getByRole("button", { name: /Internship documents/ })).toBeVisible();
+  await composer.getByRole("textbox", { name: "Title", exact: true }).fill("Endorsement letter");
+  await composer.getByRole("textbox", { name: "Description" }).fill("Send with the CTP");
+  await composer.getByRole("button", { name: "Create" }).click();
+  await expect(composer).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: "Endorsement letter", exact: true })).toBeVisible();
+
+  // The parent can't go under its own subtask's subtask.
+  await page.reload();
+  await editor.getByRole("button", { name: "Sign it myself", exact: true }).click();
+  await expect(editor.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Sign it myself");
+  await editor.getByTitle("Open the parent card").click();
+  await expect(editor.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("CTP");
+  await editor.getByTitle("Open the parent card").click();
+  await expect(editor.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Internship documents");
+  await editor.getByRole("button", { name: "Make a subtask of another card" }).click();
+  await expect(page.getByText("No other card on this board can be its parent.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await deleteBoard(page, name);
+});

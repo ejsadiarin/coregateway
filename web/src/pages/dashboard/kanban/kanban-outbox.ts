@@ -7,6 +7,7 @@ import type {
   KanbanCardEdit,
   KanbanColumn,
   KanbanColumnEdit,
+  KanbanSubtask,
   KanbanLabel,
   KanbanLabelEdit,
   KanbanStatus,
@@ -936,58 +937,73 @@ export function withQueuedBoard(
 }
 
 // linkSubtask puts card under parentId (null: under none) on the board's
-// cards, as coreban#72 will: it leaves any parent's subtasks and joins its
-// new parent's, and names that parent.
+// cards, as coreban#72 will: it leaves any parent's subtasks, at any depth
+// of a card's tree (coreban#73), and joins its new parent's, and names
+// that parent.
 function linkSubtask(
   columns: KanbanColumn[] | undefined,
   card: KanbanCard,
   parentId: string | null,
 ): KanbanColumn[] | undefined {
-  const parent = parentId ? columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === parentId) : undefined;
+  const all = columns?.flatMap((c) => c.cards ?? []) ?? [];
+  const parent = parentId ? all.find((k) => k.id === parentId) : undefined;
+  // The card's own subtasks go with it.
+  const moved: KanbanSubtask = (() => {
+    for (const k of all) {
+      const found = findSubtask(k.subtasks, card.id);
+      if (found) return found;
+    }
+    const own = all.find((k) => k.id === card.id);
+    return { id: card.id, title: card.title, status: card.status, column_id: card.column_id, subtasks: own?.subtasks };
+  })();
+  const place = (subs: KanbanSubtask[] | undefined, at: string): KanbanSubtask[] | undefined => {
+    const rest: KanbanSubtask[] = (subs ?? [])
+      .filter((s) => s.id !== card.id)
+      .map((s) => ({ ...s, subtasks: place(s.subtasks, s.id) }));
+    if (at === parentId) rest.push(moved);
+    return rest.length ? rest : undefined;
+  };
   return columns?.map((c) => ({
     ...c,
     cards: (c.cards ?? []).map((k) => {
+      const next = { ...k, subtasks: place(k.subtasks, k.id) };
       if (k.id === card.id) {
-        return {
-          ...k,
-          parent_id: parentId,
-          parent: parentId ? { id: parentId, title: parent?.title ?? k.parent?.title ?? "" } : undefined,
-        };
+        next.parent_id = parentId;
+        next.parent = parentId ? { id: parentId, title: parent?.title ?? k.parent?.title ?? "" } : undefined;
       }
-      const rest = (k.subtasks ?? []).filter((s) => s.id !== card.id);
-      if (k.id === parentId) {
-        rest.push({ id: card.id, title: card.title, status: card.status, column_id: card.column_id });
-      }
-      return rest.length === (k.subtasks ?? []).length && k.id !== parentId ? k : { ...k, subtasks: rest };
+      return next;
     }),
   }));
 }
 
+function findSubtask(subs: KanbanSubtask[] | undefined, id: string): KanbanSubtask | undefined {
+  for (const s of subs ?? []) {
+    if (s.id === id) return s;
+    const deeper = findSubtask(s.subtasks, id);
+    if (deeper) return deeper;
+  }
+  return undefined;
+}
+
 // syncSubtasks shows each subtask on the board as the board has it, after
-// queued edits and moves: its title, column and status, and off a parent
-// it no longer sits under. One not on the board (in another week, or
-// archived) shows as coreban last said.
+// queued edits and moves, at every depth: its title, column and status.
+// One not on the board (in another week, or archived) shows as coreban
+// last said.
 function syncSubtasks(columns: KanbanColumn[] | undefined): KanbanColumn[] | undefined {
   if (!columns?.some((c) => c.cards?.some((k) => k.subtasks?.length))) return columns;
   const cards = new Map(columns.flatMap((c) => c.cards ?? []).map((k) => [k.id, k]));
+  const sync = (subs: KanbanSubtask[] | undefined): KanbanSubtask[] | undefined =>
+    subs?.map((s) => {
+      const on = cards.get(s.id);
+      return {
+        ...s,
+        ...(on && { title: on.title, status: on.status, column_id: on.column_id }),
+        subtasks: sync(s.subtasks),
+      };
+    });
   return columns.map((c) => ({
     ...c,
-    cards: (c.cards ?? []).map((k) =>
-      k.subtasks?.length
-        ? {
-            ...k,
-            subtasks: k.subtasks
-              .filter((s) => {
-                const on = cards.get(s.id);
-                return !on || on.parent_id === undefined || on.parent_id === k.id;
-              })
-              .map((s) => {
-                const on = cards.get(s.id);
-                return on ? { ...s, title: on.title, status: on.status, column_id: on.column_id } : s;
-              }),
-          }
-        : k,
-    ),
+    cards: (c.cards ?? []).map((k) => (k.subtasks?.length ? { ...k, subtasks: sync(k.subtasks) } : k)),
   }));
 }
 
