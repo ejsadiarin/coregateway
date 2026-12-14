@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BellPlus, ChevronRight, LayoutTemplate, Tag, X } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BellPlus, Check, ChevronRight, CornerLeftUp, LayoutTemplate, Tag, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { feedKey } from "@/lib/feed";
-import { kanbanErrorText, type FeedNote } from "@/lib/kanban";
+import { fetchKanbanCards, kanbanErrorText, type FeedNote } from "@/lib/kanban";
 import { columnOption, newCardColumn } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { weekLabel } from "@/lib/weeks";
@@ -63,7 +63,7 @@ export function NewCardDialog({
   return (
     state && (
       <NewCardSheet
-        description="A title, and if you like a description, a date (a day, a time, or a range of days) with up to five reminders before it, and labels."
+        description="A title, and if you like a description, a date (a day, a time, or a range of days) with up to five reminders before it, labels, and a parent card to make it a subtask of."
         onClose={onClose}
       >
         {(cancel, finish) => (
@@ -186,6 +186,17 @@ export function NewCardForm({
     setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
   };
   const [chosen, setChosen] = useState<string[]>([]);
+  // The card it is a subtask of (coreban#72), picked from the board's cards
+  // that aren't subtasks themselves. It stays picked through Create more,
+  // so a card's subtasks can be added one after another.
+  const [parentId, setParentId] = useState("");
+  const boardCards = useQuery({
+    queryKey: ["kanban", "board", boardId, "cards"],
+    queryFn: () => fetchKanbanCards(boardId),
+  });
+  const parents = (boardCards.data ?? []).filter((k) => !k.parent_id);
+  // None once the Feed's picker moves to another board.
+  const parent = parents.find((k) => k.id === parentId);
   // The board's card templates (coreban#58); picking one fills the composer.
   const templates = useBoardTemplates(boardId).data ?? [];
   const [template, setTemplate] = useState("");
@@ -214,7 +225,7 @@ export function NewCardForm({
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async ({ title, description }: { title: string; description: string }) => {
-      let card = await queue.createCard(columnId, title, note, week);
+      let card = await queue.createCard(columnId, title, note, week, parent);
       // The rest are edits on the card just made, each its own write (and
       // Outbox item offline), as if made in its editor.
       try {
@@ -381,6 +392,38 @@ export function NewCardForm({
             ))}
           </SelectContent>
         </Select>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              title={parent ? `Subtask of ${parent.title}` : "Make it a subtask of another card"}
+              className={cn(
+                "h-11 max-w-56 gap-1.5 rounded-full px-3 text-xs font-normal md:h-8",
+                parent ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <CornerLeftUp className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{parent ? parent.title : "Parent"}</span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
+            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Subtask of</DropdownMenuLabel>
+            <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-8" onSelect={() => setParentId("")}>
+              <Check className={cn("h-3.5 w-3.5 shrink-0", parent && "invisible")} aria-hidden />
+              <span className="text-muted-foreground">No parent</span>
+            </DropdownMenuItem>
+            {boardCards.isLoading && <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading…</p>}
+            {parents.map((k) => (
+              <DropdownMenuItem key={k.id} className="min-h-11 gap-2.5 md:min-h-8" onSelect={() => setParentId(k.id)}>
+                <Check className={cn("h-3.5 w-3.5 shrink-0", k.id !== parent?.id && "invisible")} aria-hidden />
+                <StatusIcon status={k.status} />
+                <span className="truncate">{k.title}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         {!dates && <CardDatesField value={null} onChange={setDates} today={todayIn(new Date(), zone)} />}
 
