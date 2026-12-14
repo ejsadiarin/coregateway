@@ -361,9 +361,10 @@ export default function KanbanBoardPage() {
   const canAddRef = useRef(canAdd);
   canAddRef.current = canAdd;
   // A card open, or still closing, takes the keys: its close goes back in
-  // history, which would take a dialog opened meanwhile with it.
-  const cardOpenRef = useRef(editingId !== null);
-  cardOpenRef.current = editingId !== null;
+  // history, which would take a dialog opened meanwhile with it. Set below,
+  // once the card is found: one in the URL that isn't on the board (moved
+  // or deleted) shows nothing, and takes nothing.
+  const cardOpenRef = useRef(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || typing(e) || cardOpenRef.current) return;
@@ -389,6 +390,7 @@ export default function KanbanBoardPage() {
     backlog?.find((k) => k.id === editingId) ??
     allCardsQuery.data?.find((k) => k.id === editingId) ??
     null;
+  cardOpenRef.current = editing !== null;
 
   if (boardQuery.error instanceof KanbanBoardNotFoundError && !board) {
     return (
