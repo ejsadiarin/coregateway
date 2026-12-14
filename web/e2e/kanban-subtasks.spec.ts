@@ -110,3 +110,24 @@ test("a card moves to another board with its subtasks, and opens there", async (
   await deleteBoard(page, other);
   await deleteBoard(page, name);
 });
+
+test("a card made as a subtask posts no note in the Feed; one without a parent does", async ({ page }) => {
+  const tag = Date.now().toString(36);
+  const name = await newBoard(page, "Feed posts");
+  const plain = `Plain card ${tag}`;
+  const sub = `Subtask card ${tag}`;
+  await addCard(page, plain);
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await page.getByRole("main").getByText(plain, { exact: true }).click();
+  await editor.getByRole("button", { name: "New card as a subtask" }).click();
+  const composer = page.getByRole("dialog", { name: "New card" });
+  await composer.getByRole("textbox", { name: "Title", exact: true }).fill(sub);
+  await composer.getByRole("button", { name: "Create" }).click();
+  await expect(composer).toHaveCount(0);
+  await expect(editor.getByRole("button", { name: sub, exact: true })).toBeVisible();
+
+  await page.goto("/dashboard/feed");
+  await expect(page.getByText(plain, { exact: true })).toBeVisible();
+  await expect(page.getByText(sub, { exact: true })).toHaveCount(0);
+  await deleteBoard(page, name);
+});

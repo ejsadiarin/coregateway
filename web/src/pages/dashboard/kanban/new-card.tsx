@@ -235,9 +235,13 @@ export function NewCardForm({
   const columnId = newCardColumn(columns, chosenColumnId);
   const queue = useKanbanQueue(boardId, columns);
   const queryClient = useQueryClient();
+  // A card made as a subtask posts no new note in the Feed: only cards
+  // without a parent, when they're made. A card made from a Feed note
+  // still links to it. Later edits leave the Feed as it is.
+  const posts = parent && note === "new" ? undefined : note;
   const mutation = useMutation({
     mutationFn: async ({ title, description }: { title: string; description: string }) => {
-      let card = await queue.createCard(columnId, title, note, backlog ? null : week, parent);
+      let card = await queue.createCard(columnId, title, posts, backlog ? null : week, parent);
       // The rest are edits on the card just made, each its own write (and
       // Outbox item offline), as if made in its editor.
       try {
@@ -264,7 +268,7 @@ export function NewCardForm({
     onMutate: () => setDetailsError(""),
     onSuccess: ({ card, failed }) => {
       // The card's note is new in the Feed.
-      if (note) void queryClient.invalidateQueries({ queryKey: feedKey });
+      if (posts) void queryClient.invalidateQueries({ queryKey: feedKey });
       onCreated(card, more || failed !== null);
       if (failed !== null) {
         setDetailsError(

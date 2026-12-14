@@ -1050,21 +1050,35 @@ function CardSubtasks({
             </Button>
           </span>
         </div>
-        {addingUnder === s.id && (
-          <SubtaskInput
-            depth={depth + 1}
-            label={`New subtask under ${s.title}`}
-            onAdd={(t) => add.mutate({ parent: asCard(s, card, cards.data), title: t })}
-            onCancel={() => setAddingUnder(null)}
-          />
+        {((open && children.length > 0) || addingUnder === s.id) && (
+          // A line down from the subtask's fold arrow, beside its own
+          // subtasks, shows at a glance whose they are.
+          <div className="relative grid grid-cols-[minmax(0,1fr)]">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute bottom-2 top-0 w-px bg-muted-foreground/30"
+              style={{ left: `calc(${depth} * var(--subtask-indent) + 0.25rem + var(--subtask-fold) / 2)` }}
+            />
+            {open && children.length > 0 && (
+              <ul className="grid grid-cols-[minmax(0,1fr)]">{children.map((c) => row(c, depth + 1, s.id))}</ul>
+            )}
+            {/* Below its subtasks, where a new one lands: oldest first. */}
+            {addingUnder === s.id && (
+              <SubtaskInput
+                depth={depth + 1}
+                label={`New subtask under ${s.title}`}
+                onAdd={(t) => add.mutate({ parent: asCard(s, card, cards.data), title: t })}
+                onCancel={() => setAddingUnder(null)}
+              />
+            )}
+          </div>
         )}
-        {open && children.length > 0 && <ul className="grid grid-cols-[minmax(0,1fr)]">{children.map((c) => row(c, depth + 1, s.id))}</ul>}
       </li>
     );
   };
 
   return (
-    <section aria-labelledby={headingId} className="grid grid-cols-[minmax(0,1fr)] gap-1.5 [--subtask-indent:0.875rem] md:[--subtask-indent:1.25rem]">
+    <section aria-labelledby={headingId} className="grid grid-cols-[minmax(0,1fr)] gap-1.5 [--subtask-fold:2rem] [--subtask-indent:0.875rem] md:[--subtask-fold:1.5rem] md:[--subtask-indent:1.25rem]">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <ListChecks className="h-4 w-4" aria-hidden />
         <h3 id={headingId} className="font-normal">
