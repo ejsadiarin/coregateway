@@ -25,8 +25,12 @@ export function CardOpener({ card, onClose, onSaved }: { card: CardRef | null; o
 
 function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => void; onSaved?: () => void }) {
   const { boardId } = target;
-  // A subtask or parent opened from the card takes its place.
-  const [cardId, setCardId] = useState(target.cardId);
+  // A subtask or parent opened from the card takes its place; trail holds
+  // the cards it was opened from, which Back and closing go back to
+  // (coregateway#186).
+  const [trail, setTrail] = useState<string[]>([target.cardId]);
+  const cardId = trail[trail.length - 1];
+  const back = () => setTrail((t) => t.slice(0, -1));
   // New card over the open card, as a subtask of it.
   const [newSubtask, setNewSubtask] = useState<{ parentId: string; week?: string | null } | null>(null);
   const queryClient = useQueryClient();
@@ -44,6 +48,10 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
     columns.flatMap((c) => c.cards ?? []).find((k) => k.id === cardId) ??
     cardsQuery.data?.find((k) => k.id === cardId) ??
     null;
+  const fromId = trail.length > 1 ? trail[trail.length - 2] : undefined;
+  const fromCard = fromId
+    ? (columns.flatMap((c) => c.cards ?? []).find((k) => k.id === fromId) ?? cardsQuery.data?.find((k) => k.id === fromId))
+    : undefined;
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId] });
@@ -67,10 +75,11 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
         columns={columns}
         labels={labels}
         currentWeek={currentWeek}
-        onClose={onClose}
+        onClose={trail.length > 1 ? back : onClose}
         onSaved={refresh}
         onMove={(columnId) => move.mutate(columnId)}
-        onOpenCard={setCardId}
+        onOpenCard={(id) => setTrail((t) => [...t, id])}
+        back={fromCard ? { title: fromCard.title, onBack: back } : undefined}
         onNewSubtask={(parent) =>
           setNewSubtask({
             parentId: parent.id,

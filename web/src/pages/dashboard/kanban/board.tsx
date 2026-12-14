@@ -103,7 +103,8 @@ export default function KanbanBoardPage() {
   const editingId = searchParams.get("card");
   const location = useLocation();
   const navigate = useNavigate();
-  const entry = location.state as { cardEntry?: boolean; panelEntry?: boolean } | null;
+  // from: the card an open card was opened from, inside its editor.
+  const entry = location.state as { cardEntry?: boolean; panelEntry?: boolean; from?: string } | null;
   const cardEntry = entry?.cardEntry === true;
   // The board's dialogs are in the URL too, as ?panel=<name>, each its own
   // history entry: a phone's Back closes the dialog and stays on the board.
@@ -390,6 +391,12 @@ export default function KanbanBoardPage() {
     backlog?.find((k) => k.id === editingId) ??
     allCardsQuery.data?.find((k) => k.id === editingId) ??
     null;
+  const fromId = entry?.from;
+  const fromCard = fromId
+    ? (columns.flatMap((c) => c.cards ?? []).find((k) => k.id === fromId) ??
+      backlog?.find((k) => k.id === fromId) ??
+      allCardsQuery.data?.find((k) => k.id === fromId))
+    : undefined;
   cardOpenRef.current = editing !== null;
 
   if (boardQuery.error instanceof KanbanBoardNotFoundError && !board) {
@@ -836,9 +843,17 @@ export default function KanbanBoardPage() {
         onClose={closeCard}
         onSaved={refresh}
         onMove={(columnId) => editing && requestMove({ cardId: editing.id, columnId, index: Number.MAX_SAFE_INTEGER })}
-        // A subtask or parent opens in the card's place: Back still lands
-        // on the board.
-        onOpenCard={(id) => setParam("card", id)}
+        // A subtask or parent opens over the card as its own history entry:
+        // Back, and closing it, go to the card it came from
+        // (coregateway#186).
+        onOpenCard={(id) => {
+          const next = new URLSearchParams(window.location.search);
+          next.set("card", id);
+          navigate({ search: next.toString() }, { state: { cardEntry: true, from: editing?.id } });
+        }}
+        back={
+          cardEntry && entry?.from && fromCard ? { title: fromCard.title, onBack: () => navigate(-1) } : undefined
+        }
         // The card, moved to another board, opens there (coregateway#183).
         onTransferred={(target) =>
           editing &&

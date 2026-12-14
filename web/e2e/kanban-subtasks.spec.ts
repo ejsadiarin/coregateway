@@ -151,3 +151,39 @@ test("a subtask's status changes from its row", async ({ page }) => {
   await expect(column(page, "Done", "Done").getByText("Personal sign", { exact: true })).toBeVisible();
   await deleteBoard(page, name);
 });
+
+test("a subtask opened from its card goes back to that card", async ({ page }) => {
+  const name = await newBoard(page, "Back");
+  await addCard(page, "Internship");
+  const main = page.getByRole("main");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  const title = editor.getByRole("textbox", { name: "Title", exact: true });
+  await main.getByText("Internship", { exact: true }).click();
+  await editor.getByLabel("New subtask", { exact: true }).fill("CTP");
+  await editor.getByLabel("New subtask", { exact: true }).press("Enter");
+  await editor.getByRole("button", { name: "Add a subtask under CTP" }).click();
+  await editor.getByLabel("New subtask under CTP").fill("Sign it");
+  await editor.getByLabel("New subtask under CTP").press("Enter");
+  await expect(editor.getByRole("button", { name: "Sign it", exact: true })).toBeVisible();
+
+  // A nested subtask, opened from the top card: Back goes to the top card.
+  await expect(editor.getByRole("button", { name: /^Back to/ })).toHaveCount(0);
+  await editor.getByRole("button", { name: "Sign it", exact: true }).click();
+  await expect(title).toHaveValue("Sign it");
+  await editor.getByRole("button", { name: "Back to Internship" }).click();
+  await expect(title).toHaveValue("Internship");
+
+  // Two steps down, then closing goes back one at a time, then to the board.
+  await editor.getByRole("button", { name: "CTP", exact: true }).click();
+  await expect(title).toHaveValue("CTP");
+  await editor.getByRole("button", { name: "Sign it", exact: true }).click();
+  await expect(title).toHaveValue("Sign it");
+  await page.keyboard.press("Escape");
+  await expect(title).toHaveValue("CTP");
+  await page.goBack();
+  await expect(title).toHaveValue("Internship");
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page).not.toHaveURL(/card=/);
+  await deleteBoard(page, name);
+});

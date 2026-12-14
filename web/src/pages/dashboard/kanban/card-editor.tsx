@@ -4,6 +4,7 @@ import ReactMarkdown from "react-markdown";
 import {
   AlignLeft,
   Archive,
+  ArrowLeft,
   Bell,
   BellPlus,
   Check,
@@ -89,6 +90,7 @@ export function CardEditor({
   onOpenCard,
   onNewSubtask,
   onTransferred,
+  back,
   asSheet = false,
 }: {
   boardId: string;
@@ -108,6 +110,9 @@ export function CardEditor({
   onNewSubtask?: (parent: KanbanCard) => void;
   // onTransferred follows the card to the board it was moved to.
   onTransferred?: (board: string) => void;
+  // back names the card this one was opened from, in its editor: the
+  // header's Back goes there, as closing does (coregateway#186).
+  back?: { title: string; onBack: () => void };
   // asSheet opens it as the Budget's sheets open at every width, a card in
   // the middle of a wider screen rather than a side panel, as the Feed does
   // (coregateway#161).
@@ -220,8 +225,34 @@ export function CardEditor({
   const status = `Status: ${card ? statusLabel[card.status] : ""}, from its column.`;
   const panel = (
       <>
-        <header className={cn("flex h-12 shrink-0 items-center gap-1 border-b border-border pl-4 md:pl-6", inSheet ? "pr-2" : "pr-12")}>
-          <p className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+        <header
+          className={cn(
+            "flex h-12 shrink-0 items-center gap-1 border-b border-border md:pl-6",
+            back ? "pl-1" : "pl-4",
+            inSheet ? "pr-2" : "pr-12",
+          )}
+        >
+          {back && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={back.onBack}
+              aria-label={`Back to ${back.title}`}
+              title={`Back to ${back.title}`}
+              className="-ml-2 mr-auto h-11 min-w-0 max-w-[60%] shrink justify-start md:mr-0 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground md:h-8 md:max-w-[45%]"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="truncate">{back.title}</span>
+            </Button>
+          )}
+          {back && <span className="mx-2 hidden h-4 w-px shrink-0 bg-border md:block" aria-hidden />}
+          {/* On a phone, Back takes the breadcrumb's place. */}
+          <p
+            className={cn(
+              "min-w-0 flex-1 items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground",
+              back ? "hidden md:flex" : "flex",
+            )}
+          >
             <span className="truncate">{boardName ?? "Board"}</span>
             <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
             {card && <StatusIcon status={card.status} className="h-3 w-3" />}
