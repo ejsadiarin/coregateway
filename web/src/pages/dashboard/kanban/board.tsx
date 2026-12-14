@@ -360,9 +360,13 @@ export default function KanbanBoardPage() {
   // lists them. The listener stays put and reads the latest state.
   const canAddRef = useRef(canAdd);
   canAddRef.current = canAdd;
+  // A card open, or still closing, takes the keys: its close goes back in
+  // history, which would take a dialog opened meanwhile with it.
+  const cardOpenRef = useRef(editingId !== null);
+  cardOpenRef.current = editingId !== null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || typing(e)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || typing(e) || cardOpenRef.current) return;
       if (e.key === "c" && canAddRef.current) {
         e.preventDefault();
         setActionError("");
@@ -833,6 +837,14 @@ export default function KanbanBoardPage() {
         // A subtask or parent opens in the card's place: Back still lands
         // on the board.
         onOpenCard={(id) => setParam("card", id)}
+        // The card, moved to another board, opens there (coregateway#183).
+        onTransferred={(target) =>
+          editing &&
+          navigate(`/dashboard/kanban/${target}?card=${encodeURIComponent(editing.id)}`, {
+            replace: cardEntry,
+            state: { cardEntry: true },
+          })
+        }
         // In the middle of the screen at every width, as New card opens
         // (coregateway#182).
         asSheet

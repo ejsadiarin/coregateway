@@ -68,6 +68,7 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "kanban-card-edit") return `Edited card: ${k?.card?.title || ""}`;
   if (item.kind === "kanban-card-move") return "Moved a card";
   if (item.kind === "kanban-card-delete") return "Deleted a card";
+  if (item.kind === "kanban-card-transfer") return `Moved a card to another board: ${k?.card?.title || ""}`;
   if (item.kind === "kanban-label") return `New label: #${k?.label?.name || ""}`;
   if (item.kind === "kanban-label-edit") return `Label renamed to #${k?.label?.name || ""}`;
   if (item.kind === "kanban-label-delete") return "Deleted a label";

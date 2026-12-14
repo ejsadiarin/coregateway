@@ -10,6 +10,7 @@ import {
   deleteKanbanColumn,
   deleteKanbanLabel,
   editKanbanCard,
+  transferKanbanCard,
   editKanbanColumn,
   moveKanbanCard,
   moveKanbanColumn,
@@ -46,6 +47,7 @@ import {
   kanbanCardEditItem,
   kanbanCardLabelItem,
   kanbanCardMoveItem,
+  kanbanCardTransferItem,
   kanbanColumnCreateItem,
   kanbanColumnDeleteItem,
   kanbanColumnEditItem,
@@ -125,6 +127,18 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         kanbanCardEditItem({ account: account!, boardId, card: updated, edit, now: made, seq: nextSeq() }),
       );
       return updated;
+    },
+
+    // transferCard moves the card, with its subtasks, to another board
+    // (coreban#74).
+    async transferCard(card: KanbanCard, target: string): Promise<void> {
+      if (!enabled) {
+        await transferKanbanCard(boardId, card.id, target);
+        return;
+      }
+      await send(
+        kanbanCardTransferItem({ account: account!, boardId, card, target, now: now(), seq: nextSeq() }),
+      );
     },
 
     async moveCard(cardId: string, columnId: string, index: number): Promise<KanbanCard | void> {

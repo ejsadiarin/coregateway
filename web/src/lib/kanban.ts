@@ -191,6 +191,19 @@ export async function editKanbanCard(
   return res.json();
 }
 
+// transferKanbanCard moves a card, with its subtasks, to another of the
+// owner's boards (coreban#74), and returns it as it is there.
+export async function transferKanbanCard(boardId: string, cardId: string, target: string): Promise<KanbanCard> {
+  const res = await fetch(`${cardsUrl(boardId)}/${cardId}/transfer`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ board_id: target }),
+  });
+  await throwIfError(res, "moving card", cardNotFound);
+  return res.json();
+}
+
 // fetchKanbanCards lists a board's unarchived cards in priority order: on
 // a weekly board, those of every week and its Backlog.
 export async function fetchKanbanCards(boardId: string): Promise<KanbanCard[]> {

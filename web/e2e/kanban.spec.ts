@@ -200,6 +200,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   await editor.getByRole("button", { name: "infra", exact: true }).click();
   await expect(editor.getByRole("button", { name: "infra", exact: true })).toHaveAttribute("aria-pressed", "true");
   await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
 
   // The composer takes a due day and labels with the title.
   await page.keyboard.press("c");
@@ -223,6 +224,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   await todo.getByText("Write the backup runbook", { exact: true }).click();
   await expect(editor.getByRole("textbox", { name: "Title" })).toHaveValue("Write the backup runbook");
   await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor).toBeHidden();
 
   // The choice stays after a reload.
   await page.reload();

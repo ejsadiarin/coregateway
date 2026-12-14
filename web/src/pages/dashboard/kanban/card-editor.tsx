@@ -12,6 +12,7 @@ import {
   Columns3,
   CornerLeftUp,
   Eye,
+  FolderInput,
   Link2,
   ListChecks,
   Pencil,
@@ -40,7 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
-import { fetchKanbanCards, fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
+import { fetchKanbanBoards, fetchKanbanCards, fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
 import { columnOption, statusLabel } from "@/lib/kanban-columns";
 import { datesOf, dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
 import { describeSchedule, reminderStatus, todayIn, wallNowIn } from "@/lib/kanban-schedule";
@@ -64,7 +65,7 @@ import { withQueuedReminders } from "./reminders-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { labelTint, timeAgo } from "./board-logic";
-import { Kbd, LabelDot, ProgressBar, StatusIcon } from "./kanban-ui";
+import { BoardMark, Kbd, LabelDot, ProgressBar, StatusIcon } from "./kanban-ui";
 import { parentOptions, progress, subtaskOptions } from "./subtask-logic";
 
 // CardEditor opens a card in a side panel, as an issue opens in a tracker:
@@ -83,6 +84,7 @@ export function CardEditor({
   onMove,
   onOpenCard,
   onNewSubtask,
+  onTransferred,
   asSheet = false,
 }: {
   boardId: string;
@@ -100,6 +102,8 @@ export function CardEditor({
   onOpenCard?: (id: string) => void;
   // onNewSubtask opens New card with this card picked as the parent.
   onNewSubtask?: (parent: KanbanCard) => void;
+  // onTransferred follows the card to the board it was moved to.
+  onTransferred?: (board: string) => void;
   // asSheet opens it as the Budget's sheets open at every width, a card in
   // the middle of a wider screen rather than a side panel, as the Feed does
   // (coregateway#161).
@@ -141,6 +145,21 @@ export function CardEditor({
     onError: (err) => setError(kanbanErrorText(err, "Couldn't change this card's labels")),
   });
   const applied = new Set(card?.labels.map((l) => l.id));
+
+  // Move to board: the owner's other boards, the card and its subtasks
+  // going together (coreban#74).
+  const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
+  const otherBoards = (boardsQuery.data ?? []).filter((b) => b.id !== boardId);
+  const transferMutation = useMutation({
+    mutationFn: (target: string) => queue.transferCard(card!, target),
+    onMutate: () => setError(""),
+    onSuccess: (_, target) => {
+      onSaved();
+      if (onTransferred) onTransferred(target);
+      else close();
+    },
+    onError: (err) => setError(kanbanErrorText(err, "Couldn't move this card to the board")),
+  });
 
   const deleteMutation = useMutation({
     mutationFn: () => queue.deleteCard(card!.id),
@@ -204,6 +223,42 @@ export function CardEditor({
             {card && <StatusIcon status={card.status} className="h-3 w-3" />}
             <span className="truncate">{column?.name ?? "Card"}</span>
           </p>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label="Move to board"
+                title="Move to another board, with its subtasks"
+                className="h-11 min-w-11 px-2 text-xs text-muted-foreground hover:text-foreground md:h-8 md:min-w-8"
+                disabled={transferMutation.isPending || !card}
+              >
+                <FolderInput className="h-4 w-4" aria-hidden />
+                <span className="hidden md:inline">Move</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+                Move to board{card?.subtasks?.length ? ", with its subtasks" : ""}
+              </DropdownMenuLabel>
+              {boardsQuery.isLoading ? (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading…</p>
+              ) : otherBoards.length === 0 ? (
+                <p className="px-2 py-1.5 text-xs text-muted-foreground">No other board yet.</p>
+              ) : (
+                otherBoards.map((b) => (
+                  <DropdownMenuItem
+                    key={b.id}
+                    className="min-h-11 gap-2.5 md:min-h-8"
+                    onSelect={() => transferMutation.mutate(b.id)}
+                  >
+                    <BoardMark name={b.name} className="h-5 w-5 text-[10px]" />
+                    <span className="truncate">{b.name}</span>
+                  </DropdownMenuItem>
+                ))
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             type="button"
             variant="ghost"

@@ -365,7 +365,13 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
   } else if (item.kind === "kanban-card-edit" || item.kind === "kanban-card-move" || item.kind === "kanban-card-label") {
     const index = item.kind === "kanban-card-move" ? (item.shows as { index?: number } | undefined)?.index : undefined;
     if (a) board((b) => cardIn(b, a as KanbanCard, index));
-  } else if (item.kind === "kanban-card-delete") {
+  } else if (item.kind === "kanban-card-delete" || item.kind === "kanban-card-transfer") {
+    // A card moved to another board leaves this one as a deleted one does;
+    // the board it went to reads again.
+    if (item.kind === "kanban-card-transfer") {
+      const to = (item.body as { board_id?: string } | undefined)?.board_id;
+      if (to) void queryClient.invalidateQueries({ queryKey: ["kanban", "board", to] });
+    }
     const cardId = (item.shows as { card_id?: string } | undefined)?.card_id;
     board((b) => ({
       ...b,

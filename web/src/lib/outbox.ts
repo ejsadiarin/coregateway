@@ -88,6 +88,7 @@ export type ItemKind =
   | "kanban-card-edit"
   | "kanban-card-move"
   | "kanban-card-delete"
+  | "kanban-card-transfer"
   | "kanban-label"
   | "kanban-label-edit"
   | "kanban-label-delete"
@@ -250,6 +251,7 @@ const FOLLOWERS = new Set<ItemKind>([
   "kanban-card-edit",
   "kanban-card-move",
   "kanban-card-delete",
+  "kanban-card-transfer",
   "kanban-label",
   "kanban-label-edit",
   "kanban-label-delete",

@@ -1,4 +1,4 @@
-import { addCard, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+import { addCard, API_URL, deleteBoard, expect, login, newBoard, test } from "./fixtures";
 
 // Subtasks (coreban#72, #73): a card under another on its board, nested at
 // any depth, linked from either end.
@@ -79,5 +79,34 @@ test("subtasks nest, fold, and take New card with the parent picked", async ({ p
   await editor.getByRole("button", { name: "Make a subtask of another card" }).click();
   await expect(page.getByText("No other card on this board can be its parent.")).toBeVisible();
   await page.keyboard.press("Escape");
+  await deleteBoard(page, name);
+});
+
+test("a card moves to another board with its subtasks, and opens there", async ({ page }) => {
+  const other = `Moved to ${Date.now().toString(36)}`;
+  const made = await page.request.post(`${API_URL}/api/coreban/boards`, { data: { name: other } });
+  expect(made.ok()).toBe(true);
+  const name = await newBoard(page, "Move from");
+  await addCard(page, "Internship documents");
+  const main = page.getByRole("main");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+
+  await main.getByText("Internship documents", { exact: true }).click();
+  await editor.getByLabel("New subtask", { exact: true }).fill("CTP");
+  await editor.getByLabel("New subtask", { exact: true }).press("Enter");
+  await expect(editor.getByRole("button", { name: "CTP", exact: true })).toBeVisible();
+
+  await editor.getByRole("button", { name: "Move to board" }).click();
+  await page.getByRole("menuitem", { name: other }).click();
+  // It opens on the board it went to: the editor names that board.
+  await expect(editor.getByText(other, { exact: true })).toBeVisible();
+  const to = (made.ok() && ((await made.json()) as { id: string }).id) || "";
+  await expect(page).toHaveURL(new RegExp(`/dashboard/kanban/${to}\\?card=`));
+  await expect(editor.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("Internship documents");
+  await expect(editor.getByRole("button", { name: "CTP", exact: true })).toBeVisible();
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(main.getByText("CTP", { exact: true })).toBeVisible();
+
+  await deleteBoard(page, other);
   await deleteBoard(page, name);
 });

@@ -549,6 +549,39 @@ export function kanbanCardMoveItem({
   });
 }
 
+// kanbanCardTransferItem moves a card, with its subtasks, to another board
+// (coreban#74). It shows on the board it leaves as a delete does.
+export function kanbanCardTransferItem({
+  account,
+  boardId,
+  card,
+  target,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  card: KanbanCard;
+  target: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${card.id}:transfer:${seq}:${newId()}`,
+    op: "transfer",
+    kind: "kanban-card-transfer",
+    method: "POST",
+    path: `${BOARDS_PATH}/${boardId}/cards/${card.id}/transfer`,
+    body: { board_id: target, edited_at: at(now) },
+    shows: { board_id: boardId, card_id: card.id, card },
+    // It waits for the card, and for the board it goes to if that is new.
+    after: [card.id, boardId, target],
+    now,
+    seq,
+  });
+}
+
 export function kanbanCardDeleteItem({
   account,
   boardId,
@@ -892,6 +925,25 @@ export function withQueuedBoard(
       }
     } else if (item.kind === "kanban-card-delete") {
       next.columns = next.columns?.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => k.id !== shows.card_id) }));
+    } else if (item.kind === "kanban-card-transfer") {
+      // The card leaves, and every card of this board under it goes too.
+      const all = next.columns?.flatMap((c) => c.cards ?? []) ?? [];
+      const gone = new Set([shows.card_id]);
+      for (let grew = true; grew; ) {
+        grew = false;
+        for (const k of all) {
+          if (!gone.has(k.id) && k.parent_id && gone.has(k.parent_id)) {
+            gone.add(k.id);
+            grew = true;
+          }
+        }
+      }
+      next.columns = next.columns?.map((c) => ({
+        ...c,
+        cards: (c.cards ?? [])
+          .filter((k) => !gone.has(k.id))
+          .map((k) => (k.subtasks?.some((s) => gone.has(s.id)) ? { ...k, subtasks: k.subtasks.filter((s) => !gone.has(s.id)) } : k)),
+      }));
     } else if (item.kind === "kanban-label-delete") {
       const id = shows.label_id;
       next.columns = next.columns?.map((c) => ({
@@ -1019,7 +1071,10 @@ export function withQueuedBacklog(
     const shows = i.shows as KanbanShows | undefined;
     return (
       shows?.board_id === boardId &&
-      (i.kind === "kanban-card" || i.kind === "kanban-card-edit" || i.kind === "kanban-card-delete") &&
+      (i.kind === "kanban-card" ||
+        i.kind === "kanban-card-edit" ||
+        i.kind === "kanban-card-delete" ||
+        i.kind === "kanban-card-transfer") &&
       (creates(i) || applies(i))
     );
   });
@@ -1027,7 +1082,7 @@ export function withQueuedBacklog(
   let list = [...(cards ?? [])];
   for (const item of writes) {
     const shows = item.shows as KanbanShows;
-    if (item.kind === "kanban-card-delete") {
+    if (item.kind === "kanban-card-delete" || item.kind === "kanban-card-transfer") {
       list = list.filter((k) => k.id !== shows.card_id);
       continue;
     }

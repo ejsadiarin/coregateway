@@ -11,6 +11,7 @@ import {
   kanbanCardEditItem,
   kanbanCardLabelItem,
   kanbanCardMoveItem,
+  kanbanCardTransferItem,
   kanbanColumnCreateItem,
   kanbanColumnDeleteItem,
   kanbanColumnEditItem,
@@ -466,5 +467,26 @@ describe("subtasks (coreban#72)", () => {
     const moved = got.columns![0].cards!.find((k) => k.id === "o1")!.subtasks!;
     expect(moved.map((s) => s.title)).toEqual(["CTP"]);
     expect(moved[0].subtasks!.map((s) => s.title)).toEqual(["Sign"]);
+  });
+});
+
+describe("a card moved to another board (coreban#74)", () => {
+  it("leaves this board with its subtasks, and leaves its parent's list", () => {
+    const top = card({ id: "top", title: "Top", subtasks: [{ id: "k1", title: "Fix the NAS", status: "todo", column_id: "c1" }] });
+    const moving = card({ id: "k1", parent_id: "top", subtasks: [{ id: "k2", title: "Disks", status: "todo", column_id: "c1" }] });
+    const under = card({ id: "k2", title: "Disks", parent_id: "k1" });
+    const other = card({ id: "k3", title: "Other" });
+    const base: KanbanBoard = {
+      ...board,
+      columns: board.columns!.map((c) => (c.id === "c1" ? { ...c, cards: [top, moving, under, other] } : c)),
+    };
+    const item = build((s) =>
+      kanbanCardTransferItem({ account: "u1", boardId: "b1", card: moving, target: "b2", now, seq: s }),
+    );
+    expect(item.after).toEqual(["k1", "b1", "b2"]);
+    expect(item.body).toMatchObject({ board_id: "b2" });
+    const got = withQueuedBoard(base, [item], "b1")!;
+    expect(got.columns![0].cards!.map((k) => k.id)).toEqual(["top", "k3"]);
+    expect(got.columns![0].cards![0].subtasks).toEqual([]);
   });
 });
