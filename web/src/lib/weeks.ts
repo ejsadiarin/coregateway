@@ -27,12 +27,18 @@ export function addWeeks(week: string, n: number): string {
   return format(new Date(parse(week).getTime() + n * 7 * day));
 }
 
-// weekLabel names a week by its Monday's month and which Monday of that
-// month it is: "Dec 2026 · W1".
+// weekLabel names a week the same way everywhere: its ISO week number and
+// its days, "W50 · Dec 7 – 13", "W53 · Dec 28 – Jan 3". The number is the
+// one the week switcher shows (isoWeek), never a week-of-the-month count.
 export function weekLabel(week: string): string {
-  const d = parse(week);
-  const month = d.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
-  return `${month} ${d.getUTCFullYear()} · W${Math.floor((d.getUTCDate() - 1) / 7) + 1}`;
+  const start = parse(week);
+  const end = new Date(start.getTime() + 6 * day);
+  const mon = (d: Date) => d.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  const days =
+    mon(start) === mon(end)
+      ? `${mon(start)} ${start.getUTCDate()} – ${end.getUTCDate()}`
+      : `${mon(start)} ${start.getUTCDate()} – ${mon(end)} ${end.getUTCDate()}`;
+  return `W${isoWeek(week).week} · ${days}`;
 }
 
 // weekRange is the days a week spans, each end with its month:

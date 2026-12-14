@@ -154,15 +154,14 @@ export default function KanbanRemindersPage() {
         Kanban / Reminders
       </Link>
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold leading-none tracking-tighter md:text-4xl">Reminders</h1>
-        <Button className="min-h-11" onClick={() => open({ mode: "new" })}>
+        <h1 className="text-base font-semibold tracking-tight md:text-lg" title="Pushed to your phone through ntfy at the moment you choose">
+          Reminders
+        </h1>
+        <Button className="min-h-11 md:min-h-8" onClick={() => open({ mode: "new" })}>
           <Plus className="h-4 w-4" aria-hidden />
           New reminder
         </Button>
       </div>
-      <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
-        Pushed to your phone through ntfy at the moment you choose.
-      </p>
       {!desktop && (
         <div className="mt-4 inline-flex rounded-lg border border-border p-0.5" role="group" aria-label="View">
           {(["list", "calendar"] as const).map((v) => (

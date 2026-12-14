@@ -1,8 +1,7 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import {
-  AlignLeft,
   Archive,
   ArrowLeft,
   Bell,
@@ -13,11 +12,9 @@ import {
   ChevronRight,
   Columns3,
   CornerLeftUp,
-  Eye,
   FolderInput,
   Link2,
   ListChecks,
-  Pencil,
   Plus,
   SquarePen,
   Tag,
@@ -41,7 +38,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import { useOutbox } from "@/contexts/outbox-context";
@@ -62,7 +58,7 @@ import type {
   KanbanReminder,
   KanbanSubtask,
 } from "@/types/kanban";
-import { CardDatesField } from "./card-dates";
+import { CardDatesButton } from "./card-dates";
 import { CardSheet } from "./card-sheet";
 import { ReminderForm } from "./reminders";
 import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
@@ -70,13 +66,15 @@ import { withQueuedReminders } from "./reminders-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { labelTint, timeAgo } from "./board-logic";
-import { BoardMark, Kbd, LabelDot, ProgressBar, StatusIcon } from "./kanban-ui";
+import { BoardMark, LabelDot, ProgressBar, StatusIcon } from "./kanban-ui";
 import { parentOptions, progress, subtaskOptions } from "./subtask-logic";
 
-// CardEditor opens a card in a side panel, as an issue opens in a tracker:
-// its title, then its properties as compact icon rows, then its
-// description, so the whole card reads at a glance without scrolling. The
-// column and labels apply at once; the rest waits for Save.
+// CardEditor opens a card as an issue opens in a tracker: its title, its
+// description, then its properties as quiet rows (a row with nothing in it,
+// as no parent or no reminders, stays out of the way until added), then its
+// subtasks. Everything saves as it changes: a title or description when you
+// leave it, a date when its picker closes, the rest at once. There is no
+// Save: closing the card keeps what was written.
 export function CardEditor({
   boardId,
   boardName,
@@ -143,7 +141,7 @@ export function CardEditor({
   };
   const saveMutation = useMutation({
     mutationFn: (edit: KanbanCardEdit) => queue.editCard(card!, edit),
-    onSuccess: done,
+    onSuccess: (_, edit) => (edit.archived ? done() : onSaved()),
     onError: (err) => setError(kanbanErrorText(err, "Couldn't save this card")),
   });
   // Labels apply at once, apart from Save.
@@ -160,7 +158,10 @@ export function CardEditor({
   const boardsQuery = useQuery({ queryKey: ["kanban", "boards"], queryFn: fetchKanbanBoards });
   const otherBoards = (boardsQuery.data ?? []).filter((b) => b.id !== boardId);
   const transferMutation = useMutation({
-    mutationFn: (target: string) => queue.transferCard(card!, target),
+    mutationFn: (target: string) => {
+      gone.current = true;
+      return queue.transferCard(card!, target);
+    },
     onMutate: () => setError(""),
     onSuccess: (_, target) => {
       onSaved();
@@ -170,45 +171,84 @@ export function CardEditor({
     onError: (err) => setError(kanbanErrorText(err, "Couldn't move this card to the board")),
   });
 
+  // A card deleted or sent to another board has nothing left to save here.
+  const gone = useRef(false);
   const deleteMutation = useMutation({
-    mutationFn: () => queue.deleteCard(card!.id),
+    mutationFn: () => {
+      gone.current = true;
+      return queue.deleteCard(card!.id);
+    },
     onSuccess: done,
     onError: (err) => setError(kanbanErrorText(err, "Couldn't delete this card")),
   });
 
-  // pendingEdit is what the form changed, or null (with the problem shown)
-  // when it can't be saved as it stands.
-  const pendingEdit = (): KanbanCardEdit | null => {
+  // saved is what was last saved (or opened with), so a field saves only
+  // what changed since, once.
+  const saved = useRef({
+    title: card?.title ?? "",
+    description: card?.description ?? "",
+    due: JSON.stringify(dueOf(datesOf(card?.due))),
+    plan: initialPlan,
+  });
+  // pendingEdit is what changed since the last save, or null (with the
+  // problem shown) when it can't be saved as it stands. over names a value
+  // just picked, which this render's state doesn't hold yet.
+  const pendingEdit = (over: { dates?: CardDates | null; plan?: string } = {}): KanbanCardEdit | null => {
     if (!card) return null;
     const t = title.trim();
     setError(t ? "" : "A card needs a title.");
     if (!t) return null;
     const edit: KanbanCardEdit = {};
-    if (t !== card.title) edit.title = t;
-    if (description !== card.description) edit.description = description;
-    const due = dueOf(dates);
-    if (JSON.stringify(due) !== JSON.stringify(dueOf(datesOf(card.due)))) edit.due = due;
-    if (currentWeek && plan !== initialPlan) edit.week = plan === "backlog" ? null : plan;
+    if (t !== saved.current.title) edit.title = t;
+    if (description !== saved.current.description) edit.description = description;
+    const due = dueOf("dates" in over ? (over.dates ?? null) : dates);
+    if (JSON.stringify(due) !== saved.current.due) edit.due = due;
+    const p = over.plan ?? plan;
+    if (currentWeek && p !== saved.current.plan) edit.week = p === "backlog" ? null : p;
     return edit;
   };
+  // markSaved records an edit as saved.
+  const markSaved = (edit: KanbanCardEdit) => {
+    if (edit.title !== undefined) saved.current.title = edit.title;
+    if (edit.description !== undefined) saved.current.description = edit.description;
+    if (edit.due !== undefined) saved.current.due = JSON.stringify(edit.due);
+    if (edit.week !== undefined) saved.current.plan = edit.week === null ? "backlog" : edit.week;
+  };
 
-  const save = () => {
-    if (saveMutation.isPending) return;
-    const edit = pendingEdit();
-    if (!edit) return;
-    if (Object.keys(edit).length === 0) {
-      close();
-      return;
-    }
+  // commit saves what changed, if anything did.
+  const commit = (over?: { dates?: CardDates | null; plan?: string }) => {
+    const edit = pendingEdit(over);
+    if (!edit || Object.keys(edit).length === 0) return;
+    markSaved(edit);
     saveMutation.mutate(edit);
+  };
+  // A card swapped for another (a subtask opened) or closed by Back keeps
+  // what was written in it too.
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const edit = card && !gone.current && title.trim() ? pendingEdit() : null;
+    if (!edit || Object.keys(edit).length === 0) return;
+    markSaved(edit);
+    void queue.editCard(card!, edit).then(onSaved, () => {});
+  };
+  useEffect(() => () => flush.current(), []);
+  const save = () => {
+    commit();
+    close();
   };
 
   // Archiving keeps any edits made in the form.
   const handleArchive = () => {
     if (saveMutation.isPending) return;
     const edit = pendingEdit();
-    if (edit) saveMutation.mutate({ ...edit, archived: true });
+    if (edit) {
+      markSaved(edit);
+      saveMutation.mutate({ ...edit, archived: true });
+    }
   };
+  // Parent and reminders rows show once the card has one, or once asked for.
+  const [showParent, setShowParent] = useState(false);
+  const [showReminders, setShowReminders] = useState(false);
 
   const column = columns.find((c) => c.id === card?.column_id);
   // A ghost control inside a property row: no box until hovered or focused.
@@ -316,6 +356,19 @@ export function CardEditor({
               <span className="sr-only md:not-sr-only">Hold to delete</span>
             </span>
           </HoldToConfirm>
+          {inSheet && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Close"
+              title="Close (Esc). What you wrote is kept."
+              className="h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+              onClick={save}
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </Button>
+          )}
         </header>
 
         {/* Not a form: the reminders inside hold forms of their own. */}
@@ -329,10 +382,11 @@ export function CardEditor({
               rows={1}
               value={title}
               onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+              onBlur={() => commit()}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  save();
+                  e.currentTarget.blur();
                 }
               }}
               placeholder="Card title"
@@ -341,7 +395,14 @@ export function CardEditor({
             {error && <p className="mt-1 text-sm text-destructive">{error}</p>}
           </div>
 
-          <div aria-label="Properties" role="group" className="grid divide-y divide-border rounded-lg border border-border bg-muted/15">
+          <Description
+            id={`${formId}-description`}
+            value={description}
+            onChange={setDescription}
+            onDone={() => commit()}
+          />
+
+          <div aria-label="Properties" role="group" className="-mx-2 grid">
             <Property icon={<Columns3 className="h-4 w-4" aria-hidden />} label="Column" htmlFor={`${formId}-column`}>
               <Select value={card?.column_id} onValueChange={onMove}>
                 <SelectTrigger id={`${formId}-column`} className={ghost}>
@@ -366,7 +427,14 @@ export function CardEditor({
                 label="Week"
                 htmlFor={`${formId}-week`}
               >
-                <Select value={plan} onValueChange={setPlan} disabled={planLocked}>
+                <Select
+                  value={plan}
+                  onValueChange={(p) => {
+                    setPlan(p);
+                    commit({ plan: p });
+                  }}
+                  disabled={planLocked}
+                >
                   <SelectTrigger
                     id={`${formId}-week`}
                     className={ghost}
@@ -387,11 +455,11 @@ export function CardEditor({
             )}
 
             <Property icon={<CalendarClock className="h-4 w-4" aria-hidden />} label="Date">
-              <CardDatesField
+              <CardDatesButton
                 value={dates}
                 onChange={setDates}
                 today={todayIn(new Date(), zone)}
-                className={dates ? "px-2" : "w-fit"}
+                onDone={(d) => commit({ dates: d })}
               />
             </Property>
 
@@ -427,7 +495,7 @@ export function CardEditor({
               )}
             </Property>
 
-            {card && (
+            {card && (card.parent_id || showParent) && (
               <CardParent
                 boardId={boardId}
                 card={card}
@@ -439,9 +507,28 @@ export function CardEditor({
 
             {card && (
               <CardReminders
+                key={showReminders ? "asked" : "quiet"}
                 card={card}
                 due={editorDueOf(dates)}
+                hideEmpty={!showReminders}
+                startAdding={showReminders}
               />
+            )}
+
+            {/* What a card can have that this one doesn't yet. */}
+            {card && (!(card.parent_id || showParent) || !showReminders) && (
+              <div className="flex flex-wrap gap-1 px-1 pt-1">
+                {!(card.parent_id || showParent) && (
+                  <AddChip icon={<CornerLeftUp className="h-3.5 w-3.5" aria-hidden />} onClick={() => setShowParent(true)}>
+                    Parent
+                  </AddChip>
+                )}
+                {!showReminders && (
+                  <AddChip icon={<Bell className="h-3.5 w-3.5" aria-hidden />} onClick={() => setShowReminders(true)}>
+                    Reminder
+                  </AddChip>
+                )}
+              </div>
             )}
           </div>
 
@@ -457,53 +544,12 @@ export function CardEditor({
             />
           )}
 
-          <Tabs defaultValue="write" className="grid gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <Label
-                htmlFor={`${formId}-description`}
-                className="flex items-center gap-2 text-xs font-normal text-muted-foreground"
-              >
-                <AlignLeft className="h-4 w-4" aria-hidden />
-                Description
-              </Label>
-              <TabsList className="h-8">
-                <TabsTrigger value="write" className="gap-1 px-2 text-xs">
-                  <Pencil className="h-3 w-3" aria-hidden />
-                  Write
-                </TabsTrigger>
-                <TabsTrigger value="preview" className="gap-1 px-2 text-xs">
-                  <Eye className="h-3 w-3" aria-hidden />
-                  Preview
-                </TabsTrigger>
-              </TabsList>
-            </div>
-            <TabsContent value="write" className="mt-0">
-              {/* Grows with what's written, so a short note stays short. */}
-              <Textarea
-                id={`${formId}-description`}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Add notes, links, `commands`… Markdown works."
-                spellCheck={false}
-                className="min-h-28 max-h-[60vh] font-mono text-xs leading-relaxed [field-sizing:content]"
-              />
-            </TabsContent>
-            <TabsContent value="preview" className="mt-0">
-              <div className={cn("min-h-28 rounded-md border border-border p-3", markdownProseClass)}>
-                {description.trim() === "" ? (
-                  <p className="text-xs text-muted-foreground">Nothing to preview yet.</p>
-                ) : (
-                  <ReactMarkdown>{description}</ReactMarkdown>
-                )}
-              </div>
-            </TabsContent>
-          </Tabs>
         </div>
 
         <footer
           className={cn(
-            "flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 pt-3 md:px-6",
-            inSheet ? "pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3" : "pb-3",
+            "flex shrink-0 items-center gap-2 border-t border-border px-4 pt-2 md:px-6",
+            inSheet ? "pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-2" : "pb-2",
           )}
         >
           {card && card.created_at ? (
@@ -514,16 +560,10 @@ export function CardEditor({
           ) : (
             <span className="mr-auto" />
           )}
-          <span className="hidden items-center gap-1 text-xs text-muted-foreground md:flex">
-            <Kbd>⌘</Kbd>
-            <Kbd>Enter</Kbd>
-          </span>
-          <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={close}>
-            Cancel
-          </Button>
-          <Button type="button" className="min-h-11 md:min-h-9" disabled={saveMutation.isPending} onClick={save}>
-            Save
-          </Button>
+          {/* Changes save as they're made: this says where that stands. */}
+          <p className="shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground" aria-live="polite">
+            {saveMutation.isPending ? "Saving…" : saveMutation.isSuccess ? "Saved" : ""}
+          </p>
         </footer>
       </>
   );
@@ -536,8 +576,10 @@ export function CardEditor({
         title="Edit card"
         description={status}
         onKeyDown={onKeyDown}
-        // Wider than New card: a card holds more, its subtasks' tree too.
-        className="h-[92dvh] sm:h-[88dvh] sm:w-[min(880px,calc(100vw-3rem))]"
+        // As tall as the card needs, up to most of the screen; on a wider
+        // screen pinned near the top, so it grows down and never jumps as
+        // its content changes.
+        className="max-h-[92dvh] sm:top-[7dvh] sm:max-h-[86dvh] sm:w-[min(720px,calc(100vw-3rem))] sm:translate-y-0"
       >
         {panel}
       </CardSheet>
@@ -567,22 +609,22 @@ function Property({
   htmlFor?: string;
   children: ReactNode;
 }) {
-  const name = "font-mono text-[10px] font-normal uppercase tracking-[0.18em] text-muted-foreground";
+  const name = "text-xs font-normal text-muted-foreground";
   return (
-    <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-1 px-2 md:grid-cols-[1.5rem_5.5rem_minmax(0,1fr)]">
-      <span className="flex h-12 items-center justify-center text-muted-foreground md:h-10" title={label}>
+    <div className="grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-x-1 px-2 md:grid-cols-[1.5rem_5rem_minmax(0,1fr)]">
+      <span className="flex h-11 items-center justify-center text-muted-foreground md:h-9" title={label}>
         {icon}
       </span>
       {htmlFor ? (
-        <Label htmlFor={htmlFor} className={cn("sr-only md:not-sr-only md:flex md:h-10 md:items-center", name)}>
+        <Label htmlFor={htmlFor} className={cn("sr-only md:not-sr-only md:flex md:h-9 md:items-center", name)}>
           {label}
         </Label>
       ) : (
-        <span aria-hidden className={cn("hidden md:flex md:h-10 md:items-center", name)}>
+        <span aria-hidden className={cn("hidden md:flex md:h-9 md:items-center", name)}>
           {label}
         </span>
       )}
-      <div className="grid min-w-0 gap-1 py-0.5 md:py-1">{children}</div>
+      <div className="grid min-w-0 gap-1 py-0.5">{children}</div>
     </div>
   );
 }
@@ -599,11 +641,23 @@ const short = (at: string) => {
 // for. With a due, its one Add reminder offers times before the due (as a
 // calendar's event notifications), on the due as the editor shows it even
 // before Save, or another time or a repeating reminder.
-function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null }) {
+function CardReminders({
+  card,
+  due,
+  hideEmpty,
+  startAdding,
+}: {
+  card: KanbanCard;
+  due: EditorDue | null;
+  hideEmpty?: boolean;
+  // Asked for from "+ Reminder": with no due to count back from, the form
+  // opens at once rather than behind a second tap.
+  startAdding?: boolean;
+}) {
   const queryClient = useQueryClient();
   const outbox = useOutbox();
   const queue = useRemindersQueue();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(!!startAdding && !due);
   // The custom "before the due" row, while it's open.
   const [custom, setCustom] = useState(false);
   // The "pick a date and time" row, while it's open.
@@ -670,6 +724,8 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
     </button>
   );
 
+  // No reminders, none being added: the row waits to be asked for.
+  if (hideEmpty && idle && (remindersQuery.isLoading || reminders.length === 0)) return null;
   return (
     <section aria-labelledby={headingId}>
       <Property
@@ -1306,5 +1362,108 @@ function SubtaskInput({
         <X className="h-3.5 w-3.5" aria-hidden />
       </Button>
     </form>
+  );
+}
+
+// AddChip adds a property the card doesn't have yet.
+function AddChip({ icon, onClick, children }: { icon: ReactNode; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground md:min-h-7"
+    >
+      <Plus className="h-3 w-3" aria-hidden />
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+// Description reads as the note it is, Markdown rendered; a tap writes in
+// it, and leaving it saves.
+function Description({
+  id,
+  value,
+  onChange,
+  onDone,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  onDone: () => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  // Whether a pointer is down: a blur it causes waits for its click.
+  const pointerDown = useRef(false);
+  useEffect(() => {
+    const down = () => (pointerDown.current = true);
+    const up = () => setTimeout(() => (pointerDown.current = false));
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up, true);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up, true);
+    };
+  }, []);
+  if (editing || value.trim() === "") {
+    return (
+      <div>
+        <Label htmlFor={id} className="sr-only">
+          Description
+        </Label>
+        <Textarea
+          id={id}
+          value={value}
+          autoFocus={editing}
+          onFocus={() => setEditing(true)}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => {
+            onDone();
+            // Left by a click: the box gives way to the rendered text once
+            // that click has landed, so what was clicked doesn't move out
+            // from under the pointer as the box shrinks.
+            if (pointerDown.current) window.addEventListener("click", () => setEditing(false), { once: true });
+            else setEditing(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              e.currentTarget.blur();
+            }
+          }}
+          placeholder="Add a description… Markdown works."
+          spellCheck={false}
+          className={cn(
+            "-mx-2 w-[calc(100%+1rem)] max-w-[calc(100%+1rem)] resize-none border-transparent bg-transparent px-2 py-1.5 text-[13px] leading-relaxed shadow-none [field-sizing:content] hover:border-border focus-visible:border-border dark:bg-transparent",
+            editing ? "min-h-28 max-h-[50vh]" : "min-h-11 md:min-h-9",
+          )}
+        />
+      </div>
+    );
+  }
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label="Description. Edit"
+      onClick={(e) => {
+        // A link in it opens, not the editor.
+        if ((e.target as HTMLElement).closest("a")) return;
+        setEditing(true);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setEditing(true);
+        }
+      }}
+      className={cn(
+        "-mx-2 max-h-[40vh] cursor-text overflow-y-auto rounded-md px-2 py-1.5 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        markdownProseClass,
+      )}
+    >
+      <ReactMarkdown>{value}</ReactMarkdown>
+    </div>
   );
 }

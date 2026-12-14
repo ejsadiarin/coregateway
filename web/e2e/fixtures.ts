@@ -122,10 +122,22 @@ export async function drag(page: Page, card: Locator, to: { x: number; y: number
   await page.mouse.up();
 }
 
+// boardOption picks an item of a board's ⋯ menu: Weekly, Default board,
+// Labels, Templates, Archived cards, Add column, Keyboard shortcuts.
+export async function boardOption(page: Page, name: string) {
+  await page.getByRole("main").getByRole("button", { name: "Board options" }).click();
+  await page.getByRole("menu").locator('[role^="menuitem"]', { hasText: name }).first().click();
+}
+
+// boardMark is the header's quiet mark that a board is weekly or the
+// default ("Weekly board", "Default board").
+export const boardMark = (page: Page, name: "Weekly board" | "Default board") =>
+  page.getByRole("main").getByRole("img", { name, exact: true });
+
 // switchToWeekly turns on a board's Weekly cadence and declines the plan
 // and review reminders it offers (coregateway#126).
 export async function switchToWeekly(page: Page) {
-  await page.getByRole("main").getByRole("button", { name: "Weekly" }).click();
+  await boardOption(page, "Weekly");
   await page.getByRole("dialog", { name: "Add weekly reminders?" }).getByRole("button", { name: "Not now" }).click();
   await expect(page.getByRole("main").getByRole("navigation", { name: "Weeks" })).toBeVisible();
 }

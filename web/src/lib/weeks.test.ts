@@ -27,10 +27,10 @@ describe("weeks", () => {
     expect(addWeeks("2026-12-07", -1)).toBe("2026-11-30");
   });
 
-  it("names a week by its Monday's month and which Monday it is", () => {
-    expect(weekLabel("2026-12-07")).toBe("Dec 2026 · W1");
-    expect(weekLabel("2026-12-28")).toBe("Dec 2026 · W4");
-    expect(weekLabel("2026-11-30")).toBe("Nov 2026 · W5");
+  it("names a week by its ISO number and its days", () => {
+    expect(weekLabel("2026-12-07")).toBe("W50 · Dec 7 – 13");
+    expect(weekLabel("2026-12-28")).toBe("W53 · Dec 28 – Jan 3");
+    expect(weekLabel("2026-11-30")).toBe("W49 · Nov 30 – Dec 6");
   });
 
   it("spans Monday to Sunday, each end with its month", () => {
@@ -52,7 +52,7 @@ describe("weekOptions", () => {
   it("offers the Backlog, this week and the eight after it, keeping a card's later week", () => {
     const got = weekOptions("2026-11-30", "2027-03-01");
     expect(got[0]).toEqual({ value: "backlog", label: "Backlog" });
-    expect(got[1]).toEqual({ value: "2026-11-30", label: "This week · Nov 2026 · W5" });
+    expect(got[1]).toEqual({ value: "2026-11-30", label: "This week · W49 · Nov 30 – Dec 6" });
     expect(got).toHaveLength(11);
     expect(got.at(-1)?.value).toBe("2027-03-01");
   });

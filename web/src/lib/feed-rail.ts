@@ -155,9 +155,17 @@ export interface MonthSummary {
 }
 
 // monthSummary reads corefinance's remaining-budget answer for the month.
-export function monthSummary(r: { total_income: number; total_expense: number; remaining: number }): MonthSummary {
-  const pct = r.total_income > 0 ? Math.min(100, Math.round((r.total_expense / r.total_income) * 100)) : undefined;
-  return { spent: r.total_expense, received: r.total_income, left: r.remaining, pct };
+// Amounts may come as decimal strings; one that isn't a number at all makes
+// no summary, rather than a row of dashes.
+export function monthSummary(r: {
+  total_income: number | string;
+  total_expense: number | string;
+  remaining: number | string;
+}): MonthSummary | undefined {
+  const [received, spent, left] = [r.total_income, r.total_expense, r.remaining].map(Number);
+  if (![received, spent, left].every(Number.isFinite)) return undefined;
+  const pct = received > 0 ? Math.min(100, Math.round((spent / received) * 100)) : undefined;
+  return { spent, received, left, pct };
 }
 
 // shortNet is a day's net as a calendar cell fits it: "+500", "−1.3k",

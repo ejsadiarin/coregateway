@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, addCard, column, deleteBoard, expect, login, newBoard, test, switchToWeekly } from "./fixtures";
+import { API_URL as api, addCard, boardMark, boardOption, column, deleteBoard, expect, login, newBoard, test, switchToWeekly } from "./fixtures";
 
 const waitingCount = (page: Page) => page.getByRole("button", { name: /waiting to send|couldn't send/ });
 
@@ -30,7 +30,7 @@ test("a weekly board plans a backlog card into next week", async ({ page }) => {
   await addCard(page, "Already here");
 
   await switchToWeekly(page);
-  await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "true");
+  await expect(boardMark(page, "Weekly board")).toBeVisible();
   const weeks = main.getByRole("navigation", { name: "Weeks" });
   await expect(weeks).toContainText("This week");
   // The week by its days and its place in the year (coregateway#130).
@@ -70,7 +70,7 @@ test("a weekly board plans a backlog card into next week", async ({ page }) => {
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("combobox", { name: "Week" }).click();
   await page.getByRole("option", { name: "Backlog" }).click();
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(main.getByText("Already here", { exact: true })).toHaveCount(0);
 
@@ -85,7 +85,7 @@ test("a weekly board plans a backlog card into next week", async ({ page }) => {
 test("a continuous board looks as it did", async ({ page }) => {
   const name = await newBoard(page, "Continuous");
   const main = page.getByRole("main");
-  await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "false");
+  await expect(boardMark(page, "Weekly board")).toHaveCount(0);
   await expect(main.getByRole("navigation", { name: "Weeks" })).toHaveCount(0);
   await expect(main.getByRole("button", { name: /^Backlog/ })).toHaveCount(0);
   await deleteBoard(page, name);
@@ -108,7 +108,7 @@ test("planning a card works offline", async ({ page, context, consoleErrors }) =
     const editor = page.getByRole("dialog", { name: "Edit card" });
     await editor.getByRole("combobox", { name: "Week" }).click();
     await page.getByRole("option", { name: "Backlog" }).click();
-    await editor.getByRole("button", { name: "Save" }).click();
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(editor).toBeHidden();
     await expect(main.getByText("Plan me later", { exact: true })).toHaveCount(0);
     await expect(waitingCount(page)).toHaveText(/1 waiting to send/);
@@ -156,7 +156,7 @@ test("a backlog card due this week is flagged and pulled in", async ({ page }) =
   await editor.getByRole("button", { name: "Add a date" }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   await editor.getByLabel("Due", { exact: true }).fill(today);
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   const strip = main.getByRole("region", { name: "Due this week, not planned" });
@@ -189,7 +189,7 @@ test("a week's goal, review and retro note", async ({ page }) => {
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("combobox", { name: "Column" }).click();
   await page.getByRole("option", { name: /^Done/ }).click();
-  await editor.getByRole("button", { name: "Cancel" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(column(page, "Done", "Done").getByText("Fix the badge", { exact: true })).toBeVisible();
 
@@ -252,7 +252,7 @@ test("switching to weekly offers plan and review reminders", async ({ page }) =>
   const name = await newBoard(page, "Nudges");
   const main = page.getByRole("main");
   const offer = page.getByRole("dialog", { name: "Add weekly reminders?" });
-  const weeklyButton = main.getByRole("button", { name: "Weekly" });
+  const toggleWeekly = () => boardOption(page, "Weekly");
   const reminders = async () => {
     const res = await page.request.get(`${api}/api/coreban/reminders`);
     return ((await res.json()) as { id: string; message: string }[]).filter((r) => r.message.endsWith(`: ${name}`));
@@ -260,16 +260,16 @@ test("switching to weekly offers plan and review reminders", async ({ page }) =>
 
   try {
     // Declining adds nothing.
-    await weeklyButton.click();
+    await toggleWeekly();
     await offer.getByRole("button", { name: "Not now" }).click();
     await expect(offer).toBeHidden();
     expect(await reminders()).toEqual([]);
 
     // Back to continuous offers nothing; weekly again offers both.
-    await weeklyButton.click();
-    await expect(weeklyButton).toHaveAttribute("aria-pressed", "false");
+    await toggleWeekly();
+    await expect(boardMark(page, "Weekly board")).toHaveCount(0);
     await expect(offer).toBeHidden();
-    await weeklyButton.click();
+    await toggleWeekly();
     await expect(offer.getByRole("list", { name: "Reminders to add" })).toContainText(`Plan your week: ${name}`);
     await expect(offer).toContainText(`Review your week: ${name}`);
     await offer.getByRole("button", { name: "Add reminders" }).click();
@@ -285,10 +285,10 @@ test("switching to weekly offers plan and review reminders", async ({ page }) =>
     await page.goBack();
 
     // Switching again offers nothing: both are there.
-    await weeklyButton.click();
-    await expect(weeklyButton).toHaveAttribute("aria-pressed", "false");
-    await weeklyButton.click();
-    await expect(weeklyButton).toHaveAttribute("aria-pressed", "true");
+    await toggleWeekly();
+    await expect(boardMark(page, "Weekly board")).toHaveCount(0);
+    await toggleWeekly();
+    await expect(boardMark(page, "Weekly board")).toBeVisible();
     await expect(main.getByRole("navigation", { name: "Weeks" })).toBeVisible();
     await expect(offer).toBeHidden();
     expect(await reminders()).toHaveLength(2);
@@ -307,7 +307,7 @@ test("the weekly reminders can be added offline", async ({ page, context, consol
   };
   try {
     await goOffline(context, page);
-    await page.getByRole("main").getByRole("button", { name: "Weekly" }).click();
+    await boardOption(page, "Weekly");
     const offer = page.getByRole("dialog", { name: "Add weekly reminders?" });
     await offer.getByRole("button", { name: "Add reminders" }).click();
     await expect(offer).toBeHidden();

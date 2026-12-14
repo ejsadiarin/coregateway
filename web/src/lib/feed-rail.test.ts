@@ -139,8 +139,13 @@ describe("monthSummary", () => {
   });
 
   it("has no share when nothing came in, and caps it when spending passed income", () => {
-    expect(monthSummary({ total_income: 0, total_expense: 300, remaining: -300 }).pct).toBeUndefined();
-    expect(monthSummary({ total_income: 100, total_expense: 250, remaining: -150 }).pct).toBe(100);
+    expect(monthSummary({ total_income: 0, total_expense: 300, remaining: -300 })?.pct).toBeUndefined();
+    expect(monthSummary({ total_income: 100, total_expense: 250, remaining: -150 })?.pct).toBe(100);
+  });
+
+  it("reads decimal strings, and makes no summary of amounts that aren't numbers", () => {
+    expect(monthSummary({ total_income: "1000.50", total_expense: "250", remaining: "750.50" })?.left).toBe(750.5);
+    expect(monthSummary({ total_income: "n/a", total_expense: 0, remaining: 0 })).toBeUndefined();
   });
 });
 

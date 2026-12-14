@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { listZip } from "../src/lib/zip";
-import { API_URL as api, addCard, column, deleteBoard, expect, login, newBoard, switchToWeekly, test } from "./fixtures";
+import { API_URL as api, addCard, boardMark, column, deleteBoard, expect, login, newBoard, switchToWeekly, test } from "./fixtures";
 
 const unique = (prefix: string) => `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -205,7 +205,7 @@ test("a weekly board's weeks survive export, delete and import", async ({ page }
   await page.goto(`/dashboard/kanban/${boardId}`);
   const main = page.getByRole("main");
   await expect(main.getByRole("heading", { level: 1, name })).toBeVisible();
-  await expect(main.getByRole("button", { name: "Weekly" })).toHaveAttribute("aria-pressed", "true");
+  await expect(boardMark(page, "Weekly board")).toBeVisible();
   await expect(main.getByText(goal)).toBeVisible();
   await expect(column(page, "Todo", "Todo").getByText("Planned card", { exact: true })).toBeVisible();
   await expect(main.getByText("Backlog card", { exact: true })).toHaveCount(0);

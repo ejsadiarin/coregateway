@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, column, drag, expect, holdToConfirm, login, newBoard, test } from "./fixtures";
+import { API_URL as api, boardOption, column, drag, expect, holdToConfirm, login, newBoard, test } from "./fixtures";
 
 // Kanban through the Outbox queue (coregateway#97, ADR-0009): cards move
 // and edit with no connection, survive a reload, and reach coreban once
@@ -74,7 +74,7 @@ test("a card moves and edits offline, survives a reload, and syncs once", async 
     const editor = page.getByRole("dialog", { name: "Edit card" });
     await editor.getByLabel("Title").fill(edited);
     await editor.getByRole("textbox", { name: "Description" }).fill("written offline");
-    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(editor).toBeHidden();
     await expect(column(page, "Doing", "In progress").getByText(edited, { exact: true })).toBeVisible();
 
@@ -128,7 +128,7 @@ test("a column, a label and a card delete queue offline", async ({ page, context
     await columnDialog.getByRole("button", { name: "Add" }).click();
     await expect(column(page, "Review", "In progress")).toBeVisible();
 
-    await page.getByRole("button", { name: "Labels" }).click();
+    await boardOption(page, "Labels");
     const labelsDialog = page.getByRole("dialog", { name: "Labels" });
     await labelsDialog.getByLabel("New label").fill(label);
     await labelsDialog.getByRole("button", { name: "Add", exact: true }).click();
@@ -138,7 +138,7 @@ test("a column, a label and a card delete queue offline", async ({ page, context
     await cardButton(page, title).click();
     const editor = page.getByRole("dialog", { name: "Edit card" });
     await editor.getByRole("button", { name: label, exact: true }).click();
-    await editor.getByRole("button", { name: "Cancel" }).click();
+    await editor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByRole("main").getByText(label, { exact: true })).toBeVisible();
 
     await cardButton(page, title).click();

@@ -13,6 +13,7 @@ import {
   LayoutTemplate,
   ListFilter,
   ListTree,
+  MoreHorizontal,
   Plus,
   Rows3,
   Search,
@@ -27,6 +28,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -44,7 +46,8 @@ import {
   kanbanErrorText as errorText,
 } from "@/lib/kanban";
 import { boardColumns, cardMatches, isFiltering, noFilter, type KanbanFilter } from "@/lib/kanban-filter";
-import { cardDueLabel } from "@/lib/kanban-schedule";
+import { cardDueLabel, todayIn } from "@/lib/kanban-schedule";
+import { useToast } from "@/components/ui/toast";
 import { dueCards } from "@/lib/due-calendar";
 import { primary } from "@/lib/outbox";
 import { cn } from "@/lib/utils";
@@ -61,6 +64,9 @@ import {
   readDefaultBoardCalendars,
   readShowSubtasks,
   readView,
+  readListGroup,
+  saveListGroup,
+  type ListGroup,
   saveShowSubtasks,
   saveView,
   type DueLabel,
@@ -70,14 +76,15 @@ import {
 import { BoardColumns } from "./columns";
 import { fullIndex, moveCard } from "./drop";
 import { withQueuedBacklog, withQueuedBoard, withQueuedBoards, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
-import { BoardMark, Kbd, LabelDot } from "./kanban-ui";
+import { BoardMark, Kbd, LabelDot, StatusIcon } from "./kanban-ui";
+import { CardPeek } from "./card-peek";
 import { BoardList } from "./list-view";
 import { DueCalendar } from "./calendar";
 import { NewCardDialog } from "./new-card";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { DueStrip } from "./week-flags";
 import { WeekRemindersOffer } from "./week-reminders";
-import { ReviewDialog, WeekGoal } from "./week-review";
+import { ReviewDialog, WeekGoal, WeekGoalButton } from "./week-review";
 import { BacklogDialog, WeekBar } from "./weekly";
 import { ShortcutsDialog } from "./shortcuts";
 
@@ -127,6 +134,23 @@ export default function KanbanBoardPage() {
     saveView(v);
   };
   const shortcutsOpen = panel === "shortcuts";
+  // The List view's rows, by status or by when they're due.
+  const [listGroup, setListGroupState] = useState<ListGroup>(readListGroup);
+  const setListGroup = (g: ListGroup) => {
+    setListGroupState(g);
+    saveListGroup(g);
+  };
+  // The card peeked at, and the cards picked for a bulk change.
+  const [peekId, setPeekId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const toggleSelect = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const { showToast } = useToast();
   const [filter, setFilter] = useState<KanbanFilter>(noFilter);
   // Subtasks show inside their parent, off the columns, until shown.
   const [showSubtasks, setShowSubtasksState] = useState(readShowSubtasks);
@@ -340,8 +364,17 @@ export default function KanbanBoardPage() {
     onSettled: refresh,
   });
 
-  // requestMove skips drops that leave the card where it already is.
-  const requestMove = (move: Move) => {
+  // where finds a card's column and place in it.
+  const where = (cardId: string) => {
+    for (const c of columns) {
+      const i = (c.cards ?? []).findIndex((k) => k.id === cardId);
+      if (i >= 0) return { column: c, index: i, card: c.cards![i] };
+    }
+    return null;
+  };
+  // requestMove skips drops that leave the card where it already is. A
+  // move to another column says so, with Undo to put it back.
+  const requestMove = (move: Move, { undo = true }: { undo?: boolean } = {}) => {
     if (moveCard(columns, move.cardId, move.columnId, move.index) === columns) return;
     if (pastWeek) {
       // Reopening a card there would plan it out of its week.
@@ -349,7 +382,34 @@ export default function KanbanBoardPage() {
       return;
     }
     setActionError("");
+    const from = where(move.cardId);
     moveMutation.mutate(move);
+    const to = columns.find((c) => c.id === move.columnId);
+    if (undo && from && to && from.column.id !== to.id) {
+      showToast(`Moved to ${to.name}`, "success", {
+        label: "Undo",
+        onClick: () => moveMutation.mutate({ cardId: move.cardId, columnId: from.column.id, index: from.index }),
+      });
+    }
+  };
+  // moveSelected sends every picked card to the end of one column, in board
+  // order, gliding; one toast, one Undo for them all.
+  const moveSelected = (columnId: string) => {
+    const to = columns.find((c) => c.id === columnId);
+    const picked = columns.flatMap((c) => (c.cards ?? []).filter((k) => selected.has(k.id) && c.id !== columnId));
+    if (!to || picked.length === 0 || pastWeek) {
+      setSelected(new Set());
+      return;
+    }
+    const back = picked.map((k) => where(k.id)!).map((w) => ({ cardId: w.card.id, columnId: w.column.id, index: w.index }));
+    for (const k of picked) moveMutation.mutate({ cardId: k.id, columnId, index: Number.MAX_SAFE_INTEGER });
+    setSelected(new Set());
+    showToast(`${picked.length} ${picked.length === 1 ? "card" : "cards"} moved to ${to.name}`, "success", {
+      label: "Undo",
+      onClick: () => {
+        for (const b of back) moveMutation.mutate(b);
+      },
+    });
   };
   // A drop or key move made while a filter hides cards names its slot among
   // the cards shown: place it among all of them.
@@ -389,6 +449,8 @@ export default function KanbanBoardPage() {
       } else if (e.key === "?") {
         e.preventDefault();
         openPanelRef.current("shortcuts");
+      } else if (e.key === "Escape") {
+        setSelected((prev) => (prev.size ? new Set() : prev));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -447,128 +509,125 @@ export default function KanbanBoardPage() {
       {/* Labels show by the header's own width, not the window's, so the
           sidebar open or not, nothing runs under anything; short of room
           even for icons, the tools wrap to a row of their own. */}
-      <div className="@container flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 md:px-6">
-        <div className="@container/title flex w-full min-w-0 items-center gap-2.5 md:w-auto md:flex-1 md:basis-56">
-          <BoardMark name={board?.name} />
-          <h1 className="min-w-0 truncate text-base font-semibold tracking-tight md:text-lg">
-            {board?.name ?? <span className="inline-block h-5 w-40 animate-pulse rounded bg-muted align-middle" />}
-          </h1>
-          <Button
-            variant="outline"
-            className={cn(
-              "h-11 w-11 shrink-0 gap-1.5 rounded-full p-0 text-xs md:h-7 md:w-7 @xs/title:w-auto @xs/title:px-3",
-              weekly && "border-primary/50 bg-primary/10 text-foreground",
-            )}
-            aria-pressed={weekly}
-            aria-label="Weekly"
-            disabled={!board || cadenceMutation.isPending}
-            title={weekly ? "Weekly: one week at a time, the rest in the Backlog" : "Run this board week by week"}
-            onClick={() => cadenceMutation.mutate(weekly ? "continuous" : "weekly")}
-          >
-            <CalendarDays className="h-3.5 w-3.5" aria-hidden />
-            <span className="hidden @xs/title:inline">Weekly</span>
-          </Button>
-          <Button
-            variant="outline"
-            className={cn(
-              "h-11 w-11 shrink-0 gap-1.5 rounded-full p-0 text-xs md:h-7 md:w-7 @sm/title:w-auto @sm/title:px-3",
-              isDefault && "border-primary/50 bg-primary/10 text-foreground",
-            )}
-            aria-pressed={isDefault}
-            aria-label="Default board"
-            disabled={!board || lone}
-            title={
-              lone
-                ? `The only board is the default. ${defaultBoardHint}`
-                : isDefault
-                  ? defaultBoardHint
-                  : "Make this the default board"
-            }
-            // Not disabled while saving, which would dim the pill it just
-            // lit; a second tap waits for the first instead.
-            onClick={() => !defaultMutation.isPending && defaultMutation.mutate(!isDefault)}
-          >
-            <Star
-              className={cn("h-3.5 w-3.5 transition-transform", isDefault && "scale-110 fill-primary text-primary")}
-              aria-hidden
-            />
-            <span className="hidden @sm/title:inline">Default</span>
-          </Button>
-        </div>
-        <div className="flex w-full items-center gap-1 md:w-auto">
-          <div role="group" aria-label="View" className="mr-1 flex rounded-lg border border-border p-0.5">
-            {(
-              [
-                ["board", "Board", Columns3],
-                ["list", "List", Rows3],
-                ["calendar", "Calendar", CalendarRange],
-              ] as const
-            ).map(([v, name, Icon]) => (
-              <Button
-                key={v}
-                variant="ghost"
-                aria-pressed={view === v}
-                aria-label={name}
-                title={`${name} view`}
-                className={cn(
-                  "h-11 gap-1.5 px-2.5 text-xs text-muted-foreground md:h-7",
-                  view === v && "bg-muted text-foreground",
-                )}
-                onClick={() => setView(v)}
-              >
-                <Icon className="h-4 w-4" aria-hidden />
-                <span className="hidden @5xl:inline">{name}</span>
-              </Button>
-            ))}
-          </div>
-          <Button
-            variant="ghost"
-            aria-label="Labels"
-            title="Manage labels"
-            className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
-            onClick={() => openPanel("labels")}
-          >
-            <Tag className="h-4 w-4" aria-hidden />
-            <span className="hidden @5xl:inline">Labels</span>
-          </Button>
-          <Button
-            variant="ghost"
-            aria-label="Templates"
-            title="Card templates"
-            className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
-            onClick={() => openPanel("templates")}
-          >
-            <LayoutTemplate className="h-4 w-4" aria-hidden />
-            <span className="hidden @5xl:inline">Templates</span>
-          </Button>
-          <Button
-            variant="ghost"
-            aria-label="Archived"
-            title="Archived cards"
-            className="h-11 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8"
-            onClick={() => openPanel("archived")}
-          >
-            <Archive className="h-4 w-4" aria-hidden />
-            <span className="hidden @5xl:inline">Archived</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            className="hidden h-8 w-8 text-muted-foreground hover:text-foreground md:inline-flex"
-            onClick={() => openPanel("shortcuts")}
-          >
-            <Keyboard className="h-4 w-4" aria-hidden />
-          </Button>
-          {canAdd && (
-            <Button className="ml-auto h-11 gap-1.5 px-3 md:ml-1 md:h-8" onClick={() => startNewCard()}>
-              <Plus className="h-4 w-4" aria-hidden />
-              New card
-              <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">C</Kbd>
+      {/* One row: what the board is, how it's laid out, one menu for the
+          rarer tools, and the one primary action. Labels show by the
+          header's own width, so the sidebar open or not, nothing crowds. */}
+      <div className="@container flex items-center gap-1.5 border-b border-border py-1.5 pl-4 pr-2 md:gap-2 md:px-6">
+        <BoardMark name={board?.name} />
+        <h1 className="min-w-0 truncate text-base font-semibold tracking-tight md:text-lg">
+          {board?.name ?? <span className="inline-block h-5 w-40 animate-pulse rounded bg-muted align-middle" />}
+        </h1>
+        {/* How the board runs, as quiet marks; both change in the ⋯ menu. */}
+        {weekly && (
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Weekly board" role="img" />
+        )}
+        {isDefault && (
+          <Star className="h-3.5 w-3.5 shrink-0 fill-primary text-primary" aria-label="Default board" role="img" />
+        )}
+        <span className="flex-1" />
+        <div role="group" aria-label="View" className="flex shrink-0 rounded-lg border border-border p-0.5">
+          {(
+            [
+              ["board", "Board", Columns3],
+              ["list", "List", Rows3],
+              ["calendar", "Calendar", CalendarRange],
+            ] as const
+          ).map(([v, name, Icon]) => (
+            <Button
+              key={v}
+              variant="ghost"
+              aria-pressed={view === v}
+              aria-label={name}
+              title={`${name} view`}
+              className={cn(
+                "h-10 w-10 gap-1.5 px-0 text-xs text-muted-foreground md:h-7 @3xl:w-auto @3xl:px-2.5",
+                view === v && "bg-muted text-foreground",
+              )}
+              onClick={() => setView(v)}
+            >
+              <Icon className="h-4 w-4" aria-hidden />
+              <span className="hidden @3xl:inline">{name}</span>
             </Button>
-          )}
+          ))}
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Board options"
+              title="Board options"
+              className="h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuCheckboxItem
+              className="min-h-11 gap-2 md:min-h-8"
+              checked={weekly}
+              disabled={!board || cadenceMutation.isPending}
+              onCheckedChange={() => cadenceMutation.mutate(weekly ? "continuous" : "weekly")}
+            >
+              <CalendarDays className="h-4 w-4" aria-hidden />
+              Weekly
+              <span className="ml-auto text-[11px] text-muted-foreground">week by week</span>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuCheckboxItem
+              className="min-h-11 gap-2 md:min-h-8"
+              checked={isDefault}
+              disabled={!board || lone}
+              title={lone ? `The only board is the default. ${defaultBoardHint}` : defaultBoardHint}
+              onCheckedChange={() => !defaultMutation.isPending && defaultMutation.mutate(!isDefault)}
+            >
+              <Star className="h-4 w-4" aria-hidden />
+              Default board
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="min-h-11 gap-2 md:min-h-8" onSelect={() => openPanel("labels")}>
+              <Tag className="h-4 w-4" aria-hidden />
+              Labels
+            </DropdownMenuItem>
+            <DropdownMenuItem className="min-h-11 gap-2 md:min-h-8" onSelect={() => openPanel("templates")}>
+              <LayoutTemplate className="h-4 w-4" aria-hidden />
+              Templates
+            </DropdownMenuItem>
+            <DropdownMenuItem className="min-h-11 gap-2 md:min-h-8" onSelect={() => openPanel("archived")}>
+              <Archive className="h-4 w-4" aria-hidden />
+              Archived cards
+            </DropdownMenuItem>
+            {/* The Board view has its own Add column after the last one. */}
+            {columns.length > 0 && view !== "board" && (
+              <DropdownMenuItem
+                className="min-h-11 gap-2 md:min-h-8"
+                onSelect={() => {
+                  setActionError("");
+                  setColumnDialog("new");
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden />
+                Add column
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator className="hidden md:block" />
+            <DropdownMenuItem className="hidden min-h-8 gap-2 md:flex" onSelect={() => openPanel("shortcuts")}>
+              <Keyboard className="h-4 w-4" aria-hidden />
+              Keyboard shortcuts
+              <Kbd className="ml-auto">?</Kbd>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {canAdd && (
+          <Button
+            className="h-11 w-11 shrink-0 gap-1.5 px-0 md:h-8 @md:w-auto @md:px-3"
+            aria-label="New card"
+            onClick={() => startNewCard()}
+          >
+            <Plus className="h-4 w-4" aria-hidden />
+            <span className="hidden @md:inline">New card</span>
+            <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">C</Kbd>
+          </Button>
+        )}
       </div>
 
       {/* Filtering: words and labels; what doesn't match steps aside. */}
@@ -593,6 +652,30 @@ export default function KanbanBoardPage() {
           />
           <Kbd className="pointer-events-none absolute right-2">/</Kbd>
         </label>
+        {view === "list" && (
+          <div role="group" aria-label="Group rows by" className="flex shrink-0 rounded-md border border-border p-0.5">
+            {(
+              [
+                ["status", "Status", "Rows by their column"],
+                ["when", "When", "Rows by when they're due: overdue, today, the next 7 days, later, no date"],
+              ] as const
+            ).map(([g, name, hint]) => (
+              <button
+                key={g}
+                type="button"
+                aria-pressed={listGroup === g}
+                title={hint}
+                onClick={() => setListGroup(g)}
+                className={cn(
+                  "h-10 rounded px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-7 md:px-2",
+                  listGroup === g && "bg-muted text-foreground",
+                )}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
         {view !== "calendar" && (
           <Button
             variant="ghost"
@@ -702,6 +785,7 @@ export default function KanbanBoardPage() {
           onWeek={showWeek}
           onBacklog={() => openPanel("backlog")}
           onReview={() => openPanel("review")}
+          goal={<WeekGoalButton key={shownWeek} boardId={boardId} columns={columns} week={shownWeek} onSaved={refresh} />}
         />
       )}
       {weekly && shownWeek && (
@@ -739,6 +823,10 @@ export default function KanbanBoardPage() {
           loading={allCardsQuery.isLoading}
           showFeeds={isDefault && readDefaultBoardCalendars()}
           onOpen={(c) => openCard(c.card.id)}
+          undated={(allCardsQuery.data ?? [])
+            .filter((k) => !k.due && !k.archived_at && k.status !== "done" && !k.parent_id && cardMatches(k, filter))
+            .map((card) => ({ card, board: { id: boardId, name: board?.name ?? "" } }))}
+          reminders={(r) => r.card?.board_id === boardId}
         />
       ) : view === "list" ? (
         <BoardList
@@ -750,6 +838,11 @@ export default function KanbanBoardPage() {
           onDragStart={() => setActionError("")}
           onAddCard={pastWeek ? undefined : startNewCard}
           menu={columnMenu}
+          group={listGroup}
+          today={todayIn(new Date(), tz)}
+          onPeekCard={setPeekId}
+          selected={selected}
+          onToggleSelect={toggleSelect}
         />
       ) : (
         <BoardColumns
@@ -762,6 +855,9 @@ export default function KanbanBoardPage() {
           onDragStart={() => setActionError("")}
           onAddCard={pastWeek ? undefined : startNewCard}
           menu={columnMenu}
+          onPeekCard={setPeekId}
+          selected={selected}
+          onToggleSelect={toggleSelect}
           after={
             columns.length > 0 && (
               <Button
@@ -782,6 +878,52 @@ export default function KanbanBoardPage() {
       )}
 
       {board && <WeekRemindersOffer boardName={board.name} open={offerReminders} onClose={closeOffer} />}
+
+      <CardPeek
+        card={peekId ? (where(peekId)?.card ?? null) : null}
+        due={peekId && where(peekId) ? dueLabel(where(peekId)!.card) : null}
+        onOpen={(id) => {
+          setPeekId(null);
+          openCard(id);
+        }}
+        onClose={() => setPeekId(null)}
+      />
+
+      {/* Picked cards (Shift+click, x): one bar to move them all at once. */}
+      {selected.size > 0 && view !== "calendar" && (
+        <div
+          role="toolbar"
+          aria-label="Selected cards"
+          className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 mx-auto flex w-fit items-center gap-1 rounded-xl border border-border bg-popover p-1 pl-3 shadow-xl motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 md:bottom-6"
+        >
+          <span className="pr-1 font-mono text-xs tabular-nums">{selected.size} selected</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" className="h-11 gap-1.5 px-3 text-xs md:h-8" disabled={pastWeek}>
+                Move to…
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="center" side="top" className="w-52">
+              {columns.map((c) => (
+                <DropdownMenuItem key={c.id} className="min-h-11 gap-2 md:min-h-8" onSelect={() => moveSelected(c.id)}>
+                  <StatusIcon status={c.status} />
+                  <span className="truncate">{c.name}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Clear the selection"
+            title="Clear (Esc)"
+            className="h-11 w-11 text-muted-foreground md:h-8 md:w-8"
+            onClick={() => setSelected(new Set())}
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+      )}
 
       <LabelsDialog
         boardId={boardId}

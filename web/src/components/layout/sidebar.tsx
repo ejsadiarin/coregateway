@@ -34,14 +34,7 @@ export function Sidebar() {
           isCollapsed ? "justify-center px-2 py-4" : "justify-between px-4 py-4"
         )}>
           <div className={cn("flex items-center gap-3", isCollapsed && "gap-0")}>
-            <div className="relative shrink-0">
-              <Terminal className="h-5 w-5 text-primary" />
-              <motion.div
-                className="absolute inset-0 border border-primary/50 rounded"
-                animate={{ scale: [1, 1.3, 1], opacity: [0.4, 0, 0.4] }}
-                transition={{ duration: 3, repeat: Infinity }}
-              />
-            </div>
+            <Terminal className="h-5 w-5 shrink-0 text-primary" />
             {!isCollapsed && (
               <motion.div
                 initial={{ opacity: 0, x: -8 }}
@@ -65,6 +58,7 @@ export function Sidebar() {
               <TooltipTrigger asChild>
                 <button
                   onClick={toggle}
+                  aria-label="Collapse sidebar"
                   className={cn(
                     "flex items-center justify-center rounded-md p-1.5 text-muted-foreground/50",
                     "transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -87,6 +81,7 @@ export function Sidebar() {
               <TooltipTrigger asChild>
                 <button
                   onClick={toggle}
+                  aria-label="Expand sidebar"
                   className={cn(
                     "flex items-center justify-center rounded-md p-1.5 text-muted-foreground/50",
                     "transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -108,12 +103,6 @@ export function Sidebar() {
         {/* user footer */}
         <SidebarFooter />
 
-        {/* animated bottom accent line */}
-        <motion.div
-          className="h-[1px] bg-gradient-to-r from-transparent via-primary/40 to-transparent"
-          animate={{ opacity: [0.2, 0.5, 0.2] }}
-          transition={{ duration: 4, repeat: Infinity }}
-        />
       </aside>
     </TooltipProvider>
   );

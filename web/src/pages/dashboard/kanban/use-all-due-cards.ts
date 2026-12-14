@@ -18,6 +18,13 @@ export function useAllDueCards() {
   });
   return {
     cards: dueCards(cardQueries.map((q, i) => ({ board: boards[i], cards: q.data ?? [] }))),
+    // Open cards with no date, for the Calendar's tray: not Done, not
+    // archived, not a subtask (it goes with its parent).
+    undated: cardQueries.flatMap((q, i) =>
+      (q.data ?? [])
+        .filter((c) => !c.due && !c.archived_at && c.status !== "done" && !c.parent_id)
+        .map((card) => ({ card, board: boards[i] })),
+    ),
     loading: boardsQuery.isLoading || cardQueries.some((q) => q.isLoading),
     failed: boardsQuery.error ?? cardQueries.find((q) => q.error)?.error,
     retry: () => {

@@ -67,11 +67,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {children}
         </main>
 
-        {/* subtle footer — desktop only */}
-        <div className={cn("hidden border-t border-border/30 px-4 py-2 text-[10px] text-muted-foreground/40 items-center gap-2 shrink-0", !focus && "md:flex")}>
-          <div className="h-1.5 w-1.5 rounded-full bg-accent/60 animate-pulse" />
-          <span className="tracking-wider">CORE v1.0.0 // MATRIX ACTIVE</span>
-        </div>
       </div>
 
       {/* phone nav (orb or bottom bar), not under the full-screen editor */}

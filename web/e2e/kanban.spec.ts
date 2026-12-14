@@ -1,10 +1,22 @@
 import type { Locator } from "@playwright/test";
 
-import { addCard, column, columnAction, deleteBoard, drag, expect, login, newBoard, test } from "./fixtures";
+import { addCard, boardMark, boardOption, column, columnAction, deleteBoard, drag, expect, login, newBoard, test } from "./fixtures";
 
 // Card titles in a column, top to bottom.
 const titles = (col: Locator) =>
   col.getByRole("listitem").evaluateAll((items) => items.map((li) => li.querySelector("span")?.textContent ?? ""));
+
+// settled waits for something sliding into place to stop.
+async function settled(loc: Locator) {
+  await expect
+    .poll(async () => {
+      const a = await loc.boundingBox();
+      await new Promise((r) => setTimeout(r, 80));
+      const b = await loc.boundingBox();
+      return a !== null && b !== null && a.y === b.y && a.x === b.x;
+    })
+    .toBe(true);
+}
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -33,9 +45,10 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
   await editor.getByRole("switch", { name: "Time" }).click();
   await editor.getByLabel("Due", { exact: true }).fill("2026-12-01");
   await editor.getByLabel("At (due time, in your timezone)").fill("09:30");
-  await editor.getByRole("tab", { name: "Preview" }).click();
-  await expect(editor.getByRole("tabpanel").locator("code")).toHaveText("openssl x509 -enddate -noout");
-  await editor.getByRole("button", { name: "Save" }).click();
+  // Left, the description reads as Markdown.
+  await editor.getByRole("textbox", { name: "Title" }).click();
+  await expect(editor.getByRole("button", { name: "Description. Edit" }).locator("code")).toHaveText("openssl x509 -enddate -noout");
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   await page.reload();
@@ -47,8 +60,9 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
 
   // Clearing the due drops it from the card.
   await page.getByRole("main").getByText("Renew TLS cert for gateway", { exact: true }).click();
+  await editor.getByRole("button", { name: /^Date: / }).click();
   await editor.getByRole("button", { name: "Remove the date" }).click();
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(todo.getByRole("button", { name: /Due/ })).toHaveCount(0);
 
@@ -90,8 +104,8 @@ test("the New card dialog creates a card in the column that opened it", async ({
   await expect(todo.getByText("And another", { exact: true })).toBeVisible();
   await todo.getByText("Needs notes", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await expect(editor.getByRole("textbox", { name: "Description" })).toHaveValue("Written up front");
-  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor.getByRole("button", { name: "Description. Edit" })).toHaveText("Written up front");
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
 
   await deleteBoard(page, name);
 });
@@ -108,7 +122,9 @@ test("dragging moves a card across columns and reorders within one", async ({ pa
   await drag(page, card("First"), { x: doneBox.x + doneBox.width / 2, y: doneBox.y + 120 });
   await expect.poll(() => titles(done)).toEqual(["First"]);
 
-  // Within: Third above Second.
+  // Within: Third above Second, once the column has closed up (the cards
+  // slide into place).
+  await settled(card("Second"));
   const second = (await card("Second").boundingBox())!;
   await drag(page, card("Third"), { x: second.x + 20, y: second.y - 6 });
   await expect.poll(() => titles(todo)).toEqual(["Third", "Second"]);
@@ -189,7 +205,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   await addCard(page, "Write the backup runbook");
   await addCard(page, "Ship it", "Done");
 
-  await main.getByRole("button", { name: "Labels" }).click();
+  await boardOption(page, "Labels");
   const labels = page.getByRole("dialog", { name: "Labels" });
   await labels.getByLabel("New label").fill("infra");
   await labels.getByRole("button", { name: "Add", exact: true }).click();
@@ -199,7 +215,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("button", { name: "infra", exact: true }).click();
   await expect(editor.getByRole("button", { name: "infra", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await editor.getByRole("button", { name: "Cancel" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   // The composer takes a due day and labels with the title.
@@ -223,7 +239,7 @@ test("the List view groups cards by column and the filter narrows both views", a
   await expect(column(page, "Done", "Done").getByText("Ship it", { exact: true })).toBeVisible();
   await todo.getByText("Write the backup runbook", { exact: true }).click();
   await expect(editor.getByRole("textbox", { name: "Title" })).toHaveValue("Write the backup runbook");
-  await editor.getByRole("button", { name: "Cancel" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   // The choice stays after a reload.
@@ -263,7 +279,8 @@ test("the List view groups cards by column and the filter narrows both views", a
 // across groups, which changes the card's status, and within one.
 const rowTitles = (group: Locator) =>
   group
-    .locator("li[data-card-id] > button")
+    // The row's own button: the status icon beside it is a menu.
+    .locator("li[data-card-id] > button:not([aria-haspopup])")
     .evaluateAll((rows) => rows.map((b) => (b.getAttribute("aria-label") ?? "").split(",")[0]));
 
 test("dragging a row in the List view moves it across groups and reorders within one", async ({ page }) => {
@@ -348,8 +365,8 @@ test("the default board is picked first in the Feed's New card", async ({ page }
   const main = page.getByRole("main");
 
   // Set from the board's header; the boards list marks it.
-  await main.getByRole("button", { name: "Default board" }).click();
-  await expect(main.getByRole("button", { name: "Default board" })).toHaveAttribute("aria-pressed", "true");
+  await boardOption(page, "Default board");
+  await expect(boardMark(page, "Default board")).toBeVisible();
   await page.goto("/dashboard/kanban");
   await expect(page.getByRole("button", { name: `Remove ${name} as default` })).toBeVisible();
   await expect(page.getByRole("button", { name: `Set ${other} as default` })).toBeVisible();
@@ -370,8 +387,8 @@ test("the default board is picked first in the Feed's New card", async ({ page }
   await main.getByRole("link", { name }).click();
   await main.getByText("Captured from the Feed", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await expect(editor.getByRole("textbox", { name: "Description" })).toHaveValue("with details");
-  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(editor.getByRole("button", { name: "Description. Edit" })).toHaveText("with details");
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
 
   // Moving the default to the other board takes it off this one.
   await page.goto("/dashboard/kanban");
@@ -401,7 +418,7 @@ test("Back from a card goes to its board", async ({ page }) => {
 
   // Closing it (Cancel) goes back to the board too.
   await main.getByText("Go back from me", { exact: true }).click();
-  await editor.getByRole("button", { name: "Cancel" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(page).toHaveURL(boardUrl);
 

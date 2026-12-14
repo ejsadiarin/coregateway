@@ -190,6 +190,21 @@ function PageCard({ note, className }: { note: Note; className?: string }) {
 
 const linkIcons = { reminder: BellRing, card: SquareKanban, expense: ReceiptText, income: BanknoteArrowUp };
 
+// Each kind of linked note has its own colour, down the bubble's left edge
+// and on its icon, so a card, a reminder, money out and money in tell apart
+// at a glance; a plain note has none. The same colours as elsewhere: a
+// reminder's on the Calendar, money's on its amount.
+const kindColor: Record<NoteLink["kind"], string> = {
+  card: "var(--primary)",
+  reminder: "var(--chart-4)",
+  expense: "#fb7185",
+  income: "#34d399",
+};
+const edge = (link: NoteLink) => ({
+  className: "border-l-[3px]",
+  style: { borderLeftColor: kindColor[link.kind] },
+});
+
 // A linked note's record on one line: its icon, what it is, and when or
 // where. A deleted record is muted and marked "(deleted)".
 function LinkLine({ link, categoryName, className }: { link: NoteLink; categoryName?: CategoryName; className?: string }) {
@@ -197,7 +212,11 @@ function LinkLine({ link, categoryName, className }: { link: NoteLink; categoryN
   const Icon = linkIcons[link.kind];
   return (
     <span className={cn("flex min-w-0 items-start gap-2 text-left text-sm leading-relaxed", className)}>
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-label={linkKindName[link.kind]} />
+      <Icon
+        className="mt-0.5 h-4 w-4 shrink-0"
+        style={link.deleted ? undefined : { color: kindColor[link.kind] }}
+        aria-label={linkKindName[link.kind]}
+      />
       <span className="min-w-0">
         <span className={cn("block break-words", link.deleted && "text-muted-foreground")}>{title}</span>
         {detail && (
@@ -278,7 +297,7 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
   return (
     <span className={cn("block min-w-0 text-left", muted && "opacity-60")}>
       <span className="flex min-w-0 items-start gap-2 text-sm leading-relaxed">
-        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-label={linkKindName[link.kind]} />
+        <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: kindColor[link.kind] }} aria-label={linkKindName[link.kind]} />
         <span className="min-w-0 break-words">{r.description || linkKindName[link.kind]}</span>
         <span
           className={cn(
@@ -310,6 +329,15 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
     </span>
   );
 }
+
+// The composer's slash commands, each opening what its quick action does.
+type SlashCommand = { name: "card" | "remind" | "budget" | "fx"; hint: string; icon: typeof Plus; color: string };
+const slashCommands: SlashCommand[] = [
+  { name: "card", hint: "Make a card", icon: SquareKanban, color: "var(--primary)" },
+  { name: "remind", hint: "Set a reminder", icon: BellRing, color: "var(--chart-4)" },
+  { name: "budget", hint: "Log an expense or income", icon: Wallet, color: "#fb7185" },
+  { name: "fx", hint: "Exchange rates", icon: ArrowLeftRight, color: "var(--muted-foreground)" },
+];
 
 // useEnterToSend gives a note's editor its keys: Enter sends on a
 // desktop and types a line break on a touch device (see enterSends), with
@@ -670,7 +698,7 @@ function LiveNote({
             <NoteTime note={note} className="text-right" />
           </div>
         ) : shared && shares.length > 0 ? (
-          <div className={cn(bubble, "grid gap-2 hover:border-primary/40")}>
+          <div className={cn(bubble, "grid gap-2", edge(link).className)} style={edge(link).style}>
             {quote}
             <button type="button" onClick={actions.openRecord} className="block w-full text-left">
               {recordLine}
@@ -685,14 +713,19 @@ function LiveNote({
             {recordTime}
           </div>
         ) : quote ? (
-          <div className={cn(bubble, "hover:border-primary/40")}>
+          <div className={cn(bubble, edge(link).className)} style={edge(link).style}>
             {quote}
             <button type="button" onClick={actions.openRecord} className="block w-full text-left">
               {recordLines}
             </button>
           </div>
         ) : (
-          <button type="button" onClick={actions.openRecord} className={cn(bubble, "hover:border-primary/40")}>
+          <button
+            type="button"
+            onClick={actions.openRecord}
+            className={cn(bubble, "text-left transition-colors hover:bg-muted/40", edge(link).className)}
+            style={edge(link).style}
+          >
             {recordLines}
           </button>
         )
@@ -1654,7 +1687,45 @@ export default function FeedPage() {
       input.current?.focus();
     },
   };
-  const keys = useEnterToSend(send, replyingTo ? () => setReplyingTo(null) : undefined);
+  const sendKeys = useEnterToSend(send, replyingTo ? () => setReplyingTo(null) : undefined);
+  // Slash commands: a note that starts with /card, /remind, /budget or /fx
+  // opens that instead, the rest of the line its text. A menu lists the
+  // commands that match while the first word is typed; arrows pick, Enter
+  // or Tab runs one, Escape drops the slash.
+  const slashWord = /^\/(\w*)(?:\s|$)/.exec(draft)?.[1];
+  const slashMatches = slashWord === undefined ? [] : slashCommands.filter((c) => c.name.startsWith(slashWord.toLowerCase()));
+  const [slashIndex, setSlashIndex] = useState(0);
+  const slashPick = slashMatches[Math.min(slashIndex, slashMatches.length - 1)];
+  const runSlash = (cmd: SlashCommand) => {
+    const rest = draft.replace(/^\/\w*\s*/, "").trim();
+    setDraft(rest);
+    setSlashIndex(0);
+    if (cmd.name === "card") setCardDialog({ text: rest, note: "new" });
+    else if (cmd.name === "remind") setReminderDialog({ mode: "new", text: rest, note: "new" });
+    else if (cmd.name === "budget") setBudgetDialog({ mode: "new", text: rest });
+    else setExchangeOpen(true);
+  };
+  const keys = {
+    ...sendKeys,
+    onKey: (e: KeyboardEvent): boolean => {
+      if (slashPick) {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          const n = slashMatches.length;
+          setSlashIndex((i) => (Math.min(i, n - 1) + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+          return true;
+        }
+        if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") {
+          runSlash(slashPick);
+          return true;
+        }
+        if (e.key === "Escape") {
+          setDraft(draft.replace(/^\//, ""));
+          return true;
+        }
+      }
+      return sendKeys.onKey(e);
+    },
+  };
   // The reply bar shows the note as it is now; it goes once the note
   // leaves the view (archived or deleted meanwhile).
   const replyNote = replyingTo ? notes.find((n) => n.id === replyingTo && !n.archived_at) : undefined;
@@ -1771,9 +1842,9 @@ export default function FeedPage() {
       )}
       {/* The list scrolls under a line, like the one above the composer,
           so a note never looks sliced into the filter chips. */}
-      <div className="border-b border-border px-4 pt-3 pb-3 md:px-6 md:pt-6">
+      <div className="border-b border-border px-4 py-1.5 md:px-6">
         <div className="flex items-center gap-2">
-          <h1 className="mr-auto text-2xl font-semibold leading-none tracking-tighter md:text-4xl">Feed</h1>
+          <h1 className="mr-auto text-base font-semibold tracking-tight md:text-lg">Feed</h1>
           {/* What hasn't sent yet sits up here, in sight without crowding
               the composer (ADR-0009). */}
           <OutboxCount items={queuedAll} actions={queueActions} variant="pill" />
@@ -1877,7 +1948,7 @@ export default function FeedPage() {
         role="log"
         aria-label="Feed"
         aria-busy={(!offlineSearch && feedQuery.isPending && !feedQuery.isPaused) || isFetchingNextPage}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-6"
+        className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-20 md:px-6 md:pb-4"
       >
         {hasNextPage && (
           <div ref={top} className="flex h-11 items-center justify-center">
@@ -2008,45 +2079,57 @@ export default function FeedPage() {
         {status && <p className="pb-2 text-sm text-muted-foreground">{status}</p>}
         {/* The chat box waits, with what is in it, while the search is open. */}
         <div className={cn(searchOpen && "hidden")}>
-        <div className="flex gap-2 overflow-x-auto pb-2">
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => setReminderDialog({ mode: "new", text: captureText, note: "new" })}
-          >
-            <Plus className="h-4 w-4" aria-hidden />
-            Reminder
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => setCardDialog({ text: captureText, note: "new" })}
-          >
-            <Plus className="h-4 w-4" aria-hidden />
-            Card
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            onClick={() => setBudgetDialog({ mode: "new", text: captureText })}
-          >
-            <Wallet className="h-4 w-4" aria-hidden />
-            Budget
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            className="min-h-11"
-            aria-label="Exchange rates"
-            onClick={() => setExchangeOpen(true)}
-          >
-            <ArrowLeftRight className="h-4 w-4" aria-hidden />
-            FX
-          </Button>
+        {/* Quick actions as small chips, each in its kind's colour; on a
+            desktop, typing / in the note does the same. */}
+        <div className="-mx-1 flex items-center gap-1 overflow-x-auto pb-1.5" role="group" aria-label="Make">
+          {(
+            [
+              ["Reminder", BellRing, "var(--chart-4)", () => setReminderDialog({ mode: "new", text: captureText, note: "new" })],
+              ["Card", SquareKanban, "var(--primary)", () => setCardDialog({ text: captureText, note: "new" })],
+              ["Budget", Wallet, "#fb7185", () => setBudgetDialog({ mode: "new", text: captureText })],
+              ["FX", ArrowLeftRight, "var(--muted-foreground)", () => setExchangeOpen(true)],
+            ] as const
+          ).map(([name, Icon, color, run]) => (
+            <button
+              key={name}
+              type="button"
+              onClick={run}
+              aria-label={name === "FX" ? "Exchange rates" : undefined}
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:min-h-7"
+            >
+              <Icon className="h-3.5 w-3.5" style={{ color }} aria-hidden />
+              {name}
+            </button>
+          ))}
+          <span className="ml-auto hidden shrink-0 pr-1 text-[11px] text-muted-foreground/70 [@media(hover:hover)]:inline">
+            Type <kbd className="font-mono">/</kbd> for commands
+          </span>
         </div>
+        {slashMatches.length > 0 && (
+          <ul
+            role="listbox"
+            aria-label="Commands"
+            className="mb-1.5 grid gap-px rounded-lg border border-border bg-popover p-1 shadow-lg motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1"
+          >
+            {slashMatches.map((c) => (
+              <li key={c.name} role="option" aria-selected={c === slashPick}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => runSlash(c)}
+                  className={cn(
+                    "flex min-h-10 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] md:min-h-8",
+                    c === slashPick ? "bg-muted" : "hover:bg-muted/60",
+                  )}
+                >
+                  <c.icon className="h-4 w-4" style={{ color: c.color }} aria-hidden />
+                  <span className="font-mono">/{c.name}</span>
+                  <span className="text-xs text-muted-foreground">{c.hint}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {replyNote && (
           <ReplyBar
             note={replyNote}

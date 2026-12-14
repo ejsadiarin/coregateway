@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanStatus } from "@/types/kanban";
-import { labelColor, labelTint, statusColor } from "./board-logic";
+import { labelColor, statusColor } from "./board-logic";
 
 // The Kanban views' small shared marks: a status icon, label pills, a due
 // chip, progress, and keyboard hints. Colours come from the theme's
@@ -60,24 +60,19 @@ export function LabelDot({
   );
 }
 
-// LabelPill is a label on a card: its coloured dot and name, tinted by its
-// colour so a board shows at a glance what is labelled what.
+// LabelPill is a label on a card: its coloured dot and name in quiet text,
+// so labels sort cards without outshouting status and dues.
 export function LabelPill({ label, className }: { label: KanbanLabel; className?: string }) {
   return (
-    <span
-      className={cn(
-        "inline-flex h-5 max-w-full items-center gap-1.5 rounded-full border px-2 text-[11px] font-medium leading-none",
-        className,
-      )}
-      style={labelTint(label)}
-    >
+    <span className={cn("inline-flex h-5 min-w-0 max-w-full items-center gap-1.5 text-[11px] leading-none text-muted-foreground", className)}>
       <LabelDot label={label} className="h-1.5 w-1.5" />
       <span className="truncate">{label.name}</span>
     </span>
   );
 }
 
-// MetaChip is one fact about a card in its meta row: an icon and short text.
+// MetaChip is one fact about a card in its meta row: an icon and short
+// text, unboxed. Only a tone (overdue, carried over) brings colour.
 export function MetaChip({
   icon,
   children,
@@ -93,9 +88,9 @@ export function MetaChip({
     <span
       title={title}
       className={cn(
-        "inline-flex h-5 items-center gap-1 rounded-md border border-border px-1.5 font-mono text-[10px] tabular-nums leading-none text-muted-foreground",
-        tone === "danger" && "border-destructive/40 text-destructive",
-        tone === "warning" && "border-[color-mix(in_srgb,var(--chart-4)_40%,transparent)] text-[var(--chart-4)]",
+        "inline-flex h-5 items-center gap-1 font-mono text-[11px] tabular-nums leading-none text-muted-foreground",
+        tone === "danger" && "text-destructive",
+        tone === "warning" && "text-[var(--chart-4)]",
       )}
     >
       {icon}
@@ -108,14 +103,14 @@ export function MetaChip({
 // calendar icon says it.
 const dueShort = (text: string) => text.replace(/^Due /, "");
 
-export function DueChip({ text, overdue }: { text: string; overdue: boolean }) {
+export function DueChip({ text, short, overdue }: { text: string; short?: string; overdue: boolean }) {
   return (
     <MetaChip
       icon={<CalendarDays className="h-3 w-3" aria-hidden />}
       tone={overdue ? "danger" : undefined}
       title={text}
     >
-      {dueShort(text)}
+      {short ?? dueShort(text)}
     </MetaChip>
   );
 }
@@ -127,7 +122,7 @@ export function CarriedChip({ times }: { times: number }) {
       tone="warning"
       title={`Carried over ${times === 1 ? "once" : `${times} times`}`}
     >
-      Carried over ×{times}
+      ×{times}
     </MetaChip>
   );
 }
@@ -243,7 +238,7 @@ export function CardChips({
   className,
 }: {
   card: KanbanCard;
-  due: { text: string; overdue: boolean } | null;
+  due: { text: string; short?: string; overdue: boolean } | null;
   carried: number;
   // The List view leaves labels to their own slot.
   labels?: boolean;
@@ -255,11 +250,11 @@ export function CardChips({
   const parent = card.parent_id && card.parent ? card.parent.title : "";
   if (!due && carried === 0 && !notes && !card.column_gone && !shown && !subtasks && !parent) return null;
   return (
-    <span className={cn("flex flex-wrap items-center gap-1", className)} aria-hidden>
+    <span className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-0.5", className)} aria-hidden>
       {parent && <ParentChip title={parent} />}
       {shown && card.labels.map((l) => <LabelPill key={l.id} label={l} />)}
       {subtasks && <SubtasksChip card={card} />}
-      {due && <DueChip text={due.text} overdue={due.overdue} />}
+      {due && <DueChip text={due.text} short={due.short} overdue={due.overdue} />}
       {carried > 0 && <CarriedChip times={carried} />}
       {notes && <NotesChip />}
       {card.column_gone && (
@@ -279,12 +274,15 @@ export function ColumnHeading({
   heading: Heading,
   onAddCard,
   menu,
+  overdue = 0,
 }: {
   column: KanbanColumn;
   count: number;
   heading: "h2" | "h3";
   onAddCard?: () => void;
   menu?: ReactNode;
+  // How many of its cards are past due: said beside the count.
+  overdue?: number;
 }) {
   return (
     <>
@@ -293,6 +291,11 @@ export function ColumnHeading({
       <span className="font-mono text-xs tabular-nums text-muted-foreground" title={statusLabel[column.status]}>
         {count}
       </span>
+      {overdue > 0 && (
+        <span className="font-mono text-[11px] tabular-nums text-destructive" title={`${overdue} overdue`}>
+          · {overdue} overdue
+        </span>
+      )}
       <span className="flex-1" />
       {onAddCard && (
         <Button

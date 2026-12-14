@@ -665,7 +665,8 @@ test.describe("draw tablet and desktop shell", () => {
     await login(page);
     await newDrawBoard(page, "tablet shell");
 
-    await expect(page.getByText("CORE SYSTEM")).toBeVisible();
+    // Below 1280px the side rail is its icons; it opens on demand.
+    await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Color scheme" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Select", exact: true })).toBeVisible();
     await expect(page.getByTestId("draw-mobile-toolbar")).toBeHidden();

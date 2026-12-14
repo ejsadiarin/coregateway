@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Archive, Pencil, Repeat2, Target, type LucideIcon } from "lucide-react";
+import { Archive, Repeat2, Target, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,12 +13,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { useOutbox } from "@/contexts/outbox-context";
 import { kanbanErrorText } from "@/lib/kanban";
 import { cn } from "@/lib/utils";
 import { fetchKanbanReview, fetchKanbanWeek, MAX_GOAL, MAX_RETRO, type KanbanWeekEdit } from "@/lib/kanban-weeks";
-import { isPastWeek, weekLabel, weekRange } from "@/lib/weeks";
+import { isPastWeek, weekLabel } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
 import { withQueuedWeek } from "./kanban-outbox";
 import { ProgressRing, StatusIcon } from "./kanban-ui";
@@ -39,8 +40,17 @@ function useWeekSave(boardId: string, columns: KanbanColumn[], week: string, onS
   });
 }
 
-// WeekGoal shows the week's goal on the week board and edits it in place.
-export function WeekGoal({
+// useWeekGoal is a week's goal, queued edits included, and how to save it.
+function useWeekGoal(boardId: string, columns: KanbanColumn[], week: string, onSaved: () => void) {
+  const outbox = useOutbox();
+  const weekQuery = useQuery({ queryKey: weekKey(boardId, week), queryFn: () => fetchKanbanWeek(boardId, week) });
+  const goal = withQueuedWeek(weekQuery.data, outbox.items, boardId, week)?.goal ?? null;
+  return { goal, save: useWeekSave(boardId, columns, week, onSaved) };
+}
+
+// WeekGoalButton is the week strip's goal control: a target icon, lit when
+// the week has a goal, that opens a small editor.
+export function WeekGoalButton({
   boardId,
   columns,
   week,
@@ -51,28 +61,41 @@ export function WeekGoal({
   week: string;
   onSaved: () => void;
 }) {
-  const outbox = useOutbox();
-  const weekQuery = useQuery({ queryKey: weekKey(boardId, week), queryFn: () => fetchKanbanWeek(boardId, week) });
-  const goal = withQueuedWeek(weekQuery.data, outbox.items, boardId, week)?.goal ?? null;
-  const [editing, setEditing] = useState(false);
+  const { goal, save } = useWeekGoal(boardId, columns, week, onSaved);
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const save = useWeekSave(boardId, columns, week, onSaved);
   const inputId = useId();
-
-  if (editing) {
-    return (
-      <form
-        className="flex flex-wrap items-end gap-2 border-b border-border px-4 py-2 md:px-6"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate({ goal: draft.trim() || null }, { onSuccess: () => setEditing(false) });
-        }}
-      >
-        <div className="grid min-w-0 max-w-xl flex-1 basis-64 gap-1.5">
-          <Label
-            htmlFor={inputId}
-            className="font-mono text-[10px] font-normal uppercase tracking-[0.18em] text-muted-foreground"
-          >
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        if (o) setDraft(goal ?? "");
+        setOpen(o);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <Button
+          variant="ghost"
+          aria-label={goal ? `Week goal: ${goal}. Edit` : "Set a goal for the week"}
+          title={goal ? "Edit the week's goal" : "Set a goal"}
+          className={cn(
+            "relative h-11 w-10 px-0 text-muted-foreground hover:text-foreground md:h-8 md:w-auto md:gap-1.5 md:px-2 md:text-xs [&_svg]:size-[18px] md:[&_svg]:size-4",
+            goal && "text-primary hover:text-primary",
+          )}
+        >
+          <Target aria-hidden />
+          <span className="hidden lg:inline">Goal</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent portal={false} align="end" className="w-80">
+        <form
+          className="grid gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({ goal: draft.trim() || null }, { onSuccess: () => setOpen(false) });
+          }}
+        >
+          <Label htmlFor={inputId} className="font-mono text-[10px] font-normal uppercase tracking-[0.18em] text-muted-foreground">
             Goal for {weekLabel(week)}
           </Label>
           <Input
@@ -84,42 +107,49 @@ export function WeekGoal({
             className="min-h-11 md:min-h-9"
             autoFocus
           />
-        </div>
-        <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={() => setEditing(false)}>
-          Cancel
-        </Button>
-        <Button type="submit" className="min-h-11 md:min-h-9" disabled={save.isPending}>
-          Save goal
-        </Button>
-        {save.error && (
-          <p className="basis-full text-sm text-destructive">{kanbanErrorText(save.error, "Couldn't save the goal")}</p>
-        )}
-      </form>
-    );
-  }
+          {save.error && <p className="text-sm text-destructive">{kanbanErrorText(save.error, "Couldn't save the goal")}</p>}
+          <div className="flex justify-end gap-2">
+            {goal && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto min-h-11 text-muted-foreground md:min-h-8"
+                onClick={() => save.mutate({ goal: null }, { onSuccess: () => setOpen(false) })}
+              >
+                Clear
+              </Button>
+            )}
+            <Button type="submit" className="min-h-11 md:min-h-8" disabled={save.isPending}>
+              Save goal
+            </Button>
+          </div>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// WeekGoal shows the week's goal under the week strip, one quiet line, only
+// once the week has one: no goal, no row.
+export function WeekGoal({
+  boardId,
+  columns,
+  week,
+  onSaved,
+}: {
+  boardId: string;
+  columns: KanbanColumn[];
+  week: string;
+  onSaved: () => void;
+}) {
+  const { goal } = useWeekGoal(boardId, columns, week, onSaved);
+  if (!goal) return null;
   return (
-    <div className="flex items-center gap-2 border-b border-border px-4 py-1 md:px-6">
-      <Target className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-      {goal ? (
-        <p className="min-w-0 break-words text-[13px] font-medium">
-          <span className="sr-only">Week goal: </span>
-          <span>{goal}</span>
-        </p>
-      ) : (
-        <p className="text-[13px] text-muted-foreground">No goal for this week.</p>
-      )}
-      <Button
-        variant="ghost"
-        className="h-11 shrink-0 text-xs text-muted-foreground hover:text-foreground md:h-8"
-        onClick={() => {
-          setDraft(goal ?? "");
-          setEditing(true);
-        }}
-      >
-        <Pencil className="h-3.5 w-3.5" aria-hidden />
-        {goal ? "Edit goal" : "Set a goal"}
-      </Button>
-    </div>
+    <p className="flex items-center gap-2 border-b border-border px-4 py-1.5 text-[13px] md:px-6">
+      <Target className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+      <span className="sr-only">Week goal: </span>
+      <span className="min-w-0 break-words">{goal}</span>
+    </p>
   );
 }
 
@@ -169,7 +199,7 @@ export function ReviewDialog({
         <DialogHeader>
           <DialogTitle>Week review</DialogTitle>
           <DialogDescription>
-            {weekLabel(week)}, {weekRange(week)}
+            {weekLabel(week)}
             {ended ? "." : ": the week so far."}
           </DialogDescription>
         </DialogHeader>

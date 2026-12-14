@@ -10,7 +10,9 @@ import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanLabelColor, KanbanSta
 export type Move = { cardId: string; columnId: string; index: number };
 
 // DueLabel is how a card shows its due on the board.
-export type DueLabel = { text: string; overdue: boolean };
+// text is the full due, for names and titles; short is how a chip shows it
+// ("Today", "Thu"), when the caller knows today.
+export type DueLabel = { text: string; short?: string; overdue: boolean };
 
 // keyboardMove is the move Alt + an arrow key asks of the focused card:
 // up/down within its column, left/right to the neighbouring column at the
@@ -315,4 +317,47 @@ export function opensDefault(
 ): string | null {
   if (!on || (state as { allBoards?: boolean } | null)?.allBoards) return null;
   return (boards && defaultBoardOf(boards)?.id) ?? null;
+}
+
+// The List view groups its rows by status (the board's columns, in order)
+// or by when they're due: Overdue, Today, Next 7 days, Later, No date.
+export type ListGroup = "status" | "when";
+const listGroupKey = "kanban-list-group";
+
+export function readListGroup(): ListGroup {
+  try {
+    return localStorage.getItem(listGroupKey) === "when" ? "when" : "status";
+  } catch {
+    return "status";
+  }
+}
+
+export function saveListGroup(group: ListGroup) {
+  try {
+    localStorage.setItem(listGroupKey, group);
+  } catch {
+    // Private mode: the choice lasts the visit.
+  }
+}
+
+export type Horizon = "overdue" | "today" | "week" | "later" | "none" | "earlier";
+export const horizons: { key: Horizon; name: string }[] = [
+  { key: "overdue", name: "Overdue" },
+  { key: "today", name: "Today" },
+  { key: "week", name: "Next 7 days" },
+  { key: "later", name: "Later" },
+  { key: "none", name: "No date" },
+  { key: "earlier", name: "Done earlier" },
+];
+
+// horizonOf buckets a card by its due day against today (both YYYY-MM-DD
+// in the owner's zone). A done card is never overdue: one whose day has
+// passed is history, under Done earlier.
+export function horizonOf(card: Pick<KanbanCard, "due" | "status">, today: string): Horizon {
+  if (!card.due) return "none";
+  const day = "at" in card.due ? card.due.at.slice(0, 10) : card.due.date;
+  if (day < today) return card.status === "done" ? "earlier" : "overdue";
+  if (day === today) return "today";
+  const days = (Date.parse(day + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000;
+  return days <= 7 ? "week" : "later";
 }

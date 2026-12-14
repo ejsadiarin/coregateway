@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Clock3, Inbox, Plus, Undo2 } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, ClipboardCheck, Inbox, Plus, Undo2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -20,10 +20,11 @@ import { useKanbanQueue } from "./use-kanban-queue";
 // at a time under the board's own columns, the rest of its cards in the
 // Backlog to plan from.
 
-// WeekBar steps through a weekly board's weeks, as a cycle's header: the
-// week shown, how far along it is, how long it has left, and the way to its
-// Backlog and Week review. week is the one shown, current the owner's this
-// week.
+// WeekBar steps through a weekly board's weeks, as a cycle's header, in
+// one quiet row: the week's days over its number, progress and time left;
+// a hairline along the bottom fills with done and doing; the goal, Backlog
+// and Week review sit at the end as icons. week is the one shown, current
+// the owner's this week.
 export function WeekBar({
   week,
   current,
@@ -33,6 +34,7 @@ export function WeekBar({
   onWeek,
   onBacklog,
   onReview,
+  goal,
 }: {
   week: string;
   current: string | undefined;
@@ -43,29 +45,31 @@ export function WeekBar({
   onWeek: (week: string) => void;
   onBacklog: () => void;
   onReview: () => void;
+  // The week's goal control (WeekGoalButton), set beside Backlog.
+  goal?: ReactNode;
 }) {
   const past = isPastWeek(week, current);
   const pct = progress.total === 0 ? 0 : Math.round((progress.done / progress.total) * 100);
   const iconButton =
-    "relative h-11 w-10 px-0 text-muted-foreground hover:text-foreground md:h-9 md:w-auto md:gap-1.5 md:px-2.5 md:text-xs [&_svg]:size-5 [&_svg]:shrink-0 md:[&_svg]:size-4";
+    "relative h-11 w-10 px-0 text-muted-foreground hover:text-foreground md:h-8 md:w-auto md:gap-1.5 md:px-2 md:text-xs [&_svg]:size-[18px] [&_svg]:shrink-0 md:[&_svg]:size-4";
   return (
-    <div className="grid gap-1.5 border-b border-border px-2 pb-2.5 pt-1.5 md:px-4">
-      <div className="flex items-center gap-1">
-        <nav aria-label="Weeks" className="flex min-w-0 items-center gap-0.5">
+    <div className="relative border-b border-border">
+      <div className="flex items-center gap-1 px-1 py-1 md:px-4">
+        <nav aria-label="Weeks" className="flex shrink-0 items-center">
           <Button
             variant="ghost"
             size="icon"
-            className="h-11 w-9 shrink-0 sm:w-11 md:h-8 md:w-8"
+            className="h-11 w-9 shrink-0 md:h-8 md:w-8"
             aria-label="Previous week"
             onClick={() => onWeek(addWeeks(week, -1))}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <WeekTitle week={week} />
+          <WeekTitle week={week} detail={`${progress.done}/${progress.total} · ${status}`} pct={pct} />
           <Button
             variant="ghost"
             size="icon"
-            className="h-11 w-9 shrink-0 sm:w-11 md:h-8 md:w-8"
+            className="h-11 w-9 shrink-0 md:h-8 md:w-8"
             aria-label="Next week"
             onClick={() => onWeek(addWeeks(week, 1))}
           >
@@ -73,17 +77,19 @@ export function WeekBar({
           </Button>
           {week === current && <NowPill />}
         </nav>
-        {current !== undefined && week !== current && (
-          <Button
-            variant="ghost"
-            className="h-11 gap-1.5 px-2 text-xs text-primary hover:text-primary md:h-8"
-            onClick={() => onWeek(current)}
-          >
-            <Undo2 className="h-3.5 w-3.5" aria-hidden />
-            This week
-          </Button>
-        )}
+        {week !== current &&
+          current !== undefined && (
+            <Button
+              variant="ghost"
+              className="h-11 gap-1 px-2 text-xs text-primary hover:text-primary md:h-8"
+              onClick={() => onWeek(current)}
+            >
+              <Undo2 className="h-3.5 w-3.5" aria-hidden />
+              <span className="hidden min-[400px]:inline">This week</span>
+            </Button>
+          )}
         <div className="ml-auto flex shrink-0 items-center">
+          {goal}
           <Button
             variant="ghost"
             className={iconButton}
@@ -92,11 +98,11 @@ export function WeekBar({
             onClick={onBacklog}
           >
             <Inbox aria-hidden />
-            <span className="hidden md:inline">Backlog</span>
+            <span className="hidden lg:inline">Backlog</span>
             {!!backlogCount && (
               <span
                 aria-hidden
-                className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-[9px] tabular-nums text-foreground md:static md:h-auto md:min-w-0 md:bg-transparent md:px-0 md:text-xs md:text-muted-foreground"
+                className="absolute right-0.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-[9px] tabular-nums text-foreground md:static md:h-auto md:min-w-0 md:bg-transparent md:px-0 md:text-xs md:text-muted-foreground"
               >
                 {backlogCount}
               </span>
@@ -104,33 +110,20 @@ export function WeekBar({
           </Button>
           <Button variant="ghost" className={iconButton} aria-label="Review" title="Week review" onClick={onReview}>
             <ClipboardCheck aria-hidden />
-            <span className="hidden md:inline">Review</span>
+            <span className="hidden lg:inline">Review</span>
           </Button>
         </div>
       </div>
-      {/* How far along the week is: a bar split into done and doing, then
-          the count and the time left as one quiet line. */}
-      <div className="flex items-center gap-3 px-2.5 md:px-2">
-        <ProgressBar
-          done={progress.done}
-          inProgress={progress.inProgress}
-          total={progress.total}
-          className="h-1.5 flex-1"
-        />
-        <p className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums text-muted-foreground">
-          <span title={progressText(progress.done, progress.total)}>
-            <span className="text-foreground">{progress.done}</span>/{progress.total}
-            <span className="hidden sm:inline"> done</span> · {pct}%
-          </span>
-          <span aria-hidden className="h-3 w-px bg-border" />
-          <span className="flex items-center gap-1">
-            <Clock3 className="h-3 w-3" aria-hidden />
-            {status}
-          </span>
-        </p>
-      </div>
+      {/* How far along the week is, as the strip's bottom edge. */}
+      <span className="sr-only">{progressText(progress.done, progress.total)}</span>
+      <ProgressBar
+        done={progress.done}
+        inProgress={progress.inProgress}
+        total={progress.total}
+        className="absolute inset-x-0 -bottom-px h-0.5 rounded-none bg-transparent"
+      />
       {past && (
-        <p className="px-2.5 text-xs text-muted-foreground md:px-2">
+        <p className="px-4 pb-1.5 text-xs text-muted-foreground md:px-6">
           A past week is a record: cards can't be planned into or out of it.
         </p>
       )}
@@ -138,15 +131,15 @@ export function WeekBar({
   );
 }
 
-// WeekTitle names the week shown by its days, with where it falls in its
-// year: the ISO week number, a track filled that far through the year, and
-// the year. Stepping weeks slides the new one in from the side it came from.
-function WeekTitle({ week }: { week: string }) {
+// WeekTitle names the week shown by its days, over its ISO week number and
+// how the week is going ("3/15 · 6 days left"). Stepping weeks slides the
+// new one in from the side it came from.
+function WeekTitle({ week, detail, pct }: { week: string; detail: string; pct: number }) {
   const [shown, setShown] = useState({ week, from: "right" as "left" | "right" });
   if (shown.week !== week) setShown({ week, from: week > shown.week ? "right" : "left" });
   const iso = isoWeek(week);
   return (
-    <p className="w-32 overflow-hidden text-center leading-tight sm:w-40 sm:px-1" aria-live="polite">
+    <p className="shrink-0 overflow-hidden px-1 leading-tight" aria-live="polite">
       <span
         key={week}
         className={cn(
@@ -160,17 +153,10 @@ function WeekTitle({ week }: { week: string }) {
         </span>
         <span
           aria-hidden
-          className="mt-1 flex items-center justify-center gap-1.5 font-mono text-[10px] tabular-nums text-muted-foreground"
-          title={`Week ${iso.week} of ${iso.weeks}, ${iso.year}`}
+          className="block whitespace-nowrap font-mono text-[10px] tabular-nums text-muted-foreground"
+          title={`Week ${iso.week} of ${iso.weeks}, ${iso.year} · ${pct}% done`}
         >
-          W{iso.week}
-          <span className="relative h-1 w-8 overflow-hidden rounded-full bg-muted sm:w-12">
-            <span
-              className="absolute inset-y-0 left-0 rounded-full bg-primary/80"
-              style={{ width: `${(iso.week / iso.weeks) * 100}%` }}
-            />
-          </span>
-          {iso.year}
+          W{iso.week} · {detail}
         </span>
       </span>
     </p>
@@ -183,11 +169,11 @@ function NowPill() {
   return (
     <span
       title="This week"
-      className="ml-0.5 inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95"
+      className="ml-0.5 inline-flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-primary/10 px-2 text-[11px] font-medium text-primary motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95"
     >
       <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
       {/* Only the narrowest phones get the dot alone. */}
-      <span className="sr-only min-[380px]:not-sr-only">This week</span>
+      <span className="sr-only sm:not-sr-only">This week</span>
     </span>
   );
 }

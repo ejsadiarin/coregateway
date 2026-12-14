@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { KanbanCard } from "@/types/kanban";
 
-import { autoLabelColor, defaultBoardOf, defaultFirst, initialView, opensDefault, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
+import { autoLabelColor, defaultBoardOf, defaultFirst, horizonOf, initialView, opensDefault, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
 
 describe("progressOf", () => {
   it("counts done and in progress among the cards", () => {
@@ -103,5 +104,20 @@ describe("opensDefault", () => {
     expect(opensDefault(true, { allBoards: true }, boards)).toBeNull();
     expect(opensDefault(true, null, [{ id: "a" }, { id: "b" }])).toBeNull();
     expect(opensDefault(true, null, undefined)).toBeNull();
+  });
+});
+
+describe("horizonOf", () => {
+  const today = "2026-12-15";
+  const card = (due: KanbanCard["due"], status: KanbanCard["status"] = "todo") => ({ due, status });
+  it("buckets a card by how soon it's due", () => {
+    expect(horizonOf(card({ date: "2026-12-14" }), today)).toBe("overdue");
+    expect(horizonOf(card({ at: "2026-12-15T17:30:00+08:00" }), today)).toBe("today");
+    expect(horizonOf(card({ date: "2026-12-22" }), today)).toBe("week");
+    expect(horizonOf(card({ date: "2026-12-23" }), today)).toBe("later");
+    expect(horizonOf(card(null), today)).toBe("none");
+  });
+  it("never calls a done card overdue", () => {
+    expect(horizonOf(card({ date: "2026-12-01" }, "done"), today)).toBe("earlier");
   });
 });

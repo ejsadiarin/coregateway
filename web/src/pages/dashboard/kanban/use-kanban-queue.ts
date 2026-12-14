@@ -307,3 +307,25 @@ export function useKanbanBoardsQueue() {
     },
   };
 }
+
+// useCardEdit edits a card on whichever board it is on: the Calendar's tray
+// dates cards from every board at once. Its write goes through the Outbox
+// as a board's would.
+export function useCardEdit() {
+  const { user } = useAuth();
+  const outbox = useOutbox();
+  const account = user?.id;
+  const enabled = outbox.enabled && !!account;
+  return async (card: KanbanCard, edit: Pick<KanbanCardEdit, "due">): Promise<void> => {
+    if (!enabled) {
+      await editKanbanCard(card.board_id, card.id, edit);
+      return;
+    }
+    const made = now();
+    const updated: KanbanCard = { ...card, ...(edit.due !== undefined && { due: edit.due }), updated_at: made.toISOString() };
+    await enqueueChecked(
+      kanbanCardEditItem({ account: account!, boardId: card.board_id, card: updated, edit, now: made, seq: nextSeq() }),
+      outbox,
+    );
+  };
+}

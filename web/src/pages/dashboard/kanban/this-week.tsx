@@ -10,7 +10,7 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { fetchKanbanBoards, kanbanErrorText } from "@/lib/kanban";
 import { cardDueLabel } from "@/lib/kanban-schedule";
 import { fetchKanbanThisWeek, thisWeekKey, type KanbanThisWeek } from "@/lib/kanban-weeks";
-import { weekLabel, weekRange, weekStatus } from "@/lib/weeks";
+import { weekLabel, weekStatus } from "@/lib/weeks";
 import { BoardColumns } from "./columns";
 import { defaultBoardHint, defaultBoardOf, progressOf, progressText, readView, type Move } from "./board-logic";
 import { BoardMark, ProgressRing } from "./kanban-ui";
@@ -48,7 +48,7 @@ export default function KanbanThisWeekPage() {
           <h1 className="text-base font-semibold tracking-tight md:text-lg">This week</h1>
           {data && (
             <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              {weekLabel(data.week)} · {weekRange(data.week)}
+              {weekLabel(data.week)}
             </span>
           )}
         </div>
@@ -60,9 +60,6 @@ export default function KanbanThisWeekPage() {
             <span className="tabular-nums">{weekStatus(data.week, new Date(), tz)}</span>
           </div>
         )}
-        <p className="basis-full text-xs text-muted-foreground">
-          Every weekly board's cards for this week. Move cards between columns here; plan them on their board.
-        </p>
       </div>
 
       {weekQuery.isLoading && (

@@ -63,7 +63,9 @@ export function CardSheet({
         >
           {title && <Drawer.Title className="sr-only">{title}</Drawer.Title>}
           <Drawer.Description className="sr-only">{description}</Drawer.Description>
-          <Drawer.Handle className="bottom-sheet-handle mx-auto mt-2.5 mb-1 shrink-0" />
+          {/* Only a phone drags the sheet; a wider screen closes it with Esc
+              or a click outside, so it shows no handle. */}
+          {phone ? <Drawer.Handle className="bottom-sheet-handle mx-auto mt-2.5 mb-1 shrink-0" /> : <span className="h-2 shrink-0" />}
           {children}
         </Drawer.Content>
       </Drawer.Portal>

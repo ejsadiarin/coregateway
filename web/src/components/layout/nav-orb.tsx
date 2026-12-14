@@ -10,6 +10,7 @@ import {
   type AnimationPlaybackControls,
   type MotionValue,
 } from "motion/react";
+import { cn } from "@/lib/utils";
 import type { NavItem } from "./sidebar-nav-items";
 import {
   ORBIT_RADIUS as R,
@@ -107,14 +108,13 @@ export function useOrbDock() {
 }
 
 // Orb draws the orb at the dock's position. It stretches along the way it
-// moves, flattens while it is over the strip where it would dock, and
-// ripples after each move to a new page. Dragging is the owner's job: it
+// moves and flattens while it is over the strip where it would dock; a new
+// page swaps its face, with no ripple. Dragging is the owner's job: it
 // hands the press to onPointerDown.
 export function Orb({
   dock,
   face,
   faceKey,
-  pulseKey,
   open,
   lifted,
   docking,
@@ -123,7 +123,6 @@ export function Orb({
   dock: OrbDock;
   face: ReactNode;
   faceKey: string;
-  pulseKey: string;
   open: boolean;
   lifted: boolean;
   docking: boolean;
@@ -159,22 +158,17 @@ export function Orb({
               animate={docking ? { scaleX: 1.35, scaleY: 0.72 } : { scaleX: lifted ? 1.12 : 1, scaleY: lifted ? 1.12 : 1 }}
               transition={{ type: "spring", stiffness: 500, damping: 24 }}
             >
+              {/* A calm, static ring: the signal colour marks it as the
+                  way to navigate, a neutral shadow lifts it off the page.
+                  It brightens while open instead of spinning. */}
               <div
-                className="absolute inset-0 rounded-full"
-                style={{
-                  boxShadow:
-                    "0 12px 28px -10px color-mix(in srgb, var(--primary) 70%, transparent), 0 4px 10px -4px rgba(0,0,0,0.6)",
-                }}
+                className={cn(
+                  "absolute inset-0 rounded-full border transition-colors duration-200",
+                  open ? "border-primary" : "border-[color-mix(in_srgb,var(--primary)_45%,var(--border))]",
+                )}
+                style={{ boxShadow: "0 8px 20px -8px rgba(0,0,0,0.55), 0 2px 6px -2px rgba(0,0,0,0.4)" }}
               />
-              <div
-                className="absolute inset-0 rounded-full animate-[spin_5s_linear_infinite] motion-reduce:animate-none"
-                style={{
-                  background:
-                    "conic-gradient(from 0deg, var(--primary), transparent 30%, transparent 62%, color-mix(in srgb, var(--primary) 60%, transparent), var(--primary))",
-                  animationDuration: open ? "1.4s" : "5s",
-                }}
-              />
-              <div className="absolute inset-[2px] grid place-items-center rounded-full bg-popover text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <div className="absolute inset-px grid place-items-center rounded-full bg-popover text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                 <motion.div
                   key={faceKey}
                   initial={{ scale: 0, rotate: -120, opacity: 0 }}
@@ -184,13 +178,6 @@ export function Orb({
                   {face}
                 </motion.div>
               </div>
-              <motion.span
-                key={pulseKey}
-                className="pointer-events-none absolute inset-0 rounded-full border-2 border-primary"
-                initial={{ scale: 1, opacity: 0.9 }}
-                animate={{ scale: 2.4, opacity: 0 }}
-                transition={{ duration: 0.9, ease: "easeOut" }}
-              />
             </motion.div>
           </motion.div>
         </motion.div>

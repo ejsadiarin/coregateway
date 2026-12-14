@@ -1,7 +1,8 @@
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { summary, type CardDates } from "@/lib/card-dates";
 import { addDays } from "@/lib/kanban-schedule";
 import { cn } from "@/lib/utils";
@@ -205,5 +206,69 @@ function Switch({ on, label, onChange }: { on: boolean; label: string; onChange:
       </button>
       <span className={on ? "text-foreground" : undefined}>{label}</span>
     </label>
+  );
+}
+
+// CardDatesButton is the card's dates as one quiet chip ("Due tomorrow, Thu
+// 10 Dec", "Wed 9 Dec – Fri 11 Dec · 3 days"), opening the full field in a
+// popover inside the card's sheet. With no date, Add a date gives it today
+// and opens the field, as the inline field did. onDone runs as the popover
+// closes: the card saves its dates then, not on every tweak.
+export function CardDatesButton({
+  value,
+  onChange,
+  today,
+  onDone,
+}: {
+  value: CardDates | null;
+  onChange: (d: CardDates | null) => void;
+  today: string;
+  onDone: (d: CardDates | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const latest = useRef(value);
+  latest.current = value;
+  const set = (d: CardDates | null) => {
+    latest.current = d;
+    onChange(d);
+  };
+  return (
+    <Popover
+      open={open && value !== null}
+      onOpenChange={(o) => {
+        if (o && !latest.current) set({ due: today, time: "", start: null });
+        setOpen(o);
+        if (!o) onDone(latest.current);
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={value ? `Date: ${summary(value, today)}` : "Add a date"}
+          className={cn(
+            "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8",
+            !value && "text-muted-foreground",
+          )}
+        >
+          <span className="min-w-0 truncate">{value ? summary(value, today) : "Add a date"}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent portal={false} className="w-[min(22rem,calc(100vw-1rem))]">
+        {value && (
+          <CardDatesField
+            value={value}
+            onChange={(d) => {
+              set(d);
+              // Removing the date closes the picker: there's nothing left in it.
+              if (!d) {
+                setOpen(false);
+                onDone(null);
+              }
+            }}
+            today={today}
+          />
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }

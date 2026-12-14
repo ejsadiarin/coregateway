@@ -20,14 +20,27 @@ const groups: { title: string; rows: [keys: string[], what: string][] }[] = [
       [["Alt", "←"], "Move it to the previous column"],
       [["Alt", "→"], "Move it to the next column"],
       [["Drag"], "Move a card; on touch, press and hold first"],
+      [["Space"], "Peek at the focused card; on touch, double tap"],
+      [["x"], "Pick the focused card; Shift+click picks too"],
+      [["Esc"], "Clear the picked cards"],
+    ],
+  },
+  {
+    title: "Calendar",
+    rows: [
+      [["T"], "Today"],
+      [["J"], "Next month or week"],
+      [["K"], "Previous month or week"],
+      [["M"], "Month"],
+      [["W"], "Week"],
     ],
   },
   {
     title: "Editing",
     rows: [
-      [["⌘", "Enter"], "Save the card, or create it in the composer"],
+      [["⌘", "Enter"], "Close the card (it saves as you go), or create it in the composer"],
       [["Enter"], "Create from the composer's title"],
-      [["Esc"], "Close without saving"],
+      [["Esc"], "Close; what you wrote is kept"],
     ],
   },
 ];

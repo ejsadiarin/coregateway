@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { CalendarRange, Clock, MapPin, Video } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { Bell, CalendarRange, Clock, MapPin, Repeat, Video } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,11 @@ import {
 import { byDueDay, isLate, type DueCard } from "@/lib/due-calendar";
 import { eventText } from "@/lib/event-details";
 import { clockLabel } from "@/lib/format";
-import { kanbanErrorText } from "@/lib/kanban";
+import { fetchKanbanReminders, kanbanErrorText, remindersKey } from "@/lib/kanban";
+import { occurrencesInMonth } from "@/lib/reminder-calendar";
+import type { KanbanBoard, KanbanCard, KanbanDue, KanbanReminder } from "@/types/kanban";
+import { CalendarTray } from "./calendar-tray";
+import { useCardEdit } from "./use-kanban-queue";
 import { formatDay, wallNowIn } from "@/lib/kanban-schedule";
 import { cn } from "@/lib/utils";
 import { feedColor, labelColor } from "./board-logic";
@@ -37,7 +42,7 @@ const cardLink = (c: DueCard) => `/dashboard/kanban/${c.board.id}?card=${encodeU
 
 export default function KanbanCalendarPage() {
   usePageTitle("Calendar");
-  const { cards: all, loading, failed, retry } = useAllDueCards();
+  const { cards: all, undated, loading, failed, retry } = useAllDueCards();
 
   return (
     <div className="pb-6">
@@ -46,13 +51,6 @@ export default function KanbanCalendarPage() {
           <CalendarRange className="h-5 w-5 text-muted-foreground" aria-hidden />
           <h1 className="text-base font-semibold tracking-tight md:text-lg">Calendar</h1>
         </div>
-        <p className="basis-full text-xs text-muted-foreground">
-          Every board's cards on the day they're due, with your{" "}
-          <Link to="/dashboard/settings#calendars" className="text-primary hover:underline">
-            calendars
-          </Link>
-          ' events. Open a card to change it on its board.
-        </p>
       </div>
 
       {failed && (
@@ -68,7 +66,15 @@ export default function KanbanCalendarPage() {
         </div>
       )}
 
-      <DueCalendar className="mt-4 px-4 md:px-6" cards={all} loading={loading} showBoard showFeeds />
+      <DueCalendar
+        className="mt-4 px-4 md:px-6"
+        cards={all}
+        undated={undated}
+        loading={loading}
+        showBoard
+        showFeeds
+        reminders={() => true}
+      />
     </div>
   );
 }
@@ -84,6 +90,8 @@ export function DueCalendar({
   showFeeds,
   onOpen,
   className,
+  undated,
+  reminders: remindersOf,
 }: {
   cards: DueCard[];
   loading?: boolean;
@@ -91,6 +99,11 @@ export function DueCalendar({
   showFeeds?: boolean;
   onOpen?: (c: DueCard) => void;
   className?: string;
+  // The open cards with no date, for the tray beside a wide calendar.
+  undated?: { card: KanbanCard; board: Pick<KanbanBoard, "id" | "name"> }[];
+  // Which reminders show: one-offs as chips on their day; repeating ones
+  // only in the chosen day's list, so a daily one doesn't fill every cell.
+  reminders?: (r: KanbanReminder) => boolean;
 }) {
   const timezone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const wallNow = wallNowIn(new Date(), timezone);
@@ -112,6 +125,69 @@ export function DueCalendar({
   const eventsShown = (eventsQuery.data ?? []).filter(
     (e) => eventDays(e).some((d) => d >= first && d <= last),
   );
+
+  // Reminders on the days on show: a week can straddle two months.
+  const remindersQuery = useQuery({
+    queryKey: remindersKey,
+    queryFn: () => fetchKanbanReminders(),
+    enabled: !!remindersOf,
+  });
+  const reminderList = remindersOf ? (remindersQuery.data ?? []).filter(remindersOf) : [];
+  const occurrences = new Map(
+    [...new Set(nav.days.map((d) => d.slice(0, 7)))].flatMap((m) => [...occurrencesInMonth(reminderList, m)]),
+  );
+  const chosenReminders = occurrences.get(selected) ?? [];
+
+  // Dating a card from the tray: a drop on a day, or Today.
+  const editCard = useCardEdit();
+  const queryClient = useQueryClient();
+  const setDay = async (card: KanbanCard, day: string) => {
+    const due = card.due;
+    const next: KanbanDue =
+      due && "at" in due ? { at: day + due.at.slice(10) } : { date: day };
+    await editCard(card, { due: next }).catch(() => {});
+    void queryClient.invalidateQueries({ queryKey: ["kanban", "board", card.board_id] });
+  };
+  const findCard = (id: string) => undated?.find((u) => u.card.id === id)?.card ?? all.find((c) => c.card.id === id)?.card;
+  const openAny = (card: KanbanCard, boardId: string) => {
+    const due = all.find((c) => c.card.id === card.id);
+    if (onOpen && due) return onOpen(due);
+    if (onOpen) return onOpen({ card, board: { id: boardId, name: "" }, day: "", time: null, start: "" });
+    navigate(`/dashboard/kanban/${boardId}?card=${encodeURIComponent(card.id)}`);
+  };
+
+  // Keys, as in a calendar app: t today, j/k or arrows the next and last
+  // page, m month, w week.
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  const todayRef = useRef(today);
+  todayRef.current = today;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector("[role=dialog]")) return;
+      const n = navRef.current;
+      const act: Record<string, () => void> = {
+        t: () => n.goToday(),
+        j: n.next,
+        k: n.prev,
+        ArrowRight: n.next,
+        ArrowLeft: n.prev,
+        m: () => n.setMode("month"),
+        w: () => n.setMode("week"),
+      };
+      // Arrows stay with a focused control (a day cell moves focus itself).
+      if (e.key.startsWith("Arrow") && t && t !== document.body) return;
+      const f = act[e.key];
+      if (!f) return;
+      e.preventDefault();
+      f();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const shown = all.filter((c) => c.day >= first && c.day <= last);
   const late = all.filter((c) => isLate(c, wallNow));
@@ -146,6 +222,19 @@ export function DueCalendar({
       quiet: c.card.status === "done",
       struck: c.card.status === "done",
     })),
+    // One-off reminders on their day; repeating ones stay in the day's list.
+    ...[...occurrences.values()]
+      .flat()
+      .filter((o) => o.reminder.schedule.kind === "once")
+      .map((o) => ({
+        key: `r-${o.reminder.id}-${o.at}`,
+        start: o.at.slice(0, 10),
+        end: o.at.slice(0, 10),
+        title: o.reminder.message.split("\n").find((l) => l.trim()) || o.reminder.card?.title || "Reminder",
+        color: "var(--chart-4)",
+        time: o.at.slice(11, 16),
+        quiet: o.sent || !!o.reminder.paused,
+      })),
     ...(eventsQuery.data ?? []).map((e) => {
       const on = eventDays(e);
       return {
@@ -165,11 +254,15 @@ export function DueCalendar({
     const events = eventsOn.get(date) ?? [];
     return `${due.length ? `, ${due.length} due` : ""}${running ? `, ${running} running` : ""}${
       due.some((c) => isLate(c, wallNow)) ? ", overdue" : ""
-    }${events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""}`;
+    }${events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : ""}${
+      occurrences.get(date)?.length ? `, ${occurrences.get(date)!.length} reminders` : ""
+    }`;
   };
+  const overdue = late.filter((c) => c.card.status !== "done").sort((a, b) => (a.day < b.day ? -1 : 1));
 
   return (
-    <div className={className}>
+    <div className={cn(undated && "xl:grid xl:grid-cols-[minmax(0,1fr)_17rem] xl:gap-8", className)}>
+      <div className="min-w-0">
       <CalendarHeader
         nav={nav}
         today={today}
@@ -202,14 +295,25 @@ export function DueCalendar({
         }
       />
 
-      <CalendarGrid nav={nav} today={today} year={year} loading={loading} chips={chips} describe={describe} />
+      <CalendarGrid
+        nav={nav}
+        today={today}
+        year={year}
+        loading={loading}
+        chips={chips}
+        describe={describe}
+        onDropCard={(date, id) => {
+          const card = findCard(id);
+          if (card) void setDay(card, date);
+        }}
+      />
 
       <section aria-labelledby="calendar-day" className="mt-6">
         <h2 id="calendar-day" className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
           {formatDay(selected, year)}
           {selected === today && " · Today"}
         </h2>
-        {chosen.length === 0 && chosenEvents.length === 0 ? (
+        {chosen.length === 0 && chosenEvents.length === 0 && chosenReminders.length === 0 ? (
           <p className="mt-2 border-y border-border py-6 text-sm text-muted-foreground">
             {showFeeds ? "Nothing due and no events this day." : "Nothing due this day."}
           </p>
@@ -234,12 +338,62 @@ export function DueCalendar({
             ))}
           </ul>
         )}
+        {chosenReminders.length > 0 && (
+          <ul
+            className={cn(
+              "divide-y divide-border border-b border-border",
+              chosen.length === 0 && chosenEvents.length === 0 && "mt-2 border-t",
+            )}
+            aria-label={`Reminders ${formatDay(selected, year)}`}
+          >
+            {chosenReminders.map((o) => (
+              <li key={`${o.reminder.id}-${o.at}`}>
+                <Link
+                  to="/dashboard/kanban/reminders"
+                  className={cn(
+                    "flex min-h-11 items-center gap-3 px-1 py-2 hover:bg-muted/40",
+                    (o.sent || o.reminder.paused) && "text-muted-foreground",
+                  )}
+                >
+                  <span className="w-12 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                    {clockLabel(o.at.slice(11, 16))}
+                  </span>
+                  {o.reminder.schedule.kind === "once" ? (
+                    <Bell className="h-3.5 w-3.5 shrink-0 text-[var(--chart-4)]" aria-hidden />
+                  ) : (
+                    <Repeat className="h-3.5 w-3.5 shrink-0 text-[var(--chart-4)]" aria-label="Repeats" />
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-[13px]">
+                    {o.reminder.message.split("\n").find((l) => l.trim()) || o.reminder.card?.title || "Reminder"}
+                  </span>
+                  {o.sent && <span className="shrink-0 text-[11px] text-muted-foreground">Sent</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
         {showFeeds && eventsQuery.error && (
           <p className="mt-2 text-xs text-destructive">
             {kanbanErrorText(eventsQuery.error, "Couldn't load your calendars' events")}
           </p>
         )}
       </section>
+      </div>
+      {undated && (
+        <div className="hidden xl:block">
+          <div className="sticky top-4">
+            <CalendarTray
+              overdue={overdue}
+              undated={undated}
+              year={year}
+              showBoard={showBoard}
+              onOpen={openAny}
+              onToday={(card) => void setDay(card, today)}
+              onAllToday={() => overdue.forEach((c) => void setDay(c.card, today))}
+            />
+          </div>
+        </div>
+      )}
       <EventDialog
         event={openEvent}
         feed={openEvent ? feeds.get(openEvent.feed_id) : undefined}

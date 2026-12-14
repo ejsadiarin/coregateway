@@ -10,9 +10,10 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { fetchKanbanBoard, fetchKanbanBoards, kanbanErrorText } from "@/lib/kanban";
 import { cardDueLabel } from "@/lib/kanban-schedule";
 import { thisWeekKey } from "@/lib/kanban-weeks";
-import { defaultBoardOf, progressOf, progressText, readView, type Move } from "@/pages/dashboard/kanban/board-logic";
+import { defaultBoardOf, progressOf, progressText, readShowSubtasks, readView, type Move } from "@/pages/dashboard/kanban/board-logic";
+import { boardColumns, noFilter } from "@/lib/kanban-filter";
 import { BoardColumns } from "@/pages/dashboard/kanban/columns";
-import { moveCard } from "@/pages/dashboard/kanban/drop";
+import { fullIndex, moveCard } from "@/pages/dashboard/kanban/drop";
 import { withQueuedBoard, withQueuedBoards } from "@/pages/dashboard/kanban/kanban-outbox";
 import { BoardMark, ProgressRing } from "@/pages/dashboard/kanban/kanban-ui";
 import { BoardList } from "@/pages/dashboard/kanban/list-view";
@@ -69,7 +70,10 @@ function DefaultBoard({ id, name }: { id: string; name: string }) {
   const board = withQueuedBoard(boardQuery.data, outbox.items, id);
   const columns = board?.columns ?? [];
   const queue = useKanbanQueue(id, columns);
-  const { done, total } = progressOf(columns.flatMap((c) => c.cards ?? []));
+  // As the board shows it: subtasks inside their parents unless shown, so
+  // the counts here match the board's.
+  const shown = boardColumns(columns, noFilter, readShowSubtasks());
+  const { done, total } = progressOf(shown.flatMap((c) => c.cards ?? []));
   const list = readView() === "list";
 
   const refresh = () => {
@@ -99,14 +103,16 @@ function DefaultBoard({ id, name }: { id: string; name: string }) {
     },
     onSettled: refresh,
   });
-  const requestMove = (m: Move) => {
+  const requestMove = (shownMove: Move) => {
+    const ids = (cols: typeof columns) => (cols.find((c) => c.id === shownMove.columnId)?.cards ?? []).map((k) => k.id);
+    const m = shown === columns ? shownMove : { ...shownMove, index: fullIndex(ids(columns), ids(shown), shownMove.cardId, shownMove.index) };
     if (moveCard(columns, m.cardId, m.columnId, m.index) === columns) return;
     move.mutate(m);
   };
   const shared = {
     className: "mt-1 max-h-[32rem]",
     columnHeading: "h3" as const,
-    columns,
+    columns: shown,
     loading: boardQuery.isLoading && !board,
     dueLabel: (card: Parameters<typeof cardDueLabel>[0]) => cardDueLabel(card, new Date(), timezoneQuery.data?.timezone),
     onOpenCard: (cardId: string) => navigate(`/dashboard/kanban/${id}?card=${encodeURIComponent(cardId)}`),

@@ -92,6 +92,7 @@ export function CalendarGrid({
   loading,
   chips,
   describe,
+  onDropCard,
 }: {
   nav: CalendarNav;
   today: string;
@@ -100,6 +101,8 @@ export function CalendarGrid({
   chips: DayChip[];
   // describe is what a day's button says to a screen reader beyond its date.
   describe: (date: string) => string;
+  // A card dragged in from the side (its id as text/card) dropped on a day.
+  onDropCard?: (date: string, cardId: string) => void;
 }) {
   const week = nav.mode === "week";
   const weekStart = useWeekStart();
@@ -205,6 +208,7 @@ export function CalendarGrid({
     selected: date === nav.selected,
     label: `${formatDay(date, year)}${describe(date)}`,
     onSelect: () => nav.setSelected(date),
+    onDrop: onDropCard && ((id: string) => onDropCard(date, id)),
   });
   const pageProps = { week, chips, day };
   return (
@@ -301,14 +305,43 @@ function Page({
   );
 }
 
-type DayState = { today: boolean; past: boolean; selected: boolean; label: string; onSelect: () => void };
+type DayState = {
+  today: boolean;
+  past: boolean;
+  selected: boolean;
+  label: string;
+  onSelect: () => void;
+  onDrop?: (cardId: string) => void;
+};
+
+// dropProps make a day cell take a card dragged from the tray.
+const dropProps = (d: DayState) =>
+  d.onDrop
+    ? {
+        onDragOver: (e: React.DragEvent) => {
+          if (!e.dataTransfer.types.includes("text/card")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          e.currentTarget.setAttribute("data-over", "");
+        },
+        onDragLeave: (e: React.DragEvent) => e.currentTarget.removeAttribute("data-over"),
+        onDrop: (e: React.DragEvent) => {
+          e.currentTarget.removeAttribute("data-over");
+          const id = e.dataTransfer.getData("text/card");
+          if (id) {
+            e.preventDefault();
+            d.onDrop!(id);
+          }
+        },
+      }
+    : {};
 
 const cellClass = (d: DayState) =>
   cn(
     "rounded-md border border-border/60 font-mono text-sm tabular-nums transition-colors hover:bg-muted md:rounded-lg",
     d.past && "text-muted-foreground",
-    d.today && "border-primary/50 font-semibold text-primary",
-    d.selected && "bg-primary/10 ring-2 ring-primary hover:bg-primary/15",
+    d.selected && "bg-muted/60 ring-1 ring-foreground/25 hover:bg-muted",
+    "data-[over]:bg-primary/15 data-[over]:ring-2 data-[over]:ring-primary",
   );
 
 // WeekRow is one week of day cells with its chips laid over them as bars
@@ -345,6 +378,7 @@ function WeekRow({
             aria-pressed={day(date).selected}
             aria-label={day(date).label}
             onClick={day(date).onSelect}
+            {...dropProps(day(date))}
             className={cellClass(day(date))}
             style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
           />
@@ -361,11 +395,18 @@ function WeekRow({
               className={cn(
                 "pointer-events-none px-1 pt-0.5 text-center font-mono text-xs tabular-nums md:px-1.5 md:pt-1 md:text-left",
                 day(date).past && "text-muted-foreground",
-                day(date).today && "font-semibold text-primary",
               )}
               style={{ gridColumn: i + 1, gridRow: 1 }}
             >
-              {Number(date.slice(8))}
+              {/* Today is a filled disc, as in any calendar: found at a glance. */}
+              <span
+                className={cn(
+                  "inline-grid h-5 min-w-5 place-items-center rounded-full px-1",
+                  day(date).today && "bg-primary font-semibold text-primary-foreground",
+                )}
+              >
+                {Number(date.slice(8))}
+              </span>
             </span>
           ),
       )}
@@ -412,7 +453,14 @@ function DayRow({ date, chips, ...d }: DayState & { date: string; chips: DayChip
     >
       <span aria-hidden className="flex w-10 shrink-0 flex-col items-center text-xs leading-tight">
         <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{formatDay(date, 0).slice(0, 3)}</span>
-        <span>{Number(date.slice(8))}</span>
+        <span
+          className={cn(
+            "mt-0.5 inline-grid h-6 min-w-6 place-items-center rounded-full px-1 font-mono tabular-nums",
+            d.today && "bg-primary font-semibold text-primary-foreground",
+          )}
+        >
+          {Number(date.slice(8))}
+        </span>
       </span>
       <span aria-hidden className="flex min-w-0 flex-1 flex-col gap-0.5">
         {chips.map((c) => (

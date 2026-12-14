@@ -1,18 +1,38 @@
 import { Fragment, type ReactNode } from "react";
 import { DndContext, DragOverlay, useDraggable, useDroppable } from "@dnd-kit/core";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import { carriedOver } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn } from "@/types/kanban";
-import { cardLabel, keyboardMove, statusColor, timeAgo, type DueLabel, type Move } from "./board-logic";
+import {
+  cardLabel,
+  horizonOf,
+  horizons,
+  keyboardMove,
+  statusColor,
+  timeAgo,
+  type DueLabel,
+  type ListGroup,
+  type Move,
+} from "./board-logic";
 import { useCardDrag } from "./card-drag";
+import { useCardTap } from "./card-peek";
 import { CardChips, ColumnHeading, LabelPill, StatusIcon } from "./kanban-ui";
 
-// BoardList is a board's List view: each column a group of dense rows, in
-// board order. Rows open the card and drag between and within groups as
-// cards do on the board (press and hold on touch); Alt + arrow keys move them
-// too (left and right to the previous or next group).
+// BoardList is a board's List view: dense rows grouped by status (each
+// column a group, in board order) or by when they're due. Grouped by
+// status, rows open the card and drag between and within groups as cards do
+// on the board (press and hold on touch); Alt + arrow keys move them too.
+// Either way, a row's status icon is a menu that moves it to any column.
 export function BoardList({
   columns,
   loading,
@@ -24,6 +44,11 @@ export function BoardList({
   menu,
   columnHeading = "h2",
   className,
+  group = "status",
+  today,
+  onPeekCard,
+  selected,
+  onToggleSelect,
 }: {
   columns: KanbanColumn[];
   loading?: boolean;
@@ -36,6 +61,12 @@ export function BoardList({
   menu?: (column: KanbanColumn, index: number) => ReactNode;
   columnHeading?: "h2" | "h3";
   className?: string;
+  group?: ListGroup;
+  // Today (YYYY-MM-DD, the owner's zone): what grouping by when reads from.
+  today?: string;
+  onPeekCard?: (id: string) => void;
+  selected?: ReadonlySet<string>;
+  onToggleSelect?: (id: string) => void;
 }) {
   const now = new Date();
   const drag = useCardDrag({ columns, onMove, onDragStart });
@@ -45,6 +76,57 @@ export function BoardList({
     e.preventDefault();
     onMove(move);
   };
+  const setColumn = (card: KanbanCard, columnId: string) => {
+    if (card.column_id !== columnId) onMove({ cardId: card.id, columnId, index: Number.MAX_SAFE_INTEGER });
+  };
+  const row = (card: KanbanCard, draggable: boolean) => (
+    <Row
+      key={card.id}
+      card={card}
+      due={dueLabel(card)}
+      now={now}
+      draggable={draggable}
+      dragged={card.id === drag.draggingId}
+      columns={columns}
+      onSetColumn={(columnId) => setColumn(card, columnId)}
+      onOpen={onOpenCard}
+      onKey={onRowKey}
+      onPeek={onPeekCard}
+      selected={!!selected?.has(card.id)}
+      onToggleSelect={onToggleSelect}
+    />
+  );
+
+  if (group === "when" && today) {
+    const cards = columns.flatMap((c) => c.cards ?? []);
+    return (
+      <div className={cn("min-h-0 flex-1 overflow-y-auto border-t border-border pb-6", className)}>
+        {horizons.map((h) => {
+          const rows = cards.filter((c) => horizonOf(c, today) === h.key);
+          if (rows.length === 0) return null;
+          return (
+            <section key={h.key} aria-label={h.name} className="not-first:mt-5 not-first:border-t not-first:border-border">
+              <header
+                className={cn(
+                  "sticky top-0 z-10 flex h-11 items-center gap-2 border-b border-border bg-[color-mix(in_srgb,var(--muted)_80%,var(--background))] pl-4 pr-2 md:h-9 md:pl-6 md:pr-4",
+                  h.key === "overdue" ? "text-destructive" : h.key === "today" ? "text-[var(--chart-4)]" : "text-foreground",
+                )}
+              >
+                {(h.key === "overdue" || h.key === "today") && (
+                  <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-current" />
+                )}
+                <h2 className="text-[13px] font-semibold">{h.name}</h2>
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">{rows.length}</span>
+              </header>
+              <ol>{rows.map((c) => row(c, false))}</ol>
+            </section>
+          );
+        })}
+        {!loading && cards.length === 0 && <p className="px-4 py-3 text-xs text-muted-foreground md:px-6">No cards</p>}
+      </div>
+    );
+  }
+
   return (
     <DndContext {...drag.context}>
       <div className={cn("min-h-0 flex-1 overflow-y-auto border-t border-border pb-6", className)}>
@@ -64,18 +146,9 @@ export function BoardList({
             heading={columnHeading}
             onAddCard={onAddCard && (() => onAddCard(column.id))}
             menu={menu?.(column, i)}
+            overdue={(column.cards ?? []).filter((c) => dueLabel(c)?.overdue).length}
           >
-            {(column.cards ?? []).map((card) => (
-              <Row
-                key={card.id}
-                card={card}
-                due={dueLabel(card)}
-                now={now}
-                dragged={card.id === drag.draggingId}
-                onOpen={onOpenCard}
-                onKey={onRowKey}
-              />
-            ))}
+            {(column.cards ?? []).map((card) => row(card, true))}
           </Group>
         ))}
       </div>
@@ -102,6 +175,7 @@ function Group({
   heading,
   onAddCard,
   menu,
+  overdue,
   children,
 }: {
   column: KanbanColumn;
@@ -111,6 +185,7 @@ function Group({
   heading: "h2" | "h3";
   onAddCard?: () => void;
   menu?: ReactNode;
+  overdue: number;
   children: React.ReactElement<{ card: KanbanCard }>[];
 }) {
   const { setNodeRef } = useDroppable({ id: column.id });
@@ -131,7 +206,14 @@ function Group({
           bar down the left edge takes the column's status colour. */}
       <header className="sticky top-0 z-10 flex h-11 items-center gap-2 border-b border-border bg-[color-mix(in_srgb,var(--muted)_80%,var(--background))] pl-4 pr-2 md:h-9 md:pl-6 md:pr-4">
         <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px] bg-current", statusColor[column.status])} />
-        <ColumnHeading column={column} count={children.length} heading={heading} onAddCard={onAddCard} menu={menu} />
+        <ColumnHeading
+          column={column}
+          count={children.length}
+          heading={heading}
+          onAddCard={onAddCard}
+          menu={menu}
+          overdue={overdue}
+        />
       </header>
       {children.length === 0 && dropIndexHere === null ? (
         <p className="border-b border-border px-4 py-3 text-xs text-muted-foreground md:px-6">No cards</p>
@@ -164,42 +246,93 @@ function Row({
   card,
   due,
   now,
+  draggable,
   dragged,
+  columns,
+  onSetColumn,
   onOpen,
   onKey,
+  onPeek,
+  selected,
+  onToggleSelect,
 }: {
   card: KanbanCard;
   due: DueLabel | null;
   now: Date;
+  draggable: boolean;
   dragged: boolean;
+  columns: KanbanColumn[];
+  onSetColumn: (columnId: string) => void;
   onOpen: (id: string) => void;
   onKey: (e: React.KeyboardEvent, card: KanbanCard) => void;
+  onPeek?: (id: string) => void;
+  selected: boolean;
+  onToggleSelect?: (id: string) => void;
 }) {
-  const { attributes, listeners, setNodeRef } = useDraggable({ id: card.id });
+  const { attributes, listeners, setNodeRef } = useDraggable({ id: card.id, disabled: !draggable });
+  const tap = useCardTap({ id: card.id, onOpen, onPeek, onToggleSelect });
   const carried = carriedOver(card);
   const facts =
     card.labels.length > 0 || due || carried > 0 || card.description.trim() !== "" || card.column_gone;
   return (
-    <li data-card-id={card.id} className="border-b border-border">
+    <li
+      data-card-id={card.id}
+      className={cn(
+        "flex items-stretch border-b border-border transition-[background-color,opacity]",
+        selected && "bg-[color-mix(in_srgb,var(--primary)_8%,transparent)]",
+        dragged && "opacity-40",
+      )}
+    >
+      {/* The status icon is its own button: a tap picks the card's column. */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Status: ${statusLabel[card.status]}. Change`}
+            className="grid w-11 shrink-0 place-items-center self-stretch pl-1 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring md:w-12 md:pl-3"
+          >
+            <StatusIcon status={card.status} className="h-4 w-4 md:h-3.5 md:w-3.5" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-52">
+          <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Move to</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {columns.map((c) => (
+            <DropdownMenuItem
+              key={c.id}
+              className="min-h-11 gap-2 md:min-h-8"
+              disabled={c.id === card.column_id}
+              onSelect={() => onSetColumn(c.id)}
+            >
+              <StatusIcon status={c.status} />
+              <span className="truncate">{c.name}</span>
+              {c.id === card.column_id && <span className="ml-auto text-[11px] text-muted-foreground">now</span>}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <button
         ref={setNodeRef}
         type="button"
         {...attributes}
         {...listeners}
         aria-label={cardLabel(card, due, carried)}
-        onClick={() => onOpen(card.id)}
-        onKeyDown={(e) => onKey(e, card)}
+        aria-pressed={onToggleSelect ? selected : undefined}
+        onClick={tap.onClick}
+        onKeyDown={(e) => {
+          if (!tap.onKeyDown(e)) onKey(e, card);
+        }}
         className={cn(
-          "flex min-h-11 w-full cursor-grab select-none items-center gap-3 px-4 py-2 text-left transition-[background-color,opacity] [-webkit-touch-callout:none] hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring md:min-h-10 md:px-6",
-          dragged && "opacity-40",
+          "flex min-h-11 min-w-0 flex-1 select-none items-center gap-3 py-2 pl-1 pr-4 text-left [-webkit-touch-callout:none] hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring md:min-h-10 md:pr-6",
+          draggable && "cursor-grab",
         )}
       >
-        <StatusIcon status={card.status} className="mt-[3px] self-start sm:mt-0 sm:self-center" />
-        {/* On phones the facts drop to a second line, so labels show there too. */}
-        <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
-          <span className="min-w-0 truncate text-[13px] font-medium sm:flex-1">{card.title}</span>
+        {/* On phones the facts drop to a second line; on wider screens they
+            follow the title, not the far edge, so the eye doesn't travel. */}
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-4">
+          <span className="min-w-0 truncate text-[13px] font-medium">{card.title}</span>
           {facts && (
-            <span className="flex min-w-0 flex-wrap items-center gap-1 sm:shrink-0 sm:flex-nowrap" aria-hidden>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 sm:shrink-0 sm:flex-nowrap" aria-hidden>
               {card.labels.slice(0, 3).map((l) => (
                 <LabelPill key={l.id} label={l} />
               ))}

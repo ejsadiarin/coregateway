@@ -236,14 +236,14 @@ test("a card opened from Home's Calendar closes back to Home", async ({ page, co
   await main.getByRole("button", { name: /^Home calendar card/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("button", { name: "Add a date" }).click();
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   await page.goto("/dashboard");
   await page.getByRole("group", { name: "Show on Home" }).getByRole("button", { name: "Calendar" }).click();
   await page.getByRole("list", { name: /^Due / }).getByRole("link", { name: /Home calendar card/ }).click();
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
-  await page.getByRole("dialog", { name: "Edit card" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Edit card" }).getByRole("button", { name: "Close", exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 
   // And the phone's Back does the same.

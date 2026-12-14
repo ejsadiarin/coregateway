@@ -8,7 +8,6 @@ import {
   TrendingUp,
   SlidersHorizontal,
   Server,
-  BarChart3,
   FileText,
   Users,
   DatabaseBackup,
@@ -144,20 +143,6 @@ export const navItems: NavItem[] = [
     icon: SlidersHorizontal,
     path: "/dashboard/settings",
     section: "system",
-  },
-  {
-    label: "Analytics",
-    icon: BarChart3,
-    path: "/analytics",
-    section: "system",
-    disabled: true,
-  },
-  {
-    label: "Logs",
-    icon: FileText,
-    path: "/logs",
-    section: "system",
-    disabled: true,
   },
   {
     label: "Users",

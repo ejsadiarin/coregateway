@@ -321,6 +321,27 @@ export function reminderEdit(current: KanbanSchedule, message: string, schedule:
   return { message, ...(changed && { schedule }) };
 }
 
+// relativeDay names a YYYY-MM-DD date the way it reads at a glance from
+// today: "Today", "Tomorrow", "Yesterday", the weekday within the coming
+// week ("Thu"), else the date ("Thu 17 Dec").
+export function relativeDay(date: string, today: string): string {
+  const diff = Math.round((Date.parse(date + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  if (diff === -1) return "Yesterday";
+  const year = Number(today.slice(0, 4));
+  if (diff > 1 && diff < 7) return formatDay(date, year).split(" ")[0];
+  return formatDay(date, year);
+}
+
+// shortDue is a due as a card's chip shows it, relative to today in the
+// owner's zone: "Today", "Thu, 5:30 PM", "Thu – Sat 19 Dec".
+export function shortDue(due: KanbanDue, today: string): string {
+  const end =
+    "at" in due ? `${relativeDay(due.at.slice(0, 10), today)}, ${clockLabel(toInputValue(due.at).slice(11))}` : relativeDay(due.date, today);
+  return due.start ? `${relativeDay(due.start, today)} – ${end}` : end;
+}
+
 // cardDueLabel is how a card shows its due on a board: overdue once it has
 // passed in timeZone (unknown: not yet), never for a completed card, whose
 // work is finished.
@@ -328,10 +349,12 @@ export function cardDueLabel(
   card: { due: KanbanDue | null; status: string },
   now: Date,
   timeZone: string | undefined,
-): { text: string; overdue: boolean } | null {
+): { text: string; short: string; overdue: boolean } | null {
   if (!card.due) return null;
+  const today = timeZone ? todayIn(now, timeZone) : todayIn(now, Intl.DateTimeFormat().resolvedOptions().timeZone);
   return {
     text: card.due.start ? formatDue(card.due, now.getFullYear()) : `Due ${formatDue(card.due, now.getFullYear())}`,
+    short: shortDue(card.due, today),
     overdue: card.status !== "done" && timeZone !== undefined && isOverdue(card.due, now, timeZone),
   };
 }

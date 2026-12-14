@@ -1,4 +1,4 @@
-import { addCard, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+import { addCard, boardMark, boardOption, deleteBoard, expect, login, newBoard, test } from "./fixtures";
 
 // Calendar: every board's cards on the day they're due (coregateway#149).
 
@@ -18,7 +18,7 @@ test("the Calendar shows a card on its due day and opens it on its board", async
   await editor.getByRole("button", { name: "Add a date" }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   await editor.getByLabel("Due", { exact: true }).fill(today);
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   await page.goto("/dashboard/kanban");
@@ -32,14 +32,18 @@ test("the Calendar shows a card on its due day and opens it on its board", async
   const list = main.getByRole("list", { name: /^Due / });
   await expect(list).toContainText("File the taxes");
   await expect(list).toContainText(name);
-  await expect(main.getByText("No date yet")).toHaveCount(0);
+  // The undated card is on no day; a wide screen lists it beside the
+  // calendar, under No date, to drag onto one.
+  await expect(days.getByText("No date yet")).toHaveCount(0);
+  await expect(list).not.toContainText("No date yet");
+  await expect(main.getByRole("complementary", { name: "Overdue and undated" })).toContainText("No date yet");
 
   // Next month has nothing due from this board on its 1st.
   await main.getByRole("button", { name: "Next month" }).click();
   await expect(main.getByRole("list", { name: /^Due / }).getByText("File the taxes")).toHaveCount(0);
-  await main.getByRole("button", { name: "Today" }).click();
+  await main.getByRole("button", { name: "Today", exact: true }).click();
 
-  await list.getByRole("link", { name: /File the taxes/ }).click();
+  await list.getByRole("link", { name: new RegExp(`File the taxes.*${name}`) }).click();
   await expect(page).toHaveURL(/\/dashboard\/kanban\/[^/?]+\?card=/);
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
 
@@ -57,7 +61,7 @@ test("a board shows its cards in a Calendar view", async ({ page, consoleErrors 
   await editor.getByRole("button", { name: "Add a date" }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   await editor.getByLabel("Due", { exact: true }).fill(today);
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
   await main.getByRole("group", { name: "View" }).getByRole("button", { name: "Calendar" }).click();
@@ -79,10 +83,8 @@ test("a board shows its cards in a Calendar view", async ({ page, consoleErrors 
 // Kanban breadcrumb still lists every board.
 test("Kanban can open the default board straight away", async ({ page, consoleErrors }) => {
   const name = await newBoard(page, "Quests");
-  const main = page.getByRole("main");
-  const star = main.getByRole("button", { name: "Default board" });
-  if ((await star.getAttribute("aria-pressed")) !== "true") await star.click();
-  await expect(star).toHaveAttribute("aria-pressed", "true");
+  if (!(await boardMark(page, "Default board").isVisible())) await boardOption(page, "Default board");
+  await expect(boardMark(page, "Default board")).toBeVisible();
 
   await page.goto("/dashboard/settings#kanban");
   const toggle = page.getByRole("switch", { name: "Open the default board" });
@@ -136,7 +138,7 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
   await editor.getByLabel("Start", { exact: true }).fill(thu);
   await expect(editor.getByLabel("End", { exact: true })).toHaveValue(thu);
   await editor.getByLabel("Start", { exact: true }).fill(tue);
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   // The board's card shows the span.
   await expect(main.getByRole("button", { name: /^La Union trip/ })).toContainText(/– /);
@@ -152,11 +154,12 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
 
   // Opened again, the editor has the range; turning it off leaves the due.
   await main.getByRole("list", { name: /^Due / }).getByRole("button", { name: /La Union trip/ }).click();
+  await editor.getByRole("button", { name: /^Date: / }).click();
   await expect(editor.getByLabel("Start", { exact: true })).toHaveValue(tue);
   await expect(editor.getByRole("switch", { name: "Date range" })).toBeChecked();
   await editor.getByRole("switch", { name: "Date range" }).click();
   await expect(editor.getByLabel("Due", { exact: true })).toHaveValue(thu);
-  await editor.getByRole("button", { name: "Save" }).click();
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(days.getByRole("button", { name: new RegExp(`^\\w+ ${Number(wed.slice(8))} \\w+( \\d+)?$`) })).toBeVisible();
 

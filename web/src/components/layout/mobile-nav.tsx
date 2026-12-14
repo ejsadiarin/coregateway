@@ -197,7 +197,6 @@ export function MobileNav() {
             docking={docking}
             onPointerDown={onOrbDown}
             faceKey={open ? "close" : pathname}
-            pulseKey={pathname}
             face={open ? <X className="h-5 w-5" /> : ActiveIcon ? <ActiveIcon className="h-5 w-5" /> : null}
           />
         </>

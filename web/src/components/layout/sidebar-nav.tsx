@@ -59,7 +59,7 @@ function NavItemButton({
       <item.icon className={cn(
         "h-[18px] w-[18px] shrink-0 transition-colors duration-200",
         nested && !isCollapsed && "h-4 w-4",
-        isActive && !item.disabled && "text-primary drop-shadow-[0_0_6px_rgba(0,229,204,0.4)]",
+        isActive && !item.disabled && "text-primary",
       )} />
 
       {!isCollapsed && (

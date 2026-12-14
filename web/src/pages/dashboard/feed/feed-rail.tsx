@@ -153,7 +153,7 @@ export function FeedRail({
 
       <section aria-labelledby="rail-up-h" className={cn(card, "flex flex-col gap-2")}>
         <h2 id="rail-up-h" className="text-[15px] font-semibold">
-          Coming up <span className="font-normal text-muted-foreground">· next 7 days</span>
+          Next 7 days <span className="font-normal text-muted-foreground">· reminders and bills</span>
         </h2>
         {coming.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing in the next seven days.</p>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel, wallNowIn } from "@/lib/kanban-schedule";
+import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel, wallNowIn, shortDue } from "@/lib/kanban-schedule";
 import type { KanbanReminder, KanbanSchedule } from "@/types/kanban";
 
 // coreban renders reminder times in the owner's timezone, so the wall
@@ -342,5 +342,23 @@ describe("wallNowIn", () => {
 
   it("writes midnight as 00, not 24", () => {
     expect(wallNowIn(new Date("2026-12-07T16:05:00Z"), "Asia/Manila")).toBe("2026-12-08T00:05");
+  });
+});
+
+describe("shortDue", () => {
+  const today = "2026-12-15"; // a Tuesday
+  it("names nearby days by how far they are", () => {
+    expect(shortDue({ date: "2026-12-15" }, today)).toBe("Today");
+    expect(shortDue({ date: "2026-12-16" }, today)).toBe("Tomorrow");
+    expect(shortDue({ date: "2026-12-14" }, today)).toBe("Yesterday");
+    expect(shortDue({ date: "2026-12-18" }, today)).toBe("Fri");
+  });
+  it("gives the date beyond the coming week, and the year when it differs", () => {
+    expect(shortDue({ date: "2026-12-23" }, today)).toBe("Wed 23 Dec");
+    expect(shortDue({ date: "2027-01-04" }, today)).toBe("Mon 4 Jan 2027");
+  });
+  it("keeps a moment's time and a range's start", () => {
+    expect(shortDue({ at: "2026-12-15T17:30:00+08:00" }, today)).toBe("Today, 5:30 PM");
+    expect(shortDue({ date: "2026-12-19", start: "2026-12-10" }, today)).toBe("Thu 10 Dec – Sat");
   });
 });

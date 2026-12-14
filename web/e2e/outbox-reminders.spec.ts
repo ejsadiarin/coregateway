@@ -104,7 +104,8 @@ test("a reminder on a card made offline waits for the card", async ({ page, cont
     await page.getByRole("main").getByText(title, { exact: true }).click();
 
     const editor = page.getByRole("dialog", { name: "Edit card" });
-    await editor.getByRole("button", { name: "Add reminder" }).click();
+    // With no due, "+ Reminder" opens the form at once.
+    await editor.getByRole("button", { name: "Reminder", exact: true }).click();
     await editor.getByLabel("Message (the card's title if empty)").fill(message);
     await editor.getByLabel("When").fill(tomorrowAt());
     await editor.getByRole("button", { name: "Add", exact: true }).click();

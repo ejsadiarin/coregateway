@@ -1,4 +1,4 @@
-import { expect, login, newBoard, test } from "./fixtures";
+import { boardOption, expect, login, newBoard, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -10,14 +10,14 @@ test("a template fills New card with its title, description and labels", async (
   await newBoard(page, "Templates");
   const main = page.getByRole("main");
 
-  await main.getByRole("button", { name: "Labels", exact: true }).click();
+  await boardOption(page, "Labels");
   const labels = page.getByRole("dialog", { name: "Labels" });
   await labels.getByLabel("New label").fill("P&G");
   await labels.getByRole("button", { name: "Add", exact: true }).click();
   await expect(labels.getByText("P&G", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await main.getByRole("button", { name: "Templates", exact: true }).click();
+  await boardOption(page, "Templates");
   const templates = page.getByRole("dialog", { name: "Templates" });
   await expect(templates.getByText(/No templates yet/)).toBeVisible();
   await templates.getByRole("button", { name: "New template" }).click();
