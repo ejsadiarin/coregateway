@@ -6,6 +6,7 @@ import { withQueuedShares } from "@/lib/outbox-shares";
 import { budgetChips } from "@/lib/feed-rail";
 import { CategoryChip, RuleChip, StatusChip, TagChip } from "@/components/budget/ledger/chips";
 import { FeedRail } from "./feed-rail";
+import { FeedPrototype } from "./prototype-ui/feed-prototype";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useInfiniteQuery, useIsRestoring, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -835,7 +836,16 @@ function ArchivedNote({
   );
 }
 
-export default function FeedPage() {
+// PROTOTYPE (UI audit): ?variant=A|B swaps in a throwaway take on the
+// Feed, dev builds only. Remove with prototype-ui/.
+export default function FeedRoute() {
+  const location = useLocation();
+  const variant = import.meta.env.DEV ? new URLSearchParams(location.search).get("variant") : null;
+  if (variant) return <FeedPrototype variant={variant} />;
+  return <FeedPage />;
+}
+
+function FeedPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");

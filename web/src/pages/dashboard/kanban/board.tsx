@@ -4,6 +4,7 @@ type Panel = "backlog" | "review" | "archived" | "labels" | "templates" | "short
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { BoardPrototype } from "./prototype-ui/board-prototype";
 import {
   Archive,
   CalendarDays,
@@ -91,7 +92,17 @@ const typing = (e: KeyboardEvent) => {
   );
 };
 
-export default function KanbanBoardPage() {
+// PROTOTYPE (UI audit): ?variant=A|B|C swaps in a throwaway take on the
+// board, dev builds only. Remove with prototype-ui/.
+export default function KanbanBoardRoute() {
+  const { boardId = "" } = useParams();
+  const [params] = useSearchParams();
+  const variant = import.meta.env.DEV ? params.get("variant") : null;
+  if (variant) return <BoardPrototype boardId={boardId} variant={variant} />;
+  return <KanbanBoardPage />;
+}
+
+function KanbanBoardPage() {
   const { boardId = "" } = useParams();
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState("");

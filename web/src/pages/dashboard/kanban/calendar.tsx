@@ -1,5 +1,6 @@
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { CalendarPrototype } from "./prototype-ui/calendar-prototype";
 import { CalendarRange, Clock, MapPin, Video } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
@@ -35,7 +36,16 @@ import { BoardMark, LabelPill, StatusIcon } from "./kanban-ui";
 
 const cardLink = (c: DueCard) => `/dashboard/kanban/${c.board.id}?card=${encodeURIComponent(c.card.id)}`;
 
-export default function KanbanCalendarPage() {
+// PROTOTYPE (UI audit): ?variant=A|B swaps in a throwaway take on the
+// Calendar, dev builds only. Remove with prototype-ui/.
+export default function KanbanCalendarRoute() {
+  const [params] = useSearchParams();
+  const variant = import.meta.env.DEV ? params.get("variant") : null;
+  if (variant) return <CalendarPrototype variant={variant} />;
+  return <KanbanCalendarPage />;
+}
+
+function KanbanCalendarPage() {
   usePageTitle("Calendar");
   const { cards: all, loading, failed, retry } = useAllDueCards();
 
