@@ -5,7 +5,9 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { fetchKanbanBoard, fetchKanbanCards, fetchKanbanLabels } from "@/lib/kanban";
 import { mondayOf } from "@/lib/weeks";
+import { isPastWeek } from "@/lib/weeks";
 import { CardEditor } from "./card-editor";
+import { NewCardDialog } from "./new-card";
 import { withQueuedBoard, withQueuedLabels } from "./kanban-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
 
@@ -25,6 +27,8 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
   const { boardId } = target;
   // A subtask or parent opened from the card takes its place.
   const [cardId, setCardId] = useState(target.cardId);
+  // New card over the open card, as a subtask of it.
+  const [newSubtask, setNewSubtask] = useState<{ parentId: string; week?: string | null } | null>(null);
   const queryClient = useQueryClient();
   const outbox = useOutbox();
   const boardQuery = useQuery({ queryKey: ["kanban", "board", boardId], queryFn: () => fetchKanbanBoard(boardId) });
@@ -51,20 +55,44 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
     onSettled: refresh,
   });
 
+  const currentWeek = board?.cadence === "weekly" ? mondayOf(new Date(), tz) : undefined;
+
   return (
-    <CardEditor
-      key={card ? card.id : "none"}
-      boardId={boardId}
-      boardName={board?.name}
-      card={card}
-      columns={columns}
-      labels={labels}
-      currentWeek={board?.cadence === "weekly" ? mondayOf(new Date(), tz) : undefined}
-      onClose={onClose}
-      onSaved={refresh}
-      onMove={(columnId) => move.mutate(columnId)}
-      onOpenCard={setCardId}
-      asSheet
-    />
+    <>
+      <CardEditor
+        key={card ? card.id : "none"}
+        boardId={boardId}
+        boardName={board?.name}
+        card={card}
+        columns={columns}
+        labels={labels}
+        currentWeek={currentWeek}
+        onClose={onClose}
+        onSaved={refresh}
+        onMove={(columnId) => move.mutate(columnId)}
+        onOpenCard={setCardId}
+        onNewSubtask={(parent) =>
+          setNewSubtask({
+            parentId: parent.id,
+            ...(currentWeek && {
+              week: parent.week === undefined || isPastWeek(parent.week, currentWeek) ? currentWeek : parent.week,
+            }),
+          })
+        }
+        asSheet
+      />
+      <NewCardDialog
+        boardId={boardId}
+        boardName={board?.name}
+        state={newSubtask}
+        columns={columns}
+        labels={labels}
+        onClose={() => setNewSubtask(null)}
+        onCreated={(_, keepOpen) => {
+          if (!keepOpen) setNewSubtask(null);
+          refresh();
+        }}
+      />
+    </>
   );
 }

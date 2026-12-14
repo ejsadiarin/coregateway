@@ -72,6 +72,7 @@ export function CardEditor({
   onSaved,
   onMove,
   onOpenCard,
+  onNewSubtask,
   asSheet = false,
 }: {
   boardId: string;
@@ -87,6 +88,8 @@ export function CardEditor({
   // onOpenCard opens another card of the board in the editor: a subtask,
   // or the card this one is a subtask of. Without it they aren't links.
   onOpenCard?: (id: string) => void;
+  // onNewSubtask opens New card with this card picked as the parent.
+  onNewSubtask?: (parent: KanbanCard) => void;
   // asSheet opens it as the Budget's sheets open at every width, a card in
   // the middle of a wider screen rather than a side panel, as the Feed does
   // (coregateway#161).
@@ -349,6 +352,7 @@ export function CardEditor({
               columns={columns}
               currentWeek={currentWeek}
               onOpenCard={onOpenCard}
+              onNewSubtask={onNewSubtask}
               onSaved={onSaved}
             />
           )}
@@ -811,6 +815,7 @@ function CardSubtasks({
   columns,
   currentWeek,
   onOpenCard,
+  onNewSubtask,
   onSaved,
 }: {
   boardId: string;
@@ -818,6 +823,7 @@ function CardSubtasks({
   columns: KanbanColumn[];
   currentWeek?: string;
   onOpenCard?: (id: string) => void;
+  onNewSubtask?: (parent: KanbanCard) => void;
   onSaved: () => void;
 }) {
   const queue = useKanbanQueue(boardId, columns);
@@ -979,15 +985,28 @@ function CardSubtasks({
               </SelectContent>
             </Select>
           ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-11 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
-              title="Put a card of this board under this one"
-              onClick={() => setLinking(true)}
-            >
-              Link a card
-            </Button>
+            <>
+              {onNewSubtask && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="min-h-11 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
+                  title="Make a new card under this one, with its date, labels and reminders"
+                  onClick={() => onNewSubtask(card)}
+                >
+                  New card
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="min-h-11 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
+                title="Put a card of this board under this one"
+                onClick={() => setLinking(true)}
+              >
+                Link a card
+              </Button>
+            </>
           )}
         </div>
       </div>

@@ -54,7 +54,9 @@ export function NewCardDialog({
   labels: KanbanLabel[];
   // On a weekly board, the week shown: a new card is planned into it.
   week?: string;
-  state: { columnId?: string } | null;
+  // parentId opens it as a new subtask of that card, in week (the parent's)
+  // in place of the week shown.
+  state: { columnId?: string; parentId?: string; week?: string | null } | null;
   columns: KanbanColumn[];
   onClose: () => void;
   // keepOpen: Create more was on, so the composer stays for another card.
@@ -73,10 +75,12 @@ export function NewCardDialog({
             // one made from the Feed does.
             note="new"
             boardName={boardName}
-            week={week}
+            week={state.week !== undefined ? (state.week ?? undefined) : week}
+            backlog={state.week === null}
             columns={columns}
             labels={labels}
             initialColumnId={state.columnId}
+            initialParentId={state.parentId}
             onCancel={cancel}
             onCreated={(card, keepOpen) => (keepOpen ? onCreated(card, true) : finish(() => onCreated(card, false)))}
           />
@@ -121,8 +125,10 @@ export function NewCardForm({
   columns,
   labels,
   initialColumnId,
+  initialParentId,
   initialTitle = "",
   note,
+  backlog = false,
   boardPicker,
   footnote,
   allowMore = true,
@@ -135,7 +141,11 @@ export function NewCardForm({
   columns: KanbanColumn[];
   labels: KanbanLabel[];
   initialColumnId?: string;
+  // A card to make the new one a subtask of, picked to start with.
+  initialParentId?: string;
   initialTitle?: string;
+  // On a weekly board, the card goes into the Backlog rather than week.
+  backlog?: boolean;
   // The Feed note the card is made from, or "new" for a note made with it.
   note?: FeedNote;
   // Shown first among the chips: the Feed's board picker.
@@ -189,7 +199,7 @@ export function NewCardForm({
   // The card it is a subtask of (coreban#72), picked from the board's cards
   // that aren't subtasks themselves. It stays picked through Create more,
   // so a card's subtasks can be added one after another.
-  const [parentId, setParentId] = useState("");
+  const [parentId, setParentId] = useState(initialParentId ?? "");
   const boardCards = useQuery({
     queryKey: ["kanban", "board", boardId, "cards"],
     queryFn: () => fetchKanbanCards(boardId),
@@ -225,7 +235,7 @@ export function NewCardForm({
   const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: async ({ title, description }: { title: string; description: string }) => {
-      let card = await queue.createCard(columnId, title, note, week, parent);
+      let card = await queue.createCard(columnId, title, note, backlog ? null : week, parent);
       // The rest are edits on the card just made, each its own write (and
       // Outbox item offline), as if made in its editor.
       try {
@@ -275,7 +285,7 @@ export function NewCardForm({
 
   const create = () => {
     const t = title.trim();
-    if (mutation.isPending) return;
+    if (mutation.isPending || (parentId && boardCards.isLoading)) return;
     setMissingTitle(!t);
     // A reminder whose moment has already passed would never send.
     const now = wallNowIn(new Date(), zone);
@@ -305,7 +315,11 @@ export function NewCardForm({
         <span className="truncate">{boardName ?? "Board"}</span>
         <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
         <DialogTitle className="text-[10px] font-normal">New card</DialogTitle>
-        {week && <span className="truncate normal-case tracking-normal">· {weekLabel(week)}</span>}
+        {backlog ? (
+          <span className="truncate normal-case tracking-normal">· Backlog</span>
+        ) : (
+          week && <span className="truncate normal-case tracking-normal">· {weekLabel(week)}</span>
+        )}
       </div>
 
       <div className="grid gap-1 px-5 pb-3 pt-3">
@@ -568,7 +582,13 @@ export function NewCardForm({
         <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" className="min-h-11 md:min-h-9" disabled={mutation.isPending || !columnId}>
+        <Button
+          type="submit"
+          className="min-h-11 md:min-h-9"
+          // A parent picked to start with waits for the board's cards, so
+          // the card isn't made without it.
+          disabled={mutation.isPending || !columnId || (!!parentId && boardCards.isLoading)}
+        >
           Create
           <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">⌘↵</Kbd>
         </Button>

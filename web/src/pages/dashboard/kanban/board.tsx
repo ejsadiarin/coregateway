@@ -130,7 +130,7 @@ export default function KanbanBoardPage() {
   const [offerReminders, setOfferReminders] = useState(false);
   const closeOffer = useCallback(() => setOfferReminders(false), []);
   // The new-card dialog: open with the column it starts in, if one was picked.
-  const [newCard, setNewCard] = useState<{ columnId?: string } | null>(null);
+  const [newCard, setNewCard] = useState<{ columnId?: string; parentId?: string; week?: string | null } | null>(null);
   const boardQuery = useQuery({
     queryKey: boardKey,
     queryFn: () => fetchKanbanBoard(boardId, weekParam),
@@ -833,6 +833,18 @@ export default function KanbanBoardPage() {
         // A subtask or parent opens in the card's place: Back still lands
         // on the board.
         onOpenCard={(id) => setParam("card", id)}
+        // New card over the open card, its parent picked: on a weekly
+        // board, in the parent's week (the current one for an ended week).
+        onNewSubtask={(parent) => {
+          setActionError("");
+          setNewCard({
+            parentId: parent.id,
+            ...(weekly && {
+              week: parent.week === undefined || isPastWeek(parent.week, currentWeek) ? currentWeek : parent.week,
+            }),
+          });
+          openPanel("new");
+        }}
       />
     </div>
   );
