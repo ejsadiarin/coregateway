@@ -10,14 +10,18 @@ import {
   CalendarRange,
   ChevronRight,
   Columns3,
+  CornerLeftUp,
   Eye,
+  ListChecks,
   Pencil,
+  Plus,
   Tag,
   Trash2,
   Unlink,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -27,7 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
-import { fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
+import { fetchKanbanCards, fetchKanbanReminders, kanbanErrorText } from "@/lib/kanban";
 import { columnOption, statusLabel } from "@/lib/kanban-columns";
 import { datesOf, dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
 import { describeSchedule, reminderStatus, todayIn, wallNowIn } from "@/lib/kanban-schedule";
@@ -35,7 +39,14 @@ import { describeOffset, reminderAt, type DueOffset, type EditorDue } from "@/li
 import { markdownProseClass } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { isPastWeek, weekLabel, weekOptions } from "@/lib/weeks";
-import type { KanbanCard, KanbanCardEdit, KanbanColumn, KanbanLabel, KanbanReminder } from "@/types/kanban";
+import type {
+  KanbanCard,
+  KanbanCardEdit,
+  KanbanColumn,
+  KanbanLabel,
+  KanbanReminder,
+  KanbanSubtask,
+} from "@/types/kanban";
 import { CardDatesField } from "./card-dates";
 import { CardSheet } from "./card-sheet";
 import { ReminderForm } from "./reminders";
@@ -44,7 +55,7 @@ import { withQueuedReminders } from "./reminders-outbox";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { labelTint, timeAgo } from "./board-logic";
-import { Kbd, LabelDot, StatusIcon } from "./kanban-ui";
+import { Kbd, LabelDot, ProgressBar, StatusIcon } from "./kanban-ui";
 
 // CardEditor opens a card in a side panel, as an issue opens in a tracker:
 // its title, then its properties as compact icon rows, then its
@@ -60,6 +71,7 @@ export function CardEditor({
   onClose,
   onSaved,
   onMove,
+  onOpenCard,
   asSheet = false,
 }: {
   boardId: string;
@@ -72,6 +84,9 @@ export function CardEditor({
   onClose: () => void;
   onSaved: () => void;
   onMove: (columnId: string) => void;
+  // onOpenCard opens another card of the board in the editor: a subtask,
+  // or the card this one is a subtask of. Without it they aren't links.
+  onOpenCard?: (id: string) => void;
   // asSheet opens it as the Budget's sheets open at every width, a card in
   // the middle of a wider screen rather than a side panel, as the Feed does
   // (coregateway#161).
@@ -309,6 +324,16 @@ export function CardEditor({
               )}
             </Property>
 
+            {card && !card.subtasks?.length && (
+              <CardParent
+                boardId={boardId}
+                card={card}
+                columns={columns}
+                onOpenCard={onOpenCard}
+                onSaved={onSaved}
+              />
+            )}
+
             {card && (
               <CardReminders
                 card={card}
@@ -316,6 +341,17 @@ export function CardEditor({
               />
             )}
           </div>
+
+          {card && !card.parent_id && (
+            <CardSubtasks
+              boardId={boardId}
+              card={card}
+              columns={columns}
+              currentWeek={currentWeek}
+              onOpenCard={onOpenCard}
+              onSaved={onSaved}
+            />
+          )}
 
           <Tabs defaultValue="write" className="grid gap-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -629,6 +665,333 @@ function CardReminders({ card, due }: { card: KanbanCard; due: EditorDue | null 
           </div>
         )}
       </Property>
+    </section>
+  );
+}
+
+// useBoardCards is every unarchived card of the board, every week's and the
+// Backlog's on a weekly board, for picking a card to link: the same cache
+// the board's Calendar view reads.
+function useBoardCards(boardId: string) {
+  return useQuery({
+    queryKey: ["kanban", "board", boardId, "cards"],
+    queryFn: () => fetchKanbanCards(boardId),
+  });
+}
+
+// asCard is a subtask as a card to write to: the board's copy when it has
+// one, else enough of one for the write's path and replay.
+function asCard(sub: KanbanSubtask, parent: KanbanCard, cards: KanbanCard[] | undefined): KanbanCard {
+  return (
+    cards?.find((k) => k.id === sub.id) ?? {
+      ...parent,
+      id: sub.id,
+      title: sub.title,
+      status: sub.status,
+      column_id: sub.column_id,
+      parent_id: parent.id,
+      parent: { id: parent.id, title: parent.title },
+      subtasks: undefined,
+    }
+  );
+}
+
+// CardParent is the card a subtask sits under (coreban#72): a link to it
+// and a way out from under it, or, for a plain card, a pick of the board's
+// cards to put it under. A card with subtasks of its own has none: they are
+// one level deep.
+function CardParent({
+  boardId,
+  card,
+  columns,
+  onOpenCard,
+  onSaved,
+}: {
+  boardId: string;
+  card: KanbanCard;
+  columns: KanbanColumn[];
+  onOpenCard?: (id: string) => void;
+  onSaved: () => void;
+}) {
+  const queue = useKanbanQueue(boardId, columns);
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState("");
+  const cards = useBoardCards(boardId);
+  const link = useMutation({
+    mutationFn: (parent: string | null) => queue.editCard(card, { parent_id: parent }),
+    onMutate: () => setError(""),
+    onSuccess: () => {
+      setPicking(false);
+      onSaved();
+    },
+    onError: (err) => setError(kanbanErrorText(err, "Couldn't change this card's parent")),
+  });
+  // Any card that isn't itself a subtask, this one aside.
+  const parents = (cards.data ?? []).filter((k) => k.id !== card.id && !k.parent_id);
+  const ghost =
+    "min-h-11 border-transparent bg-transparent px-2 shadow-none hover:bg-muted/50 focus:border-border md:min-h-8";
+  const parent = card.parent_id ? (card.parent ?? { id: card.parent_id, title: "" }) : null;
+
+  return (
+    <Property icon={<CornerLeftUp className="h-4 w-4" aria-hidden />} label="Parent">
+      {parent ? (
+        <div className="flex min-h-11 items-center gap-1 md:min-h-8">
+          {onOpenCard ? (
+            <button
+              type="button"
+              onClick={() => onOpenCard(parent.id)}
+              className="min-w-0 flex-1 truncate rounded-md px-2 py-1 text-left text-sm hover:bg-muted/50"
+              title="Open the parent card"
+            >
+              {parent.title || "Parent card"}
+            </button>
+          ) : (
+            <p className="min-w-0 flex-1 truncate px-2 text-sm">{parent.title || "Parent card"}</p>
+          )}
+          {parent.archived && <span className="shrink-0 text-xs text-muted-foreground">Archived</span>}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Remove from parent"
+            title="No longer a subtask"
+            className="h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+            disabled={link.isPending}
+            onClick={() => link.mutate(null)}
+          >
+            <Unlink className="h-3.5 w-3.5" aria-hidden />
+          </Button>
+        </div>
+      ) : picking ? (
+        <Select open onOpenChange={(open) => !open && setPicking(false)} onValueChange={(id) => link.mutate(id)}>
+          <SelectTrigger className={ghost} aria-label="Parent card">
+            <SelectValue placeholder={cards.isLoading ? "Loading…" : "Pick the card this is part of"} />
+          </SelectTrigger>
+          <SelectContent>
+            {parents.length === 0 ? (
+              <p className="px-2 py-1.5 text-xs text-muted-foreground">No other cards on this board.</p>
+            ) : (
+              parents.map((k) => (
+                <SelectItem key={k.id} value={k.id}>
+                  <span className="flex items-center gap-2">
+                    <StatusIcon status={k.status} />
+                    <span className="truncate">{k.title}</span>
+                  </span>
+                </SelectItem>
+              ))
+            )}
+          </SelectContent>
+        </Select>
+      ) : (
+        <div className="flex min-h-11 items-center md:min-h-8">
+          <p className="min-w-0 flex-1 px-2 text-xs text-muted-foreground">None</p>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-11 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
+            onClick={() => setPicking(true)}
+          >
+            <CornerLeftUp className="h-3.5 w-3.5" aria-hidden />
+            Make a subtask
+          </Button>
+        </div>
+      )}
+      {error && <p className="px-2 pb-1 text-xs text-destructive">{error}</p>}
+    </Property>
+  );
+}
+
+// CardSubtasks is a card's subtasks (coreban#72), like a tracker's
+// sub-issues: how far they've got, each with where it stands, opening as a
+// card of its own; a new one by its title; and a card of the board put
+// under this one. A subtask has none of its own.
+function CardSubtasks({
+  boardId,
+  card,
+  columns,
+  currentWeek,
+  onOpenCard,
+  onSaved,
+}: {
+  boardId: string;
+  card: KanbanCard;
+  columns: KanbanColumn[];
+  currentWeek?: string;
+  onOpenCard?: (id: string) => void;
+  onSaved: () => void;
+}) {
+  const queue = useKanbanQueue(boardId, columns);
+  const cards = useBoardCards(boardId);
+  const [title, setTitle] = useState("");
+  const [linking, setLinking] = useState(false);
+  const [error, setError] = useState("");
+  const headingId = useId();
+  const subtasks = card.subtasks ?? [];
+  const done = subtasks.filter((s) => s.status === "done").length;
+  const inProgress = subtasks.filter((s) => s.status === "in_progress").length;
+  // A new subtask starts in the board's first Todo column.
+  const startColumn = columns.find((c) => c.status === "todo") ?? columns[0];
+  // On a weekly board it joins its parent's week, or the current one for a
+  // parent left in a week that has ended.
+  const week =
+    currentWeek && card.week !== undefined && !isPastWeek(card.week, currentWeek) ? card.week : undefined;
+
+  const add = useMutation({
+    mutationFn: (t: string) => queue.createCard(startColumn!.id, t, undefined, week, card),
+    onMutate: () => setError(""),
+    onSuccess: () => {
+      setTitle("");
+      onSaved();
+    },
+    onError: (err) => setError(kanbanErrorText(err, "Couldn't add the subtask")),
+  });
+  const link = useMutation({
+    mutationFn: ({ sub, parent }: { sub: KanbanCard; parent: string | null }) =>
+      queue.editCard(sub, { parent_id: parent }),
+    onMutate: () => setError(""),
+    onSuccess: () => {
+      setLinking(false);
+      onSaved();
+    },
+    onError: (err) => setError(kanbanErrorText(err, "Couldn't change the subtasks")),
+  });
+  // A card that is no one's subtask and has none of its own.
+  const linkable = (cards.data ?? []).filter(
+    (k) => k.id !== card.id && !k.parent_id && !(k.subtasks?.length ?? 0),
+  );
+  const submit = () => {
+    const t = title.trim();
+    if (!t || add.isPending || !startColumn) return;
+    add.mutate(t);
+  };
+
+  return (
+    <section aria-labelledby={headingId} className="grid gap-1.5">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <ListChecks className="h-4 w-4" aria-hidden />
+        <h3 id={headingId} className="font-normal">
+          Subtasks
+        </h3>
+        {subtasks.length > 0 && (
+          <>
+            <span className="font-mono tabular-nums">
+              {done}/{subtasks.length}
+            </span>
+            <ProgressBar done={done} inProgress={inProgress} total={subtasks.length} className="max-w-32" />
+          </>
+        )}
+      </div>
+      <div className="grid rounded-lg border border-border bg-muted/15">
+        {subtasks.length > 0 && (
+          <ul className="grid divide-y divide-border border-b border-border">
+            {subtasks.map((s) => (
+              <li key={s.id} className="flex items-center gap-1 pl-3 pr-1">
+                <StatusIcon status={s.status} />
+                {onOpenCard ? (
+                  <button
+                    type="button"
+                    onClick={() => onOpenCard(s.id)}
+                    className={cn(
+                      "min-h-11 min-w-0 flex-1 truncate rounded-md px-2 text-left text-sm hover:bg-muted/50 md:min-h-9",
+                      s.status === "done" && "text-muted-foreground line-through",
+                    )}
+                    title={`${statusLabel[s.status]}: open this subtask`}
+                  >
+                    {s.title}
+                  </button>
+                ) : (
+                  <p
+                    className={cn(
+                      "min-w-0 flex-1 truncate px-2 py-2 text-sm",
+                      s.status === "done" && "text-muted-foreground line-through",
+                    )}
+                  >
+                    {s.title}
+                  </p>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${s.title} from the subtasks`}
+                  title="No longer a subtask (the card stays)"
+                  className="h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+                  disabled={link.isPending}
+                  onClick={() => link.mutate({ sub: asCard(s, card, cards.data), parent: null })}
+                >
+                  <Unlink className="h-3.5 w-3.5" aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex items-center gap-1 pl-3 pr-1">
+          <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <Input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                e.stopPropagation();
+                submit();
+              }
+            }}
+            placeholder="Add a subtask…"
+            aria-label="New subtask's title"
+            className="min-h-11 flex-1 border-transparent bg-transparent px-2 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent md:min-h-9"
+          />
+          {title.trim() ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 shrink-0 px-2 text-xs md:min-h-8"
+              disabled={add.isPending}
+              onClick={submit}
+            >
+              Add
+            </Button>
+          ) : linking ? (
+            <Select
+              open
+              onOpenChange={(open) => !open && setLinking(false)}
+              onValueChange={(id) => {
+                const sub = cards.data?.find((k) => k.id === id);
+                if (sub) link.mutate({ sub, parent: card.id });
+              }}
+            >
+              <SelectTrigger className="min-h-11 w-44 shrink-0 text-xs md:min-h-8" aria-label="Card to add as a subtask">
+                <SelectValue placeholder={cards.isLoading ? "Loading…" : "Pick a card"} />
+              </SelectTrigger>
+              <SelectContent>
+                {linkable.length === 0 ? (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">No card on this board can be one.</p>
+                ) : (
+                  linkable.map((k) => (
+                    <SelectItem key={k.id} value={k.id}>
+                      <span className="flex items-center gap-2">
+                        <StatusIcon status={k.status} />
+                        <span className="truncate">{k.title}</span>
+                      </span>
+                    </SelectItem>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-11 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground md:min-h-8"
+              title="Put a card of this board under this one"
+              onClick={() => setLinking(true)}
+            >
+              Link a card
+            </Button>
+          )}
+        </div>
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
     </section>
   );
 }

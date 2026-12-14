@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AlignLeft, CalendarDays, Plus, Repeat2, TriangleAlert } from "lucide-react";
+import { AlignLeft, CalendarDays, CornerLeftUp, ListChecks, Plus, Repeat2, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { statusLabel } from "@/lib/kanban-columns";
@@ -136,6 +136,29 @@ export function NotesChip() {
   return <MetaChip icon={<AlignLeft className="h-3 w-3" aria-hidden />} title="Has a description" />;
 }
 
+// SubtasksChip is how far a card's subtasks have got: done of all.
+export function SubtasksChip({ card }: { card: KanbanCard }) {
+  const all = card.subtasks ?? [];
+  const done = all.filter((s) => s.status === "done").length;
+  return (
+    <MetaChip
+      icon={<ListChecks className="h-3 w-3" aria-hidden />}
+      title={`${done} of ${all.length} subtask${all.length === 1 ? "" : "s"} done`}
+    >
+      {done}/{all.length}
+    </MetaChip>
+  );
+}
+
+// ParentChip names the card a subtask sits under.
+export function ParentChip({ title }: { title: string }) {
+  return (
+    <MetaChip icon={<CornerLeftUp className="h-3 w-3" aria-hidden />} title={`Subtask of ${title}`}>
+      <span className="max-w-[12rem] truncate">{title}</span>
+    </MetaChip>
+  );
+}
+
 // ProgressRing is a small ring filled to done / total.
 export function ProgressRing({ done, total, className }: { done: number; total: number; className?: string }) {
   const r = 6;
@@ -209,8 +232,9 @@ export function BoardMark({ name, className }: { name?: string; className?: stri
   );
 }
 
-// CardChips is a card's facts as chips: its labels first, then due, carried
-// over, description, and a column gone. Empty, it renders nothing.
+// CardChips is a card's facts as chips: the card it is a subtask of, its
+// labels, how far its subtasks have got, then due, carried over,
+// description, and a column gone. Empty, it renders nothing.
 export function CardChips({
   card,
   due,
@@ -227,10 +251,14 @@ export function CardChips({
 }) {
   const notes = card.description.trim() !== "";
   const shown = labels && card.labels.length > 0;
-  if (!due && carried === 0 && !notes && !card.column_gone && !shown) return null;
+  const subtasks = (card.subtasks?.length ?? 0) > 0;
+  const parent = card.parent_id && card.parent ? card.parent.title : "";
+  if (!due && carried === 0 && !notes && !card.column_gone && !shown && !subtasks && !parent) return null;
   return (
     <span className={cn("flex flex-wrap items-center gap-1", className)} aria-hidden>
+      {parent && <ParentChip title={parent} />}
       {shown && card.labels.map((l) => <LabelPill key={l.id} label={l} />)}
+      {subtasks && <SubtasksChip card={card} />}
       {due && <DueChip text={due.text} overdue={due.overdue} />}
       {carried > 0 && <CarriedChip times={carried} />}
       {notes && <NotesChip />}

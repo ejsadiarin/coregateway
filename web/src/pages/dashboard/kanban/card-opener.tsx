@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useOutbox } from "@/contexts/outbox-context";
@@ -21,7 +22,9 @@ export function CardOpener({ card, onClose, onSaved }: { card: CardRef | null; o
 }
 
 function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => void; onSaved?: () => void }) {
-  const { boardId, cardId } = target;
+  const { boardId } = target;
+  // A subtask or parent opened from the card takes its place.
+  const [cardId, setCardId] = useState(target.cardId);
   const queryClient = useQueryClient();
   const outbox = useOutbox();
   const boardQuery = useQuery({ queryKey: ["kanban", "board", boardId], queryFn: () => fetchKanbanBoard(boardId) });
@@ -50,7 +53,7 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
 
   return (
     <CardEditor
-      key={card ? "card" : "none"}
+      key={card ? card.id : "none"}
       boardId={boardId}
       boardName={board?.name}
       card={card}
@@ -60,6 +63,7 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
       onClose={onClose}
       onSaved={refresh}
       onMove={(columnId) => move.mutate(columnId)}
+      onOpenCard={setCardId}
       asSheet
     />
   );

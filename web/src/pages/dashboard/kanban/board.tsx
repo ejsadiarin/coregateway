@@ -231,11 +231,12 @@ export default function KanbanBoardPage() {
     navigate({ search: next.toString() }, { replace: panelEntry, state: { cardEntry: true } });
   };
   // The Calendar view's cards: all the board's, every week's and the
-  // Backlog's on a weekly board, under the filter.
+  // Backlog's on a weekly board, under the filter. An open card reads them
+  // too: it may be a subtask in another week, and links pick from them.
   const allCardsQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "cards"],
     queryFn: () => fetchKanbanCards(boardId),
-    enabled: view === "calendar",
+    enabled: view === "calendar" || editingId !== null,
   });
   const calendarCards = dueCards([
     {
@@ -829,6 +830,9 @@ export default function KanbanBoardPage() {
         onClose={closeCard}
         onSaved={refresh}
         onMove={(columnId) => editing && requestMove({ cardId: editing.id, columnId, index: Number.MAX_SAFE_INTEGER })}
+        // A subtask or parent opens in the card's place: Back still lands
+        // on the board.
+        onOpenCard={(id) => setParam("card", id)}
       />
     </div>
   );

@@ -468,12 +468,19 @@ export function kanbanCardCreateItem({
       // A weekly board's card is planned as made: into its week, or the
       // Backlog (null).
       ...(card.week !== undefined && { week: card.week }),
+      ...(card.parent_id && { parent_id: card.parent_id }),
       edited_at: at(now),
     },
     shows: { board_id: boardId, card_id: card.id, column_id: card.column_id, card },
     // A card waits for its column (and the board that column waits for),
-    // and for a note it links by id ("new" is a note made with it).
-    after: [card.column_id, boardId, ...(note && note !== "new" ? [note] : [])],
+    // for a note it links by id ("new" is a note made with it), and for
+    // the card it is a subtask of.
+    after: [
+      card.column_id,
+      boardId,
+      ...(note && note !== "new" ? [note] : []),
+      ...(card.parent_id ? [card.parent_id] : []),
+    ],
     now,
     seq,
   });
@@ -503,7 +510,7 @@ export function kanbanCardEditItem({
     path: `${BOARDS_PATH}/${boardId}/cards/${card.id}`,
     body: { ...edit, edited_at: at(now) },
     shows: { board_id: boardId, card_id: card.id, card },
-    after: [card.id, boardId],
+    after: [card.id, boardId, ...(edit.parent_id ? [edit.parent_id] : [])],
     now,
     seq,
   });
@@ -836,11 +843,15 @@ export function withQueuedBoard(
     } else if (item.kind === "kanban-column-delete") {
       next.columns = next.columns?.filter((c) => c.id !== shows.column_id);
     } else if (item.kind === "kanban-card") {
-      if (shows.card) place(shows.card, shows.card.column_id);
+      if (shows.card) {
+        place(shows.card, shows.card.column_id);
+        if (shows.card.parent_id) next.columns = linkSubtask(next.columns, shows.card, shows.card.parent_id);
+      }
     } else if (item.kind === "kanban-card-edit") {
       const card = shows.card;
       if (!card) continue;
       const edit = item.body as KanbanCardEdit;
+      if (edit.parent_id !== undefined) next.columns = linkSubtask(next.columns, card, edit.parent_id);
       const existing = next.columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === card.id);
       if (!existing) {
         // Only a restore, or a plan into the week shown, brings a card on:
@@ -912,6 +923,7 @@ export function withQueuedBoard(
     }
   }
   next.columns?.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  next.columns = syncSubtasks(next.columns);
   // A weekly board shows one week: a card queued into another week, or the
   // Backlog, leaves it (coreban ADR-0008).
   if (next.cadence === "weekly" && next.week) {
@@ -921,6 +933,62 @@ export function withQueuedBoard(
     }));
   }
   return next;
+}
+
+// linkSubtask puts card under parentId (null: under none) on the board's
+// cards, as coreban#72 will: it leaves any parent's subtasks and joins its
+// new parent's, and names that parent.
+function linkSubtask(
+  columns: KanbanColumn[] | undefined,
+  card: KanbanCard,
+  parentId: string | null,
+): KanbanColumn[] | undefined {
+  const parent = parentId ? columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === parentId) : undefined;
+  return columns?.map((c) => ({
+    ...c,
+    cards: (c.cards ?? []).map((k) => {
+      if (k.id === card.id) {
+        return {
+          ...k,
+          parent_id: parentId,
+          parent: parentId ? { id: parentId, title: parent?.title ?? k.parent?.title ?? "" } : undefined,
+        };
+      }
+      const rest = (k.subtasks ?? []).filter((s) => s.id !== card.id);
+      if (k.id === parentId) {
+        rest.push({ id: card.id, title: card.title, status: card.status, column_id: card.column_id });
+      }
+      return rest.length === (k.subtasks ?? []).length && k.id !== parentId ? k : { ...k, subtasks: rest };
+    }),
+  }));
+}
+
+// syncSubtasks shows each subtask on the board as the board has it, after
+// queued edits and moves: its title, column and status, and off a parent
+// it no longer sits under. One not on the board (in another week, or
+// archived) shows as coreban last said.
+function syncSubtasks(columns: KanbanColumn[] | undefined): KanbanColumn[] | undefined {
+  if (!columns?.some((c) => c.cards?.some((k) => k.subtasks?.length))) return columns;
+  const cards = new Map(columns.flatMap((c) => c.cards ?? []).map((k) => [k.id, k]));
+  return columns.map((c) => ({
+    ...c,
+    cards: (c.cards ?? []).map((k) =>
+      k.subtasks?.length
+        ? {
+            ...k,
+            subtasks: k.subtasks
+              .filter((s) => {
+                const on = cards.get(s.id);
+                return !on || on.parent_id === undefined || on.parent_id === k.id;
+              })
+              .map((s) => {
+                const on = cards.get(s.id);
+                return on ? { ...s, title: on.title, status: on.status, column_id: on.column_id } : s;
+              }),
+          }
+        : k,
+    ),
+  }));
 }
 
 // withQueuedBacklog is a weekly board's Backlog as the queue will leave it:

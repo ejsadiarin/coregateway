@@ -74,9 +74,16 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
   return {
     enabled,
     // createCard makes a card; on a weekly board, week plans it (null: the
-    // Backlog, absent: the current week).
-    async createCard(columnId: string, title: string, note?: FeedNote, week?: string | null): Promise<KanbanCard> {
-      if (!enabled) return createKanbanCard(boardId, columnId, title, note, week);
+    // Backlog, absent: the current week, or a subtask's parent's). parent
+    // makes it a subtask of that card (coreban#72).
+    async createCard(
+      columnId: string,
+      title: string,
+      note?: FeedNote,
+      week?: string | null,
+      parent?: KanbanCard,
+    ): Promise<KanbanCard> {
+      if (!enabled) return createKanbanCard(boardId, columnId, title, note, week, parent?.id);
       const column = columns.find((c) => c.id === columnId);
       const id = newId();
       const made = now();
@@ -93,6 +100,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         created_at: made.toISOString(),
         updated_at: made.toISOString(),
         ...(week !== undefined && { week, weeks: week ? [week] : [] }),
+        ...(parent && { parent_id: parent.id, parent: { id: parent.id, title: parent.title } }),
       };
       await send(
         kanbanCardCreateItem({ account: account!, boardId, card, note, now: made, seq: nextSeq() }),
@@ -110,6 +118,7 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         ...(edit.due !== undefined && { due: edit.due }),
         ...(edit.archived !== undefined && { archived_at: edit.archived ? made.toISOString() : null }),
         ...(edit.week !== undefined && { week: edit.week }),
+        ...(edit.parent_id !== undefined && { parent_id: edit.parent_id }),
         updated_at: made.toISOString(),
       };
       await send(

@@ -28,6 +28,30 @@ export interface KanbanCard {
   week?: string | null;
   weeks?: string[];
   slipped?: string[];
+  // The card this one is a subtask of, on the same board (coreban#72), or
+  // null; parent names it. subtasks are the card's own unarchived ones, in
+  // board order, absent when it has none. Subtasks are one level deep.
+  parent_id?: string | null;
+  parent?: KanbanCardRef;
+  subtasks?: KanbanSubtask[];
+  // Set when the card was queued under a parent that was gone (or became a
+  // subtask) by the time it synced: it was made a plain card instead.
+  parent_gone?: boolean;
+}
+
+// KanbanCardRef names another card: a subtask's parent.
+export interface KanbanCardRef {
+  id: string;
+  title: string;
+  archived?: boolean;
+}
+
+// KanbanSubtask is one of a card's subtasks as its parent shows it.
+export interface KanbanSubtask {
+  id: string;
+  title: string;
+  status: KanbanStatus;
+  column_id: string;
 }
 
 // KanbanLabel is a named tag defined on one board and applied to its cards.
@@ -99,6 +123,9 @@ export interface KanbanCardEdit {
   // A weekly board's card: plan it into a week (its Monday, this week or a
   // later one), or null for the Backlog.
   week?: string | null;
+  // Make the card a subtask of that card on its board, or (null) a plain
+  // card (coreban#72).
+  parent_id?: string | null;
 }
 
 export interface KanbanColumn {

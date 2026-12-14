@@ -375,3 +375,58 @@ describe("a week's goal and retro note", () => {
     expect(withQueuedWeek(undefined, [], "b1", W)).toBeUndefined();
   });
 });
+
+describe("subtasks (coreban#72)", () => {
+  const parent = card({ id: "p1", title: "Internship documents" });
+  const base: KanbanBoard = {
+    ...board,
+    columns: board.columns!.map((c) => (c.id === "c1" ? { ...c, cards: [parent] } : c)),
+  };
+  const subtasksOf = (b: KanbanBoard, id: string) =>
+    b.columns!.flatMap((c) => c.cards ?? []).find((k) => k.id === id)?.subtasks?.map((s) => [s.title, s.status]);
+
+  it("joins its parent when made, and shows where it stands as it moves", () => {
+    const sub = card({ id: "s1", title: "CTP", parent_id: "p1", parent: { id: "p1", title: parent.title } });
+    const create = build((s) => kanbanCardCreateItem({ account: "u1", boardId: "b1", card: sub, now, seq: s }));
+    expect(create.after).toContain("p1");
+    expect((create.body as { parent_id?: string }).parent_id).toBe("p1");
+    expect(subtasksOf(withQueuedBoard(base, [create], "b1")!, "p1")).toEqual([["CTP", "todo"]]);
+
+    const move = build((s) =>
+      kanbanCardMoveItem({ account: "u1", boardId: "b1", cardId: "s1", columnId: "c3", index: 0, now, seq: s }),
+    );
+    expect(subtasksOf(withQueuedBoard(base, [create, move], "b1")!, "p1")).toEqual([["CTP", "done"]]);
+  });
+
+  it("leaves its parent when unlinked, and joins another when linked", () => {
+    const other = card({ id: "k2", title: "MOA" });
+    const withSub: KanbanBoard = {
+      ...base,
+      columns: base.columns!.map((c) =>
+        c.id === "c1"
+          ? {
+              ...c,
+              cards: [
+                { ...parent, subtasks: [{ id: "k2", title: "MOA", status: "todo", column_id: "c1" }] },
+                { ...other, parent_id: "p1", parent: { id: "p1", title: parent.title } },
+              ],
+            }
+          : c,
+      ),
+    };
+    const unlink = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: other, edit: { parent_id: null }, now, seq: s }),
+    );
+    const got = withQueuedBoard(withSub, [unlink], "b1")!;
+    expect(subtasksOf(got, "p1")).toEqual([]);
+    expect(got.columns![0].cards!.find((k) => k.id === "k2")!.parent_id).toBeNull();
+
+    const relink = build((s) =>
+      kanbanCardEditItem({ account: "u1", boardId: "b1", card: other, edit: { parent_id: "p1" }, now, seq: s }),
+    );
+    expect(relink.after).toContain("p1");
+    const back = withQueuedBoard(withSub, [unlink, relink], "b1")!;
+    expect(subtasksOf(back, "p1")).toEqual([["MOA", "todo"]]);
+    expect(back.columns![0].cards!.find((k) => k.id === "k2")!.parent?.title).toBe("Internship documents");
+  });
+});

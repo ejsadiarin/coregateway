@@ -158,12 +158,19 @@ export async function createKanbanCard(
   title: string,
   note?: FeedNote,
   week?: string | null,
+  parentId?: string,
 ): Promise<KanbanCard> {
   const res = await fetch(cardsUrl(boardId), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     credentials: "include",
-    body: JSON.stringify({ column_id: columnId, title, note, ...(week !== undefined && { week }) }),
+    body: JSON.stringify({
+      column_id: columnId,
+      title,
+      note,
+      ...(week !== undefined && { week }),
+      ...(parentId && { parent_id: parentId }),
+    }),
   });
   await throwIfError(res, "creating card");
   return res.json();
