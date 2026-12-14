@@ -34,6 +34,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -940,6 +942,15 @@ function CardSubtasks({
     onSuccess: onSaved,
     onError: (err, { title }) => setError(`${kanbanErrorText(err, "Couldn't add the subtask")}: “${title}”`),
   });
+  // A subtask's status, from its row: it moves to the bottom of the column
+  // picked, as the editor's Column field moves a card (coregateway#185).
+  const setStatus = useMutation({
+    mutationFn: ({ sub, columnId }: { sub: KanbanSubtask; columnId: string }) =>
+      queue.moveCard(sub.id, columnId, Number.MAX_SAFE_INTEGER),
+    onMutate: () => setError(""),
+    onSuccess: onSaved,
+    onError: (err, { sub }) => setError(`${kanbanErrorText(err, "Couldn't move the subtask")}: “${sub.title}”`),
+  });
   const link = useMutation({
     mutationFn: ({ sub, parent }: { sub: KanbanCard; parent: string | null }) =>
       queue.editCard(sub, { parent_id: parent }),
@@ -988,7 +999,32 @@ function CardSubtasks({
           ) : (
             <span className="w-8 shrink-0 md:w-6" aria-hidden />
           )}
-          <StatusIcon status={s.status} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Status of ${s.title}: ${statusLabel[s.status]}. Change it`}
+                title={`${statusLabel[s.status]}: change the status`}
+                className="-mx-1.5 flex h-11 w-8 shrink-0 items-center justify-center rounded-md hover:bg-muted/50 md:-mx-1 md:h-8 md:w-6"
+              >
+                <StatusIcon status={s.status} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
+              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Move to</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={s.column_id}
+                onValueChange={(columnId) => columnId !== s.column_id && setStatus.mutate({ sub: s, columnId })}
+              >
+                {columns.map((c) => (
+                  <DropdownMenuRadioItem key={c.id} value={c.id} className="min-h-11 gap-2.5 md:min-h-8">
+                    <StatusIcon status={c.status} />
+                    <span className="truncate">{c.name}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {onOpenCard ? (
             <button
               type="button"

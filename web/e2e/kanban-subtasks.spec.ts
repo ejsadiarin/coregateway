@@ -1,4 +1,4 @@
-import { addCard, API_URL, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+import { addCard, API_URL, column, deleteBoard, expect, login, newBoard, test } from "./fixtures";
 
 // Subtasks (coreban#72, #73): a card under another on its board, nested at
 // any depth, linked from either end.
@@ -129,5 +129,25 @@ test("a card made as a subtask posts no note in the Feed; one without a parent d
   await page.goto("/dashboard/feed");
   await expect(page.getByText(plain, { exact: true })).toBeVisible();
   await expect(page.getByText(sub, { exact: true })).toHaveCount(0);
+  await deleteBoard(page, name);
+});
+
+test("a subtask's status changes from its row", async ({ page }) => {
+  const name = await newBoard(page, "Sub status");
+  await addCard(page, "CTP");
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await page.getByRole("main").getByText("CTP", { exact: true }).click();
+  await editor.getByLabel("New subtask", { exact: true }).fill("Personal sign");
+  await editor.getByLabel("New subtask", { exact: true }).press("Enter");
+
+  await editor.getByRole("button", { name: "Status of Personal sign: Todo. Change it" }).click();
+  await page.getByRole("menuitemradio", { name: "Doing" }).click();
+  await expect(editor.getByRole("button", { name: "Status of Personal sign: In progress. Change it" })).toBeVisible();
+  await editor.getByRole("button", { name: "Status of Personal sign: In progress. Change it" }).click();
+  await page.getByRole("menuitemradio", { name: "Done" }).click();
+  await expect(editor.getByRole("button", { name: "Status of Personal sign: Done. Change it" })).toBeVisible();
+  await page.screenshot({ path: "/tmp/claude-1000/s/914913620638/scratchpad/status-done.png" });
+  await editor.getByRole("button", { name: "Cancel" }).click();
+  await expect(column(page, "Done", "Done").getByText("Personal sign", { exact: true })).toBeVisible();
   await deleteBoard(page, name);
 });
