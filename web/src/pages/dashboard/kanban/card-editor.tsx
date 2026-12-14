@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import {
@@ -6,6 +6,7 @@ import {
   Archive,
   Bell,
   BellPlus,
+  Check,
   CalendarClock,
   CalendarRange,
   ChevronRight,
@@ -21,6 +22,7 @@ import {
   Tag,
   Trash2,
   Unlink,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -1079,24 +1081,25 @@ function CardSubtasks({
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] rounded-lg border border-border bg-muted/15">
         {total > 0 && <ul className="grid grid-cols-[minmax(0,1fr)] border-b border-border py-0.5">{subtasks.map((s) => row(s, 0, card.id))}</ul>}
-        <div className="flex flex-wrap items-center gap-x-1 pl-3 pr-1">
+        <form
+          className="flex flex-wrap items-center gap-x-1 pl-3 pr-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            submit();
+          }}
+        >
           <Plus className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <Input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                e.stopPropagation();
-                submit();
-              }
-            }}
+            enterKeyHint="enter"
             placeholder="Add a subtask…"
             aria-label="New subtask"
             className="min-h-11 min-w-0 flex-1 basis-40 border-transparent bg-transparent px-2 text-sm shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent md:min-h-9"
           />
           {title.trim() ? (
-            <Button type="button" variant="ghost" className="min-h-11 shrink-0 px-2 text-xs md:min-h-8" onClick={submit}>
+            <Button type="submit" variant="ghost" className="min-h-11 shrink-0 px-2 text-xs md:min-h-8">
               Add
             </Button>
           ) : (
@@ -1135,7 +1138,7 @@ function CardSubtasks({
               </CardPicker>
             </span>
           )}
-        </div>
+        </form>
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
     </section>
@@ -1143,8 +1146,10 @@ function CardSubtasks({
 }
 
 // SubtaskInput takes new subtasks' titles under one of the tree's
-// subtasks: Enter adds one and clears for the next; Escape or leaving it
-// empty puts it away.
+// subtasks: Enter (a phone keyboard's too) or its add button adds one and
+// clears for the next; Escape, its close button, or leaving it empty puts
+// it away. It is a form, so a phone's Enter submits even while its
+// keyboard is still composing the last word.
 function SubtaskInput({
   depth,
   label,
@@ -1157,34 +1162,68 @@ function SubtaskInput({
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState("");
+  const ref = useRef<HTMLFormElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   return (
-    <div
-      className="flex items-center gap-1 pr-1"
+    <form
+      ref={ref}
+      className="flex items-center gap-1 py-0.5 pr-1"
       style={{ paddingLeft: `calc(${depth} * var(--subtask-indent) + 0.25rem + 2rem)` }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = title.trim();
+        if (!t) return;
+        onAdd(t);
+        setTitle("");
+        // Back to the field for the next one: the add button, emptied, is
+        // disabled and would drop the focus out of the form.
+        field.current?.focus();
+      }}
+      // Leaving the form empty, not just its field for its buttons.
+      onBlur={(e) => {
+        if (!title.trim() && !ref.current?.contains(e.relatedTarget as Node | null)) onCancel();
+      }}
     >
       <Input
+        ref={field}
         autoFocus
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => !title.trim() && onCancel()}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
             onCancel();
-          } else if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (title.trim()) {
-              onAdd(title.trim());
-              setTitle("");
-            }
           }
         }}
-        placeholder="Subtask title, then Enter"
+        enterKeyHint="enter"
+        placeholder="Subtask title"
         aria-label={label}
-        className="min-h-11 flex-1 text-sm md:min-h-8"
+        className="min-h-11 min-w-0 flex-1 text-sm md:min-h-8"
       />
-    </div>
+      <Button
+        type="submit"
+        variant="ghost"
+        size="icon"
+        aria-label="Add the subtask"
+        title="Add (Enter)"
+        disabled={!title.trim()}
+        className="h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+      >
+        <Check className="h-3.5 w-3.5" aria-hidden />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label="Stop adding subtasks here"
+        title="Done (Escape)"
+        className="h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+        onClick={onCancel}
+      >
+        <X className="h-3.5 w-3.5" aria-hidden />
+      </Button>
+    </form>
   );
 }
