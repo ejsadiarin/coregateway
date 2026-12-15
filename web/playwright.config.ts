@@ -27,7 +27,15 @@ export default defineConfig({
     {
       name: "chromium",
       testIgnore: /feed-share-files\.spec\.ts/,
-      use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+        // The test stack serves the app (:3001) and the API (:18080) apart,
+        // both on loopback; a page the offline cache served counts as
+        // outside it, and Chrome's Local Network Access then blocks its
+        // calls to the API. Production serves both from one origin.
+        launchOptions: { args: ["--disable-features=LocalNetworkAccessChecks"] },
+      },
     },
     // Sharing files needs the service worker, which needs a secure origin:
     // the e2e host is plain http, so Chromium is told to treat it as one.

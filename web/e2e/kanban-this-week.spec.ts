@@ -62,6 +62,16 @@ test("This week shows every weekly board and moves cards, offline too", async ({
   try {
     await goOffline(context, page);
     await section(page, work.name).getByRole("region", { name: "Done (Done)" }).scrollIntoViewIfNeeded();
+    // The card glides into its new column; drag it once it has landed.
+    const moved = section(page, work.name).getByRole("button", { name: /^Write the docs/ });
+    await expect
+      .poll(async () => {
+        const a = await moved.boundingBox();
+        await page.waitForTimeout(100);
+        const b = await moved.boundingBox();
+        return !!a && !!b && a.x === b.x && a.y === b.y;
+      })
+      .toBe(true);
     const done = await section(page, work.name).getByRole("region", { name: "Done (Done)" }).boundingBox();
     await drag(page, section(page, work.name).getByRole("button", { name: /^Write the docs/ }), {
       x: done!.x + done!.width / 2,

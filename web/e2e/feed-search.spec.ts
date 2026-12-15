@@ -50,7 +50,14 @@ async function seed(page: Page, tag: string) {
     is_debt: false,
   });
   await page.reload();
-  await expect(items(page).filter({ hasText: `Ramen ${tag}` })).toBeVisible();
+  // Searched for rather than looked for in the Feed: after a long run its
+  // first page holds only today's notes, and the expense is yesterday's.
+  // A search runs once per text, so each try types it afresh.
+  await expect(async () => {
+    await search(page, "");
+    await search(page, tag);
+    await expect(items(page).filter({ hasText: `Ramen ${tag}` })).toBeVisible({ timeout: 2000 });
+  }).toPass();
 }
 
 // The stack's coreban allows few reminders (REMINDER_CAP), so each is

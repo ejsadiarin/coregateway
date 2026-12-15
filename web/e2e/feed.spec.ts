@@ -516,7 +516,20 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
       );
       return all.map((el) => Math.round(el.scrollTop)).join(",");
     });
-  await noteItem(page, title).scrollIntoViewIfNeeded();
+  // Scrolled to with the wheel, as a reader would (which lets go of the
+  // Feed's hold on its newest note), to the middle of the Feed, clear of
+  // the sticky day divider at its top that a click would scroll past.
+  const target = noteItem(page, title).getByRole("button", { name: new RegExp(title) });
+  const log = page.getByRole("log", { name: "Feed" });
+  const logBox = (await log.boundingBox())!;
+  await page.mouse.move(logBox.x + logBox.width / 2, logBox.y + logBox.height / 2);
+  for (let i = 0; i < 3; i++) {
+    const at = (await target.boundingBox())!;
+    const off = at.y + at.height / 2 - (logBox.y + logBox.height / 2);
+    if (Math.abs(off) < 20) break;
+    await page.mouse.wheel(0, off);
+    await page.waitForTimeout(200);
+  }
   const before = await scrolled();
 
   const editor = page.getByRole("dialog", { name: "Edit card" });

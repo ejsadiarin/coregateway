@@ -180,6 +180,9 @@ test("a board and its cards made offline open at once and sync once", async ({ p
   await login(page);
   await page.goto("/dashboard/kanban");
   await expect(page.getByRole("heading", { level: 1, name: "Boards" })).toBeVisible();
+  // The new-board form comes with the boards list: wait for it before the
+  // connection goes.
+  await expect(page.getByLabel("New board")).toBeVisible();
   await goOffline(context, page);
 
   const name = unique("offline board");

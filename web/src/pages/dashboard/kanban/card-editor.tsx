@@ -1,6 +1,5 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import ReactMarkdown from "react-markdown";
 import {
   Archive,
   ArrowLeft,
@@ -9,6 +8,7 @@ import {
   Check,
   CalendarClock,
   CalendarRange,
+  ChevronDown,
   ChevronRight,
   Columns3,
   CornerLeftUp,
@@ -23,6 +23,8 @@ import {
   X,
 } from "lucide-react";
 
+import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
+import { NoteMarkdown } from "@/components/markdown/note-markdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
@@ -47,7 +49,6 @@ import { columnOption, statusLabel } from "@/lib/kanban-columns";
 import { datesOf, dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
 import { describeSchedule, reminderStatus, todayIn, wallNowIn } from "@/lib/kanban-schedule";
 import { describeOffset, reminderAt, type DueOffset, type EditorDue } from "@/lib/due-reminders";
-import { markdownProseClass } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 import { isPastWeek, weekLabel, weekOptions } from "@/lib/weeks";
 import type {
@@ -1380,8 +1381,11 @@ function AddChip({ icon, onClick, children }: { icon: ReactNode; onClick: () => 
   );
 }
 
-// Description reads as the note it is, Markdown rendered; a tap writes in
-// it, and leaving it saves.
+// Description reads as the note it is, Markdown rendered as the Feed and
+// Peek show it (links and emails underlined), folded past a few lines; a
+// tap writes in it with the live Markdown editor Pages use, and ✓, leaving
+// it or Ctrl+Enter saves while ✗ puts back what was there.
+const FOLD_PX = 240;
 function Description({
   id,
   value,
@@ -1410,59 +1414,84 @@ function Description({
       window.removeEventListener("pointerup", up, true);
     };
   }, []);
+  // A long description folds; whether it is long is measured, not guessed.
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  const shown = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = shown.current;
+    if (!el) return;
+    const measure = () => setLong(el.scrollHeight > FOLD_PX + 48);
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [editing, value]);
+
   const start = () => {
     if (!editing) before.current = value;
     setEditing(true);
   };
+  // Focus goes in a frame after the editor appears: the text it replaces
+  // held the focus, and the sheet's focus trap takes it back to the sheet
+  // as that text leaves, which would blur an editor focused at once.
+  const editor = useRef<MarkdownEditorHandle>(null);
+  useEffect(() => {
+    if (!editing) return;
+    const f = requestAnimationFrame(() => {
+      if (!document.activeElement?.closest(".cm-editor")) editor.current?.focus();
+    });
+    return () => cancelAnimationFrame(f);
+  }, [editing]);
   const close = (keep: boolean) => {
     closing.current = true;
     if (keep) onDone();
     else onChange(before.current);
     setEditing(false);
   };
-  // The buttons leave the focus in the box, so pressing one doesn't blur
+  // The buttons leave the focus in the editor, so pressing one doesn't blur
   // it (and save) before its click says which it is.
   const hold = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault();
+
   if (editing || value.trim() === "") {
     return (
-      <div>
+      <div onFocus={start}>
         <Label htmlFor={id} className="sr-only">
           Description
         </Label>
-        <Textarea
-          id={id}
+        <MarkdownEditor
+          ref={editor}
           value={value}
-          autoFocus={editing}
-          onFocus={start}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={onChange}
+          label="Description"
+          placeholder="Add a description… Markdown works."
+          className={cn(
+            "-mx-2 w-[calc(100%+1rem)] max-w-[calc(100%+1rem)] border-transparent bg-transparent px-2 py-1.5 text-[13px] shadow-none hover:border-border dark:bg-transparent md:text-[13px]",
+            "[&_.cm-content]:leading-relaxed",
+          )}
+          contentClassName={editing ? "min-h-24 max-h-[50vh] overflow-auto" : "min-h-8"}
+          onKey={(e) => {
+            if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
+              e.preventDefault();
+              e.stopPropagation();
+              (document.activeElement as HTMLElement | null)?.blur();
+              return true;
+            }
+            return false;
+          }}
           onBlur={() => {
             if (closing.current) {
               closing.current = false;
               return;
             }
+            if (!editing) return;
             onDone();
-            // Left by a click: the box gives way to the rendered text once
-            // that click has landed, so what was clicked doesn't move out
-            // from under the pointer as the box shrinks.
+            // Left by a click: the editor gives way to the rendered text
+            // once that click has landed, so what was clicked doesn't move
+            // out from under the pointer as the box shrinks.
             if (pointerDown.current) window.addEventListener("click", () => setEditing(false), { once: true });
             else setEditing(false);
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              e.currentTarget.blur();
-            }
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              e.currentTarget.blur();
-            }
-          }}
-          placeholder="Add a description… Markdown works."
-          spellCheck={false}
-          className={cn(
-            "-mx-2 w-[calc(100%+1rem)] max-w-[calc(100%+1rem)] resize-none border-transparent bg-transparent px-2 py-1.5 text-[13px] leading-relaxed shadow-none [field-sizing:content] hover:border-border focus-visible:border-border dark:bg-transparent",
-            editing ? "min-h-28 max-h-[50vh]" : "min-h-11 md:min-h-9",
-          )}
         />
         {editing && (
           <div className="-mr-2 mt-1 flex justify-end gap-1">
@@ -1497,30 +1526,46 @@ function Description({
       </div>
     );
   }
+  const folded = long && !open;
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-label="Description. Edit"
-      onClick={(e) => {
-        // A link in it opens, not the editor.
-        if ((e.target as HTMLElement).closest("a")) return;
-        start();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
+    <div>
+      <div
+        ref={shown}
+        role="button"
+        tabIndex={0}
+        aria-label="Description. Edit"
+        onClick={(e) => {
+          // A link in it opens, not the editor.
+          if ((e.target as HTMLElement).closest("a")) return;
           start();
-        }
-      }}
-      // All of it shows: the sheet scrolls, not a box of its own, which a
-      // short sheet would squeeze to nothing.
-      className={cn(
-        "-mx-2 cursor-text rounded-md px-2 py-1.5 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        markdownProseClass,
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            start();
+          }
+        }}
+        style={folded ? { maxHeight: FOLD_PX } : undefined}
+        // The sheet scrolls, not a box of its own, which a short sheet
+        // would squeeze to nothing.
+        className={cn(
+          "relative -mx-2 cursor-text overflow-hidden rounded-md px-2 py-1.5 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          folded && "[mask-image:linear-gradient(to_bottom,black_70%,transparent)]",
+        )}
+      >
+        <NoteMarkdown text={value} className="text-[13px] leading-relaxed text-foreground/90" />
+      </div>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="-ml-1 mt-0.5 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground hover:text-foreground md:min-h-7"
+        >
+          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} aria-hidden />
+          {open ? "Show less" : "Show more"}
+        </button>
       )}
-    >
-      <ReactMarkdown>{value}</ReactMarkdown>
     </div>
   );
 }

@@ -30,7 +30,9 @@ interface Bucket {
 async function series(page: import("@playwright/test").Page, bucket: "day" | "week" | "month") {
   const count = bucket === "day" ? 14 : bucket === "week" ? 8 : 6;
   const res = await page.request.get(
-    `${api}/api/budget/cash-flow?bucket=${bucket}&count=${count}`,
+    // Weeks as the card asks for them: from Sunday, the app's default
+    // until the reader picks Monday (Settings, calendar:week-start).
+    `${api}/api/budget/cash-flow?bucket=${bucket}&count=${count}&week_start=sunday`,
   );
   expect(res.ok()).toBe(true);
   const data = (await res.json()) as { buckets: Bucket[] };
