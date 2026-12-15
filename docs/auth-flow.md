@@ -110,14 +110,25 @@ need the `admin` key scope to create/revoke):
   unknown fields are ignored). The
   owner is always the caller. Returns `201` with the plaintext in the `key` field
   **once** — it is never stored and can never be retrieved again.
-  Unknown scope strings → `400`.
+  Scopes outside the vocabulary → `400`.
 - `GET /api/auth/keys` — list metadata: `id`, `key_prefix`, `label`,
-  `scopes`, `expires_at`, `created_at`. (`last_used_at` is tracked but
-  not returned.) No secrets.
+  `scopes`, `owner_user_id`, `expires_at`, `last_used_at`, `revoked_at`,
+  `created_at`. Revoked keys are listed too. No secrets.
+- `GET /api/auth/keys/scopes` — the scope catalog: each service a key
+  may name, with its app label and the exact scopes for each level
+  (read = `<svc>:read`; write = `<svc>:read` + `<svc>:write`, since write
+  alone doesn't cover reads; admin = `<svc>:admin`), plus `admin`.
 - `DELETE /api/auth/keys/{id}` — revoke (soft delete via `revoked_at`).
 
-**Scope vocabulary** (enforced in `KeysService.CreateKey`): `admin`,
-or `<service>:read|write|admin` (e.g. `corefinance:read`). An admin key
+The web's **Admin → API keys** page (`/dashboard/admin/keys`,
+coregateway#200) is built on these four: it offers only what the
+catalog lists, shows the new key once, and revokes.
+
+**Scope vocabulary** (enforced in `KeysService.CreateKey` via
+`auth.ValidScope`): `admin`, or `<service>:read|write|admin` for a
+service in `auth.ScopeServices` (`corefinance`, `coreban`, `coredraw`:
+the services the gateway proxies). A well-formed scope for any other
+name (`finance:read`) is refused, since no route would ever honour it. An admin key
 is an owned key with `scopes=["admin"]` and no `expires_at` (never
 expires), created by an admin session. Only admin sessions can create
 keys at all, so admin issuance is admin-gated by construction.

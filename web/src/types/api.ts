@@ -555,6 +555,47 @@ export interface BackupFailure {
     error: string;
 }
 
+// API keys (admin): gateway-issued keys and the scopes a key may carry.
+export type ScopeLevel = "read" | "write" | "admin";
+
+export interface ScopeCatalogService {
+    // the name scopes use, e.g. "coreban"
+    name: string;
+    // the name the app shows, e.g. "Kanban"
+    label: string;
+    // each level and the exact scopes that give it, as the gateway says
+    levels: { level: ScopeLevel; scopes: string[] }[];
+}
+
+export interface ScopeCatalog {
+    services: ScopeCatalogService[];
+    // the scope that covers everything, gateway management included
+    admin: string;
+}
+
+export interface ApiKey {
+    id: string;
+    key_prefix: string;
+    label: string;
+    scopes: string[];
+    created_at: string;
+    expires_at?: string;
+    owner_user_id?: string;
+    last_used_at?: string;
+    revoked_at?: string;
+}
+
+// The key as created: `key` is the plaintext, shown this once.
+export interface CreatedApiKey extends ApiKey {
+    key: string;
+}
+
+export interface CreateApiKeyRequest {
+    label: string;
+    scopes: string[];
+    expires_at?: string;
+}
+
 export interface BackupsStatus {
     // false when the gateway has no owner connection (MIGRATION_URL)
     configured: boolean;

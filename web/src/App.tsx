@@ -16,6 +16,7 @@ import IncomesPage from "@/pages/dashboard/budget/incomes";
 import SettingsPage from "@/pages/dashboard/settings";
 import UsersPage from "@/pages/dashboard/admin/users";
 import BackupsPage from "@/pages/dashboard/admin/backups";
+import ApiKeysPage from "@/pages/dashboard/admin/keys";
 import KanbanBoardsPage from "@/pages/dashboard/kanban/boards";
 import KanbanBoardPage from "@/pages/dashboard/kanban/board";
 import KanbanRemindersPage from "@/pages/dashboard/kanban/reminders";
@@ -96,6 +97,14 @@ export default function App() {
           element={
             <OnlineOnly what="Backups">
               <BackupsPage />
+            </OnlineOnly>
+          }
+        />
+        <Route
+          path="admin/keys"
+          element={
+            <OnlineOnly what="API keys">
+              <ApiKeysPage />
             </OnlineOnly>
           }
         />

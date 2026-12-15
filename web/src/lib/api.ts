@@ -41,7 +41,11 @@ import type {
   SkipIncomeRequest,
   SkipExpenseRequest,
   SetSharePaidRequest,
-  BackupsStatus
+  BackupsStatus,
+  ApiKey,
+  CreatedApiKey,
+  CreateApiKeyRequest,
+  ScopeCatalog
 } from '@/types/api';
 
 // Same-origin ('') in production builds: nginx proxies /api/ to the backends,
@@ -259,9 +263,10 @@ export async function deleteUser(id: string): Promise<void> {
 
 // Database Backups (Admin)
 
-// backupError carries the gateway's own explanation: the backup routes are
-// admin-only, so it names the real problem (a missing mount, a wrong owner).
-async function backupError(res: Response, fallback: string): Promise<Error> {
+// gatewayError carries the gateway's own explanation: the backup and API key
+// routes are admin-only, so it names the real problem (a missing mount, a
+// wrong owner, an unknown scope).
+async function gatewayError(res: Response, fallback: string): Promise<Error> {
   const body = await res.json().catch(() => null);
   return new Error(typeof body?.error === 'string' ? body.error : `${fallback} (error ${res.status})`);
 }
@@ -271,7 +276,7 @@ export async function fetchBackups(): Promise<BackupsStatus> {
     credentials: 'include'
   });
   if (!res.ok) {
-    throw await backupError(res, 'Could not load backups');
+    throw await gatewayError(res, 'Could not load backups');
   }
   return res.json();
 }
@@ -284,7 +289,48 @@ export async function startBackup(): Promise<void> {
     credentials: 'include'
   });
   if (!res.ok) {
-    throw await backupError(res, 'Backup failed to start');
+    throw await gatewayError(res, 'Backup failed to start');
+  }
+}
+
+// API keys (Admin)
+
+export async function fetchApiKeys(): Promise<ApiKey[]> {
+  const res = await fetch(url + '/api/auth/keys', { credentials: 'include' });
+  if (!res.ok) {
+    throw await gatewayError(res, 'Could not load API keys');
+  }
+  return res.json();
+}
+
+export async function fetchScopeCatalog(): Promise<ScopeCatalog> {
+  const res = await fetch(url + '/api/auth/keys/scopes', { credentials: 'include' });
+  if (!res.ok) {
+    throw await gatewayError(res, 'Could not load the scopes');
+  }
+  return res.json();
+}
+
+export async function createApiKey(data: CreateApiKeyRequest): Promise<CreatedApiKey> {
+  const res = await fetch(url + '/api/auth/keys', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(data)
+  });
+  if (!res.ok) {
+    throw await gatewayError(res, 'Could not create the key');
+  }
+  return res.json();
+}
+
+export async function revokeApiKey(id: string): Promise<void> {
+  const res = await fetch(url + `/api/auth/keys/${id}`, {
+    method: 'DELETE',
+    credentials: 'include'
+  });
+  if (!res.ok) {
+    throw await gatewayError(res, 'Could not revoke the key');
   }
 }
 

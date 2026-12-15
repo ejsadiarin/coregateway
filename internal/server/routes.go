@@ -51,6 +51,7 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireRole(auth.RoleAdmin))
 			r.With(auth.RequireKeyScope("admin")).Get("/", s.KeysHandler.List)
+			r.With(auth.RequireKeyScope("admin")).Get("/scopes", s.KeysHandler.Scopes)
 			r.With(auth.RequireKeyScope("admin")).Delete("/{id}", s.KeysHandler.Revoke)
 		})
 	})

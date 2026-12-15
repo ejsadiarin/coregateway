@@ -9,7 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/ejsadiarin/coregateway/internal/crypto"
@@ -64,14 +65,46 @@ func HashAPIKey(presented string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// scopePattern admits the vocabulary: `admin`, or
-// `<service>:read|write|admin` (e.g. `corefinance:read`).
-var scopePattern = regexp.MustCompile(`^(admin|[a-z0-9-]+:(read|write|admin))$`)
+// ScopeService is a downstream service the gateway proxies, so a key can
+// carry `<Name>:read|write|admin` for it. Label is the name people know it
+// by in the app.
+type ScopeService struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+}
+
+// ScopeServices is the catalog of services a key's scopes may name: each
+// one the gateway proxies with RequireServiceKeyScope (routes.go). A new
+// downstream service joins it (docs/adding-a-service.md); a scope for any
+// other name would be stored and never match a route, so it is refused.
+var ScopeServices = []ScopeService{
+	{Name: "corefinance", Label: "Finance"},
+	{Name: "coreban", Label: "Kanban"},
+	{Name: "coredraw", Label: "Draw"},
+}
+
+// ScopeOps are the operations a service scope grants. `<svc>:admin`
+// covers that service's read and write (KeyCoversScope); write does not
+// cover read.
+var ScopeOps = []string{"read", "write", "admin"}
+
+// ValidScope reports whether scope is in the vocabulary: `admin`, or
+// `<service>:<op>` for a service in ScopeServices and an op in ScopeOps.
+func ValidScope(scope string) bool {
+	if scope == "admin" {
+		return true
+	}
+	svc, op, ok := strings.Cut(scope, ":")
+	if !ok || !slices.Contains(ScopeOps, op) {
+		return false
+	}
+	return slices.ContainsFunc(ScopeServices, func(s ScopeService) bool { return s.Name == svc })
+}
 
 // validateScopes rejects any scope outside the vocabulary.
 func validateScopes(scopes []string) error {
 	for _, s := range scopes {
-		if !scopePattern.MatchString(s) {
+		if !ValidScope(s) {
 			return fmt.Errorf("%w: %q", ErrInvalidScope, s)
 		}
 	}

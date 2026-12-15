@@ -236,6 +236,10 @@ Content-Type: application/json
 
 GET {{host}}/api/auth/keys
 
+### The scope catalog: services a key may name, and each level's exact scopes (admin)
+
+GET {{host}}/api/auth/keys/scopes
+
 ### List API Keys with write-only API key (expect 403, leaks nothing)
 
 GET {{host}}/api/auth/keys

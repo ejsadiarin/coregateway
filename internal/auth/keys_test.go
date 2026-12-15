@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -182,6 +183,7 @@ func TestValidateScopes(t *testing.T) {
 		{"corefinance:write"},
 		{"corefinance:admin"},
 		{"admin", "corefinance:read"},
+		{"coreban:read", "coreban:write", "coredraw:admin"},
 	}
 	for i, scopes := range valid {
 		if err := validateScopes(scopes); err != nil {
@@ -196,6 +198,12 @@ func TestValidateScopes(t *testing.T) {
 		{" corefinance:read"},
 		{"corefinance:read "},
 		{""},
+		// Well-formed, but no route the gateway proxies takes them.
+		{"finance:read"},
+		{"corereminder:read"},
+		{"othersvc:write"},
+		{"coreban:"},
+		{":read"},
 	}
 	for i, scopes := range invalid {
 		if err := validateScopes(scopes); err == nil {
@@ -256,5 +264,42 @@ func TestCreateKeyHandlerAcceptsValidScopes(t *testing.T) {
 	}
 	if len(created.Scopes) != 2 || created.Scopes[0] != "admin" {
 		t.Errorf("scopes = %v", created.Scopes)
+	}
+}
+
+// Every scope the catalog offers must pass Create's validation, so the
+// page can never build a key the gateway refuses.
+func TestScopeCatalogIsValid(t *testing.T) {
+	rec := httptest.NewRecorder()
+	NewKeysHandler(NewKeysService(&stubQuerier{})).Scopes(rec, httptest.NewRequest(http.MethodGet, "/api/auth/keys/scopes", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var got scopeCatalogResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Services) != len(ScopeServices) {
+		t.Fatalf("services = %d, want %d", len(got.Services), len(ScopeServices))
+	}
+	all := []string{got.Admin}
+	for _, svc := range got.Services {
+		if len(svc.Levels) != 3 {
+			t.Errorf("%s: levels = %d, want 3", svc.Name, len(svc.Levels))
+		}
+		for _, lvl := range svc.Levels {
+			all = append(all, lvl.Scopes...)
+			// Each level must cover reading the service, or a key that
+			// can write couldn't load what it writes to.
+			if !KeyCoversScope(lvl.Scopes, svc.Name+":read") {
+				t.Errorf("%s %s: does not cover read", svc.Name, lvl.Level)
+			}
+			if lvl.Level != "read" && !KeyCoversScope(lvl.Scopes, svc.Name+":write") {
+				t.Errorf("%s %s: does not cover write", svc.Name, lvl.Level)
+			}
+		}
+	}
+	if err := validateScopes(all); err != nil {
+		t.Errorf("catalog offers a scope Create refuses: %v", err)
 	}
 }

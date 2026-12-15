@@ -41,12 +41,14 @@ Replace `coreban` / `COREBAN_URL` with the new service name throughout.
 | 5 | `internal/server/routes.go` | `/api/coreban` route with `EdgeIdentity("coreban", …)` + `RequireServiceKeyScope("coreban")` |
 | 6 | `.env.example`, `.env`, `compose.yml` | `COREBAN_URL`, `JWT_AUDIENCE` gains `coreban` |
 | 7 | `compose.yml` | `coreban-api` service block; optional `web.depends_on` |
+| 7b | `internal/auth/keys.go` | Add `{Name: "coreban", Label: "Kanban"}` to `ScopeServices` |
 | 8 | `internal/server/coreban_scope_test.go` | Key-scope gate test (copy `coredraw_scope_test.go`) |
 | 9 | `README.md`, `docs/auth-flow.md`, `coregateway-api.http` | Service table, env table, audience list, sample requests |
 
-No code change is needed for API-key scopes: `internal/auth/keys.go:69`
-validates `^(admin|[a-z0-9-]+:(read|write|admin))$`, so `coreban:read` and
-`coreban:write` are mintable as soon as the route references them.
+API-key scopes for the service become mintable once it joins
+`auth.ScopeServices` in `internal/auth/keys.go` (name and app label). Keys
+naming any other service are refused, and the Admin → API keys page lists
+only the services in that catalog.
 
 ## 1. Vendor the service
 

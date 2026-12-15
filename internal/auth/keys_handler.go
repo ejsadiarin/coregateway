@@ -10,6 +10,7 @@ import (
 
 	"github.com/ejsadiarin/coregateway/internal/helper"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // KeysHandler serves session-authenticated, admin-gated API key management
@@ -37,6 +38,47 @@ type keyHTTPResponse struct {
 	Scopes    []string   `json:"scopes"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
+	// The list fills these in; the create response leaves them out.
+	OwnerUserID *uuid.UUID `json:"owner_user_id,omitempty"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
+}
+
+// scopeLevel is one step of access to a service and the scopes that give
+// it: read is `<svc>:read`; write is read and `<svc>:write`, since write
+// alone does not cover reads; admin is `<svc>:admin`, which covers both.
+type scopeLevel struct {
+	Level  string   `json:"level"`
+	Scopes []string `json:"scopes"`
+}
+
+type scopeCatalogService struct {
+	ScopeService
+	Levels []scopeLevel `json:"levels"`
+}
+
+type scopeCatalogResponse struct {
+	Services []scopeCatalogService `json:"services"`
+	// Admin is the scope that covers everything, the gateway's own
+	// management routes included.
+	Admin string `json:"admin"`
+}
+
+// Scopes returns the scopes a key may carry, per service, so a client
+// offers only what Create accepts.
+func (h *KeysHandler) Scopes(w http.ResponseWriter, r *http.Request) {
+	out := scopeCatalogResponse{Admin: "admin", Services: make([]scopeCatalogService, 0, len(ScopeServices))}
+	for _, svc := range ScopeServices {
+		out.Services = append(out.Services, scopeCatalogService{
+			ScopeService: svc,
+			Levels: []scopeLevel{
+				{Level: "read", Scopes: []string{svc.Name + ":read"}},
+				{Level: "write", Scopes: []string{svc.Name + ":read", svc.Name + ":write"}},
+				{Level: "admin", Scopes: []string{svc.Name + ":admin"}},
+			},
+		})
+	}
+	helper.RespondJSON(w, http.StatusOK, out)
 }
 
 // Create issues a key. The plaintext appears in this response only.
@@ -123,16 +165,17 @@ func (h *KeysHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]keyHTTPResponse, 0, len(rows))
 	for _, row := range rows {
+		owner := row.OwnerUserID
 		resp := keyHTTPResponse{
-			ID:        row.ID,
-			KeyPrefix: row.KeyPrefix,
-			Label:     row.Label,
-			Scopes:    row.Scopes,
-			CreatedAt: row.CreatedAt.Time,
-		}
-		if row.ExpiresAt.Valid {
-			exp := row.ExpiresAt.Time
-			resp.ExpiresAt = &exp
+			ID:          row.ID,
+			KeyPrefix:   row.KeyPrefix,
+			Label:       row.Label,
+			Scopes:      row.Scopes,
+			CreatedAt:   row.CreatedAt.Time,
+			OwnerUserID: &owner,
+			ExpiresAt:   timePtr(row.ExpiresAt),
+			LastUsedAt:  timePtr(row.LastUsedAt),
+			RevokedAt:   timePtr(row.RevokedAt),
 		}
 		out = append(out, resp)
 	}
@@ -155,4 +198,13 @@ func (h *KeysHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// timePtr is a nullable timestamp as an optional JSON time.
+func timePtr(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }

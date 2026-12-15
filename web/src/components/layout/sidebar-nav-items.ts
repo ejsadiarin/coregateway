@@ -11,6 +11,7 @@ import {
   FileText,
   Users,
   DatabaseBackup,
+  KeyRound,
   ArrowLeftRight,
   Bell,
   type LucideIcon,
@@ -153,7 +154,14 @@ export const navItems: NavItem[] = [
     section: "admin",
     adminOnly: true,
   },
-  // Settings closes the list, right after Backups, under the account it
+  {
+    label: "API keys",
+    icon: KeyRound,
+    path: "/dashboard/admin/keys",
+    section: "admin",
+    adminOnly: true,
+  },
+  // Settings closes the list, right after the admin pages, under the account it
   // belongs to; the account menus (sidebar foot, header, More) open it too.
   {
     label: "Settings",
