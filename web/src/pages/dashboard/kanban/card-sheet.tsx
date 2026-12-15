@@ -32,6 +32,10 @@ export function CardSheet({
   const phone = useSheetIsPhone();
   // A light tick when a drag crosses the point where letting go closes it.
   const past = useRef(false);
+  // What had focus before the sheet opened, to hand it back on close.
+  const opener = useRef<HTMLElement | null>(null);
+  if (open && !opener.current && typeof document !== "undefined") opener.current = document.activeElement as HTMLElement | null;
+  if (!open && opener.current && !document.body.contains(opener.current)) opener.current = null;
   const onDrag = (_: unknown, share: number) => {
     const now = share >= CLOSE_THRESHOLD;
     if (now && !past.current) navigator.vibrate?.(8);
@@ -54,6 +58,14 @@ export function CardSheet({
         <Drawer.Overlay className="bottom-sheet-overlay fixed inset-0 z-50 bg-black/80" />
         <Drawer.Content
           onOpenAutoFocus={(e) => e.preventDefault()}
+          // Focus goes back to what opened the sheet without scrolling to
+          // it: a Feed or board scrolled so the card sits at an edge stays
+          // where it was.
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            opener.current?.focus({ preventScroll: true });
+            opener.current = null;
+          }}
           onKeyDown={onKeyDown}
           className={cn(
             "bottom-sheet fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-3xl border-t border-border bg-popover shadow-lg outline-none",

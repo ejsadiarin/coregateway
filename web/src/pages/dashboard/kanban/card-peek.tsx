@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowUpRight, Eye } from "lucide-react";
+import { Drawer } from "vaul";
+
+import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
+import { useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 
 import { NoteMarkdown } from "@/components/markdown/note-markdown";
 import { statusLabel } from "@/lib/kanban-columns";
@@ -11,8 +15,9 @@ import { CardChips, Kbd, StatusIcon } from "./kanban-ui";
 
 // Peek: a card's light, read-only preview over the board, as in a modern
 // tracker. Space on a focused card or a double tap opens it; Space, Escape
-// or a tap outside closes it; Enter or Open opens the card itself. A
-// bottom sheet on phones, a panel by the right edge on wider screens.
+// or a tap outside closes it; Enter or Open opens the card itself. On a
+// phone it is the Budget's bottom sheet, dragged down to close; on wider
+// screens a panel by the right edge.
 
 const coarse = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
@@ -84,8 +89,10 @@ export function CardPeek({
   onClose: () => void;
 }) {
   const reduce = useReducedMotion();
+  const phone = useSheetIsPhone();
   useEffect(() => {
-    if (!card) return;
+    // On a phone the sheet hears Escape itself, and plays its exit.
+    if (!card || phone) return;
     const onKey = (e: KeyboardEvent) => {
       // The Space that opened the peek is still on its way up: the card
       // handled it already.
@@ -100,10 +107,36 @@ export function CardPeek({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [card, onClose, onOpen]);
+  }, [card, onClose, onOpen, phone]);
 
-  const subtasks = card?.subtasks ?? [];
-  const done = subtasks.filter((s) => s.status === "done").length;
+  // A phone gets the Budget's bottom sheet: it follows the finger down,
+  // keeps the pull from refreshing the page, and sits over the nav.
+  if (phone) {
+    return card ? (
+      <BottomSheet
+        key={card.id}
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={`Peek: ${card.title}`}
+        header={<PeekHeading />}
+        footer={
+          <PeekActions
+            close={
+              <Drawer.Close asChild>
+                <button type="button" className={closeClass}>
+                  Close
+                </button>
+              </Drawer.Close>
+            }
+            onOpen={() => onOpen(card.id)}
+          />
+        }
+      >
+        <PeekBody card={card} due={due} />
+      </BottomSheet>
+    ) : null;
+  }
+
   return (
     <AnimatePresence>
       {card && (
@@ -111,7 +144,7 @@ export function CardPeek({
           <motion.div
             key="peek-scrim"
             aria-hidden
-            className="fixed inset-0 z-50 bg-background/40 md:bg-transparent"
+            className="fixed inset-0 z-50 bg-transparent"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -122,73 +155,95 @@ export function CardPeek({
             key="peek"
             role="dialog"
             aria-label={`Peek: ${card.title}`}
-            drag={reduce ? false : "y"}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.5 }}
-            onDragEnd={(_, i) => {
-              if (i.offset.y > 80 || i.velocity.y > 400) onClose();
-            }}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: 24, transition: { duration: 0.15 } }}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, x: 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, x: 16, transition: { duration: 0.15 } }}
             transition={{ duration: 0.22, ease: [0.2, 0, 0, 1] }}
-            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[75dvh] flex-col rounded-t-2xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] shadow-2xl md:inset-x-auto md:top-20 md:right-6 md:bottom-auto md:max-h-[calc(100dvh-7rem)] md:w-[400px] md:rounded-xl md:pb-0"
+            className="fixed top-20 right-6 z-50 flex max-h-[calc(100dvh-7rem)] w-[400px] max-w-[calc(100vw-3rem)] flex-col rounded-xl border border-border bg-popover shadow-2xl"
           >
-            <div aria-hidden className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-muted-foreground/30 md:hidden" />
-            <div className="flex items-center gap-2 px-4 pt-3 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              <Eye className="h-3.5 w-3.5" aria-hidden />
-              Peek
-              <span className="ml-auto hidden items-center gap-1 normal-case tracking-normal md:flex">
-                <Kbd>Space</Kbd> close
-              </span>
+            <div className="px-4 pt-3">
+              <PeekHeading keys />
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-2">
-              <div className="flex items-start gap-2">
-                <StatusIcon status={card.status} className="mt-[3px]" />
-                <h2 className="min-w-0 break-words text-[15px] font-semibold leading-snug">{card.title}</h2>
-              </div>
-              <p className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">{statusLabel[card.status]}</p>
-              <CardChips card={card} due={due} carried={carriedOver(card)} className="mt-2 pl-[22px]" />
-              {card.description.trim() && (
-                <NoteMarkdown text={card.description} className="mt-3 text-[13px] leading-relaxed text-foreground/90" />
-              )}
-              {subtasks.length > 0 && (
-                <section className="mt-3 border-t border-border pt-2">
-                  <h3 className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-                    Subtasks {done}/{subtasks.length}
-                  </h3>
-                  <ul className="space-y-1">
-                    {subtasks.map((s) => (
-                      <li key={s.id} className="flex items-center gap-2 text-[13px]">
-                        <StatusIcon status={s.status} />
-                        <span className={s.status === "done" ? "text-muted-foreground line-through" : undefined}>
-                          {s.title}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 pt-2">
+              <PeekBody card={card} due={due} />
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-border px-3 py-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-11 rounded-lg px-3 text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground md:h-8"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpen(card.id)}
-                className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-muted px-3 text-[13px] font-medium hover:bg-muted/70 md:h-8"
-              >
-                Open <ArrowUpRight className="h-3.5 w-3.5" aria-hidden /> <Kbd>↵</Kbd>
-              </button>
+            <div className="border-t border-border px-3 py-2">
+              <PeekActions
+                close={
+                  <button type="button" onClick={onClose} className={closeClass}>
+                    Close
+                  </button>
+                }
+                onOpen={() => onOpen(card.id)}
+              />
             </div>
           </motion.aside>
         </>
       )}
     </AnimatePresence>
+  );
+}
+
+const closeClass = "h-11 rounded-lg px-3 text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground md:h-8";
+
+function PeekHeading({ keys }: { keys?: boolean }) {
+  return (
+    <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+      <Eye className="h-3.5 w-3.5" aria-hidden />
+      Peek
+      {keys && (
+        <span className="ml-auto flex items-center gap-1 normal-case tracking-normal">
+          <Kbd>Space</Kbd> close
+        </span>
+      )}
+    </div>
+  );
+}
+
+function PeekBody({ card, due }: { card: KanbanCard; due: DueLabel | null }) {
+  const subtasks = card.subtasks ?? [];
+  const done = subtasks.filter((s) => s.status === "done").length;
+  return (
+    <div>
+      <div className="flex items-start gap-2">
+        <StatusIcon status={card.status} className="mt-[3px]" />
+        <h2 className="min-w-0 break-words text-[15px] font-semibold leading-snug">{card.title}</h2>
+      </div>
+      <p className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">{statusLabel[card.status]}</p>
+      <CardChips card={card} due={due} carried={carriedOver(card)} className="mt-2 pl-[22px]" />
+      {card.description.trim() && (
+        <NoteMarkdown text={card.description} className="mt-3 text-[13px] leading-relaxed text-foreground/90" />
+      )}
+      {subtasks.length > 0 && (
+        <section className="mt-3 border-t border-border pt-2">
+          <h3 className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+            Subtasks {done}/{subtasks.length}
+          </h3>
+          <ul className="space-y-1">
+            {subtasks.map((s) => (
+              <li key={s.id} className="flex items-center gap-2 text-[13px]">
+                <StatusIcon status={s.status} />
+                <span className={s.status === "done" ? "text-muted-foreground line-through" : undefined}>{s.title}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function PeekActions({ close, onOpen }: { close: React.ReactNode; onOpen: () => void }) {
+  return (
+    <div className="flex items-center justify-end gap-2">
+      {close}
+      <button
+        type="button"
+        onClick={onOpen}
+        className="inline-flex h-11 items-center gap-1.5 rounded-lg bg-muted px-3 text-[13px] font-medium hover:bg-muted/70 md:h-8"
+      >
+        Open <ArrowUpRight className="h-3.5 w-3.5" aria-hidden /> <Kbd>↵</Kbd>
+      </button>
+    </div>
   );
 }

@@ -1948,7 +1948,7 @@ export default function FeedPage() {
         role="log"
         aria-label="Feed"
         aria-busy={(!offlineSearch && feedQuery.isPending && !feedQuery.isPaused) || isFetchingNextPage}
-        className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-20 md:px-6 md:pb-4"
+        className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-[calc(1rem+var(--orb-room,0px))] md:px-6"
       >
         {hasNextPage && (
           <div ref={top} className="flex h-11 items-center justify-center">

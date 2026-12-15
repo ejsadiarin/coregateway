@@ -1394,6 +1394,10 @@ function Description({
   onDone: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // The text as it was when editing began, for ✗ to put back.
+  const before = useRef(value);
+  // Set while ✓ or ✗ closes the box, so its blur doesn't act twice.
+  const closing = useRef(false);
   // Whether a pointer is down: a blur it causes waits for its click.
   const pointerDown = useRef(false);
   useEffect(() => {
@@ -1406,6 +1410,19 @@ function Description({
       window.removeEventListener("pointerup", up, true);
     };
   }, []);
+  const start = () => {
+    if (!editing) before.current = value;
+    setEditing(true);
+  };
+  const close = (keep: boolean) => {
+    closing.current = true;
+    if (keep) onDone();
+    else onChange(before.current);
+    setEditing(false);
+  };
+  // The buttons leave the focus in the box, so pressing one doesn't blur
+  // it (and save) before its click says which it is.
+  const hold = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault();
   if (editing || value.trim() === "") {
     return (
       <div>
@@ -1416,9 +1433,13 @@ function Description({
           id={id}
           value={value}
           autoFocus={editing}
-          onFocus={() => setEditing(true)}
+          onFocus={start}
           onChange={(e) => onChange(e.target.value)}
           onBlur={() => {
+            if (closing.current) {
+              closing.current = false;
+              return;
+            }
             onDone();
             // Left by a click: the box gives way to the rendered text once
             // that click has landed, so what was clicked doesn't move out
@@ -1431,6 +1452,10 @@ function Description({
               e.stopPropagation();
               e.currentTarget.blur();
             }
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
           }}
           placeholder="Add a description… Markdown works."
           spellCheck={false}
@@ -1439,6 +1464,36 @@ function Description({
             editing ? "min-h-28 max-h-[50vh]" : "min-h-11 md:min-h-9",
           )}
         />
+        {editing && (
+          <div className="-mr-2 mt-1 flex justify-end gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Discard description changes"
+              title="Discard changes"
+              className="h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+              onPointerDown={hold}
+              onMouseDown={hold}
+              onClick={() => close(false)}
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Save description"
+              title="Save (Ctrl+Enter)"
+              className="h-11 w-11 text-primary hover:text-primary md:h-8 md:w-8"
+              onPointerDown={hold}
+              onMouseDown={hold}
+              onClick={() => close(true)}
+            >
+              <Check className="h-4 w-4" aria-hidden />
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
@@ -1450,16 +1505,18 @@ function Description({
       onClick={(e) => {
         // A link in it opens, not the editor.
         if ((e.target as HTMLElement).closest("a")) return;
-        setEditing(true);
+        start();
       }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          setEditing(true);
+          start();
         }
       }}
+      // All of it shows: the sheet scrolls, not a box of its own, which a
+      // short sheet would squeeze to nothing.
       className={cn(
-        "-mx-2 max-h-[40vh] cursor-text overflow-y-auto rounded-md px-2 py-1.5 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "-mx-2 cursor-text rounded-md px-2 py-1.5 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         markdownProseClass,
       )}
     >
