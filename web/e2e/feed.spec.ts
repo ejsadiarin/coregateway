@@ -212,10 +212,15 @@ test.describe("on a phone", () => {
     // isMobile + hasTouch are what make Chromium report a touch device.
     expect(await page.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches)).toBe(true);
     // Every write to the Feed, so a wrongly sent Enter shows up here
-    // rather than racing the assertions on what's on screen.
+    // rather than racing the assertions on what's on screen. The budget
+    // notes' sync (ADR-0005) isn't one: it runs whenever budget records
+    // exist, as they do after the budget tests.
     const writes: string[] = [];
     page.on("request", (r) => {
-      if (r.url().includes("/api/coreban/notes") && r.method() !== "GET") writes.push(r.method());
+      const url = r.url();
+      if (url.includes("/api/coreban/notes") && !url.includes("/notes/sync") && r.method() !== "GET") {
+        writes.push(r.method());
+      }
     });
 
     const first = unique("packing list");

@@ -2098,7 +2098,8 @@ export default function FeedPage() {
         <div className={cn(searchOpen && "hidden")}>
         {/* Quick actions as small chips, each in its kind's colour; on a
             desktop, typing / in the note does the same. */}
-        <div className="-mx-1 flex items-center gap-1 overflow-x-auto pb-1.5" role="group" aria-label="Make">
+        <div className="-mx-1 flex items-center gap-1 pb-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="group" aria-label="Make">
           {(
             [
               ["Reminder", BellRing, "var(--chart-4)", () => setReminderDialog({ mode: "new", text: captureText, note: "new" })],
@@ -2118,9 +2119,37 @@ export default function FeedPage() {
               {name}
             </button>
           ))}
-          <span className="ml-auto hidden shrink-0 pr-1 text-[11px] text-muted-foreground/70 [@media(hover:hover)]:inline">
+          <span className="ml-auto hidden shrink-0 pr-1 text-[11px] text-muted-foreground/70 md:[@media(hover:hover)]:inline">
             Type <kbd className="font-mono">/</kbd> for commands
           </span>
+        </div>
+          {/* Dictation sits with the quick actions, out of the note's row,
+              so the note box keeps its width on a phone. */}
+          {dictation.supported && (
+            <button
+              type="button"
+              onClick={dictation.listening ? dictation.stop : dictation.start}
+              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+              aria-pressed={dictation.listening}
+              title={dictation.listening ? "Stop dictating" : "Dictate: speak to write"}
+              className={cn(
+                "inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs transition-colors sm:min-w-0 md:min-h-7",
+                dictation.listening
+                  ? "bg-destructive/15 text-destructive"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {dictation.listening ? (
+                <span className="relative flex h-2 w-2" aria-hidden>
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75 motion-safe:animate-ping" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-destructive" />
+                </span>
+              ) : (
+                <Mic className="h-3.5 w-3.5" aria-hidden />
+              )}
+              <span className="hidden sm:inline">{dictation.listening ? "Listening" : "Dictate"}</span>
+            </button>
+          )}
         </div>
         {slashMatches.length > 0 && (
           <ul
@@ -2192,7 +2221,9 @@ export default function FeedPage() {
             )}
           </div>
         )}
-        <div className="flex items-end gap-2">
+        {/* One box: attach, the note, send. On a phone the send is an
+            icon, so the note takes the width. */}
+        <div className="flex items-end gap-1 rounded-2xl border border-input bg-input-background p-1 transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
           {!isGuest && (
             <>
               <input
@@ -2209,9 +2240,9 @@ export default function FeedPage() {
               />
               <Button
                 type="button"
-                variant="outline"
+                variant="ghost"
                 size="icon"
-                className="h-11 w-11 shrink-0"
+                className="h-10 w-10 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
                 aria-label="Attach images, videos or files"
                 disabled={uploads.files.length >= MAX_ATTACHMENTS}
                 onClick={() => picker.current?.click()}
@@ -2227,26 +2258,18 @@ export default function FeedPage() {
             {...keys}
             label="New note"
             placeholder={pendingFiles ? "Add a caption" : "Write a note"}
-            className="min-h-11"
+            variant="plain"
+            className="min-h-10 flex-1 px-3 py-2 text-base leading-relaxed md:text-sm"
             contentClassName="max-h-40 overflow-auto"
           />
-          {dictation.supported && (
-            <Button
-              type="button"
-              variant={dictation.listening ? "destructive" : "outline"}
-              size="icon"
-              className={cn("h-11 w-11 shrink-0", dictation.listening && "motion-safe:animate-pulse")}
-              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-              aria-pressed={dictation.listening}
-              title={dictation.listening ? "Stop dictating" : "Dictate: speak to write"}
-              onClick={dictation.listening ? dictation.stop : dictation.start}
-            >
-              <Mic className="h-4 w-4" aria-hidden />
-            </Button>
-          )}
-          <Button type="submit" className="min-h-11 shrink-0" disabled={!canSend || overNote}>
+          <Button
+            type="submit"
+            aria-label="Send"
+            className="h-10 min-w-10 shrink-0 rounded-xl px-2.5 md:px-3"
+            disabled={!canSend || overNote}
+          >
             <SendHorizontal className="h-4 w-4" aria-hidden />
-            Send
+            <span className="hidden md:inline">Send</span>
           </Button>
         </div>
         </div>
