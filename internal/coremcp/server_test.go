@@ -65,7 +65,7 @@ var fakeRoutes = map[string]string{
 		{"id":"c5","title":"Finished","status":"done","due":{"date":"2026-12-16"}},
 		{"id":"c6","title":"Gone","status":"todo","archived_at":"2026-12-01T00:00:00Z","due":{"date":"2026-12-16"}}]`,
 	"/api/coreban/boards/b2/cards": `[
-		{"id":"c7","title":"Pay rent","description":"before noon","status":"todo","due":{"at":"2026-12-15T23:30:00Z"}},
+		{"id":"c7","title":"Pay rent","parent":{"title":"Bills"},"description":"before noon","status":"todo","due":{"at":"2026-12-15T23:30:00Z"}},
 		{"id":"c8","title":"Write a letter","status":"todo"}]`,
 	"/api/coreban/boards/b1/weeks/2026-12-14/review": `{"week":"2026-12-14","goal":"Ship coremcp","retro":null,"completed":[{"id":"c2","title":"API keys page","status":"done"}],"slipped":[],"archived":[],"remaining":[{"id":"c1","title":"Write the docs","status":"todo"}]}`,
 	"/api/budget/stats/summary":                      `{"total_incomes":50000,"total_reimbursements":1200,"total_expenses":"32000.50","expense_count":3,"income_count":1}`,
@@ -202,6 +202,41 @@ func TestThisWeek(t *testing.T) {
 	}
 }
 
+// A subtask is a card on the board too: this_week lists it once, under its
+// parent when the week shows the parent.
+func TestThisWeekNestsSubtasks(t *testing.T) {
+	const path = "/api/coreban/boards/this-week"
+	old := fakeRoutes[path]
+	t.Cleanup(func() { fakeRoutes[path] = old })
+	fakeRoutes[path] = `{"week":"2026-12-14","boards":[{"id":"b1","name":"Work","columns":[
+		{"name":"To do","status":"todo","cards":[
+			{"id":"leaf","title":"Leaf","status":"todo","parent":{"title":"Mid"}},
+			{"id":"orphan","title":"Orphan","status":"todo","parent":{"title":"Last month"}},
+			{"id":"same","title":"Mid","status":"todo"}]},
+		{"name":"Doing","status":"in_progress","cards":[
+			{"id":"root","title":"Root","status":"in_progress","subtasks":[
+				{"id":"mid","title":"Mid","status":"done","subtasks":[{"id":"leaf","title":"Leaf","status":"todo"}]},
+				{"id":"later","title":"Later","status":"todo"}]}]},
+		{"name":"Done","status":"done","cards":[
+			{"id":"mid","title":"Mid","status":"done","due":{"date":"2026-12-15"},"parent":{"title":"Root"},
+				"subtasks":[{"id":"leaf","title":"Leaf","status":"todo"}]}]}]}]}`
+	var out ThisWeekOutput
+	call(t, connect(t, &fakeGateway{}, testKey), "this_week", nil, &out)
+	got, err := json.Marshal(out.Boards[0].Columns)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"name":"To do","status":"todo","cards":[` +
+		`{"title":"Orphan","status":"todo","parent":"Last month"},{"title":"Mid","status":"todo"}]},` +
+		`{"name":"Doing","status":"in_progress","cards":[{"title":"Root","status":"in_progress","subtasks":[` +
+		`{"title":"Mid","status":"done","column":"Done","due":"2026-12-15","subtasks":[{"column":"To do","status":"todo","title":"Leaf"}]},` +
+		`{"title":"Later","status":"todo","outside_week":true}]}]},` +
+		`{"name":"Done","status":"done","cards":[]}]`
+	if string(got) != want {
+		t.Errorf("columns =\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestUpcomingDue(t *testing.T) {
 	cs := connect(t, &fakeGateway{}, testKey)
 	var out UpcomingDueOutput
@@ -221,6 +256,9 @@ func TestUpcomingDue(t *testing.T) {
 	}
 	if !out.Cards[0].Overdue || out.Cards[1].Overdue {
 		t.Errorf("overdue flags wrong: %+v", out.Cards)
+	}
+	if out.Cards[1].Parent != "Bills" {
+		t.Errorf("parent = %q, want Bills", out.Cards[1].Parent)
 	}
 	if out.Cards[1].Board != "Home" {
 		t.Errorf("board = %q, want Home", out.Cards[1].Board)

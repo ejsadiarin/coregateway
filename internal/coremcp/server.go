@@ -57,14 +57,14 @@ func NewServer(gw *Gateway, now func() time.Time) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "this_week",
 		Title:       "This week",
-		Description: "The current week of every weekly Kanban board: each board's week goal and the cards planned into this week, under the board's columns (To do, In progress, Done and the like). Use for 'what's my week', 'what's my goal this week', 'what's left this week'.",
+		Description: "The current week of every weekly Kanban board: each board's week goal and the cards planned into this week, under the board's columns (To do, In progress, Done and the like). A subtask is listed once, nested under its parent with its own status and column; one whose parent isn't in this week stands in its column and names its parent. Use for 'what's my week', 'what's my goal this week', 'what's left this week'.",
 		Annotations: readOnly,
 	}, tool(func(ctx context.Context, key string, _ NoInput) (ThisWeekOutput, error) { return gw.ThisWeek(ctx, key) }))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "upcoming_due",
 		Title:       "Upcoming deadlines",
-		Description: "Open Kanban cards (not done, not archived) due in the next N days across every board, sorted by due date, with overdue cards first. Use for 'what's due', 'which deadlines should I prioritize'.",
+		Description: "Open Kanban cards (not done, not archived) due in the next N days across every board, sorted by due date, with overdue cards first. A subtask with its own due date is listed as a card that names its parent. Use for 'what's due', 'which deadlines should I prioritize'.",
 		Annotations: readOnly,
 	}, tool(func(ctx context.Context, key string, in UpcomingDueInput) (UpcomingDueOutput, error) {
 		return gw.UpcomingDue(ctx, key, in, now())

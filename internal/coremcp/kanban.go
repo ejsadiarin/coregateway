@@ -23,9 +23,15 @@ type cbDue struct {
 }
 
 type cbSubtask struct {
+	ID       string      `json:"id"`
 	Title    string      `json:"title"`
 	Status   string      `json:"status"`
 	Subtasks []cbSubtask `json:"subtasks,omitempty"`
+}
+
+// cbRef names another card: a subtask's parent.
+type cbRef struct {
+	Title string `json:"title"`
 }
 
 type cbCard struct {
@@ -39,7 +45,7 @@ type cbCard struct {
 	ArchivedAt  *string     `json:"archived_at"`
 	Week        *string     `json:"week"`
 	Slipped     []string    `json:"slipped"`
-	ParentID    *string     `json:"parent_id"`
+	Parent      *cbRef      `json:"parent"`
 	Subtasks    []cbSubtask `json:"subtasks"`
 }
 
@@ -62,16 +68,35 @@ type cbBoard struct {
 
 // Card is a card as the tools report it.
 type Card struct {
+	Title       string    `json:"title"`
+	Board       string    `json:"board,omitempty"`
+	Status      string    `json:"status" jsonschema:"todo, in_progress or done"`
+	Description string    `json:"description,omitempty"`
+	Labels      []string  `json:"labels,omitempty"`
+	Due         string    `json:"due,omitempty" jsonschema:"a date (YYYY-MM-DD) or a date and time, in the owner's timezone"`
+	Start       string    `json:"start,omitempty" jsonschema:"the day the card runs from, when it spans days"`
+	Overdue     bool      `json:"overdue,omitempty"`
+	Parent      string    `json:"parent,omitempty" jsonschema:"the title of the card this one is a subtask of, when it isn't nested under it"`
+	Subtasks    []Subtask `json:"subtasks,omitempty" jsonschema:"the card's open and done subtasks"`
+	Slipped     []string  `json:"slipped_weeks,omitempty" jsonschema:"weeks (by Monday) the card slipped out of unfinished"`
+}
+
+// Subtask is a card nested under the card it is part of. Every tool gives its
+// title and status; this_week also gives the rest, as it lists a nested
+// subtask nowhere else.
+type Subtask struct {
 	Title       string   `json:"title"`
-	Board       string   `json:"board,omitempty"`
 	Status      string   `json:"status" jsonschema:"todo, in_progress or done"`
+	Column      string   `json:"column,omitempty" jsonschema:"this_week only: the board column the subtask is in"`
+	OutsideWeek bool     `json:"outside_week,omitempty" jsonschema:"this_week only: true when the subtask is not planned into this week"`
 	Description string   `json:"description,omitempty"`
 	Labels      []string `json:"labels,omitempty"`
 	Due         string   `json:"due,omitempty" jsonschema:"a date (YYYY-MM-DD) or a date and time, in the owner's timezone"`
-	Start       string   `json:"start,omitempty" jsonschema:"the day the card runs from, when it spans days"`
-	Overdue     bool     `json:"overdue,omitempty"`
-	Subtasks    []string `json:"subtasks,omitempty" jsonschema:"the card's open and done subtasks, as 'title (status)'"`
-	Slipped     []string `json:"slipped_weeks,omitempty" jsonschema:"weeks (by Monday) the card slipped out of unfinished"`
+	Start       string   `json:"start,omitempty" jsonschema:"the day the subtask runs from, when it spans days"`
+	Slipped     []string `json:"slipped_weeks,omitempty" jsonschema:"weeks (by Monday) the subtask slipped out of unfinished"`
+	// Subtasks holds Subtask values. It is []any because the SDK can't infer
+	// a schema for a type that contains itself.
+	Subtasks []any `json:"subtasks,omitempty" jsonschema:"its own subtasks, each shaped like this one"`
 }
 
 // maxDescription keeps a long card description from filling the context.
@@ -85,13 +110,31 @@ func truncate(s string, n int) string {
 	return string([]rune(s)[:n]) + "…"
 }
 
-func subtaskLines(subs []cbSubtask, prefix string) []string {
-	var out []string
+// toSubtasks nests subs under their card; fill makes each one, without its
+// own subtasks.
+func toSubtasks(subs []cbSubtask, fill func(cbSubtask) Subtask) []Subtask {
+	var out []Subtask
 	for _, s := range subs {
-		out = append(out, fmt.Sprintf("%s%s (%s)", prefix, s.Title, s.Status))
-		out = append(out, subtaskLines(s.Subtasks, prefix+"  ")...)
+		sub := fill(s)
+		for _, child := range toSubtasks(s.Subtasks, fill) {
+			sub.Subtasks = append(sub.Subtasks, child)
+		}
+		out = append(out, sub)
 	}
 	return out
+}
+
+// briefSubtask is a subtask by title and status.
+func briefSubtask(s cbSubtask) Subtask {
+	return Subtask{Title: s.Title, Status: s.Status}
+}
+
+// addSubtaskIDs adds the id of every subtask in subs, at any depth, to ids.
+func addSubtaskIDs(ids map[string]bool, subs []cbSubtask) {
+	for _, s := range subs {
+		ids[s.ID] = true
+		addSubtaskIDs(ids, s.Subtasks)
+	}
 }
 
 func toCard(c cbCard, board string) Card {
@@ -100,8 +143,11 @@ func toCard(c cbCard, board string) Card {
 		Board:       board,
 		Status:      c.Status,
 		Description: truncate(c.Description, maxDescription),
-		Subtasks:    subtaskLines(c.Subtasks, ""),
+		Subtasks:    toSubtasks(c.Subtasks, briefSubtask),
 		Slipped:     c.Slipped,
+	}
+	if c.Parent != nil {
+		out.Parent = c.Parent.Title
 	}
 	for _, l := range c.Labels {
 		out.Labels = append(out.Labels, l.Name)
@@ -232,12 +278,42 @@ func (g *Gateway) ThisWeek(ctx context.Context, key string) (ThisWeekOutput, err
 		if b.Goal != nil {
 			tb.Goal = *b.Goal
 		}
+		// A subtask is a card of its own on the board. List it once: under
+		// its parent when the week shows the parent, else in its column.
+		type placed struct {
+			card   cbCard
+			column string
+		}
+		inWeek := map[string]placed{}
+		nested := map[string]bool{}
+		for _, col := range b.Columns {
+			for _, c := range col.Cards {
+				if c.ArchivedAt == nil {
+					inWeek[c.ID] = placed{c, col.Name}
+					addSubtaskIDs(nested, c.Subtasks)
+				}
+			}
+		}
+		fill := func(s cbSubtask) Subtask {
+			p, ok := inWeek[s.ID]
+			if !ok {
+				sub := briefSubtask(s)
+				sub.OutsideWeek = true
+				return sub
+			}
+			c := toCard(p.card, "")
+			return Subtask{Title: c.Title, Status: c.Status, Column: p.column, Description: c.Description,
+				Labels: c.Labels, Due: c.Due, Start: c.Start, Slipped: c.Slipped}
+		}
 		for _, col := range b.Columns {
 			tc := ThisWeekColumn{Name: col.Name, Status: col.Status, Cards: []Card{}}
 			for _, c := range col.Cards {
-				if c.ArchivedAt == nil {
-					tc.Cards = append(tc.Cards, toCard(c, ""))
+				if c.ArchivedAt != nil || nested[c.ID] {
+					continue
 				}
+				card := toCard(c, "")
+				card.Subtasks = toSubtasks(c.Subtasks, fill)
+				tc.Cards = append(tc.Cards, card)
 			}
 			tb.Columns = append(tb.Columns, tc)
 		}

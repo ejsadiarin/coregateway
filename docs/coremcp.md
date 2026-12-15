@@ -81,8 +81,26 @@ made-up data, shaped as the tools return it (most from the fixtures in
 ```
 
 A card can also carry `description` (cut at 600 characters), `start` (a span's
-first day), `subtasks` (`"title (status)"`, nested ones indented) and
-`slipped_weeks`.
+first day), `subtasks`, `parent` and `slipped_weeks`.
+
+A subtask is a card of its own in coreban, but `this_week` lists it once,
+nested under its parent at any depth, with its own `status`, `column`, `due`
+and so on:
+
+```json
+{"title": "Launch", "status": "in_progress", "subtasks": [
+  {"title": "Write copy", "status": "done", "column": "Done"},
+  {"title": "Book venue", "status": "todo", "outside_week": true}
+]}
+```
+
+`outside_week` marks a subtask not planned into this week. A subtask whose
+parent isn't in this week stands in its own column, with `parent` giving the
+parent's title.
+
+The other card tools return flat lists, so there a subtask that matches is an
+entry of its own with `parent`, and a card's `subtasks` carry only `title`,
+`status` and their own `subtasks`.
 
 **`upcoming_due`** (`days`, default 7, at most 90; `include_overdue`, default
 true): open cards due from today to `until` on every board, overdue first.
