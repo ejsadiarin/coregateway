@@ -197,8 +197,9 @@ const linkIcons = { reminder: BellRing, card: SquareKanban, expense: ReceiptText
 const kindColor: Record<NoteLink["kind"], string> = {
   card: "var(--primary)",
   reminder: "var(--chart-4)",
-  expense: "#fb7185",
-  income: "#34d399",
+  // Theme colours, so each scheme keeps them readable on its canvas.
+  expense: "var(--chart-5)",
+  income: "var(--chart-2)",
 };
 const edge = (link: NoteLink) => ({
   className: "border-l-[3px]",
@@ -335,7 +336,7 @@ type SlashCommand = { name: "card" | "remind" | "budget" | "fx"; hint: string; i
 const slashCommands: SlashCommand[] = [
   { name: "card", hint: "Make a card", icon: SquareKanban, color: "var(--primary)" },
   { name: "remind", hint: "Set a reminder", icon: BellRing, color: "var(--chart-4)" },
-  { name: "budget", hint: "Log an expense or income", icon: Wallet, color: "#fb7185" },
+  { name: "budget", hint: "Log an expense or income", icon: Wallet, color: "var(--chart-5)" },
   { name: "fx", hint: "Exchange rates", icon: ArrowLeftRight, color: "var(--muted-foreground)" },
 ];
 
@@ -2086,7 +2087,7 @@ export default function FeedPage() {
             [
               ["Reminder", BellRing, "var(--chart-4)", () => setReminderDialog({ mode: "new", text: captureText, note: "new" })],
               ["Card", SquareKanban, "var(--primary)", () => setCardDialog({ text: captureText, note: "new" })],
-              ["Budget", Wallet, "#fb7185", () => setBudgetDialog({ mode: "new", text: captureText })],
+              ["Budget", Wallet, "var(--chart-5)", () => setBudgetDialog({ mode: "new", text: captureText })],
               ["FX", ArrowLeftRight, "var(--muted-foreground)", () => setExchangeOpen(true)],
             ] as const
           ).map(([name, Icon, color, run]) => (

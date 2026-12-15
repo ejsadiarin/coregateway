@@ -75,7 +75,7 @@ export function LabelPill({ label, outlined, className }: { label: KanbanLabel; 
       <span
         className={cn(
           "inline-flex h-5 min-w-0 max-w-full items-center rounded-full border px-1.5 text-[11px] font-medium leading-none",
-          alarm && "border-destructive bg-destructive font-semibold text-white",
+          alarm && "border-destructive bg-destructive font-semibold text-destructive-foreground",
           className,
         )}
         style={
