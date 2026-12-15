@@ -205,6 +205,10 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test("Enter makes a new line in a note and its edit; Send and Save post them", async ({ page }) => {
+    // The orb floats over the page and may cover a note's Save; put it out
+    // of the way as a reader would drag it (where a drag leaves it).
+    await page.evaluate(() => localStorage.setItem("core.mobileNav.orb", JSON.stringify({ side: "left", at: 0.3 })));
+    await page.reload();
     // isMobile + hasTouch are what make Chromium report a touch device.
     expect(await page.evaluate(() => matchMedia("(hover: none) and (pointer: coarse)").matches)).toBe(true);
     // Every write to the Feed, so a wrongly sent Enter shows up here

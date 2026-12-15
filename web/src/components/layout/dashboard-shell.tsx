@@ -61,9 +61,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               ? "min-h-0 max-md:overflow-hidden max-md:pb-0"
               : hasBottomBar
                 ? "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0"
-                : // The orb floats over a phone's page: a page that ends in a
-                  // list it could cover (the Feed's) leaves --orb-room under it.
-                  "pb-[env(safe-area-inset-bottom)] [--orb-room:4.5rem] md:pb-0 md:[--orb-room:0px]",
+                : // The orb floats over the page and may cover what is under
+                  // it; pages keep no room for it.
+                  "pb-[env(safe-area-inset-bottom)] md:pb-0",
           )}
         >
           {children}
