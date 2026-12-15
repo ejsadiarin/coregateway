@@ -358,3 +358,82 @@ export function cardDueLabel(
     overdue: card.status !== "done" && timeZone !== undefined && isOverdue(card.due, now, timeZone),
   };
 }
+
+// Wall-clock arithmetic on "YYYY-MM-DDTHH:MM" values, read as UTC so a
+// timezone's own clock never shifts them.
+const wallMs = (wall: string) => Date.parse(`${wall}:00Z`);
+const wallOf = (ms: number) => new Date(ms).toISOString().slice(0, 16);
+
+export interface OncePreset {
+  label: string;
+  at: string;
+}
+
+// oncePresets are the quick moments a new one-off reminder offers, from
+// now (a wall-clock time): an hour from now (on the next five minutes),
+// tonight at 8 PM while it is still before 7:30, tomorrow at 9 AM and a
+// week from today at 9 AM.
+export function oncePresets(now: string): OncePreset[] {
+  const step = 5 * 60_000;
+  const hour = wallOf(Math.ceil((wallMs(now) + 3_600_000) / step) * step);
+  const today = now.slice(0, 10);
+  const presets: OncePreset[] = [{ label: "In 1 hour", at: hour }];
+  if (now.slice(11) < "19:30") presets.push({ label: "Tonight", at: `${today}T20:00` });
+  presets.push({ label: "Tomorrow", at: `${addDays(today, 1)}T09:00` });
+  presets.push({ label: "Next week", at: `${addDays(today, 7)}T09:00` });
+  return presets;
+}
+
+// untilLabel says how far a wall-clock moment is from now: "in 45 min",
+// "in 3 h", "in 2 days"; "already passed" for a moment gone by.
+export function untilLabel(at: string, now: string): string {
+  const min = Math.round((wallMs(at) - wallMs(now)) / 60_000);
+  if (min <= 0) return "already passed";
+  if (min < 60) return `in ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 36) return `in ${h} h`;
+  return `in ${Math.round(h / 24)} days`;
+}
+
+// daysLabel names a weekly reminder's days: "Weekdays", "Weekends",
+// "Every day", or the days in week order ("Mon, Thu").
+export function daysLabel(days: KanbanWeekday[], order: KanbanWeekday[]): string {
+  const set = new Set(days);
+  if (set.size === 7) return "Every day";
+  if (set.size === 5 && !set.has("SA") && !set.has("SU")) return "Weekdays";
+  if (set.size === 2 && set.has("SA") && set.has("SU")) return "Weekends";
+  return order.filter((d) => set.has(d)).map((d) => weekdayNames[d]).join(", ");
+}
+
+export interface ReminderPreview {
+  // when: the day or the rhythm ("Tomorrow", "Every 3 days"); time: the
+  // clock time; note: how far away, or where a repeat starts. Empty
+  // strings mean the form doesn't say yet.
+  when: string;
+  time: string;
+  note: string;
+  past?: boolean;
+}
+
+// reminderPreview reads the reminder form back as it will ring, for the
+// sheet's live preview. now is a wall-clock time in the owner's timezone.
+export function reminderPreview(f: ScheduleFields, now: string, order: KanbanWeekday[], clock: (hhmm: string) => string): ReminderPreview {
+  const today = now.slice(0, 10);
+  const time = f.kind === "once" ? (f.at ? clock(f.at.slice(11, 16)) : "") : f.time ? clock(f.time) : "";
+  switch (f.kind) {
+    case "once": {
+      if (!f.at) return { when: "Pick a moment", time: "", note: "" };
+      const note = untilLabel(f.at, now);
+      return { when: relativeDay(f.at.slice(0, 10), today), time, note, past: note === "already passed" };
+    }
+    case "daily":
+      return { when: "Every day", time, note: "" };
+    case "weekly":
+      return { when: f.weekdays.length ? daysLabel(f.weekdays, order) : "Pick its days", time, note: "" };
+    case "every": {
+      const n = Number(f.days);
+      const when = Number.isInteger(n) && n >= 1 ? (n === 1 ? "Every day" : `Every ${n} days`) : "Every few days";
+      return { when, time, note: f.from && f.from !== today ? `from ${relativeDay(f.from, today)}` : "from today" };
+    }
+  }
+}

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel, wallNowIn, shortDue } from "@/lib/kanban-schedule";
-import type { KanbanReminder, KanbanSchedule } from "@/types/kanban";
+import { describeSchedule, groupReminders, reminderNote, fieldsOf, formatDue, scheduleOf, formatWall, isOverdue, queuedReminderNote, reminderEdit, reminderStatus, toInputValue, zoneLabel, wallNowIn, shortDue, oncePresets, untilLabel, daysLabel, reminderPreview } from "@/lib/kanban-schedule";
+import type { KanbanReminder, KanbanSchedule, KanbanWeekday } from "@/types/kanban";
 
 // coreban renders reminder times in the owner's timezone, so the wall
 // time is read straight from the string, whatever zone this device is in.
@@ -360,5 +360,51 @@ describe("shortDue", () => {
   it("keeps a moment's time and a range's start", () => {
     expect(shortDue({ at: "2026-12-15T17:30:00+08:00" }, today)).toBe("Today, 5:30 PM");
     expect(shortDue({ date: "2026-12-19", start: "2026-12-10" }, today)).toBe("Thu 10 Dec – Sat");
+  });
+});
+
+describe("reminder sheet helpers", () => {
+  const order: KanbanWeekday[] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
+  const clock = (t: string) => t;
+
+  it("offers quick moments from now", () => {
+    expect(oncePresets("2030-03-05T10:02")).toEqual([
+      { label: "In 1 hour", at: "2030-03-05T11:05" },
+      { label: "Tonight", at: "2030-03-05T20:00" },
+      { label: "Tomorrow", at: "2030-03-06T09:00" },
+      { label: "Next week", at: "2030-03-12T09:00" },
+    ]);
+    // Late in the evening there is no "Tonight"; an hour on crosses midnight.
+    expect(oncePresets("2030-03-05T23:30").map((p) => p.at)).toEqual(["2030-03-06T00:30", "2030-03-06T09:00", "2030-03-12T09:00"]);
+  });
+
+  it("says how far away a moment is", () => {
+    expect(untilLabel("2030-03-05T10:45", "2030-03-05T10:00")).toBe("in 45 min");
+    expect(untilLabel("2030-03-05T13:00", "2030-03-05T10:00")).toBe("in 3 h");
+    expect(untilLabel("2030-03-08T10:00", "2030-03-05T10:00")).toBe("in 3 days");
+    expect(untilLabel("2030-03-05T09:00", "2030-03-05T10:00")).toBe("already passed");
+  });
+
+  it("names a weekly reminder's days", () => {
+    expect(daysLabel(["FR", "MO", "TU", "WE", "TH"], order)).toBe("Weekdays");
+    expect(daysLabel(["SU", "SA"], order)).toBe("Weekends");
+    expect(daysLabel(order, order)).toBe("Every day");
+    expect(daysLabel(["TH", "MO"], order)).toBe("Mon, Thu");
+  });
+
+  it("reads the form back as it will ring", () => {
+    const f = fieldsOf();
+    expect(reminderPreview({ ...f, at: "2030-03-06T09:00" }, "2030-03-05T10:00", order, clock)).toEqual({
+      when: "Tomorrow",
+      time: "09:00",
+      note: "in 23 h",
+      past: false,
+    });
+    expect(reminderPreview({ ...f, kind: "every", days: "3", time: "08:00" }, "2030-03-05T10:00", order, clock)).toEqual({
+      when: "Every 3 days",
+      time: "08:00",
+      note: "from today",
+    });
+    expect(reminderPreview({ ...f, kind: "weekly", weekdays: [] }, "2030-03-05T10:00", order, clock).when).toBe("Pick its days");
   });
 });

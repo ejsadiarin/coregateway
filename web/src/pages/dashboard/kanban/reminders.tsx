@@ -7,7 +7,6 @@ import {
   fetchKanbanSettings,
   KanbanRequestError,
   remindersKey,
-  type FeedNote,
 } from "@/lib/kanban";
 import type { KanbanReminder, KanbanScheduleInput, KanbanWeekday } from "@/types/kanban";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
@@ -22,7 +21,6 @@ import {
   fieldsOf,
   groupReminders,
   todayIn,
-  reminderEdit,
   scheduleOf,
   weekdayNames,
   zoneLabel,
@@ -38,8 +36,6 @@ import { cn } from "@/lib/utils";
 import { inWeekOrder, useWeekStart } from "@/lib/week-start";
 import { RemindersCalendar } from "@/pages/dashboard/kanban/reminders-calendar";
 import { ReminderRow } from "@/pages/dashboard/kanban/reminder-row";
-import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
-import { useSheetClose } from "@/components/budget/ledger/use-sheet-close";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog,
@@ -334,86 +330,9 @@ export default function KanbanRemindersPage() {
   );
 }
 
-// What the reminder dialog is doing: adding a reminder (from the Reminders
-// page, maybe at a chosen moment, or from the Feed, pre-filled with text and
-// linked to note), or editing one.
-export type ReminderDialogState =
-  { mode: "new"; at?: string; text?: string; note?: FeedNote } | { mode: "edit"; reminder: KanbanReminder };
-
-// ReminderDialog adds or edits a reminder in a sheet: across the bottom of
-// a phone, swiped down to close, and a card in the middle of a wider
-// screen, as the Budget's are (coregateway#161).
-export function ReminderDialog({
-  state,
-  onClose,
-  onSaved,
-}: {
-  state: ReminderDialogState | null;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  // Mounted only while open, so each opening plays the sheet in afresh.
-  return state && <ReminderSheet state={state} onClose={onClose} onSaved={onSaved} />;
-}
-
-function ReminderSheet({
-  state,
-  onClose,
-  onSaved,
-}: {
-  state: ReminderDialogState;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const timezone = useUserTimezone().data?.timezone;
-  const queue = useRemindersQueue();
-  // Cancel plays the sheet's exit before it goes.
-  const sheet = useSheetClose(onClose);
-  const title = state.mode === "edit" ? "Edit reminder" : "New reminder";
-  const description =
-    state.mode === "edit"
-      ? "Changes show on the Reminders page too."
-      : state.note
-        ? "Saved to your reminders, with a note in the Feed that shows it."
-        : "Pushed to your phone through ntfy at the moment you choose.";
-  return (
-    <BottomSheet
-      open={sheet.open}
-      onOpenChange={(o) => !o && onClose()}
-      title={title}
-      description={description}
-      header={
-        <div className="grid gap-1 text-left">
-          <h2 className="text-lg font-semibold leading-none tracking-tight">{title}</h2>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-      }
-    >
-      {state.mode === "new" && (
-        <ReminderForm
-          timezone={timezone}
-          initialMessage={state.text}
-          initialAt={state.at}
-          messageLabel="Message"
-          submitLabel="Save"
-          onCancel={sheet.close}
-          onSaved={onSaved}
-          save={(message, schedule) => queue.create({ message, schedule, note: state.note })}
-        />
-      )}
-      {state.mode === "edit" && (
-        <ReminderForm
-          timezone={timezone}
-          initial={state.reminder}
-          submitLabel="Save"
-          onCancel={sheet.close}
-          onSaved={onSaved}
-          save={(message, schedule) => queue.edit(state.reminder, reminderEdit(state.reminder.schedule, message, schedule))}
-        />
-      )}
-    </BottomSheet>
-  );
-}
+// The add/edit sheet lives in reminder-sheet.tsx; the Feed opens it too.
+export { ReminderDialog, type ReminderDialogState } from "./reminder-sheet";
+import { ReminderDialog, type ReminderDialogState } from "./reminder-sheet";
 
 // fieldOf names the form field a coreban 400 detail is about, if any.
 function fieldOf(detail: string): "message" | ScheduleField | null {
