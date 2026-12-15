@@ -110,6 +110,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         forgetSignedIn();
         forgetLastAccount();
         owner.current = undefined;
+        // The YouTube thumbnails the service worker kept for link previews.
+        if ("caches" in window) await caches.delete("core-link-thumbs").catch(() => false);
         if (id) await forgetLastSeen(id);
         else queryClient.clear();
         setUser(null);

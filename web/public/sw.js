@@ -10,6 +10,12 @@ const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com
 // Files shared from another app, waiting for the Feed to pick them up.
 // Kept apart from VERSION so an update never drops them.
 const SHARED = "core-shared-files";
+// YouTube thumbnails under notes' links (src/lib/link-preview.ts): kept on
+// this device only, the newest THUMBS_KEPT, so a preview shows offline.
+// Apart from VERSION too, so an update doesn't drop them; signing out does.
+const THUMBS = "core-link-thumbs";
+const THUMBS_KEPT = 150;
+const THUMB_ORIGIN = "https://i.ytimg.com";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -34,7 +40,7 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== VERSION && k !== SHARED).map((k) => caches.delete(k))),
+        Promise.all(keys.filter((k) => k !== VERSION && k !== SHARED && k !== THUMBS).map((k) => caches.delete(k))),
       )
       .then(() => self.clients.claim()),
   );
@@ -106,6 +112,29 @@ function networkFirstPage(request) {
       return res;
     })
     .catch(() => caches.match("/index.html").then((hit) => hit || Response.error()));
+}
+
+// thumbnail answers from the device's copy, or fetches the picture and keeps
+// it. Fetched with CORS (YouTube allows it) so the cache holds its real
+// size, not an opaque response's padded one. Offline and not kept, the
+// picture fails and the page shows the link's words instead.
+async function thumbnail(event) {
+  const key = event.request.url;
+  const cache = await caches.open(THUMBS);
+  const hit = await cache.match(key);
+  if (hit) return hit;
+  const res = await fetch(new Request(key, { mode: "cors", credentials: "omit", referrerPolicy: "no-referrer" }));
+  if (res.ok) {
+    const copy = res.clone();
+    event.waitUntil(
+      cache
+        .put(key, copy)
+        .then(() => cache.keys())
+        .then((keys) => Promise.all(keys.slice(0, Math.max(0, keys.length - THUMBS_KEPT)).map((k) => cache.delete(k))))
+        .catch(() => {}),
+    );
+  }
+  return res;
 }
 
 function cacheFirst(request) {
@@ -255,6 +284,10 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   if (FONT_ORIGINS.includes(url.origin)) {
     event.respondWith(staleWhileRevalidate(event));
+    return;
+  }
+  if (url.origin === THUMB_ORIGIN && url.pathname.startsWith("/vi/")) {
+    event.respondWith(thumbnail(event).catch(() => Response.error()));
     return;
   }
   if (url.origin !== self.location.origin) return;

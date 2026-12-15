@@ -93,6 +93,11 @@ describe("familyOf", () => {
     expect(familyOf(["coreban", "feed", "all", false])).not.toBe(familyOf(["coreban", "feed", "notes", false]));
     expect(familyOf(["coreban", "feed", "days", "2026-11"])).toBe(familyOf(["coreban", "feed", "days", "2026-12"]));
   });
+  it("keeps every link preview in one family, apart from the rest", () => {
+    expect(familyOf(["links", "preview", "youtube:aaaaaaaaaaa"])).toBe(
+      familyOf(["links", "preview", "https://redd.it/abc"]),
+    );
+  });
 });
 
 describe("trimForStorage bounds each family and the whole account", () => {

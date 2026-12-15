@@ -23,6 +23,10 @@ export const LAST_SEEN_PER_FAMILY = 10;
 // they can't crowd out the pages' own data.
 export const PREVIEWS_KEPT = 24;
 const PREVIEWS = JSON.stringify(["draw", "previews"]);
+// How many link previews (YouTube and Reddit cards under notes) are kept,
+// newest first, in one family of their own.
+export const LINK_PREVIEWS_KEPT = 60;
+const LINK_PREVIEWS = JSON.stringify(["links", "preview"]);
 
 // The most an account's last-seen data may take, in bytes of its data. Past
 // it, the oldest reads go first.
@@ -68,6 +72,7 @@ export function keepsLastSeen(queryKey: readonly unknown[]): boolean {
 // just the view; Feed days keep one key per month.
 export function familyOf(queryKey: readonly unknown[]): string {
   if (queryKey[0] === "draw" && queryKey[1] === "board" && queryKey[3] === "preview") return PREVIEWS;
+  if (queryKey[0] === "links" && queryKey[1] === "preview") return LINK_PREVIEWS;
   if (startsWith(queryKey, feedKey)) return JSON.stringify([...feedKey, String(queryKey[feedKey.length])]);
   if (queryKey[0] === "budget") {
     const list = queryKey.indexOf("list");
@@ -113,7 +118,7 @@ export function queriesToDrop(queries: StoredQuery[]): Set<string> {
   }
   const drop = new Set<string>();
   for (const [name, family] of families) {
-    const keep = name === PREVIEWS ? PREVIEWS_KEPT : LAST_SEEN_PER_FAMILY;
+    const keep = name === PREVIEWS ? PREVIEWS_KEPT : name === LINK_PREVIEWS ? LINK_PREVIEWS_KEPT : LAST_SEEN_PER_FAMILY;
     if (family.length <= keep) continue;
     [...family]
       .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)

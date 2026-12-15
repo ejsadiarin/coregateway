@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorState, Prec } from "@codemirror/state";
+import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { editorTheme, livePreview, markdownStyle, titleLine } from "@/lib/markdown-live";
 import { type Embed, embedsExtension, finishUpload, setEmbeds, startUpload } from "@/lib/markdown-embeds";
@@ -25,7 +25,19 @@ export interface MarkdownEditorHandle {
   // its text there (on a line of its own), or with null just unmarks it.
   startUpload: (pos: number, label: string) => string;
   finishUpload: (id: string, text: string | null) => void;
+  // Starts putting dictated words at the cursor, over any selection: each
+  // update replaces what the last one put there, so words heard so far can
+  // be corrected as more are heard. Typing elsewhere meanwhile is kept.
+  dictate: () => Dictation | null;
 }
+
+export interface Dictation {
+  update: (text: string) => void;
+}
+
+// Marks the editor's own dictation changes, which move its range rather
+// than being mapped through it.
+const dictated = Annotation.define<boolean>();
 
 // lineSpot is where a file put on the line holding pos goes: on that line
 // when it is empty, else just below it.
@@ -105,6 +117,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   // typing, so a value can be one of these, older than the text now in the
   // editor; it mustn't replace that text and drop what came since.
   const sent = useRef<string[]>([]);
+  // Where dictated words currently sit, while dictating.
+  const dictation = useRef<{ from: number; to: number } | null>(null);
 
   useImperativeHandle(ref, () => ({
     focus: () => {
@@ -126,6 +140,28 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     startUpload: (pos, label) => (view.current ? startUpload(view.current, pos, label) : ""),
     finishUpload: (id, text) => {
       if (view.current) finishUpload(view.current, id, text);
+    },
+    dictate: () => {
+      const v = view.current;
+      if (!v) return null;
+      const sel = v.state.selection.main;
+      const range = { from: sel.from, to: sel.to };
+      dictation.current = range;
+      return {
+        update: (words) => {
+          const cur = view.current;
+          if (!cur || dictation.current !== range) return;
+          const before = range.from > 0 ? cur.state.doc.sliceString(range.from - 1, range.from) : "";
+          const insert = words && before && !/\s/.test(before) ? ` ${words}` : words;
+          cur.dispatch({
+            changes: { from: range.from, to: range.to, insert },
+            selection: { anchor: range.from + insert.length },
+            annotations: dictated.of(true),
+            scrollIntoView: true,
+          });
+          range.to = range.from + insert.length;
+        },
+      };
     },
   }));
 
@@ -194,6 +230,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           }),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged) return;
+            const d = dictation.current;
+            if (d && !u.transactions.some((t) => t.annotation(dictated))) {
+              d.from = u.changes.mapPos(d.from, -1);
+              d.to = Math.max(d.from, u.changes.mapPos(d.to, 1));
+            }
             const text = u.state.doc.toString();
             sent.current.push(text);
             latest.current.onChange(text);

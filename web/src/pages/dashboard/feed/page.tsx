@@ -6,6 +6,8 @@ import { withQueuedShares } from "@/lib/outbox-shares";
 import { budgetChips } from "@/lib/feed-rail";
 import { CategoryChip, RuleChip, StatusChip, TagChip } from "@/components/budget/ledger/chips";
 import { FeedRail } from "./feed-rail";
+import { LinkPreviews } from "./link-previews";
+import { useDictation } from "@/hooks/use-dictation";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useInfiniteQuery, useIsRestoring, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,6 +23,7 @@ import {
   FilePlus2,
   FileText,
   MessageSquareText,
+  Mic,
   MoreHorizontal,
   Clock,
   Paperclip,
@@ -740,7 +743,10 @@ function LiveNote({
             (note.page_made_at ? (
               <PageCard note={note} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
             ) : (
-              <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
+              <>
+                <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
+                <LinkPreviews text={note.text} className={cn(note.attachments?.length && "px-1.5")} />
+              </>
             ))}
           <NoteTime
             note={note}
@@ -1596,9 +1602,19 @@ export default function FeedPage() {
   const draftLength = useMemo(() => [...draft.trim()].length, [draft]);
   const overNote = draftLength > MAX_NOTE_LENGTH;
   const canPage = overNote && draftLength <= MAX_PAGE_LENGTH && !editingQueued;
+  // Dictation into the note being written, at its cursor.
+  const dictation = useDictation({
+    begin: () => {
+      setActionError("");
+      const d = input.current?.dictate();
+      return d ? d.update : null;
+    },
+    onError: setActionError,
+  });
   const send = (asPage = false) => {
     const text = draft.trim();
     if (!canSend) return;
+    dictation.stop();
     if (overNote && !(asPage && canPage)) {
       setActionError(`A note holds at most ${MAX_NOTE_LENGTH.toLocaleString()} characters.`);
       return;
@@ -2214,6 +2230,20 @@ export default function FeedPage() {
             className="min-h-11"
             contentClassName="max-h-40 overflow-auto"
           />
+          {dictation.supported && (
+            <Button
+              type="button"
+              variant={dictation.listening ? "destructive" : "outline"}
+              size="icon"
+              className={cn("h-11 w-11 shrink-0", dictation.listening && "motion-safe:animate-pulse")}
+              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+              aria-pressed={dictation.listening}
+              title={dictation.listening ? "Stop dictating" : "Dictate: speak to write"}
+              onClick={dictation.listening ? dictation.stop : dictation.start}
+            >
+              <Mic className="h-4 w-4" aria-hidden />
+            </Button>
+          )}
           <Button type="submit" className="min-h-11 shrink-0" disabled={!canSend || overNote}>
             <SendHorizontal className="h-4 w-4" aria-hidden />
             Send
