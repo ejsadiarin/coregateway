@@ -26,7 +26,6 @@ import {
     expiresAt,
     expiryLabels,
     keyState,
-    scopeLabel,
     scopesFor,
     type Expiry,
     type LevelChoice,
@@ -83,23 +82,23 @@ function Segmented<T extends string>({
     );
 }
 
-function ScopeChips({ scopes, catalog }: { scopes: string[]; catalog?: ScopeCatalog }) {
+// ScopeChips shows a key's scopes exactly as the gateway reads them.
+function ScopeChips({ scopes }: { scopes: string[] }) {
     if (scopes.length === 0) {
         return <span className="text-xs text-muted-foreground">No scopes</span>;
     }
     return (
         <div className="flex flex-wrap gap-1.5">
             {scopes.map((s) => (
-                <span
+                <code
                     key={s}
-                    title={s}
                     className={cn(
-                        "inline-flex items-center rounded-full border px-2 py-0.5 text-xs",
+                        "inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-xs",
                         s === "admin" ? "border-destructive/40 text-destructive" : "border-border text-foreground/80",
                     )}
                 >
-                    {scopeLabel(catalog, s)}
-                </span>
+                    {s}
+                </code>
             ))}
         </div>
     );
@@ -178,7 +177,7 @@ function CreateKeyDialog({
                             <div className="text-sm">
                                 <span className="text-muted-foreground">{created.label}</span>
                                 <div className="mt-1.5">
-                                    <ScopeChips scopes={created.scopes} catalog={catalog} />
+                                    <ScopeChips scopes={created.scopes} />
                                 </div>
                             </div>
                         </div>
@@ -224,11 +223,11 @@ function CreateKeyDialog({
                                     catalog.services.map((svc) => (
                                         <div key={svc.name} className="space-y-1.5">
                                             <div className="flex items-baseline justify-between gap-2">
-                                                <span className="text-sm">{svc.label}</span>
-                                                <span className="font-mono text-[11px] text-muted-foreground">{svc.name}</span>
+                                                <code className="font-mono text-sm">{svc.name}</code>
+                                                <span className="text-xs text-muted-foreground">{svc.label}</span>
                                             </div>
                                             <Segmented
-                                                label={`${svc.label} access`}
+                                                label={`${svc.name} access`}
                                                 value={fullAdmin ? "admin" : levels[svc.name] ?? "none"}
                                                 options={LEVELS}
                                                 disabled={fullAdmin}
@@ -250,7 +249,9 @@ function CreateKeyDialog({
                                         className="mt-0.5 h-4 w-4 accent-[var(--destructive)]"
                                     />
                                     <span className="text-sm">
-                                        <span className="font-medium">Full admin</span>
+                                        <span className="font-medium">
+                                            Full admin <code className="font-mono text-xs text-muted-foreground">admin</code>
+                                        </span>
                                         <span className="block text-xs text-muted-foreground">
                                             Every service, plus managing users, keys, services and backups.
                                         </span>
@@ -307,12 +308,10 @@ function CreateKeyDialog({
 function KeyRow({
     apiKey,
     owner,
-    catalog,
     onRevoke,
 }: {
     apiKey: ApiKey;
     owner: string;
-    catalog?: ScopeCatalog;
     onRevoke: (key: ApiKey) => void;
 }) {
     const state = keyState(apiKey, new Date());
@@ -328,7 +327,7 @@ function KeyRow({
                         </span>
                     )}
                 </div>
-                <ScopeChips scopes={apiKey.scopes} catalog={catalog} />
+                <ScopeChips scopes={apiKey.scopes} />
                 <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                     <span>{owner}</span>
                     <span>Created {format(new Date(apiKey.created_at), "MMM d, yyyy")}</span>
@@ -465,7 +464,6 @@ export default function ApiKeysPage() {
                                 key={k.id}
                                 apiKey={k}
                                 owner={ownerName(k.owner_user_id)}
-                                catalog={catalog.data}
                                 onRevoke={setRevoking}
                             />
                         ))}

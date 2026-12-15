@@ -101,9 +101,11 @@ API keys live in the gateway database (schema-qualified
 `owner_user_id` is `NOT NULL`: every key is owned. Only a
 SHA-256 hash is stored — a leaked database dump yields no usable keys.
 
-**Management** (`internal/auth/keys_handler.go`, admin-only via
-`RequireAuth` + `RequireRole(admin)`; key-authed callers additionally
-need the `admin` key scope to create/revoke):
+**Management** (`internal/auth/keys_handler.go`): **admins only, every
+route** (coregateway#200), via `RequireAuth` + `RequireRole(admin)` +
+`RequireKeyScope("admin")`. That means an admin session, or a key that
+an admin owns and that holds the `admin` scope. Anyone else gets `403`
+and nothing changes:
 
 - `POST /api/auth/keys` — create an **owned** key. Body: `{"label":
   "...", "scopes": ["..."], "expires_at": ...}` (`label` required;
@@ -128,10 +130,9 @@ catalog lists, shows the new key once, and revokes.
 `auth.ValidScope`): `admin`, or `<service>:read|write|admin` for a
 service in `auth.ScopeServices` (`corefinance`, `coreban`, `coredraw`:
 the services the gateway proxies). A well-formed scope for any other
-name (`finance:read`) is refused, since no route would ever honour it. An admin key
-is an owned key with `scopes=["admin"]` and no `expires_at` (never
-expires), created by an admin session. Only admin sessions can create
-keys at all, so admin issuance is admin-gated by construction.
+name (`finance:read`) is refused, since no route would ever honour it.
+So the scopes are always the service's own name, a colon, and the
+operation: `corefinance:read`, `coreban:write`, `coredraw:admin`.
 
 **Use:** send the key as `Authorization: Bearer cgw_live_...` to the
 gateway. The edge validates it (`KeysService.ValidateKey`), then mints
@@ -151,19 +152,12 @@ fully exempt. The rules: self-profile reads and `/me` need identity only;
 `GET /api/users` (list), `GET /api/auth/keys` (list), other-user
 reads/updates, all writes (`POST`/`DELETE /api/users`,
 `POST`/`DELETE /api/auth/keys`, all of `/api/services/*`) require
-`admin` scope cover (403 otherwise, changes nothing). Key creation is
-scope-down-only — a key may mint only scopes it holds, except an
-`admin`-scoped key may mint anything.
+`admin` scope cover (403 otherwise, changes nothing).
 
-**Self-service minting:** any authenticated session may `POST
-/api/auth/keys` — owner is always the caller, so minting can never target
-another user. Non-admin-role callers may mint any scope except `admin`
-(403 + creates nothing); admin sessions may mint anything. Transitivity
-is closed: a non-admin's keys can never hold `admin` (can't mint it,
-can't receive it), so key-to-key minting can never launder it.
-`GET` (global inventory) and `DELETE /api/auth/keys` stay admin-only —
-non-admins have no API list/revoke in v1 (owner-scoped listing is a
-follow-up; revocation path is delete-user or admin assist).
+**No self-service minting** (since coregateway#200; it was allowed from
+c30f3ee): a non-admin session or key can't create, list or revoke keys.
+Keys a non-admin made before then keep working until an admin revokes
+them on the API keys page.
 
 **Budget routes enforce service cover** (`RequireServiceKeyScope` after
 the edge, before proxying): key-authed `GET`/`HEAD` needs

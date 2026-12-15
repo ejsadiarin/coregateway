@@ -1,8 +1,8 @@
 import { API_URL, expect, holdToConfirm, login, test } from "./fixtures";
 
 // Admin → API keys (coregateway#200): a key made on the page carries the
-// scopes it shows, the gateway honours exactly those, and revoking it
-// stops it at once.
+// scopes it shows (the service's own name, a colon, the operation), the
+// gateway honours exactly those, and revoking it stops it at once.
 test("an admin creates a read-only key, uses it, and revokes it", async ({ page, playwright }) => {
   await login(page);
   await page.getByRole("button", { name: "API keys" }).first().click();
@@ -12,19 +12,21 @@ test("an admin creates a read-only key, uses it, and revokes it", async ({ page,
   await page.getByRole("button", { name: "New key" }).click();
   const dialog = page.getByRole("dialog", { name: "New API key" });
   await dialog.getByLabel("Label").fill(label);
-  await dialog.getByRole("radiogroup", { name: "Kanban access" }).getByRole("radio", { name: "Read" }).click();
-  await dialog.getByRole("radiogroup", { name: "Finance access" }).getByRole("radio", { name: "Write" }).click();
+  await dialog.getByRole("radiogroup", { name: "coreban access" }).getByRole("radio", { name: "Read" }).click();
+  await dialog.getByRole("radiogroup", { name: "corefinance access" }).getByRole("radio", { name: "Write" }).click();
   // Write includes read: the preview shows both, as the gateway needs them.
   await expect(dialog.getByText("corefinance:read corefinance:write coreban:read")).toBeVisible();
-  await dialog.getByRole("radiogroup", { name: "Finance access" }).getByRole("radio", { name: "None" }).click();
+  await dialog.getByRole("radiogroup", { name: "corefinance access" }).getByRole("radio", { name: "None" }).click();
   await expect(dialog.getByText("coreban:read", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Create key" }).click();
 
   const shown = page.getByRole("dialog", { name: "Copy your key" });
-  const key = (await shown.locator("code").textContent())!.trim();
+  const key = (await shown.getByText(/^cgw_live_/).textContent())!.trim();
   expect(key).toMatch(/^cgw_live_/);
   await shown.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("main").getByText(label)).toBeVisible();
+  const listed = page.getByRole("main").getByRole("listitem").filter({ hasText: label });
+  await expect(listed.getByText("coreban:read", { exact: true })).toBeVisible();
 
   // The key alone, with no session: it reads Kanban and nothing else.
   const bare = await playwright.request.newContext({ extraHTTPHeaders: { Authorization: `Bearer ${key}` } });
@@ -48,4 +50,40 @@ test("the gateway refuses a scope for a service it doesn't proxy", async ({ page
   expect(res.status()).toBe(400);
   const catalog = await (await page.request.get(`${API_URL}/api/auth/keys/scopes`)).json();
   expect(catalog.services.map((s: { name: string }) => s.name).sort()).toEqual(["coreban", "coredraw", "corefinance"]);
+});
+
+test("only admins can reach key management, on the page and the API", async ({ page, browser }) => {
+  // A plain user, made by the admin, then signed in on their own.
+  await login(page);
+  const email = `keys-user-${Date.now().toString(36)}@e2e.local`;
+  const made = await page.request.post(`${API_URL}/api/users`, {
+    data: { email, password: "user-pass-123456", role: "user" },
+  });
+  expect(made.ok()).toBe(true);
+
+  const ctx = await browser.newContext();
+  const user = await ctx.newPage();
+  await user.goto("/login");
+  await user.getByLabel("Email").fill(email);
+  await user.getByLabel("Password").fill("user-pass-123456");
+  await user.getByRole("button", { name: "Access System" }).click();
+  await user.waitForURL("**/dashboard");
+
+  await expect(user.getByRole("button", { name: "API keys" })).toHaveCount(0);
+  await user.goto("/dashboard/admin/keys");
+  await user.waitForURL(/\/dashboard$/);
+
+  for (const [method, path] of [
+    ["POST", "/api/auth/keys"],
+    ["GET", "/api/auth/keys"],
+    ["GET", "/api/auth/keys/scopes"],
+    ["DELETE", `/api/auth/keys/00000000-0000-0000-0000-000000000000`],
+  ] as const) {
+    const res = await user.request.fetch(`${API_URL}${path}`, {
+      method,
+      data: method === "POST" ? { label: "mine", scopes: ["corefinance:read"] } : undefined,
+    });
+    expect(res.status(), `${method} ${path}`).toBe(403);
+  }
+  await ctx.close();
 });

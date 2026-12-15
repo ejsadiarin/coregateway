@@ -13,8 +13,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// KeysHandler serves session-authenticated, admin-gated API key management
-// under /api/auth/keys. Keys are always owned: the owner is the caller.
+// KeysHandler serves admin-only API key management under /api/auth/keys.
+// Keys are always owned: the owner is the caller.
 type KeysHandler struct {
 	keys *KeysService
 }
@@ -88,43 +88,16 @@ func (h *KeysHandler) Create(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	// The route admits only admins (an admin session, or a key with the
+	// `admin` scope); this holds the line if it is ever mounted elsewhere.
 	caller := GetUserFromContext(r)
-	// The demo guest is shared by anyone who can reach the login page; a
-	// key would outlive its session and dodge nothing it can't already do.
-	if caller != nil && caller.Role == RoleGuest {
-		helper.RespondErrorJSON(w, http.StatusForbidden, "demo accounts can't create API keys")
+	if caller == nil || caller.Role != RoleAdmin || (isKeyCaller(r) && !KeyHasScope(r, "admin")) {
+		helper.RespondErrorJSON(w, http.StatusForbidden, "Insufficient permissions")
 		return
 	}
 	if strings.TrimSpace(req.Label) == "" {
 		helper.RespondErrorJSON(w, http.StatusBadRequest, "label is required")
 		return
-	}
-	// Key-authed callers can only mint scopes they hold (scope-down, never
-	// up), with one exception: a presenter holding the `admin` scope may
-	// mint any scope.
-	if presenterScopes, ok := KeyScopesFromContext(r); ok && !KeyHasScope(r, "admin") {
-		for _, s := range req.Scopes {
-			held := false
-			for _, p := range presenterScopes {
-				if p == s {
-					held = true
-					break
-				}
-			}
-			if !held {
-				helper.RespondErrorJSON(w, http.StatusForbidden, "Insufficient permissions")
-				return
-			}
-		}
-	}
-	// The `admin` scope is mintable only by admin-role callers, on every
-	// presenter path. (Key presenters are already covered by the subset
-	// rule above; this closes the session path now that POST is open.)
-	for _, s := range req.Scopes {
-		if s == "admin" && caller.Role != RoleAdmin {
-			helper.RespondErrorJSON(w, http.StatusForbidden, "Insufficient permissions")
-			return
-		}
 	}
 	plaintext, row, err := h.keys.CreateKey(r.Context(), CreateKeyRequest{
 		Label:     req.Label,
@@ -207,4 +180,10 @@ func timePtr(t pgtype.Timestamptz) *time.Time {
 	}
 	v := t.Time
 	return &v
+}
+
+// isKeyCaller reports whether the request authenticated with an API key.
+func isKeyCaller(r *http.Request) bool {
+	_, ok := KeyScopesFromContext(r)
+	return ok
 }

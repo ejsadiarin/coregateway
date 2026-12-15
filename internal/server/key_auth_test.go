@@ -232,82 +232,63 @@ func mintPlaintext(t *testing.T, rec *httptest.ResponseRecorder) string {
 	return key
 }
 
-func TestSelfServiceMintMatrix(t *testing.T) {
-	t.Run("non-admin session mints read key, key reads own budget", func(t *testing.T) {
-		h, q, _, userID := keyAuthTestSetup(t)
-		rec := doSessionRequest(t, h, userID, auth.RoleUser, http.MethodPost, "/api/auth/keys", `{"label":"mine","scopes":["corefinance:read"]}`)
-		if rec.Code != http.StatusCreated {
-			t.Fatalf("mint status = %d, want 201", rec.Code)
-		}
-		if len(q.keysCreated) != 1 {
-			t.Fatalf("keysCreated = %d, want 1", len(q.keysCreated))
-		}
-		created := q.keysCreated[0]
-		if created.OwnerUserID != userID {
-			t.Errorf("owner = %s, want caller %s", created.OwnerUserID, userID)
-		}
-		// Register the minted key as known, then prove it works.
-		key := mintPlaintext(t, rec)
-		q.keyByHash[auth.HashAPIKey(key)] = db.CoregatewayApiKey{
-			ID: uuid.New(), OwnerUserID: userID, Scopes: []string{"corefinance:read"},
-		}
-		if rec := doKeyRequest(t, h, key, http.MethodGet, "/api/budget/remaining", ""); rec.Code != http.StatusOK {
-			t.Errorf("budget status = %d, want 200", rec.Code)
-		}
-	})
+// Only admins create keys (coregateway#200): an admin session, or a key
+// holding the `admin` scope. Everyone else gets 403 and nothing is stored.
+func TestKeyMintIsAdminOnly(t *testing.T) {
+	refused := []struct {
+		name string
+		do   func(h http.Handler, adminID, userID uuid.UUID) *httptest.ResponseRecorder
+	}{
+		{"non-admin session", func(h http.Handler, _, userID uuid.UUID) *httptest.ResponseRecorder {
+			return doSessionRequest(t, h, userID, auth.RoleUser, http.MethodPost, "/api/auth/keys", `{"label":"mine","scopes":["corefinance:read"]}`)
+		}},
+		{"demo guest session", func(h http.Handler, _, userID uuid.UUID) *httptest.ResponseRecorder {
+			return doSessionRequest(t, h, userID, auth.RoleGuest, http.MethodPost, "/api/auth/keys", `{"label":"x","scopes":["coreban:write"]}`)
+		}},
+		{"non-admin session asking for admin", func(h http.Handler, _, userID uuid.UUID) *httptest.ResponseRecorder {
+			return doSessionRequest(t, h, userID, auth.RoleUser, http.MethodPost, "/api/auth/keys", `{"label":"evil","scopes":["admin"]}`)
+		}},
+		{"non-admin's key, scope-down", func(h http.Handler, _, _ uuid.UUID) *httptest.ResponseRecorder {
+			return doKeyRequest(t, h, testReadKeyPlaintext, http.MethodPost, "/api/auth/keys", `{"label":"sub","scopes":["corefinance:read"]}`)
+		}},
+		{"admin-owned key without the admin scope", func(h http.Handler, _, _ uuid.UUID) *httptest.ResponseRecorder {
+			return doKeyRequest(t, h, testAdminReadKeyPlaintext, http.MethodPost, "/api/auth/keys", `{"label":"sub","scopes":["corefinance:read"]}`)
+		}},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name+" refused", func(t *testing.T) {
+			h, q, adminID, userID := keyAuthTestSetup(t)
+			if rec := tc.do(h, adminID, userID); rec.Code != http.StatusForbidden {
+				t.Errorf("status = %d, want 403", rec.Code)
+			}
+			if len(q.keysCreated) != 0 {
+				t.Errorf("keysCreated = %d, want 0", len(q.keysCreated))
+			}
+		})
+	}
 
-	t.Run("demo guest session cannot mint any key", func(t *testing.T) {
-		h, q, _, userID := keyAuthTestSetup(t)
-		rec := doSessionRequest(t, h, userID, auth.RoleGuest, http.MethodPost, "/api/auth/keys", `{"label":"x","scopes":["coreban:write"]}`)
-		if rec.Code != http.StatusForbidden {
+	t.Run("non-admin cannot read the scope catalog", func(t *testing.T) {
+		h, _, _, userID := keyAuthTestSetup(t)
+		if rec := doSessionRequest(t, h, userID, auth.RoleUser, http.MethodGet, "/api/auth/keys/scopes", ""); rec.Code != http.StatusForbidden {
 			t.Errorf("status = %d, want 403", rec.Code)
 		}
-		if len(q.keysCreated) != 0 {
-			t.Errorf("keysCreated = %d, want 0", len(q.keysCreated))
-		}
 	})
 
-	t.Run("non-admin session cannot mint admin scope", func(t *testing.T) {
-		h, q, _, userID := keyAuthTestSetup(t)
-		rec := doSessionRequest(t, h, userID, auth.RoleUser, http.MethodPost, "/api/auth/keys", `{"label":"evil","scopes":["admin"]}`)
-		if rec.Code != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", rec.Code)
-		}
-		if len(q.keysCreated) != 0 {
-			t.Errorf("keysCreated = %d, want 0", len(q.keysCreated))
-		}
-	})
-
-	t.Run("non-admin key cannot mint admin scope", func(t *testing.T) {
-		h, q, _, _ := keyAuthTestSetup(t)
-		rec := doKeyRequest(t, h, testReadKeyPlaintext, http.MethodPost, "/api/auth/keys", `{"label":"evil","scopes":["admin"]}`)
-		if rec.Code != http.StatusForbidden {
-			t.Errorf("status = %d, want 403", rec.Code)
-		}
-		if len(q.keysCreated) != 0 {
-			t.Errorf("keysCreated = %d, want 0", len(q.keysCreated))
-		}
-	})
-
-	t.Run("non-admin read key mints read key (scope-down)", func(t *testing.T) {
-		h, q, _, userID := keyAuthTestSetup(t)
-		rec := doKeyRequest(t, h, testReadKeyPlaintext, http.MethodPost, "/api/auth/keys", `{"label":"sub","scopes":["corefinance:read"]}`)
+	t.Run("admin session mints, and the key works", func(t *testing.T) {
+		h, q, adminID, _ := keyAuthTestSetup(t)
+		rec := doSessionRequest(t, h, adminID, auth.RoleAdmin, http.MethodPost, "/api/auth/keys", `{"label":"ops","scopes":["corefinance:read"]}`)
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("status = %d, want 201", rec.Code)
 		}
-		if len(q.keysCreated) != 1 || q.keysCreated[0].OwnerUserID != userID {
-			t.Errorf("keysCreated = %+v, want one key owned by %s", q.keysCreated, userID)
+		if len(q.keysCreated) != 1 || q.keysCreated[0].OwnerUserID != adminID {
+			t.Fatalf("keysCreated = %+v, want one key owned by %s", q.keysCreated, adminID)
 		}
-	})
-
-	t.Run("admin session mint unchanged", func(t *testing.T) {
-		h, q, adminID, _ := keyAuthTestSetup(t)
-		rec := doSessionRequest(t, h, adminID, auth.RoleAdmin, http.MethodPost, "/api/auth/keys", `{"label":"ops","scopes":["admin"]}`)
-		if rec.Code != http.StatusCreated {
-			t.Errorf("status = %d, want 201", rec.Code)
+		key := mintPlaintext(t, rec)
+		q.keyByHash[auth.HashAPIKey(key)] = db.CoregatewayApiKey{
+			ID: uuid.New(), OwnerUserID: adminID, Scopes: []string{"corefinance:read"},
 		}
-		if len(q.keysCreated) != 1 {
-			t.Errorf("keysCreated = %d, want 1", len(q.keysCreated))
+		if rec := doKeyRequest(t, h, key, http.MethodGet, "/api/budget/remaining", ""); rec.Code != http.StatusOK {
+			t.Errorf("budget status = %d, want 200", rec.Code)
 		}
 	})
 }

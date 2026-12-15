@@ -54,13 +54,3 @@ export function keyState(key: ApiKey, now: Date): KeyState {
   if (key.expires_at && new Date(key.expires_at) <= now) return "expired";
   return "active";
 }
-
-// scopeLabel reads a scope the way the page names things: "Kanban: read"
-// for `coreban:read`, "Full admin" for `admin`. A scope for a service no
-// longer in the catalog keeps its raw name.
-export function scopeLabel(catalog: ScopeCatalog | undefined, scope: string): string {
-  if (scope === (catalog?.admin ?? "admin")) return "Full admin";
-  const [svc, op] = scope.split(":");
-  const known = catalog?.services.find((s) => s.name === svc);
-  return known && op ? `${known.label}: ${op}` : scope;
-}

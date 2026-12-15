@@ -39,21 +39,18 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 	r.Post("/api/auth/demo", s.AuthHandler.LoginAsDemo)
 	r.With(auth.RequireIdentity(s.AuthService, s.KeysService)).Get("/api/auth/me", s.AuthHandler.Me)
 
-	// API key management: any authenticated caller but the demo guest may
-	// mint (owner is always the caller); the handler rejects `admin`-scope
-	// requests from non-admin-role callers. Plaintext appears in the create response
-	// exactly once. List/revoke stay admin-only; key-authed callers
-	// additionally need the admin scope for list/revoke.
+	// API key management (coregateway#200): admins only, all of it. An
+	// admin session, or a key holding the `admin` scope; the owner of a
+	// new key is always the caller. Plaintext appears in the create
+	// response exactly once.
 	r.Route("/api/auth/keys", func(r chi.Router) {
 		r.Use(auth.RequireIdentity(s.AuthService, s.KeysService))
-		r.Use(auth.RequireAuth())
+		r.Use(auth.RequireAuth(), auth.RequireRole(auth.RoleAdmin))
+		r.Use(auth.RequireKeyScope("admin"))
 		r.Post("/", s.KeysHandler.Create)
-		r.Group(func(r chi.Router) {
-			r.Use(auth.RequireRole(auth.RoleAdmin))
-			r.With(auth.RequireKeyScope("admin")).Get("/", s.KeysHandler.List)
-			r.With(auth.RequireKeyScope("admin")).Get("/scopes", s.KeysHandler.Scopes)
-			r.With(auth.RequireKeyScope("admin")).Delete("/{id}", s.KeysHandler.Revoke)
-		})
+		r.Get("/", s.KeysHandler.List)
+		r.Get("/scopes", s.KeysHandler.Scopes)
+		r.Delete("/{id}", s.KeysHandler.Revoke)
 	})
 
 	// users — list/create/delete are admin-only. Get/Update stay ungated

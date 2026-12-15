@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiKey, ScopeCatalog } from "@/types/api";
-import { expiresAt, keyState, scopeLabel, scopesFor } from "./api-keys";
+import { expiresAt, keyState, scopesFor } from "./api-keys";
 
 const catalog: ScopeCatalog = {
   admin: "admin",
@@ -54,13 +54,5 @@ describe("keyState", () => {
     expect(keyState({ ...base, expires_at: "2026-12-01T00:00:00Z" }, now)).toBe("expired");
     expect(keyState({ ...base, expires_at: "2027-01-01T00:00:00Z" }, now)).toBe("active");
     expect(keyState({ ...base, expires_at: "2026-12-01T00:00:00Z", revoked_at: "2026-11-01T00:00:00Z" }, now)).toBe("revoked");
-  });
-});
-
-describe("scopeLabel", () => {
-  it("names scopes the way the page does", () => {
-    expect(scopeLabel(catalog, "admin")).toBe("Full admin");
-    expect(scopeLabel(catalog, "coreban:read")).toBe("Kanban: read");
-    expect(scopeLabel(catalog, "corereminder:read")).toBe("corereminder:read");
   });
 });

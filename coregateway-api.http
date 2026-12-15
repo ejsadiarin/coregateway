@@ -201,16 +201,13 @@ DELETE {{host}}/api/services/{{service_id}}
 
 
 
-# ─── API Keys (self-service mint; admin-only list/revoke) ───────────────────
-# Owned keys only (owner = caller). Plaintext is returned exactly once
-# by Create; List never exposes secrets. Any authenticated session may mint;
-# non-admin-role callers may mint any scope except "admin" (403 + nothing).
-# Valid scopes: "admin", "<service>:read|write|admin"
-# (e.g. "corefinance:read"). Unknown scopes → 400. An admin key is
-# scopes=["admin"] with no expiry. Key-authed callers may only mint scopes
-# they hold (`admin` presenter may mint anything); low-scope mint of unheld
-# scope → 403. List/Revoke stay admin-only (global inventory; owner-scoped
-# listing is a follow-up — non-admins revoke via admin assist).
+# ─── API Keys (admins only) ──────────────────────────────────────────────────
+# Every route needs an admin session, or an admin-owned key holding the
+# "admin" scope; anyone else gets 403 and nothing changes. Owned keys only
+# (owner = caller). Plaintext is returned exactly once by Create; List never
+# exposes secrets. Valid scopes: "admin", or "<service>:read|write|admin"
+# where <service> is one the gateway proxies: corefinance, coreban, coredraw
+# (e.g. "corefinance:read"). Anything else → 400. GET /scopes lists them.
 
 ### Create API Key
 
