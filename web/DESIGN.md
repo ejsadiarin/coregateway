@@ -33,7 +33,7 @@ Ember, the default theme:
 | Card veil | `--card` | `rgba(28,25,23,.65)` | Card fill; pair with the inner top highlight, never an outer glow. |
 | Ink | `--foreground` | `#EAE3D8` bone | Primary text. |
 | Secondary ink | `--muted-foreground` | `#A8A29E` warm ash | Metadata, timestamps, counts, placeholders. |
-| Wash | `--muted` | `#292524` | Hover and selected rows, column beds, kbd hints. |
+| Wash | `--muted` | `#292524` | Hover and selected rows (menu items, ghost and outline buttons, selects), column beds, kbd hints. A highlighted row is never filled with `--accent`: its own text and muted text must stay readable on it. |
 | Hairline | `--border` | `rgba(231,229,228,.10)` | 1px dividers and borders. Warm neutral, never accent-tinted. |
 | Signal | `--primary` | `#E26D4D` terracotta | The one brand accent: primary CTA, focus ring, active nav, live dots. |
 | Input wash | `--input` | `rgba(41,37,36,.60)` | Input fill. |
@@ -168,7 +168,7 @@ Use the `motion/react` engine, in isolated leaf components. No `window` scroll l
 - Focus is visible: a signal ring on `focus-visible`.
 - Dialogs and panels have a title, which may be visually hidden, and a description.
 - Drag and drop always has a keyboard path (Alt+arrows) with screen-reader announcements.
-- Contrast is at least AA in every theme, the light paper theme included. Checked pairs: ink and muted ink on the canvas (4.5:1); each button colour against its own ink (`primary`, `secondary`, `accent`, `destructive` with their `-foreground`, 4.5:1); `destructive`, `--chart-1..5` and the label hues on the canvas (3:1). On Paper, pastel palette text (`text-emerald-300` and kin, written for the dark canvases) reads at the same hue's 700 (app.css).
+- Contrast is at least AA in every theme, the light paper theme included. Checked pairs: ink and muted ink on the canvas, and on the wash over the canvas, card and popover (4.5:1; the wash itself visibly apart from them); each button colour against its own ink (`primary`, `secondary`, `accent`, `destructive` with their `-foreground`, 4.5:1); `destructive`, `--chart-1..5` and the label hues on the canvas (3:1). On Paper, pastel palette text (`text-emerald-300` and kin, written for the dark canvases) reads at the same hue's 700 (app.css).
 
 ## 10. Banned
 

@@ -121,7 +121,7 @@ function ToolButton({
         size === "toolbar" ? "h-11 w-11 shrink-0 touch-manipulation" : "h-9 w-9",
         active
           ? "bg-primary/15 text-primary"
-          : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          : "text-muted-foreground hover:bg-muted hover:text-foreground",
       )}
     >
       {children}
@@ -177,7 +177,7 @@ function ShapeToolButton({
           className={cn(
             "relative flex items-center justify-center rounded-md transition-colors active:scale-[0.98]",
             size === "toolbar" ? "h-11 w-11 shrink-0 touch-manipulation" : "h-9 w-9",
-            armed ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            armed ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
           )}
         >
           <shown.icon className={size === "toolbar" ? "h-5 w-5" : "h-[18px] w-[18px]"} />
@@ -400,7 +400,7 @@ export function HistoryZoomControls({
   onZoomToFit,
 }: HistoryZoomControlsProps) {
   const button =
-    "flex h-11 min-w-11 touch-manipulation items-center justify-center rounded-lg px-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
+    "flex h-11 min-w-11 touch-manipulation items-center justify-center rounded-lg px-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40";
   return (
     <div className="absolute bottom-3 left-3 z-10 hidden items-center gap-0.5 rounded-lg border border-border bg-background/90 p-0.5 shadow-sm backdrop-blur-sm md:flex">
       <button type="button" aria-label="Undo" disabled={!canUndo} onClick={onUndo} className={button}>
@@ -684,7 +684,7 @@ export function IconPalette({
           type="button"
           aria-label="Close panel"
           onClick={onClose}
-          className="ml-auto rounded p-1 text-muted-foreground transition-transform hover:bg-accent hover:text-foreground active:scale-[0.98]"
+          className="ml-auto rounded p-1 text-muted-foreground transition-transform hover:bg-muted hover:text-foreground active:scale-[0.98]"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -1138,7 +1138,7 @@ export function StyleBar({
           aria-label="Fold style"
           title="Fold"
           onClick={() => setOpened(false)}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -1281,7 +1281,7 @@ function BoardTitle({
       onClick={start}
       title="Rename board"
       aria-label={`Rename board: ${title}`}
-      className="min-w-0 max-w-[16rem] truncate rounded px-1.5 py-1 text-left font-medium transition-colors hover:bg-accent max-md:flex min-h-8 max-md:min-h-11 max-md:max-w-none max-md:flex-1 max-md:items-center"
+      className="min-w-0 max-w-[16rem] truncate rounded px-1.5 py-1 text-left font-medium transition-colors hover:bg-muted max-md:flex min-h-8 max-md:min-h-11 max-md:max-w-none max-md:flex-1 max-md:items-center"
     >
       <span className="truncate">{title}</span>
     </button>
@@ -1366,14 +1366,14 @@ export function TopBar({
   onRedo: () => void;
 }) {
   const actionClass =
-    "flex items-center gap-1 rounded px-2 py-1 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98]";
+    "flex items-center gap-1 rounded px-2 py-1 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98]";
 
   return (
     <header className="flex shrink-0 touch-manipulation items-center gap-1 border-b border-border bg-background px-1.5 py-1 text-xs max-md:pl-[max(0.375rem,env(safe-area-inset-left))] max-md:pr-[max(0.375rem,env(safe-area-inset-right))] max-md:pt-[max(0.25rem,env(safe-area-inset-top))] md:gap-2 md:px-2 md:py-1.5">
       <Link
         to="/dashboard/draw"
         aria-label="Boards"
-        className="flex h-11 min-w-11 items-center justify-center gap-1 rounded px-1.5 font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98] md:h-auto md:min-w-0 md:justify-start md:py-1"
+        className="flex h-11 min-w-11 items-center justify-center gap-1 rounded px-1.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:h-auto md:min-w-0 md:justify-start md:py-1"
         title="All boards"
       >
         <ChevronLeft className="h-4 w-4 md:h-3.5 md:w-3.5" />
@@ -1386,7 +1386,7 @@ export function TopBar({
         aria-pressed={paletteOpen}
         className={cn(
           "hidden items-center gap-1.5 rounded px-2 py-1 font-medium transition-colors active:scale-[0.98] md:flex",
-          paletteOpen ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          paletteOpen ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground",
         )}
         title="Toggle shapes & icons"
       >
@@ -1411,7 +1411,7 @@ export function TopBar({
         aria-label="Undo"
         disabled={!canUndo}
         onClick={onUndo}
-        className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40 md:hidden"
+        className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40 md:hidden"
       >
         <Undo2 className="h-5 w-5" />
       </button>
@@ -1420,7 +1420,7 @@ export function TopBar({
         aria-label="Redo"
         disabled={!canRedo}
         onClick={onRedo}
-        className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40 md:hidden"
+        className="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40 md:hidden"
       >
         <Redo2 className="h-5 w-5" />
       </button>
@@ -1459,7 +1459,7 @@ export function TopBar({
           onClick={onToggleDoc}
           aria-pressed={docOpen}
           title={docOpen ? "Hide notes" : "Show notes"}
-          className={cn(actionClass, docOpen && "bg-accent text-foreground")}
+          className={cn(actionClass, docOpen && "bg-muted text-foreground")}
         >
           <NotebookText className="h-3.5 w-3.5" /> Notes
         </button>
@@ -1470,7 +1470,7 @@ export function TopBar({
           <button
             type="button"
             aria-label="More actions"
-            className="ml-auto flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.98] md:hidden"
+            className="ml-auto flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:scale-[0.98] md:hidden"
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>

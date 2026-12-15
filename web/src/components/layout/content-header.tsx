@@ -187,11 +187,11 @@ export function ContentHeader() {
                 </span>
                 <span className="flex flex-col">
                   <span className="text-xs">{t.label}</span>
-                  <span className="text-[10px] text-muted-foreground group-focus:text-accent-foreground/75">
+                  <span className="text-[10px] text-muted-foreground">
                     {t.blurb}
                   </span>
                 </span>
-                {theme === t.id && <Check className="ml-auto h-3.5 w-3.5 text-primary group-focus:text-accent-foreground" />}
+                {theme === t.id && <Check className="ml-auto h-3.5 w-3.5 text-primary" />}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
