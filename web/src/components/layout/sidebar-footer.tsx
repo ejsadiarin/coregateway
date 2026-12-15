@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from "motion/react";
-import { LogOut, User, ChevronUp } from "lucide-react";
+import { LogOut, User, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
@@ -87,6 +87,11 @@ export function SidebarFooter() {
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => navigate("/dashboard/settings")}>
+              <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+              Settings
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleLogout} className="text-destructive">
               <LogOut className="mr-2 h-3.5 w-3.5" />
               Logout
@@ -136,6 +141,11 @@ export function SidebarFooter() {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-[calc(var(--radix-dropdown-menu-trigger-width))] mb-1">
+          <DropdownMenuItem onClick={() => navigate("/dashboard/settings")}>
+            <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+            Settings
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onClick={handleLogout} className="text-destructive">
             <LogOut className="mr-2 h-3.5 w-3.5" />
             Logout

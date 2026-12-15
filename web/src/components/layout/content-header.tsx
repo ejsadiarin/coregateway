@@ -9,6 +9,7 @@ import {
   Palette,
   Search,
   Check,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
@@ -228,6 +229,11 @@ export function ContentHeader() {
                 User Management
               </DropdownMenuItem>
             )}
+            <DropdownMenuItem onClick={() => navigate("/dashboard/settings")}>
+              <SlidersHorizontal className="mr-2 h-3.5 w-3.5" />
+              Settings
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleLogout} className="text-destructive">
               <LogOut className="mr-2 h-3.5 w-3.5" />
               Logout

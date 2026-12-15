@@ -29,6 +29,7 @@ const sectionColor: Record<NavItem["section"], string> = {
   finance: "var(--chart-3)",
   system: "var(--chart-2)",
   admin: "var(--chart-5)",
+  account: "var(--muted-foreground)",
 };
 const rad = (d: number) => (d * Math.PI) / 180;
 const spring = { type: "spring", stiffness: 420, damping: 32 } as const;

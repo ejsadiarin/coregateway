@@ -18,7 +18,7 @@ import {
   CalendarRange,
 } from "lucide-react";
 
-export type NavSection = "overview" | "finance" | "system" | "admin";
+export type NavSection = "overview" | "finance" | "system" | "admin" | "account";
 
 export interface NavItem {
   label: string;
@@ -37,6 +37,7 @@ export const sectionLabels: Record<NavSection, string> = {
   finance: "FINANCE",
   system: "SYSTEM",
   admin: "ADMIN",
+  account: "ACCOUNT",
 };
 
 // Which nav item should light up for a given pathname: the longest item path
@@ -139,12 +140,6 @@ export const navItems: NavItem[] = [
     section: "system",
   },
   {
-    label: "Settings",
-    icon: SlidersHorizontal,
-    path: "/dashboard/settings",
-    section: "system",
-  },
-  {
     label: "Users",
     icon: Users,
     path: "/dashboard/admin/users",
@@ -157,5 +152,13 @@ export const navItems: NavItem[] = [
     path: "/dashboard/admin/backups",
     section: "admin",
     adminOnly: true,
+  },
+  // Settings closes the list, right after Backups, under the account it
+  // belongs to; the account menus (sidebar foot, header, More) open it too.
+  {
+    label: "Settings",
+    icon: SlidersHorizontal,
+    path: "/dashboard/settings",
+    section: "account",
   },
 ];
