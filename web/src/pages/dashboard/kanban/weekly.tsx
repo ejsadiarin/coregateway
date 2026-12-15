@@ -282,7 +282,7 @@ export function BacklogDialog({
                   </button>
                   <span className="hidden gap-1 sm:flex" aria-hidden>
                     {card.labels.slice(0, 2).map((l) => (
-                      <LabelPill key={l.id} label={l} />
+                      <LabelPill key={l.id} label={l} outlined />
                     ))}
                   </span>
                   <Button

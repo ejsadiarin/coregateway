@@ -91,6 +91,13 @@ export function labelColor(label: Pick<KanbanLabel, "name" | "color">): string {
   return label.color ? swatchColor[label.color] : autoLabelColor(label.name);
 }
 
+// isAlarmLabel says a label means "now": an urgent-like name, or the
+// red (danger) swatch picked for it. The board fills these in, so they
+// stand apart from labels that only happen to be reddish.
+export function isAlarmLabel(label: Pick<KanbanLabel, "name" | "color">): boolean {
+  return label.color === "danger" || (!label.color && alarmLabel.test(label.name.trim().toLowerCase()));
+}
+
 // autoLabelColor is a label's colour while it has none picked: red for
 // urgent-like names, else its name hashed onto the chart colours.
 export function autoLabelColor(name: string): string {

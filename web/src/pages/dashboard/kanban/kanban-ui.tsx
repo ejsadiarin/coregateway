@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanStatus } from "@/types/kanban";
-import { labelColor, statusColor } from "./board-logic";
+import { isAlarmLabel, labelColor, statusColor } from "./board-logic";
 
 // The Kanban views' small shared marks: a status icon, label pills, a due
 // chip, progress, and keyboard hints. Colours come from the theme's
@@ -62,7 +62,36 @@ export function LabelDot({
 
 // LabelPill is a label on a card: its coloured dot and name in quiet text,
 // so labels sort cards without outshouting status and dues.
-export function LabelPill({ label, className }: { label: KanbanLabel; className?: string }) {
+// LabelPill is a label on a card. Quiet by default (a dot and the name);
+// outlined on the Kanban's own cards, where a label is something to scan
+// for: its colour rings it, so a red "urgent" reads at a glance.
+export function LabelPill({ label, outlined, className }: { label: KanbanLabel; outlined?: boolean; className?: string }) {
+  if (outlined) {
+    const c = labelColor(label);
+    // An alarm label (urgent, blocker, or one set to red) is filled, so it
+    // reads before anything else on the card.
+    const alarm = isAlarmLabel(label);
+    return (
+      <span
+        className={cn(
+          "inline-flex h-5 min-w-0 max-w-full items-center rounded-full border px-1.5 text-[11px] font-medium leading-none",
+          alarm && "border-destructive bg-destructive font-semibold text-white",
+          className,
+        )}
+        style={
+          alarm
+            ? undefined
+            : {
+                color: c,
+                borderColor: `color-mix(in srgb, ${c} 60%, transparent)`,
+                backgroundColor: `color-mix(in srgb, ${c} 12%, transparent)`,
+              }
+        }
+      >
+        <span className="truncate">{label.name}</span>
+      </span>
+    );
+  }
   return (
     <span className={cn("inline-flex h-5 min-w-0 max-w-full items-center gap-1.5 text-[11px] leading-none text-muted-foreground", className)}>
       <LabelDot label={label} className="h-1.5 w-1.5" />
@@ -250,9 +279,9 @@ export function CardChips({
   const parent = card.parent_id && card.parent ? card.parent.title : "";
   if (!due && carried === 0 && !notes && !card.column_gone && !shown && !subtasks && !parent) return null;
   return (
-    <span className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-0.5", className)} aria-hidden>
+    <span className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", className)} aria-hidden>
       {parent && <ParentChip title={parent} />}
-      {shown && card.labels.map((l) => <LabelPill key={l.id} label={l} />)}
+      {shown && card.labels.map((l) => <LabelPill key={l.id} label={l} outlined />)}
       {subtasks && <SubtasksChip card={card} />}
       {due && <DueChip text={due.text} short={due.short} overdue={due.overdue} />}
       {carried > 0 && <CarriedChip times={carried} />}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KanbanCard } from "@/types/kanban";
 
-import { autoLabelColor, defaultBoardOf, defaultFirst, horizonOf, initialView, opensDefault, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
+import { autoLabelColor, defaultBoardOf, isAlarmLabel, defaultFirst, horizonOf, initialView, opensDefault, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
 
 describe("progressOf", () => {
   it("counts done and in progress among the cards", () => {
@@ -119,5 +119,16 @@ describe("horizonOf", () => {
   });
   it("never calls a done card overdue", () => {
     expect(horizonOf(card({ date: "2026-12-01" }, "done"), today)).toBe("earlier");
+  });
+});
+
+describe("isAlarmLabel", () => {
+  it("is an urgent-like name with no colour picked, or the red swatch", () => {
+    expect(isAlarmLabel({ name: "URGENT", color: null })).toBe(true);
+    expect(isAlarmLabel({ name: " blocker ", color: null })).toBe(true);
+    expect(isAlarmLabel({ name: "Bills", color: "danger" })).toBe(true);
+    expect(isAlarmLabel({ name: "docs", color: null })).toBe(false);
+    // A colour picked by hand wins over the name.
+    expect(isAlarmLabel({ name: "urgent", color: "blue" })).toBe(false);
   });
 });

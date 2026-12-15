@@ -334,7 +334,7 @@ function Row({
           {facts && (
             <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 sm:shrink-0 sm:flex-nowrap" aria-hidden>
               {card.labels.slice(0, 3).map((l) => (
-                <LabelPill key={l.id} label={l} />
+                <LabelPill key={l.id} label={l} outlined />
               ))}
               {card.labels.length > 3 && (
                 <span className="font-mono text-[10px] text-muted-foreground">+{card.labels.length - 3}</span>
