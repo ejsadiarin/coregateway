@@ -27,6 +27,8 @@ import {
   MoreHorizontal,
   Clock,
   Paperclip,
+  Camera,
+  Images,
   Pencil,
   Pin,
   PinOff,
@@ -119,7 +121,7 @@ import { AttachmentGrid, AttachmentViewer, UploadTray } from "./attachments";
 import { useUploads } from "./use-uploads";
 import { useFileUrls } from "./use-file-urls";
 import { QuoteBlock, ReplyBar, SwipeToReply } from "./reply";
-import { ATTACH_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
+import { ATTACH_ACCEPT, ATTACH_MEDIA_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
 import { takeSharedFiles } from "@/lib/shared-files";
 import { cn } from "@/lib/utils";
 import { feedExcerpt, pageTitle } from "@/lib/note-page";
@@ -1602,6 +1604,18 @@ export default function FeedPage() {
   const draftLength = useMemo(() => [...draft.trim()].length, [draft]);
   const overNote = draftLength > MAX_NOTE_LENGTH;
   const canPage = overNote && draftLength <= MAX_PAGE_LENGTH && !editingQueued;
+  // + opens the picker for what was chosen: the camera (a phone's),
+  // photos and videos, or any file a note takes.
+  const touch = useTouchDevice();
+  const pickFiles = (what: "camera" | "media" | "files") => {
+    const el = picker.current;
+    if (!el) return;
+    el.accept = what === "camera" ? "image/*" : what === "media" ? ATTACH_MEDIA_ACCEPT : ATTACH_ACCEPT;
+    if (what === "camera") el.setAttribute("capture", "environment");
+    else el.removeAttribute("capture");
+    el.multiple = what !== "camera";
+    el.click();
+  };
   // Dictation into the note being written, at its cursor.
   const dictation = useDictation({
     begin: () => {
@@ -2098,8 +2112,7 @@ export default function FeedPage() {
         <div className={cn(searchOpen && "hidden")}>
         {/* Quick actions as small chips, each in its kind's colour; on a
             desktop, typing / in the note does the same. */}
-        <div className="-mx-1 flex items-center gap-1 pb-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="group" aria-label="Make">
+        <div className="-mx-1 flex items-center gap-1 overflow-x-auto pb-1.5" role="group" aria-label="Make">
           {(
             [
               ["Reminder", BellRing, "var(--chart-4)", () => setReminderDialog({ mode: "new", text: captureText, note: "new" })],
@@ -2122,34 +2135,6 @@ export default function FeedPage() {
           <span className="ml-auto hidden shrink-0 pr-1 text-[11px] text-muted-foreground/70 md:[@media(hover:hover)]:inline">
             Type <kbd className="font-mono">/</kbd> for commands
           </span>
-        </div>
-          {/* Dictation sits with the quick actions, out of the note's row,
-              so the note box keeps its width on a phone. */}
-          {dictation.supported && (
-            <button
-              type="button"
-              onClick={dictation.listening ? dictation.stop : dictation.start}
-              aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
-              aria-pressed={dictation.listening}
-              title={dictation.listening ? "Stop dictating" : "Dictate: speak to write"}
-              className={cn(
-                "inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-full px-2.5 text-xs transition-colors sm:min-w-0 md:min-h-7",
-                dictation.listening
-                  ? "bg-destructive/15 text-destructive"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              {dictation.listening ? (
-                <span className="relative flex h-2 w-2" aria-hidden>
-                  <span className="absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75 motion-safe:animate-ping" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-destructive" />
-                </span>
-              ) : (
-                <Mic className="h-3.5 w-3.5" aria-hidden />
-              )}
-              <span className="hidden sm:inline">{dictation.listening ? "Listening" : "Dictate"}</span>
-            </button>
-          )}
         </div>
         {slashMatches.length > 0 && (
           <ul
@@ -2221,36 +2206,10 @@ export default function FeedPage() {
             )}
           </div>
         )}
-        {/* One box: attach, the note, send. On a phone the send is an
-            icon, so the note takes the width. */}
-        <div className="flex items-end gap-1 rounded-2xl border border-input bg-input-background p-1 transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
-          {!isGuest && (
-            <>
-              <input
-                ref={picker}
-                type="file"
-                accept={ATTACH_ACCEPT}
-                multiple
-                hidden
-                onChange={(e) => {
-                  const picked = Array.from(e.target.files ?? []);
-                  e.target.value = "";
-                  addFiles(picked);
-                }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-10 w-10 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
-                aria-label="Attach images, videos or files"
-                disabled={uploads.files.length >= MAX_ATTACHMENTS}
-                onClick={() => picker.current?.click()}
-              >
-                <Paperclip className="h-4 w-4" aria-hidden />
-              </Button>
-            </>
-          )}
+        {/* One box, as a chat app's: the note across the top, and below it
+            a row with + (camera, photos, files) on the left, and dictation
+            and send on the right. */}
+        <div className="grid gap-1 rounded-2xl border border-input bg-input-background p-1.5 transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
           <MarkdownEditor
             ref={input}
             value={draft}
@@ -2259,18 +2218,92 @@ export default function FeedPage() {
             label="New note"
             placeholder={pendingFiles ? "Add a caption" : "Write a note"}
             variant="plain"
-            className="min-h-10 flex-1 px-3 py-2 text-base leading-relaxed md:text-sm"
+            className="min-h-9 px-3 py-1.5 text-base leading-relaxed md:text-sm"
             contentClassName="max-h-40 overflow-auto"
           />
-          <Button
-            type="submit"
-            aria-label="Send"
-            className="h-10 min-w-10 shrink-0 rounded-xl px-2.5 md:px-3"
-            disabled={!canSend || overNote}
-          >
-            <SendHorizontal className="h-4 w-4" aria-hidden />
-            <span className="hidden md:inline">Send</span>
-          </Button>
+          <div className="flex items-center gap-1">
+            {!isGuest && (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  multiple
+                  hidden
+                  onChange={(e) => {
+                    const picked = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    addFiles(picked);
+                  }}
+                />
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-10 w-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:h-9 md:w-9"
+                      aria-label="Add photos, videos or files"
+                      disabled={uploads.files.length >= MAX_ATTACHMENTS}
+                    >
+                      <Plus className="h-5 w-5" aria-hidden />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="top" align="start" className="min-w-44">
+                    {touch && (
+                      <DropdownMenuItem className="min-h-11 gap-3" onSelect={() => pickFiles("camera")}>
+                        <Camera className="h-4 w-4" aria-hidden />
+                        Camera
+                      </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem className="min-h-11 gap-3 md:min-h-9" onSelect={() => pickFiles("media")}>
+                      <Images className="h-4 w-4" aria-hidden />
+                      Photos and videos
+                    </DropdownMenuItem>
+                    <DropdownMenuItem className="min-h-11 gap-3 md:min-h-9" onSelect={() => pickFiles("files")}>
+                      <Paperclip className="h-4 w-4" aria-hidden />
+                      Files
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )}
+            <span className="flex-1" />
+            {dictation.supported && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={dictation.listening ? dictation.stop : dictation.start}
+                aria-label={dictation.listening ? "Stop dictating" : "Dictate"}
+                aria-pressed={dictation.listening}
+                title={dictation.listening ? "Stop dictating" : "Dictate: speak to write"}
+                className={cn(
+                  "relative h-10 w-10 shrink-0 rounded-full md:h-9 md:w-9",
+                  dictation.listening
+                    ? "bg-destructive/15 text-destructive hover:bg-destructive/20 hover:text-destructive"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Mic className="h-4 w-4" aria-hidden />
+                {dictation.listening && (
+                  <span className="absolute right-1.5 top-1.5 flex h-2 w-2" aria-hidden>
+                    <span className="absolute inline-flex h-full w-full rounded-full bg-destructive opacity-75 motion-safe:animate-ping" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-destructive" />
+                  </span>
+                )}
+              </Button>
+            )}
+            <Button
+              type="submit"
+              size="icon"
+              aria-label="Send"
+              title="Send"
+              className="h-10 w-10 shrink-0 rounded-full md:h-9 md:w-9"
+              disabled={!canSend || overNote}
+            >
+              <SendHorizontal className="h-4 w-4" aria-hidden />
+            </Button>
+          </div>
         </div>
         </div>
       </form>

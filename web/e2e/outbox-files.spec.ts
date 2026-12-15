@@ -108,8 +108,9 @@ function noisyPng(name: string): { name: string; mimeType: string; buffer: Buffe
 }
 
 async function attach(page: Page, files: ReturnType<typeof image>[]) {
+  await page.getByRole("button", { name: "Add photos, videos or files" }).click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach images, videos or files" }).click();
+  await page.getByRole("menuitem", { name: "Files" }).click();
   await (await chooser).setFiles(files);
   await expect(tray(page).getByText("Ready")).toHaveCount(files.length, { timeout: 20_000 });
 }

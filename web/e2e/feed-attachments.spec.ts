@@ -86,8 +86,9 @@ const image = (name: string, seed = 0) => ({ name, mimeType: "image/png", buffer
 const clip = { name: "clip.webm", mimeType: "video/webm", buffer: readFileSync(new URL("./assets/clip.webm", import.meta.url)) };
 
 async function attach(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
+  await page.getByRole("button", { name: "Add photos, videos or files" }).click();
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach images, videos or files" }).click();
+  await page.getByRole("menuitem", { name: "Files" }).click();
   await (await chooser).setFiles(files);
 }
 
@@ -349,7 +350,7 @@ test.describe("as the owner", () => {
     const caption = unique("album");
     const files = Array.from({ length: 10 }, (_, i) => image(`p${i}.png`, i));
     await attach(page, files);
-    await expect(page.getByRole("button", { name: "Attach images, videos or files" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Add photos, videos or files" })).toBeDisabled();
     await expect(tray(page).getByText("Ready")).toHaveCount(10, { timeout: 30_000 });
     await page.getByRole("textbox", { name: "New note" }).fill(caption);
     await send(page).click();
@@ -450,7 +451,7 @@ test("a demo guest sees no attach button", async ({ page }) => {
   await page.waitForURL("**/dashboard");
   await page.goto("/dashboard/feed");
   await expect(page.getByRole("textbox", { name: "New note" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Attach images, videos or files" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add photos, videos or files" })).toHaveCount(0);
   // Nor a drop zone.
   const dataTransfer = await page.evaluateHandle(() => {
     const dt = new DataTransfer();

@@ -43,9 +43,12 @@ const fileAliases: Record<string, string> = {
   "application/csv": "text/csv",
 };
 
+// The photos and videos a note takes, for the picker's Photos and videos.
+export const ATTACH_MEDIA_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime";
+
 // What the picker offers.
 export const ATTACH_ACCEPT = [
-  "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime",
+  ATTACH_MEDIA_ACCEPT,
   ...Object.keys(fileExtensions).map((ext) => `.${ext}`),
   ...fileTypes,
 ].join(",");
