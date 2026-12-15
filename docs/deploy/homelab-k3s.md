@@ -2124,7 +2124,7 @@ Then confirm nothing is exposed directly: the router has no port-forward, and
 
 ## 15. Deploying the coregateway stack
 
-Eight workloads in one namespace, as plain manifests under
+Nine workloads in one namespace, as plain manifests under
 `core-infra/apps/coregateway/`. **Do section 15.8 first:** it moves `coredb`
 into the cluster and puts PgBouncer in front of it, and every Secret below
 points at one or the other.
@@ -2139,6 +2139,11 @@ points at one or the other.
 | `coreban-journal` | Deployment (`journal`, two replicas, pinned to `sirius`) | `ghcr.io/ejsadiarin/coreban-api` | 6973 |
 | `corefinance-worker` | CronJob (`--once`) | `ghcr.io/ejsadiarin/corefinance-cron-worker` | none |
 | `coreban-vault-worker` | Deployment (`vault`, one replica, pinned to a node) | `ghcr.io/ejsadiarin/coreban-api` | none |
+| `coremcp` | Deployment (two replicas, stateless) | `ghcr.io/ejsadiarin/coremcp` | 8090 |
+
+`coremcp` is the MCP server for the claude.ai connector (coregateway#201).
+Its Deployment, Service, route rule and network policy are in
+[`coremcp.md`](../coremcp.md) section "k3s"; it holds no secret.
 
 Service names are part of a contract: keep the Service named
 `coregateway-api`. The templates in `deploy/` use the same names. The `web`
@@ -2170,6 +2175,7 @@ jobs:
         include:
           - {name: coregateway-api, context: ., file: Dockerfile.coregateway-api}
           - {name: coregateway-web, context: ./web, file: web/Dockerfile}
+          - {name: coremcp, context: ., file: Dockerfile.coremcp}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -2694,6 +2700,10 @@ spec:
         - path: {type: PathPrefix, value: /api}
       backendRefs: [{name: coregateway-api, port: 8080}]
       timeouts: {request: 60s}
+    - matches:                                  # the claude.ai connector (docs/coremcp.md)
+        - path: {type: PathPrefix, value: /mcp}
+      backendRefs: [{name: coremcp, port: 8090}]
+      timeouts: {request: 90s}
     - matches:
         - path: {type: PathPrefix, value: /}
       backendRefs: [{name: web, port: 80}]
@@ -2832,6 +2842,9 @@ accepts ingress only from the gateway. Three things it needs in this cluster:
        toPorts:
          - ports: [{port: "80", protocol: TCP}]
    ```
+
+6. `coremcp` takes traffic from the edge only and talks only to the
+   gateway and DNS; its policy is in [`coremcp.md`](../coremcp.md).
 
 Apply policies last, one at a time, and watch for drops with
 `hubble observe -n coregateway --verdict DROPPED`.

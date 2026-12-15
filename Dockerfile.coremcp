@@ -1,0 +1,18 @@
+# coremcp: the MCP server over the owner's Core data (coregateway#201,
+# docs/coremcp.md). Built from the gateway's module, like the gateway itself.
+FROM golang:1.27-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -o /coremcp ./cmd/coremcp
+
+FROM alpine:3.23 AS runner
+WORKDIR /app
+RUN apk --no-cache add ca-certificates
+COPY --from=builder /coremcp .
+# Fixed IDs, as the gateway's; k3s sets the same as runAsUser/runAsGroup.
+RUN addgroup -S -g 10001 appgroup && adduser -S -u 10001 -G appgroup appuser
+USER appuser
+EXPOSE 8090
+CMD ["./coremcp"]

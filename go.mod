@@ -18,6 +18,8 @@ require (
 	google.golang.org/protobuf v1.36.11
 )
 
+require github.com/modelcontextprotocol/go-sdk v1.9.1 // indirect
+
 require (
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/age v1.4.0

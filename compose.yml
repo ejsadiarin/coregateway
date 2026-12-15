@@ -134,6 +134,45 @@ services:
       start_period: 30s
       start_interval: 2s
 
+  # The MCP server over the owner's Core data (coregateway#201,
+  # docs/coremcp.md). A client of the gateway: it passes each caller's API key
+  # through and holds no secret. Served at https://core.local.ejsadiarin.com/mcp
+  # on the tailnet; claude.ai reaches it only once it is public (k3s, the
+  # Cloudflare Tunnel: docs/deploy/homelab-k3s.md section 15).
+  coremcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.coremcp
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      - PORT=8090
+      - GATEWAY_URL=http://coregateway-api:8080
+      - GODEBUG=netdns=go
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.core-mcp.entrypoints=https
+      - traefik.http.routers.core-mcp.rule=Host(`core.local.ejsadiarin.com`) && PathPrefix(`/mcp`)
+      - traefik.http.routers.core-mcp.tls=true
+      - traefik.http.services.core-mcp.loadbalancer.server.port=8090
+      - traefik.docker.network=proxy
+    networks:
+      - default
+      - proxy
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=1
+      - net.ipv6.conf.default.disable_ipv6=1
+    depends_on:
+      coregateway-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8090/health"]
+      interval: 60s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+
   corefinance-api:
     build:
       context: ./services/corefinance
