@@ -89,6 +89,7 @@ import { useBudgetSearch } from "./use-budget-search";
 import { MAX_SEARCH_LENGTH, MAX_SEARCH_RECORDS, searchSavedNotes } from "@/lib/feed-search";
 import { useOnline } from "@/hooks/use-online";
 import { useIsDesktop } from "@/hooks/use-is-desktop";
+import { useIsPhone } from "@/hooks/use-is-phone";
 import { useTouchDevice } from "@/hooks/use-touch-device";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
@@ -550,6 +551,9 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
     </DropdownMenu>
   );
 }
+
+// How the chat box's parts move between one line and two rows (#198).
+const boxMotion = { type: "spring", stiffness: 520, damping: 42, mass: 0.8 } as const;
 
 const bubble =
   "min-w-0 max-w-[85%] rounded-xl border border-border bg-card px-3 py-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]";
@@ -1616,6 +1620,38 @@ export default function FeedPage() {
     el.multiple = what !== "camera";
     el.click();
   };
+  // The chat box (#198): one line until the note needs more. Once taller
+  // than its empty self it stays two rows until emptied, so a line that
+  // only wraps in the narrow one-line box doesn't flip between the two.
+  const chatBox = useRef<HTMLDivElement>(null);
+  const noteBox = useRef<HTMLDivElement>(null);
+  const [boxFocused, setBoxFocused] = useState(false);
+  const [plusOpen, setPlusOpen] = useState(false);
+  const [tall, setTall] = useState(false);
+  const isPhone = useIsPhone();
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  useEffect(() => {
+    const el = noteBox.current;
+    if (!el) return;
+    let empty = 0;
+    const measure = () => {
+      const h = el.getBoundingClientRect().height;
+      if (!draftRef.current) {
+        empty = h;
+        setTall(false);
+      } else if (h > (empty || 44) + 4) {
+        setTall(true);
+      }
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!draft) setTall(false);
+    else if (draft.includes("\n")) setTall(true);
+  }, [draft]);
   // Dictation into the note being written, at its cursor.
   const dictation = useDictation({
     begin: () => {
@@ -1625,6 +1661,7 @@ export default function FeedPage() {
     },
     onError: setActionError,
   });
+  const boxOpen = tall || (isPhone && (boxFocused || plusOpen || dictation.listening));
   const send = (asPage = false) => {
     const text = draft.trim();
     if (!canSend) return;
@@ -2206,69 +2243,87 @@ export default function FeedPage() {
             )}
           </div>
         )}
-        {/* One box, as a chat app's: the note across the top, and below it
-            a row with + (camera, photos, files) on the left, and dictation
-            and send on the right. */}
-        <div className="grid gap-1 rounded-2xl border border-input bg-input-background p-1.5 transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
-          <MarkdownEditor
-            ref={input}
-            value={draft}
-            onChange={setDraft}
-            {...keys}
-            label="New note"
-            placeholder={pendingFiles ? "Add a caption" : "Write a note"}
-            variant="plain"
-            className="min-h-9 px-3 py-1.5 text-base leading-relaxed md:text-sm"
-            contentClassName="max-h-40 overflow-auto"
-          />
-          <div className="flex items-center gap-1">
-            {!isGuest && (
-              <>
-                <input
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(e) => {
-                    const picked = Array.from(e.target.files ?? []);
-                    e.target.value = "";
-                    addFiles(picked);
-                  }}
-                />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-10 w-10 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:h-9 md:w-9"
-                      aria-label="Add photos, videos or files"
-                      disabled={uploads.files.length >= MAX_ATTACHMENTS}
-                    >
-                      <Plus className="h-5 w-5" aria-hidden />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent side="top" align="start" className="min-w-44">
-                    {touch && (
-                      <DropdownMenuItem className="min-h-11 gap-3" onSelect={() => pickFiles("camera")}>
-                        <Camera className="h-4 w-4" aria-hidden />
-                        Camera
-                      </DropdownMenuItem>
-                    )}
-                    <DropdownMenuItem className="min-h-11 gap-3 md:min-h-9" onSelect={() => pickFiles("media")}>
-                      <Images className="h-4 w-4" aria-hidden />
-                      Photos and videos
+        {/* One box, as a chat app's (#198): one line at rest, + on the
+            left and dictation and send on the right; two rows, the note
+            across the top and the buttons below, once the note needs more
+            than a line, or on a phone as soon as it's being written. */}
+        <motion.div
+          ref={chatBox}
+          layout
+          transition={boxMotion}
+          style={{ borderRadius: 24 }}
+          onFocus={() => setBoxFocused(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setBoxFocused(false);
+          }}
+          data-open={boxOpen || undefined}
+          className={cn(
+            "grid items-end gap-1 border border-input bg-input-background p-1.5 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30",
+            boxOpen
+              ? "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'note_note_note_note'_'plus_gap_mic_send']"
+              : "grid-cols-[auto_1fr_auto_auto] [grid-template-areas:'plus_note_mic_send']",
+          )}
+        >
+          <motion.div layout="position" transition={boxMotion} ref={noteBox} className="min-w-0 [grid-area:note]">
+            <MarkdownEditor
+              ref={input}
+              value={draft}
+              onChange={setDraft}
+              {...keys}
+              label="New note"
+              placeholder={pendingFiles ? "Add a caption" : "Write a note"}
+              variant="plain"
+              className="min-h-10 px-3 py-2 text-base leading-relaxed md:min-h-9 md:py-1.5 md:text-sm"
+              contentClassName="max-h-40 overflow-auto"
+            />
+          </motion.div>
+          {!isGuest && (
+            <motion.div layout="position" transition={boxMotion} className="[grid-area:plus]">
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []);
+                  e.target.value = "";
+                  addFiles(picked);
+                }}
+              />
+              <DropdownMenu open={plusOpen} onOpenChange={setPlusOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-10 w-10 shrink-0 rounded-full bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground md:h-9 md:w-9"
+                    aria-label="Add photos, videos or files"
+                    disabled={uploads.files.length >= MAX_ATTACHMENTS}
+                  >
+                    <Plus className="h-5 w-5" aria-hidden />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" className="min-w-44">
+                  {touch && (
+                    <DropdownMenuItem className="min-h-11 gap-3" onSelect={() => pickFiles("camera")}>
+                      <Camera className="h-4 w-4" aria-hidden />
+                      Camera
                     </DropdownMenuItem>
-                    <DropdownMenuItem className="min-h-11 gap-3 md:min-h-9" onSelect={() => pickFiles("files")}>
-                      <Paperclip className="h-4 w-4" aria-hidden />
-                      Files
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </>
-            )}
-            <span className="flex-1" />
-            {dictation.supported && (
+                  )}
+                  <DropdownMenuItem className="min-h-11 gap-3 md:min-h-9" onSelect={() => pickFiles("media")}>
+                    <Images className="h-4 w-4" aria-hidden />
+                    Photos and videos
+                  </DropdownMenuItem>
+                  <DropdownMenuItem className="min-h-11 gap-3 md:min-h-9" onSelect={() => pickFiles("files")}>
+                    <Paperclip className="h-4 w-4" aria-hidden />
+                    Files
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </motion.div>
+          )}
+          {dictation.supported && (
+            <motion.div layout="position" transition={boxMotion} className="[grid-area:mic]">
               <Button
                 type="button"
                 variant="ghost"
@@ -2281,7 +2336,7 @@ export default function FeedPage() {
                   "relative h-10 w-10 shrink-0 rounded-full md:h-9 md:w-9",
                   dictation.listening
                     ? "bg-destructive/15 text-destructive hover:bg-destructive/20 hover:text-destructive"
-                    : "text-muted-foreground hover:text-foreground",
+                    : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
                 <Mic className="h-4 w-4" aria-hidden />
@@ -2292,7 +2347,9 @@ export default function FeedPage() {
                   </span>
                 )}
               </Button>
-            )}
+            </motion.div>
+          )}
+          <motion.div layout="position" transition={boxMotion} className="[grid-area:send]">
             <Button
               type="submit"
               size="icon"
@@ -2303,8 +2360,8 @@ export default function FeedPage() {
             >
               <SendHorizontal className="h-4 w-4" aria-hidden />
             </Button>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
         </div>
       </form>
 
