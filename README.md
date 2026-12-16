@@ -109,6 +109,8 @@ role and migrations in the shared database
 - **web:** nothing. It needs the gateway.
 - **corefinance:** nothing. Run one worker beside the API; the stack does.
 - **coreban:** three optional parts:
+  - How hard reminders alert you, quiet hours, and setting up an Android
+    phone for Emergency: [Alert levels](services/coreban/README.md#alert-levels).
   - Reminders through ntfy: `NTFY_URL` and `NTFY_TOKEN`
     ([ntfy server](services/coreban/README.md#ntfy-server)). Without them,
     reminders go by Web Push only.

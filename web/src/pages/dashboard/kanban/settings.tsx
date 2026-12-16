@@ -8,6 +8,7 @@ import { useUserTimezone, userTimezoneKey } from "@/hooks/use-user-timezone";
 import { saveUserTimezone, type UserTimezone } from "@/lib/user-timezone";
 import { zoneLabel } from "@/lib/kanban-schedule";
 import { pushAvailability, registerDevice, thisDevice, turnOffPush, turnOnPush } from "@/lib/web-push";
+import { AlertSettings } from "./alert-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -84,7 +85,12 @@ export function ReminderSettings() {
       {/* The form keeps its own state from the first load; saving updates
           the cached settings it reads its status line from. */}
       {settingsQuery.data && timezoneQuery.data && (
-        <SettingsForm saved={settingsQuery.data} savedTimezone={timezoneQuery.data} />
+        <>
+          <SettingsForm saved={settingsQuery.data} savedTimezone={timezoneQuery.data} />
+          <div className="mt-8 border-t border-border pt-6">
+            <AlertSettings hasTarget={Boolean(settingsQuery.data.ntfy_topic) || settingsQuery.data.push_devices > 0} />
+          </div>
+        </>
       )}
     </div>
   );

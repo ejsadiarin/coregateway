@@ -73,6 +73,41 @@ test("a reminder shows in the bell and is pushed to ntfy", async ({ page }) => {
   }
 });
 
+// The level and quiet hours save as they change, and a test alert reaches
+// ntfy at the level picked (coregateway#208).
+test("a test alert is sent at the level picked, and quiet hours are kept", async ({ page }) => {
+  expect((await page.request.put(`${api}/api/coreban/settings`, { data: { ntfy_topic: "coreban-e2e" } })).ok()).toBe(true);
+  const defaults = { reminders: "high", quiet_hours: { on: false, start: "23:00", end: "07:00" } };
+  expect((await page.request.put(`${api}/api/coreban/alerts`, { data: defaults })).ok()).toBe(true);
+  const saved = async () => (await page.request.get(`${api}/api/coreban/alerts`)).json();
+
+  await page.goto("/dashboard/settings#reminders");
+  const emergency = page.getByRole("radio", { name: "Emergency" });
+  await expect(page.getByRole("radio", { name: "High" })).toBeChecked();
+  await page.getByText("Emergency", { exact: true }).click();
+  await expect(emergency).toBeChecked();
+  await expect.poll(async () => (await saved()).reminders).toBe("emergency");
+
+  const quiet = page.getByRole("switch", { name: "Quiet hours" });
+  await expect(quiet).not.toBeChecked();
+  await quiet.click();
+  await page.getByLabel("From", { exact: true }).fill("22:30");
+  await page.getByLabel("To", { exact: true }).focus();
+  await expect.poll(async () => (await saved()).quiet_hours).toEqual({ on: true, start: "22:30", end: "07:00" });
+
+  const since = Math.floor(Date.now() / 1000);
+  await page.getByRole("button", { name: "Send a test" }).click();
+  await expect(page.getByText("Sent at Emergency.")).toBeVisible();
+  const got = await page.request.get(`${NTFY}/coreban-e2e/json?poll=1&since=${since}`, { headers: { Authorization: ownerAuth } });
+  const alert = (await got.text()).trim().split("\n").map((line) => JSON.parse(line)).find((m) => m.title === "Test alert");
+  expect(alert?.priority).toBe(5);
+
+  await page.reload();
+  await expect(emergency).toBeChecked();
+  await expect(page.getByLabel("From", { exact: true })).toHaveValue("22:30");
+  await page.request.put(`${api}/api/coreban/alerts`, { data: defaults });
+});
+
 test("Reminders are added and edited in a dialog and listed by when they come", async ({ page }) => {
   const message = `e2e grouped ${Date.now().toString(36)}`;
   await page.goto("/dashboard/kanban/reminders");

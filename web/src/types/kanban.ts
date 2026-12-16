@@ -181,6 +181,19 @@ export interface KanbanSettings {
   saved: boolean;
 }
 
+// AlertLevel is how hard a reminder gets attention. The phone decides what
+// each sounds and feels like; emergency is ntfy's "max".
+export type AlertLevel = "normal" | "high" | "emergency";
+
+// AlertSettings mirrors coreban's: the level reminders are sent at, the
+// hours ("23:00", in the owner's timezone) in which none goes above normal,
+// and the address a tap on an ntfy notification opens, null until saved.
+export interface AlertSettings {
+  reminders: AlertLevel;
+  quiet_hours: { on: boolean; start: string; end: string };
+  core_url: string | null;
+}
+
 // KanbanReminder mirrors coreban's reminders. Times are RFC 3339 in the
 // owner's timezone. next_fire_at is null once nothing is left to send;
 // paused says why it won't be sent when it comes.

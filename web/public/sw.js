@@ -332,12 +332,17 @@ self.addEventListener("push", (event) => {
       // alpha, so it is CORE's mark alone (without it, a generic bell).
       badge: "/badge-96.png",
       timestamp: Date.now(),
+      // An emergency stays until dismissed, where the browser allows it.
+      requireInteraction: p.level === "emergency",
       // Snooze, and Done for a reminder on a card (coreban#57). Android
       // shows up to two; iOS shows none, so a tap there just opens it.
-      actions: [
-        { action: "snooze", title: "Snooze 10m" },
-        ...(p.card_id && p.done_column_id ? [{ action: "done", title: "Done" }] : []),
-      ],
+      // A test alert has no reminder to act on.
+      actions: p.test
+        ? []
+        : [
+            { action: "snooze", title: "Snooze 10m" },
+            ...(p.card_id && p.done_column_id ? [{ action: "done", title: "Done" }] : []),
+          ],
       data: { ...p, url: p.url || "/dashboard/kanban/reminders" },
     }),
   );

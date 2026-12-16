@@ -1,4 +1,6 @@
 import type {
+  AlertLevel,
+  AlertSettings,
   KanbanBoard,
   KanbanCadence,
   KanbanCard,
@@ -412,6 +414,38 @@ export async function saveKanbanSettings(settings: Pick<KanbanSettings, "ntfy_to
   });
   await throwIfError(res, "saving settings");
   return res.json();
+}
+
+const alertsUrl = `${apiBaseUrl}/api/coreban/alerts`;
+
+// fetchAlertSettings reads how hard the owner's reminders get attention.
+export async function fetchAlertSettings(): Promise<AlertSettings> {
+  const res = await fetch(alertsUrl, { credentials: "include" });
+  await throwIfError(res, "fetching alert settings");
+  return res.json();
+}
+
+// saveAlertSettings replaces them. A null core_url keeps the stored one.
+export async function saveAlertSettings(settings: AlertSettings): Promise<AlertSettings> {
+  const res = await fetch(alertsUrl, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(settings),
+  });
+  await throwIfError(res, "saving alert settings");
+  return res.json();
+}
+
+// sendTestAlert sends the owner one notification now, at the given level.
+export async function sendTestAlert(level: AlertLevel): Promise<void> {
+  const res = await fetch(`${apiBaseUrl}/api/coreban/reminders/test`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ level }),
+  });
+  await throwIfError(res, "sending a test alert");
 }
 
 const remindersUrl = `${apiBaseUrl}/api/coreban/reminders`;
