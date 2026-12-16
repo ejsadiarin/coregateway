@@ -1,0 +1,138 @@
+import type { Page } from "@playwright/test";
+import { API_URL as api, expect, holdToConfirm, login, test } from "./fixtures";
+
+// Daily quests (coregateway#209) and what they open (coregateway#211). They
+// share one account's list, so they run in order and start from none.
+test.describe.configure({ mode: "serial" });
+test.use({ viewport: { width: 390, height: 844 } });
+
+type Quest = { id: string; title: string; recent: { date: string; progress: number }[] };
+const all = async (page: Page): Promise<Quest[]> =>
+  (await page.request.get(`${api}/api/coreban/quests?archived=include`)).json();
+
+async function clean(page: Page) {
+  for (const q of await all(page)) await page.request.delete(`${api}/api/coreban/quests/${q.id}`);
+}
+
+async function add(page: Page, more: object): Promise<string> {
+  const res = await page.request.post(`${api}/api/coreban/quests`, {
+    data: { title: "Move", area: "body", days: [1, 2, 3, 4, 5, 6, 7], ...more },
+  });
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as Quest).id;
+}
+
+const quests = (page: Page) => page.getByRole("region", { name: "Daily quests" });
+const progressOf = async (page: Page, title: string) => (await all(page)).find((q) => q.title === title)?.recent.at(-1)?.progress;
+
+test.beforeEach(async ({ page }) => {
+  await login(page);
+  await clean(page);
+});
+test.afterAll(async ({ browser }) => {
+  const page = await browser.newPage();
+  await login(page);
+  await clean(page);
+  await page.close();
+});
+
+test("with none, Home offers five quests and adds the ones kept", async ({ page }) => {
+  await page.goto("/dashboard");
+  await quests(page).getByLabel("Include Build").uncheck();
+  await quests(page).getByRole("button", { name: /^Learn/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit quest" });
+  await editor.getByLabel("Name").fill("Study");
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect(editor).toBeHidden();
+  await quests(page).getByRole("button", { name: "Add 4" }).click();
+  await expect(quests(page).getByLabel("0 of 4 cleared")).toBeVisible();
+  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual(["Move", "Articulation practice", "Reflect", "Study"]);
+});
+
+test("a tap clears a quest and another undoes it", async ({ page }) => {
+  await add(page, {});
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Complete Move" }).click();
+  await expect(quests(page).getByLabel("1 of 1 cleared")).toBeVisible();
+  await expect.poll(() => progressOf(page, "Move")).toBe(1);
+  await page.getByRole("button", { name: "Undo Move" }).click();
+  await expect.poll(() => progressOf(page, "Move")).toBe(0);
+});
+
+test("a counted quest goes up by its step, in its row and in its sheet", async ({ page }) => {
+  await add(page, { title: "Learn", goal: 20, unit: "min", step: 5 });
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Add 5 min to Learn" }).click();
+  await expect(quests(page).getByText("5/20 min")).toBeVisible();
+  await quests(page).getByRole("button", { name: /^Learn/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Learn" });
+  await sheet.getByRole("button", { name: "5 min", exact: true }).click();
+  await expect.poll(() => progressOf(page, "Learn")).toBe(10);
+  await sheet.getByRole("button", { name: "Take off 5 min" }).click();
+  await expect.poll(() => progressOf(page, "Learn")).toBe(5);
+});
+
+test("a quest ticked offline shows at once and is kept once back online", async ({ page, context }) => {
+  await add(page, {});
+  await page.goto("/dashboard");
+  await expect(page.getByRole("button", { name: "Complete Move" })).toBeVisible();
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Complete Move" }).click();
+  await expect(quests(page).getByLabel("1 of 1 cleared")).toBeVisible();
+  await context.setOffline(false);
+  await expect.poll(() => progressOf(page, "Move")).toBe(1);
+  await expect(quests(page).getByLabel("1 of 1 cleared")).toBeVisible();
+});
+
+test("quests are written, reordered, archived, brought back and deleted", async ({ page }) => {
+  await add(page, {});
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Edit quests" }).click();
+  await page.getByRole("button", { name: "New quest" }).click();
+  const editor = page.getByRole("dialog", { name: "New quest" });
+  await editor.getByRole("button", { name: "Add quest" }).click();
+  await expect(editor.getByRole("alert")).toHaveText("Give the quest a name.");
+  await editor.getByLabel("Name").fill("Stretch");
+  await editor.getByRole("button", { name: "Add quest" }).click();
+  const manager = page.getByRole("dialog", { name: "Your quests" });
+  await manager.getByRole("button", { name: "Move Stretch up" }).click();
+  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual(["Stretch", "Move"]);
+
+  await manager.getByRole("button", { name: /^Stretch/ }).click();
+  await page.getByRole("button", { name: "Archive" }).click();
+  await manager.getByRole("button", { name: "Stretch", exact: true }).click();
+  await page.getByRole("button", { name: "Bring back" }).click();
+  await manager.getByRole("button", { name: /^Stretch/ }).click();
+  await holdToConfirm(page, page.getByRole("button", { name: "Hold to delete" }));
+  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual(["Move"]);
+});
+
+test("a speaking game can be switched, and finishing it clears the quest", async ({ page }) => {
+  await add(page, { title: "Articulation practice", area: "voice", kind: "speak" });
+  await page.goto("/dashboard");
+  await quests(page).getByRole("button", { name: /^Articulation practice/ }).click();
+  await page.getByRole("button", { name: "Other games" }).click();
+  await page.getByRole("button", { name: /^Connect the words/ }).click();
+  const game = page.getByRole("dialog", { name: "Connect the words" });
+  await game.getByRole("button", { name: "Start" }).click();
+  await game.getByLabel("Next word").fill("yellow");
+  await game.getByLabel("Next word").press("Enter");
+  await game.getByRole("button", { name: "Finish early" }).click();
+  await expect(game.getByText("2 words linked")).toBeVisible();
+  await expect.poll(() => progressOf(page, "Articulation practice")).toBe(1);
+});
+
+test("Reflect keeps a line in the Feed only when one is written", async ({ page }) => {
+  await add(page, { title: "Reflect", area: "mind", kind: "reflect" });
+  await page.goto("/dashboard");
+  await quests(page).getByRole("button", { name: /^Reflect/ }).click();
+  await page.getByRole("button", { name: "Begin" }).click();
+  await page.getByRole("button", { name: "Finish early" }).click();
+  const line = `Kept ${Date.now().toString(36)}`;
+  await page.getByLabel(/Anything worth keeping/).fill(line);
+  await page.getByRole("button", { name: "Save to Feed" }).click();
+  await expect(page.getByRole("button", { name: "Undo Reflect" })).toBeVisible();
+  await expect
+    .poll(async () => JSON.stringify(await (await page.request.get(`${api}/api/coreban/notes`)).json()))
+    .toContain(line);
+});

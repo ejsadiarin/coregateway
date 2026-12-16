@@ -5,6 +5,7 @@ import { DueTodayCard } from "@/components/home/due-today-card";
 import { BoardOrCalendar } from "@/components/home/board-or-calendar";
 import { QuickCaptureCard } from "@/components/home/quick-capture-card";
 import { BudgetGlanceCard } from "@/components/home/budget-glance-card";
+import { QuestList } from "@/components/quests/quest-list";
 import { ServiceHealthLine } from "@/components/home/service-health-line";
 
 export default function DashboardPage() {
@@ -32,6 +33,7 @@ export default function DashboardPage() {
       </motion.div>
 
       <div className="space-y-4">
+        <QuestList className="pb-2" />
         <BudgetGlanceCard />
         <QuickCaptureCard />
         <BoardOrCalendar />

@@ -23,7 +23,8 @@ export interface OutboxItem {
   // board, board-title and board-save: a draw board's create, rename and
   // save. journal-write, journal-rename and journal-delete: a journal
   // entry's text (made when new), its name, and its move to the trash
-  // (coregateway#177).
+  // (coregateway#177). quest, quest-edit, quest-day and quest-delete: a
+  // quest, a change to it, its progress on one date (coregateway#209).
   kind: ItemKind;
   method: "POST" | "PATCH" | "PUT" | "DELETE";
   // Same-origin path, e.g. /api/coreban/notes.
@@ -96,6 +97,10 @@ export type ItemKind =
   | "kanban-reminder"
   | "kanban-reminder-edit"
   | "kanban-reminder-delete"
+  | "quest"
+  | "quest-edit"
+  | "quest-day"
+  | "quest-delete"
   | "board"
   | "board-title"
   | "board-save"
@@ -259,6 +264,9 @@ const FOLLOWERS = new Set<ItemKind>([
   "kanban-reminder",
   "kanban-reminder-edit",
   "kanban-reminder-delete",
+  "quest-edit",
+  "quest-day",
+  "quest-delete",
 ]);
 
 // partsOf lists the parts that go with item (a record's tags, note and

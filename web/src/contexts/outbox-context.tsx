@@ -31,6 +31,8 @@ import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income, Tag } from "@/types/api";
 import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
+import { questKeys } from "@/lib/quests";
+import type { Quest } from "@/types/quest";
 import { thisWeekKey } from "@/lib/kanban-weeks";
 import { waitingRecordNotes } from "@/lib/outbox-records";
 import {
@@ -138,6 +140,16 @@ function sent(
   }
   if (item.kind.startsWith("kanban-")) {
     kanbanSent(queryClient, item, answer);
+    return;
+  }
+  if (item.kind === "quest" || item.kind.startsWith("quest-")) {
+    const quest = answer as Quest | null;
+    if (quest?.id) {
+      queryClient.setQueryData<Quest[]>(questKeys.list(), (d) =>
+        d && [...d.filter((q) => q.id !== quest.id), quest].sort((a, b) => a.position - b.position),
+      );
+    }
+    void queryClient.invalidateQueries({ queryKey: questKeys.all });
     return;
   }
   if (item.kind === "tag") {
@@ -741,6 +753,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       // Kanban boards, cards, labels and reminders another tab or the
       // service worker sent.
       void queryClient.invalidateQueries({ queryKey: ["kanban"] });
+      void queryClient.invalidateQueries({ queryKey: questKeys.all });
       void reload().then(run);
     };
     channel?.addEventListener("message", onMessage);

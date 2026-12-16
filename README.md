@@ -8,7 +8,7 @@ It is one of four repos that run together ([setup for each service](#setup-by-se
 |---|---|---|
 | coregateway | `.` | The gateway (`cmd/coregateway`), the dashboard web app (`web/`), and coremcp (`cmd/coremcp`), an MCP server for AI agents |
 | corefinance | `services/corefinance` (submodule) | Budget: expenses, incomes, recurring rules |
-| coreban | `services/coreban` (submodule) | Kanban boards, reminders, and the Feed |
+| coreban | `services/coreban` (submodule) | Kanban boards, reminders, the Feed, and daily quests |
 | coredraw | `services/coredraw` (submodule) | Whiteboards |
 
 Pick the path that fits:
@@ -94,7 +94,7 @@ gateway comes first: the others fetch its signing keys when they start.
 | coregateway-api | Sign-in, API keys, and the only way in to the others | 8080 | This file, [`docs/auth-flow.md`](docs/auth-flow.md) |
 | web | The dashboard | 3000 | [`web/README.md`](web/README.md) |
 | corefinance | Budget: an API, and a worker that writes recurring entries | 6969 | [`services/corefinance/README.md`](services/corefinance/README.md) |
-| coreban | Kanban, reminders and the Feed: an API, plus the vault worker and the journal service | 6972 | [`services/coreban/README.md`](services/coreban/README.md) |
+| coreban | Kanban, reminders, the Feed and daily quests: an API, plus the vault worker and the journal service | 6972 | [`services/coreban/README.md`](services/coreban/README.md) |
 | coredraw | Whiteboards | 6971 | [`services/coredraw/README.md`](services/coredraw/README.md) |
 | coremcp | Lets AI agents read Kanban and Budget data over MCP | 8090 | [`docs/coremcp.md`](docs/coremcp.md) |
 

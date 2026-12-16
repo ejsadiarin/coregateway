@@ -6,6 +6,7 @@ import type { OutboxItem } from "@/lib/outbox";
 import { type JournalShows } from "@/lib/journal";
 import { noteBody } from "@/lib/outbox-notes";
 import type { EditShows } from "@/lib/outbox-edits";
+import type { QuestShows } from "@/lib/quests";
 import { noteTime } from "@/lib/feed";
 import { money } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,10 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "kanban-reminder") return `New reminder: ${k?.reminder?.message || ""}`;
   if (item.kind === "kanban-reminder-edit") return `Edited reminder: ${k?.reminder?.message || ""}`;
   if (item.kind === "kanban-reminder-delete") return "Deleted a reminder";
+  if (item.kind === "quest") return `New quest: ${(item.shows as QuestShows).quest.title}`;
+  if (item.kind === "quest-edit") return `Edited quest: ${(item.shows as QuestShows).quest.title}`;
+  if (item.kind === "quest-day") return `Quest progress: ${(item.shows as QuestShows).quest.title}`;
+  if (item.kind === "quest-delete") return `Deleted quest: ${(item.shows as QuestShows).quest.title}`;
   if (item.kind === "record-tag") return `A tag on a new ${kind}`;
   if (item.kind === "record-tag-change") return `A tag on an ${kind}`;
   if (item.kind === "tag") return `New tag: #${shows?.tag?.name || (item.body as { name?: string }).name || ""}`;
