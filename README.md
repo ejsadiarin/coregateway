@@ -118,7 +118,7 @@ role and migrations in the shared database
     the folders must exist and belong to `1000:1000`, or their containers don't
     start, and coreban-api waits for the journal's
     ([`docs/deploy/coreban-vault.md`](docs/deploy/coreban-vault.md)).
-- **coredraw:** its own `db-setup` make target does its role, password and
+- **coredraw:** the `db-setup` target in its Makefile does its role, password and
   migrations in one go.
 - **coremcp:** no `.env`, database or secret. Create an API key with `coreban`
   and `corefinance` **Read** (**Admin → API keys**), then give your agent the
