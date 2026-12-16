@@ -2,11 +2,11 @@
 
 API gateway and service monitor for a homelab dashboard. Built with Go, chi, pgx, and sqlc.
 
-It is one of four repos that run together:
+It is one of four repos that run together ([setup for each service](#setup-by-service)):
 
 | Repo | Path | What it is |
 |---|---|---|
-| coregateway | `.` | The gateway (`cmd/coregateway`) and the dashboard web app (`web/`) |
+| coregateway | `.` | The gateway (`cmd/coregateway`), the dashboard web app (`web/`), and coremcp (`cmd/coremcp`), an MCP server for AI agents |
 | corefinance | `services/corefinance` (submodule) | Budget: expenses, incomes, recurring rules |
 | coreban | `services/coreban` (submodule) | Kanban boards, reminders, and the Feed |
 | coredraw | `services/coredraw` (submodule) | Whiteboards |
@@ -15,6 +15,7 @@ Pick the path that fits:
 
 - **Try everything on your machine:** [Quick start](#quick-start-the-whole-stack-locally). Docker only, no accounts, no `.env`.
 - **Run the stack against your real databases:** [Running against your own databases](#running-against-your-own-databases).
+- **Set up one service, or connect an AI agent:** [Setup by service](#setup-by-service).
 - **Deploy to production:** [Production prerequisites](#production-prerequisites).
 - **Work on the gateway's Go code:** [Native development](#native-development).
 
@@ -82,6 +83,61 @@ corefinance worker runs here too, which is safe next to production's,
 because only one pass at a time writes a user's rule entries (corefinance
 ADR-0001). coreban sends reminders only if its `.env` sets `NTFY_URL`; leave
 it empty so that production stays the only sender.
+
+## Setup by service
+
+`make stack-up` starts every service below, once each has its setup. The
+gateway comes first: the others fetch its signing keys when they start.
+
+| Service | What it does | Port | Details |
+|---|---|---|---|
+| coregateway-api | Sign-in, API keys, and the only way in to the others | 8080 | This file, [`docs/auth-flow.md`](docs/auth-flow.md) |
+| web | The dashboard | 3000 | [`web/README.md`](web/README.md) |
+| corefinance | Budget: an API, and a worker that writes recurring entries | 6969 | [`services/corefinance/README.md`](services/corefinance/README.md) |
+| coreban | Kanban, reminders and the Feed: an API, plus the vault worker and the journal service | 6972 | [`services/coreban/README.md`](services/coreban/README.md) |
+| coredraw | Whiteboards | 6971 | [`services/coredraw/README.md`](services/coredraw/README.md) |
+| coremcp | Lets AI agents read Kanban and Budget data over MCP | 8090 | [`docs/coremcp.md`](docs/coremcp.md) |
+
+The gateway, corefinance, coreban and coredraw each need their own schema,
+role and migrations in the shared database
+([Setting up the database](#setting-up-the-database)) and their own `.env`
+([which values](#the-env-files)). Beyond that:
+
+- **coregateway-api:** create its signing key
+  ([`docs/deploy/gateway-signing-key.md`](docs/deploy/gateway-signing-key.md)).
+  `ADMIN_EMAIL` and `ADMIN_PASSWORD` create the first admin.
+- **web:** nothing. It needs the gateway.
+- **corefinance:** nothing. Run one worker beside the API; the stack does.
+- **coreban:** three optional parts:
+  - Reminders through ntfy: `NTFY_URL` and `NTFY_TOKEN`
+    ([ntfy server](services/coreban/README.md#ntfy-server)). Without them,
+    reminders go by Web Push only.
+  - Images and videos in the Feed: an R2 bucket and the `S3_*` values
+    ([`docs/deploy/coreban-attachments.md`](docs/deploy/coreban-attachments.md)).
+  - The page vault and the journal, an admin's notes as files on this machine:
+    the folders must exist and belong to `1000:1000`, or their containers don't
+    start, and coreban-api waits for the journal's
+    ([`docs/deploy/coreban-vault.md`](docs/deploy/coreban-vault.md)).
+- **coredraw:** its own `db-setup` make target does its role, password and
+  migrations in one go.
+- **coremcp:** no `.env`, database or secret. Create an API key with `coreban`
+  and `corefinance` **Read** (**Admin → API keys**), then give your agent the
+  URL `https://core.local.ejsadiarin.com/mcp` and the header
+  `Authorization: Bearer <key>`. For Claude Code:
+
+  ```sh
+  claude mcp add --scope user --transport http core https://core.local.ejsadiarin.com/mcp \
+    --header "Authorization: Bearer $CORE_MCP_KEY"
+  ```
+
+  Codex, OpenCode, Gemini CLI, Cursor, Copilot, Claude Desktop, claude.ai and
+  your own agents: [Connect an agent](docs/coremcp.md#connect-an-agent).
+
+On k3s, every service is deployed by
+[`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md) section 15; coremcp's
+manifests are in [its own doc](docs/coremcp.md#k3s).
+
+To add a service: [`docs/adding-a-service.md`](docs/adding-a-service.md).
 
 ## Production prerequisites
 
@@ -191,13 +247,15 @@ every target.
 
 ```
 coregateway/
-├── cmd/coregateway/          # Entry point
-│   └── main.go
+├── cmd/
+│   ├── coregateway/          # The gateway's entry point
+│   └── coremcp/              # The MCP server's entry point
 ├── internal/
 │   ├── auth/                 # Authentication (register, login, sessions)
 │   ├── user/                 # User management (CRUD)
 │   ├── monitor/              # Service monitoring (CRUD, health checks, stats)
 │   ├── services/             # Downstream clients + streaming proxy (corefinance, coredraw, coreban)
+│   ├── coremcp/              # MCP server for AI agents: tools, gateway client
 │   ├── token/                # Internal JWT minting (Ed25519) + JWKS
 │   ├── server/               # HTTP server, routes, middleware wiring
 │   ├── middleware/           # Request ID, slog logging, edge identity, forward headers

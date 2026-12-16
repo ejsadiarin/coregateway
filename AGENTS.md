@@ -20,6 +20,16 @@ The journal (coregateway#177) is the owner's personal Obsidian journal, which `c
 
 Everything else under `~/vault` (`~/vault/Personal` beyond `Journal`, its other folders, Syncthing's `.stfolder`, `.stversions` and config) is strictly off-limits: don't list, read or write it. Don't change Syncthing's setup. The worker runs as uid:gid `1000:1000`, which owns that folder; in compose it's a bind mount to `/vault`, and in k3s a `hostPath` volume on `sirius`, with one replica and the `Recreate` strategy. How it works, when it syncs (every 5 s) and how to move it are in `docs/deploy/coreban-vault.md`.
 
+### Docs ship with the change
+
+A change to what a service does, or to how it is set up, configured, deployed or connected to, is done when its docs are in the same push:
+
+1. **`README.md`** (this repo): the short version. Every service has a row and a setup entry under "Setup by service", linking to the detail.
+2. **`docs/`** (this repo): the detailed version, covering Compose and k3s (`docs/deploy/`, `docs/runbooks/`, or the service's own file such as `docs/coremcp.md`).
+3. **`services/<service>/README.md`**: that service's setup, environment variables, API and features. It is a separate repo, so commit and push it there. A service built from this repo has no such folder (coremcp: `docs/coremcp.md` takes its place; the web app: `web/README.md`).
+
+Explain a thing fully in one of them and link to it from the others. Run `make check-refs` after editing `README.md`.
+
 ### Redeploy after every push
 
 After each commit and push to `main` here, run `make stack-up` from the repo root. It rebuilds and restarts the compose stack, which serves as the homelab's production, so it runs the latest commit. Report whether it came up. If a pushed commit adds a goose migration, say so and give the user the `make migrate-up` step; don't run migrations against that database yourself.

@@ -1,20 +1,21 @@
 # coremcp: Core over MCP
 
-`coremcp` is an MCP server that lets Claude (a claude.ai custom connector,
-Claude Code, any MCP client) read the owner's own Core data: Kanban boards
+`coremcp` is an MCP server that lets any AI agent that speaks MCP (Claude,
+Codex, OpenCode, Cursor, your own) read the owner's own Core data: Kanban boards
 and cards from coreban, Budget records from corefinance (coregateway#201).
 
 - [How it works](#how-it-works)
+- [Set it up](#set-it-up)
+- [Connect an agent](#connect-an-agent)
 - [Environment](#environment)
 - [Tools and what they return](#tools-and-what-they-return)
-- [Connecting](#connecting)
 - [k3s](#k3s)
 - [Adding a tool](#adding-a-tool)
 
 ## How it works
 
 ```
-Claude ──HTTPS──> edge (Traefik / Gateway) ──/mcp──> coremcp ──same API key──> coregateway-api ──> coreban / corefinance
+Agent ───HTTPS──> edge (Traefik / Gateway) ──/mcp──> coremcp ──same API key──> coregateway-api ──> coreban / corefinance
           Authorization: Bearer cgw_live_...
 ```
 
@@ -37,6 +38,290 @@ Claude ──HTTPS──> edge (Traefik / Gateway) ──/mcp──> coremcp ─
 
 Code: `cmd/coremcp` (the binary), `internal/coremcp` (tools, gateway client,
 HTTP handler). Image: `Dockerfile.coremcp`.
+
+## Set it up
+
+Three steps: run coremcp, create a key, [connect the agent](#connect-an-agent).
+
+### 1. Run it
+
+| Where | How | Address |
+|---|---|---|
+| **Compose** (today) | `make stack-up` starts it with the rest of the stack (`S=coremcp` for it alone) | `https://core.local.ejsadiarin.com/mcp` on the tailnet, `http://localhost:8090/mcp` on the homelab itself |
+| **k3s** | [k3s](#k3s) below | `https://core.ejsadiarin.com/mcp`, public |
+| **Local stack** (`make local-up`, which doesn't include it) | `GATEWAY_URL=http://localhost:28080 PORT=18090 go run ./cmd/coremcp` | `http://localhost:18090/mcp` |
+
+It needs no `.env`, database or secret, only a gateway at `GATEWAY_URL`.
+
+### 2. Create a key
+
+1. On the dashboard, as an admin: **Admin → API keys → New key**.
+2. Set `coreban` to **Read** and `corefinance` to **Read**, and leave the
+   rest at **None**. For an agent that should see only one of them, set only
+   that one; the other's tools then answer with a scope error.
+3. Copy the key (`cgw_live_...`). It is shown once.
+
+Make **one key per agent**, labelled with the agent's name, so one can be
+revoked without cutting off the others.
+
+The examples below read the key from `CORE_MCP_KEY`, which keeps it out of
+config files. Set it in the environment the agent starts from; an app opened
+from a desktop menu may not see what your shell exports.
+
+### 3. Check it
+
+```sh
+URL=https://core.local.ejsadiarin.com/mcp
+curl -s "$URL" -H "Authorization: Bearer $CORE_MCP_KEY" \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_boards","arguments":{}}}'
+```
+
+Your boards come back as JSON. Call a tool, as here, rather than only listing
+them: coremcp lists its tools to any key, even a wrong one, because the
+gateway judges the key on a tool call. An agent showing "connected" has the
+same blind spot.
+
+## Connect an agent
+
+Any MCP client works if it can do these three things:
+
+| Setting | Value |
+|---|---|
+| Transport | **Streamable HTTP** (often just "HTTP"). Not SSE, not stdio |
+| URL | The address from [step 1](#1-run-it), ending in `/mcp` |
+| Header | `Authorization: Bearer cgw_live_...`. There is no OAuth, so turn it off if the client tries it |
+
+**Where the agent runs decides which address it can use.** An agent on a
+tailnet machine can use the Compose address today. One that connects from its
+vendor's cloud (claude.ai, Claude Desktop's connectors, the Claude and OpenAI
+APIs) needs the public k3s address.
+
+| Agent | Connects from | Works on Compose today |
+|---|---|---|
+| [Claude Code](#claude-code), [Codex](#codex), [OpenCode](#opencode), [Gemini CLI](#gemini-cli), [Cursor](#cursor), [VS Code and Copilot CLI](#vs-code-and-copilot-cli) | Your machine | Yes, on the tailnet |
+| [Claude Desktop, over a bridge](#claude-desktop-and-other-stdio-only-clients) | Your machine | Yes, on the tailnet |
+| [Your own agent](#your-own-agent) with an MCP SDK | Wherever it runs | Yes, on the tailnet |
+| [claude.ai](#claudeai) connector (web, desktop, mobile) | Anthropic's cloud | No, needs k3s |
+| [Claude API and OpenAI API](#hosted-apis) | The vendor's cloud | No, needs k3s |
+| ChatGPT apps | OpenAI's cloud | No: their sign-in is OAuth, which coremcp doesn't have |
+
+Formats below follow each client's documentation as of 2026-12-16. When one
+stops working, check its docs for how it spells the three settings above.
+
+### Claude Code
+
+```sh
+claude mcp add --scope user --transport http core https://core.local.ejsadiarin.com/mcp \
+  --header "Authorization: Bearer $CORE_MCP_KEY"
+```
+
+This stores the key itself in your user config. To share the entry through a
+project's `.mcp.json`, refer to the variable instead:
+
+```json
+{
+  "mcpServers": {
+    "core": {
+      "type": "http",
+      "url": "https://core.local.ejsadiarin.com/mcp",
+      "headers": {"Authorization": "Bearer ${CORE_MCP_KEY}"}
+    }
+  }
+}
+```
+
+`type` is required; without it Claude Code takes the entry for a stdio server.
+Check with `/mcp`. The
+[Agent SDK](https://code.claude.com/docs/en/agent-sdk/mcp) takes the same
+entry in its MCP servers option, plus `mcp__core__*` in the allowed tools.
+
+### Codex
+
+`~/.codex/config.toml`:
+
+```toml
+[mcp_servers.core]
+url = "https://core.local.ejsadiarin.com/mcp"
+bearer_token_env_var = "CORE_MCP_KEY"
+```
+
+### OpenCode
+
+`~/.config/opencode/opencode.jsonc`, or `opencode.jsonc` in a project (this is
+the V2 format; V1 has no `servers` level):
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "core": {
+        "type": "remote",
+        "url": "https://core.local.ejsadiarin.com/mcp",
+        "oauth": false,
+        "headers": {"Authorization": "Bearer {env:CORE_MCP_KEY}"}
+      }
+    }
+  }
+}
+```
+
+### Gemini CLI
+
+```sh
+gemini mcp add --scope user --transport http \
+  --header "Authorization: Bearer $CORE_MCP_KEY" core https://core.local.ejsadiarin.com/mcp
+```
+
+By hand, in `~/.gemini/settings.json`, the address goes in `httpUrl`; `url`
+there means SSE, which coremcp doesn't serve. The key is stored in the file.
+
+### Cursor
+
+`~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "core": {
+      "url": "https://core.local.ejsadiarin.com/mcp",
+      "headers": {"Authorization": "Bearer ${env:CORE_MCP_KEY}"}
+    }
+  }
+}
+```
+
+Cursor's cloud agents don't read this file, and can't reach the tailnet.
+
+### VS Code and Copilot CLI
+
+`~/.copilot/mcp-config.json`:
+
+```json
+{
+  "mcpServers": {
+    "core": {
+      "type": "http",
+      "url": "https://core.local.ejsadiarin.com/mcp",
+      "headers": {"Authorization": "Bearer ${CORE_MCP_KEY}"},
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+### Claude Desktop, and other stdio-only clients
+
+A client that can only start a local command reaches coremcp through
+[`mcp-remote`](https://github.com/geelen/mcp-remote) (Node 18+), which bridges
+stdio to HTTP from your own machine. Put the header in a file only you can
+read (`chmod 600`):
+
+```
+Authorization: Bearer cgw_live_...
+```
+
+Then, in `claude_desktop_config.json` (Settings → Developer → Edit Config) or
+the client's own equivalent:
+
+```json
+{
+  "mcpServers": {
+    "core": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://core.local.ejsadiarin.com/mcp",
+               "--header-file", "/absolute/path/to/core-mcp-headers.txt"]
+    }
+  }
+}
+```
+
+### claude.ai
+
+Needs the [k3s](#k3s) deployment: Anthropic's cloud makes the connection, for
+the web, desktop and mobile apps alike, and only to a public server on port 443.
+
+1. [Customize → Connectors](https://claude.ai/customize/connectors) → **Add** →
+   **Add custom connector**. (On a Team or Enterprise plan an owner adds it, and
+   every member who uses it would read with your key.)
+2. URL: `https://core.ejsadiarin.com/mcp`.
+3. Sign-in method: **API key**, sent as **Authorization: Bearer**. Paste the key
+   without `Bearer`.
+4. Add it, press **Connect**, and turn it on in a chat under **+ → Connectors**.
+
+### Hosted APIs
+
+Both need the public address too.
+
+**Claude API** (Messages API, beta header `mcp-client-2025-11-20`):
+
+```json
+{
+  "mcp_servers": [{"type": "url", "name": "core", "url": "https://core.ejsadiarin.com/mcp",
+                   "authorization_token": "cgw_live_..."}],
+  "tools": [{"type": "mcp_toolset", "mcp_server_name": "core"}]
+}
+```
+
+**OpenAI** (Responses API):
+
+```json
+{
+  "tools": [{"type": "mcp", "server_label": "core", "server_url": "https://core.ejsadiarin.com/mcp",
+             "authorization": "cgw_live_...", "require_approval": "never"}]
+}
+```
+
+`authorization` is the bare key, without `Bearer`. Never asking for approval is
+reasonable here because every tool only reads.
+
+### Your own agent
+
+Any [MCP SDK](https://modelcontextprotocol.io/docs/sdk) has a Streamable HTTP
+client. In Python (`mcp` 2.x):
+
+```python
+import asyncio, os
+
+import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+
+
+async def main() -> None:
+    async with httpx2.AsyncClient(
+        headers={"Authorization": f"Bearer {os.environ['CORE_MCP_KEY']}"},
+        timeout=httpx2.Timeout(30, read=90),
+    ) as http:
+        transport = streamable_http_client("https://core.local.ejsadiarin.com/mcp", http_client=http)
+        async with Client(transport) as client:
+            print(await client.call_tool("this_week", {}))
+
+
+asyncio.run(main())
+```
+
+With the OpenAI Agents SDK, pass the same URL and header as
+`MCPServerStreamableHttp(params={"url": ..., "headers": {...}})`.
+
+An agent with no MCP support can send the `curl` from [Check it](#3-check-it):
+coremcp is stateless, so a tool call needs no `initialize` first. Or it can
+call the gateway's own API (`/api/coreban/...`, `/api/budget/...`) with the
+same key.
+
+### When it doesn't connect
+
+| What you see | Why | Fix |
+|---|---|---|
+| `401` from `/mcp` | No `Authorization: Bearer` header arrived | Check the header's spelling, and that `CORE_MCP_KEY` is set where the agent starts |
+| The client opens a browser or asks to sign in | It got that `401` and tried OAuth | The same; also turn OAuth off for this server |
+| "the gateway refused the API key" | Wrong, revoked or expired key, or an unexpanded `${CORE_MCP_KEY}` | Check the key on **Admin → API keys** |
+| "the API key lacks the scope" | The key doesn't cover that service | Make a key with `coreban` or `corefinance` **Read** |
+| "the gateway did not answer" | coremcp is up, the gateway isn't reachable from it | `make stack-ps`; check `GATEWAY_URL` |
+| `405` on `GET /mcp` | Expected: coremcp keeps no event stream | Nothing, if tool calls work. If the client insists on SSE, switch it to Streamable HTTP |
+| The name doesn't resolve, or a timeout | Not on the tailnet, or a cloud agent using the tailnet address | Connect Tailscale, or use the k3s address |
+| `403` with a Cloudflare page (k3s) | Cloudflare took the agent for a bot | [k3s](#k3s) step 6 |
 
 ## Environment
 
@@ -214,53 +499,30 @@ budget, and the bills coming up. The three parts are corefinance's answers
 
 ### Errors
 
-A tool that fails returns an MCP tool error whose text says why, so Claude
+A tool that fails returns an MCP tool error whose text says why, so the agent
 can tell the owner: a revoked or expired key ("the gateway refused the API
 key"), a key without the scope ("lacks the scope … Kanban needs
 coreban:read"), an unknown board (with the list of board names), a bad date.
 
-## Connecting
-
-The key: **Admin → API keys → New key**, `coreban` **Read** and
-`corefinance` **Read**, nothing else. It carries
-`corefinance:read coreban:read`.
-
-**claude.ai** (Settings → Connectors → Add custom connector) needs the
-server on the public internet over HTTPS on port 443. That is the k3s
-public Gateway behind the Cloudflare Tunnel; until then coremcp is
-tailnet-only. Then:
-
-- URL: `https://core.ejsadiarin.com/mcp`
-- Sign-in: **API key**, sent as **Authorization: Bearer**, the key above
-
-**Claude Code** on a tailnet machine works today, against Compose:
-
-```sh
-claude mcp add --transport http core https://core.local.ejsadiarin.com/mcp \
-  --header "Authorization: Bearer cgw_live_..."
-```
-
-**Check by hand** (from the homelab):
-
-```sh
-curl -s localhost:8090/mcp -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"this_week","arguments":{}}}'
-```
-
 ## k3s
 
-coremcp joins the coregateway namespace as one more stateless workload
-([homelab-k3s.md](./deploy/homelab-k3s.md) section 15). Nothing in it is
-secret, and it needs no volume.
+coremcp joins the coregateway namespace as one more stateless workload. It has
+no secret, volume or migration. Section numbers below are
+[homelab-k3s.md](./deploy/homelab-k3s.md)'s.
 
-**Image** (section 15.1): add to the gateway repo's workflow matrix:
+**Before:** the gateway runs in the cluster as the Service `coregateway-api`
+(15.3), and `https://core.ejsadiarin.com` answers through the public Gateway
+and the Cloudflare Tunnel (12, 14, 15.5). The manifests go in `core-infra`,
+under `apps/coregateway/`, where Flux applies what is pushed (section 8).
+
+**1. Image** (section 15.1): the gateway repo's workflow matrix needs this line.
+If the package is private, the pod also needs `imagePullSecrets`.
 
 ```yaml
           - {name: coremcp, context: ., file: Dockerfile.coremcp}
 ```
 
-**Deployment and Service:**
+**2. Deployment and Service.** Set the image to the tag the workflow pushed:
 
 ```yaml
 # apps/coregateway/coremcp.yaml
@@ -318,8 +580,8 @@ spec:
   ports: [{port: 8090, targetPort: 8090}]
 ```
 
-**Route** (section 15.5): one more rule on the `core` HTTPRoute, before
-`/`:
+**3. Route** (section 15.5): one more rule on the `core` HTTPRoute, before
+`/`. Without it `/mcp` falls through to the web pod and answers with HTML:
 
 ```yaml
     - matches:
@@ -328,7 +590,18 @@ spec:
       timeouts: {request: 90s}
 ```
 
-**Network policy** (section 15.7): coremcp takes traffic from the edge only,
+**4. Push and verify:**
+
+```sh
+flux reconcile kustomization apps --with-source
+kubectl -n coregateway rollout status deploy/coremcp
+kubectl -n coregateway get pods -l app=coremcp        # 2 Running
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://core.ejsadiarin.com/mcp   # 401: no key
+# then "Check it" above with URL=https://core.ejsadiarin.com/mcp, from off the tailnet
+```
+
+**5. Network policy** (section 15.7), once step 4's checks pass; then run them
+again. coremcp takes traffic from the edge only,
 and talks only to the gateway (and DNS). The gateway's `edge-ingress` policy
 already admits pods of the namespace on 8080.
 
@@ -358,13 +631,18 @@ spec:
         - ports: [{port: "53", protocol: ANY}]
 ```
 
-**Verify:**
+**6. Let agents through Cloudflare.** Section 14.5 turns **Bot Fight Mode** on.
+It [may challenge API traffic](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/),
+which is what an agent's calls look like, and a WAF rule can't exempt `/mcp`
+from it. If a call that works with `curl` fails from an agent, look in
+Cloudflare's Security Analytics for a challenge on `/mcp`. The choices are to
+turn Bot Fight Mode off for the zone, or a paid plan's Super Bot Fight Mode
+with a Skip rule for `/mcp`.
 
-```sh
-kubectl -n coregateway get pods -l app=coremcp        # 2 Running
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://core.ejsadiarin.com/mcp   # 401: no key
-# then the curl from "Check by hand" against https://core.ejsadiarin.com/mcp
-```
+**7. Move the agents over.** `core.local.ejsadiarin.com` is Compose's address
+and goes away with it, so change each agent's URL to
+`https://core.ejsadiarin.com/mcp`. Their keys keep working: they live in
+`coredb`, which moves with its data (section 15.8).
 
 Cloudflare's rate-limit rule (section 14.6) can cover `/mcp` too; keys are
 256-bit, so it is about load, not guessing.
