@@ -1,8 +1,10 @@
 <!doctype html>
 <html lang="en" data-theme="ember">
 <!-- PROTOTYPE (throwaway). Question: what should Core's status window, daily
-     quests and personalised home feel like on a phone? Three home layouts via
-     ?variant=A|B|C, all sharing one set of made-up data. State is in memory:
+     quests and personalised home feel like on a phone? Round 2: the Briefing
+     won as Home, and Status is a cleaner page of its own (?page=home|status).
+     Round 1, with all three layouts, is the commit before this. Made-up data.
+     State is in memory:
      a reload resets it. Nothing here talks to Core. -->
 <head>
 <meta charset="utf-8">
@@ -52,20 +54,24 @@ section{margin-top:26px}section>.micro{display:block;margin-bottom:6px}
 .rain line{stroke:#fff;stroke-opacity:.45;stroke-width:1.2;animation:fall .8s linear infinite}
 @keyframes fall{from{transform:translate(6px,-30px)}to{transform:translate(-6px,30px)}}
 blockquote{font-size:19px;line-height:1.35;letter-spacing:-.01em;text-wrap:pretty}
-.next{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}.next .mono{width:52px;padding-top:4px;color:var(--dim)}
+.next{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}.next .mono{width:52px;flex:none;padding-top:4px;color:var(--dim)}
 /* frame: corner brackets */
 .hud{position:relative;background:var(--raised);border:1px solid var(--line);padding:18px 16px}
 .hud::before,.hud::after{content:"";position:absolute;width:18px;height:18px;border:2px solid var(--pri);pointer-events:none}
 .hud::before{top:-2px;left:-2px;border-right:0;border-bottom:0}.hud::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{font-size:13px;border-right:1px solid var(--line);padding:0 4px}.seg button:last-child{border:0}.seg [aria-pressed=true]{background:var(--muted);color:var(--pri);font-weight:600}
-.stat{display:grid;grid-template-columns:72px 1fr 44px;gap:12px;align-items:center;padding:7px 0}
-.stat .mono{font-size:13px;text-align:right}
-/* C: one thing */
-.one{display:flex;flex-direction:column;min-height:calc(100dvh - 96px - env(safe-area-inset-bottom))}
-.one .mid{flex:1;display:flex;flex-direction:column;justify-content:center;padding:20px 24px}
-.one h1{font-size:44px;letter-spacing:-.035em}
-.dots{display:flex;gap:6px}.dots i{flex:1;height:5px;border-radius:3px;background:var(--muted)}.dots .d{background:var(--ok)}.dots .n{background:var(--pri)}
+/* Home: one window lights in the village per cleared quest */
+.sky h1{max-width:9.2em}.lit{animation:lit .9s ease-out}@keyframes lit{0%{opacity:0}60%{opacity:1}75%{opacity:.4}100%{opacity:1}}
+.drift{animation:drift 60s ease-in-out infinite alternate}@keyframes drift{to{transform:translateX(26px)}}
+.shoot{stroke-dasharray:60 400;stroke-dashoffset:60;animation:shoot 1.5s .5s ease-out both}@keyframes shoot{to{stroke-dashoffset:-240;opacity:0}}
+/* Status: the last 30 days as a constellation */
+.month{position:relative;color:#fff;padding:0 16px 18px}.month svg.con{display:block;width:calc(100% + 32px);margin:0 -16px;touch-action:pan-y}
+.month h1{font-size:33px}.month p{font-size:14px;margin-top:6px;min-height:1.5em}
+.con path{fill:none;stroke:#fff;stroke-opacity:.28}.con circle{fill:#fff}.con .today{fill:#ffd9a0}.con .ring{fill:none;stroke:#ffd9a0;stroke-width:1.5}
+.area{display:grid;grid-template-columns:1fr 1fr;column-gap:24px}.area div{padding:12px 0;border-bottom:1px solid var(--line)}.area b{display:block;font-size:27px;font-weight:600;letter-spacing:-.02em;line-height:1.2;font-variant-numeric:tabular-nums}
+.link{color:var(--pri);font-weight:500;font-size:14px;padding:0 0 0 12px}
+.sw{width:48px;height:28px;min-height:0;border-radius:14px;background:var(--muted);border:1px solid var(--line);position:relative;flex:none}.sw::before{content:"";position:absolute;inset:-9px}.sw::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:var(--dim);top:3px;left:3px;transition:transform .16s}.sw[aria-checked=true]{background:var(--pri)}.sw[aria-checked=true]::after{background:var(--prifg);transform:translateX(20px)}
 /* overlays */
 .shade{position:fixed;inset:0;background:rgba(0,0,0,.66);z-index:50;display:grid;place-items:center;padding:20px;animation:fade .18s}
 .win{width:100%;max-width:400px;animation:open .32s cubic-bezier(.2,0,0,1)}
@@ -88,11 +94,11 @@ input[type=text]{width:100%;min-height:48px;background:var(--muted);border:1px s
 <nav class="proto" aria-label="Prototype controls"><button data-act="prev" aria-label="Previous layout">←</button><span id="vname"></span><button data-act="next" aria-label="Next layout">→</button><button class="tune" data-act="tune">Try it</button></nav>
 <script>
 const $=s=>document.querySelector(s), P=new URLSearchParams(location.search);
-const NAMES={A:"A · Briefing",B:"B · Status",C:"C · One thing"};
+const NAMES={home:"Home",status:"Status"};
 const hr=new Date().getHours();
-const S={v:NAMES[P.get("variant")]?P.get("variant"):"A",theme:P.get("theme")==="abyss"?"abyss":"ember",
- time:hr<5?"late":hr<12?"morning":hr<18?"afternoon":"night",wx:"rain",mode:"Work",focus:null,over:null,sig:"core",
- levels:{Quests:3,Warnings:3,"Core reminds me":0,News:0},
+const S={v:NAMES[P.get("page")]?P.get("page"):"home",theme:P.get("theme")==="abyss"?"abyss":"ember",
+ time:hr<5?"late":hr<12?"morning":hr<18?"afternoon":"night",wx:"rain",quiet:false,pick:null,
+ levels:{Quests:3,Reminders:3,Warnings:3,"Core reminds me":0},
  quests:[
   {id:"work",t:"Workout",s:"Today's pick: 15 min core, no equipment",have:0,goal:1,streak:4,stat:"Body",go:"Open"},
   {id:"talk",t:"Connect the words",s:"60 seconds, out loud",have:0,goal:1,streak:6,stat:"Voice",go:"Start"},
@@ -101,7 +107,7 @@ const S={v:NAMES[P.get("variant")]?P.get("variant"):"A",theme:P.get("theme")==="
   {id:"close",t:"Close the day",s:"Log spending, pick tomorrow's one thing",have:0,goal:1,streak:3,stat:"Order",go:"Open"}],
  log:[{k:"Core reminds me",t:"Share the work you finished this week",w:"09:00"},{k:"Warning",t:"2 cards slip when the week ends on Sunday",w:"08:00"},{k:"Quests",t:"5 daily quests are ready",w:"07:00"}],unread:2};
 const LV=["Silent","Normal","High","Emergency"];
-const SIG={core:["Tap tap, long",[120,90,120,90,900,250,120,90,120,90,900]],heart:["Heartbeat",[180,120,320,600,180,120,320,600,180,120,320]],siren:["Long waves",[1200,250,1200,250,1200]]};
+const PAST=[2,3,3,1,4,4,5,3,2,0,3,4,4,5,5,4,2,3,5,4,3,4,5,5,3,4,5,5,5];
 const BASE={Body:71,Voice:83,Mind:90,Order:58};
 const QUOTES={morning:"Strong fundamentals outlast every framework.",afternoon:"Work nobody hears about doesn't get counted. Tell someone what you shipped.",night:"Programming is just moving data around and managing state.",late:"Rest is part of the work."};
 const done=q=>q.have>=q.goal, left=()=>S.quests.filter(q=>!done(q)), esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -113,47 +119,47 @@ function greet(){
  if(!n) return {morning:"All clear before noon",afternoon:"All clear. The day is yours",night:"All clear. Good night's work",late:"All clear. Go to sleep"}[S.time];
  return {morning:{rain:"Rainy morning, warm start",clear:"Clear morning, fresh start",cloud:"Slow grey morning"},afternoon:{rain:"Rain outside, focus inside",clear:"Bright afternoon ahead",cloud:"A quiet afternoon"},night:{rain:"Rain on the window tonight",clear:"A clear night to wind down",cloud:"A soft, cloudy evening"},late:{rain:"Late night, soft rain",clear:"A moonlit session",cloud:"Still up, night owl?"}}[S.time][S.wx];}
 const wxText=()=>({rain:"26° and raining. Workout indoors today",clear:"31° and clear",cloud:"28° and cloudy"}[S.wx]);
-function scene(){
+function scene(){const lit=5-left().length;
  const sky={morning:["#39556f","#c98a6b"],afternoon:["#2f6690","#7fa8bd"],night:["#141a33","#4a3b5c"],late:["#070a16","#1d2747"]}[S.time],dark=S.time==="night"||S.time==="late";
  let x=`<svg class="scene" viewBox="0 0 400 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${sky[0]}"/><stop offset="1" stop-color="${sky[1]}"/></linearGradient><linearGradient id="f" x2="0" y2="1"><stop offset=".45" stop-opacity="0"/><stop offset="1" stop-opacity=".62"/></linearGradient></defs><rect width="400" height="330" fill="url(#g)"/>`;
  if(dark&&S.wx!=="rain")for(let i=0;i<46;i++)x+=`<circle cx="${i*83%400}" cy="${i*47%170}" r="${.5+i%3*.4}" fill="#fff" opacity="${.3+i%4*.17}"/>`;
  x+=dark?`<path d="M310 71a27 27 0 1 0 23 37 23 23 0 0 1-23-37Z" fill="#f3ead7" opacity="${S.wx==="clear"?1:.6}"/>`:`<circle cx="306" cy="${S.time==="morning"?152:92}" r="30" fill="#ffe2ae" opacity="${S.wx==="clear"?1:.5}"/>`;
- if(S.wx!=="clear")x+=`<g fill="#fff" opacity="${dark?.13:.3}"><rect x="212" y="104" width="160" height="26" rx="13"/><rect x="252" y="84" width="84" height="34" rx="17"/><rect x="28" y="72" width="130" height="22" rx="11"/></g>`;
+ if(S.wx!=="clear")x+=`<g class="drift" fill="#fff" opacity="${dark?.13:.3}"><rect x="212" y="104" width="160" height="26" rx="13"/><rect x="252" y="84" width="84" height="34" rx="17"/><rect x="28" y="72" width="130" height="22" rx="11"/></g>`;
  x+=`<path d="M0 235 70 190l55 34 75-62 70 58 52-30 78 50v95H0Z" fill="#0b0f18" opacity=".45"/><path d="M0 270q90-46 190-10t210-18v88H0Z" fill="#0b0f18" opacity=".7"/>`;
+ if(lit===5&&dark)x+='<path class="shoot" d="M60 30 250 120" stroke="#fff" stroke-width="1.6" fill="none"/>';
  if(S.wx==="rain"){x+='<g class="rain">';for(let i=0;i<44;i++)x+=`<line x1="${i*61%400}" y1="${i*37%300}" x2="${i*61%400-4}" y2="${i*37%300+15}" style="animation-delay:-${i%8/10}s"/>`;x+="</g>"}
- return x+'<rect width="400" height="330" fill="url(#f)"/></svg>';}
+ x+='<rect width="400" height="330" fill="url(#f)"/>';
+ [[320,214],[335,207],[350,215],[364,206],[379,213]].forEach(([a,b],i)=>{x+=`<path d="M${a-6} ${b+12}v-10l6-6 6 6v10Z" fill="#080b12"/>`+(i<lit?`<g class="${i===lit-1?"lit":""}"><circle cx="${a}" cy="${b+5}" r="9" fill="#ffbf6b" opacity=".3"/><rect x="${a-2}" y="${b+3}" width="4" height="5" fill="#ffd08a"/></g>`:`<rect x="${a-2}" y="${b+3}" width="4" height="5" fill="#fff" opacity=".12"/>`)});
+ return x+"</svg>";}
 const icons=()=>`<button class="ic" data-act="log" aria-label="Messages, ${S.unread} unread">${I.bell}${S.unread?`<b class="badge">${S.unread}</b>`:""}</button><button class="ic" data-act="settings" aria-label="Alert settings">${I.set}</button>`;
 const qrow=q=>`<div class="q ${done(q)?"done":""}"><button class="chk" data-act="tick" data-id="${q.id}" aria-label="${done(q)?"Undo":"Complete"} ${q.t}">${I.ok}</button><button class="qo" data-act="quest" data-id="${q.id}"><span class="qt">${q.t}</span><small>${q.s}</small></button><span class="mono dim">${prog(q)}</span></div>`;
 const upcoming=()=>`<div class="next"><span class="mono">14:00</span><div>Team sync<div class="dim">Calendar</div></div></div><div class="next"><span class="mono">Today</span><div>Send the project report<div class="dim">Due card, School board</div></div></div><div class="next"><span class="mono">Sun</span><div><span class="warn">2 cards slip when the week ends</span><div class="dim">Core board</div></div></div>`;
 const V={
-A:()=>`<div class="top over"><span class="sp"></span>${icons()}</div><header class="sky">${scene()}<div><h1>${greet()}</h1><p class="wx">${wxText()}</p></div></header>
- <div class="pad"><section><div class="row"><h2 class="sp">Daily quests</h2><span class="mono dim">${5-left().length}/5</span></div>${S.quests.map(qrow).join("")}</section>
+home:()=>`<div class="top over"><span class="sp"></span>${icons()}</div><header class="sky">${scene()}<div><h1>${greet()}</h1><p class="wx">${wxText()}</p></div></header>
+ <div class="pad"><section><div class="row"><h2 class="sp">Daily quests</h2><span class="mono dim">${5-left().length}/5</span><button class="link" data-act="go" data-id="status">Status</button></div>${S.quests.map(qrow).join("")}</section>
  <section><h2>Coming up</h2>${upcoming()}</section><section><blockquote>${QUOTES[S.time]}</blockquote><p class="dim" style="margin-top:6px">Core reminds you</p></section></div>`,
-B:()=>{const c=5-left().length;return `<div class="top"><span class="micro sp">Status</span>${icons()}</div><div class="pad">
- <div class="hud"><div class="row"><h1 class="sp" style="font-size:25px">${greet()}</h1></div><p class="mono dim" style="margin:8px 0 14px">${wxText()}</p>
- <div class="seg" role="group" aria-label="Mode">${["Work","Focus","Rest"].map(m=>`<button data-act="mode" data-id="${m}" aria-pressed="${S.mode===m}">${m}</button>`).join("")}</div>
- <p class="dim" style="font-size:13px;margin-top:8px">${{Work:"Quests and warnings can interrupt you.",Focus:"Only warnings can interrupt you.",Rest:"Nothing interrupts you."}[S.mode]}</p></div>
- <section class="hud"><div class="row"><h2 class="sp">Daily quests</h2><span class="mono">${c}/5</span></div><div class="bar" style="margin-top:10px"><i style="width:${c*20}%"></i></div>${S.quests.map(qrow).join("")}</section>
- <section class="hud"><h2>Last 30 days</h2><p class="dim" style="font-size:13px;margin-bottom:8px">Share of quests cleared</p>${Object.entries(BASE).map(([k,b])=>{const n=Math.min(100,b+S.quests.filter(q=>q.stat===k&&done(q)).length*3);return `<div class="stat"><span>${k}</span><div class="bar"><i style="width:${n}%"></i></div><span class="mono">${n}%</span></div>`}).join("")}</section>
- <section class="hud"><h2>Coming up</h2>${upcoming()}</section></div>`},
-C:()=>{const l=left(),q=l.find(x=>x.id===S.focus)||l[0];return `<div class="one"><div class="top"><span class="sp dim" style="font-size:14px">${greet()}</span>${icons()}</div>
- <div class="pad"><div class="dots" role="img" aria-label="${5-l.length} of 5 quests cleared">${S.quests.map(x=>`<i class="${done(x)?"d":x===q?"n":""}"></i>`).join("")}</div></div>
- <div class="mid">${q?`<p class="dim">${l.length===1?"Last one today":"Do this now"}</p><h1 style="margin:8px 0 12px">${q.t}</h1><p style="font-size:18px">${q.s}</p><p class="mono dim" style="margin-top:14px">${prog(q)}</p>`:`<h1>Nothing left today</h1><blockquote class="dim" style="margin-top:16px">${QUOTES[S.time]}</blockquote>`}</div>
- ${q?`<div class="pad" style="display:grid;gap:10px"><button class="btn p" style="min-height:56px;font-size:17px" data-act="quest" data-id="${q.id}">${q.go}</button><div class="row"><button class="btn sp" data-act="tick" data-id="${q.id}">Done</button><button class="btn sp" data-act="skip" data-id="${q.id}">Later</button></div></div>`:""}
- <div class="pad" style="padding-top:18px"><span class="dim" style="font-size:14px">Next: Team sync at 14:00</span></div></div>`}};
+status:()=>{const c=5-left().length,deep={morning:["#1d2b3d","#6b4a45"],afternoon:["#173449","#2f5a72"],night:["#141a33","#4a3b5c"],late:["#070a16","#1d2747"]}[S.time];
+ return `<div style="background:linear-gradient(${deep[0]},${deep[1]})"><div class="top" style="color:#fff"><button class="sp" style="text-align:left" data-act="go" data-id="home">← Home</button>${icons()}</div><header class="month">${constellation(c)}<h1>${c===5?"All five cleared":`${c} of 5 cleared`}</h1><p id="pick">${pickText(c)}</p></header></div>
+ <div class="pad"><section><h2>Last 30 days</h2><p class="dim" style="font-size:14px">Share of quests cleared</p><div class="area">${Object.entries(BASE).map(([k,b])=>`<div><b>${Math.min(100,b+S.quests.filter(q=>q.stat===k&&done(q)).length*3)}%</b>${k}</div>`).join("")}</div></section>
+ <section><h2>Streaks</h2>${[...S.quests].sort((a,b)=>b.streak-a.streak).map(q=>`<div class="q" style="min-height:48px"><span class="sp">${q.t}</span><span class="mono dim" style="font-size:13px">${q.streak+(done(q)?1:0)} days</span></div>`).join("")}</section>
+ <section><div class="row"><h2 class="sp">Messages</h2><button class="link" data-act="log">All</button></div>${S.log.slice(0,3).map(m=>`<div class="next"><span class="mono">${m.w}</span><div>${m.t}</div></div>`).join("")}</section></div>`}};
+/* Left to right is 30 days ago to today; higher is more quests cleared. */
+const days=c=>[...PAST,c], pos=(n,i)=>[18+i*12.4,150-n*24];
+function constellation(c){const d=days(c),pt=d.map(pos),sel=pt[S.pick??29];return `<svg class="con" viewBox="0 0 396 172" role="img" aria-label="Quests cleared per day over 30 days, ${c} of 5 today"><path d="M${pt.map(p=>p.join(" ")).join("L")}"/>${pt.map(([x,y],i)=>`<circle class="${i===29?"today":""}" cx="${x}" cy="${y}" r="${i===29?4.5:1.2+d[i]*.42}" opacity="${i===29?1:.35+d[i]*.13}"/>`).join("")}<circle class="ring" cx="${sel[0]}" cy="${sel[1]}" r="9"/></svg>`}
+function pickText(c){const i=S.pick??29,n=days(c)[i],ago=29-i;return ago?`${new Date(Date.now()-ago*864e5).toLocaleDateString("en",{weekday:"long",month:"short",day:"numeric"})}: ${n} of 5`:"Each star is a day. Higher means more cleared."}
 function draw(){document.documentElement.dataset.theme=S.theme;$("#app").innerHTML=V[S.v]();$("#vname").textContent=NAMES[S.v];
- const u=new URL(location);u.searchParams.set("variant",S.v);u.searchParams.set("theme",S.theme);history.replaceState(0,"",u);}
+ const u=new URL(location);u.searchParams.delete("variant");u.searchParams.set("page",S.v);u.searchParams.set("theme",S.theme);history.replaceState(0,"",u);}
 /* overlays */
 let tick=null,lastFocus=null;
 function show(html,sheet){clearInterval(tick);if(!$("#over").innerHTML)lastFocus=document.activeElement;$("#over").innerHTML=`<div class="shade" data-act="shade"><div class="${sheet?"sheet":"win hud"}" role="dialog" aria-modal="true" tabindex="-1">${html}</div></div>`;$("#over [role=dialog]").focus({preventScroll:true});}
 function hide(){clearInterval(tick);$("#over").innerHTML="";if(lastFocus&&lastFocus.isConnected)lastFocus.focus({preventScroll:true});}
 const head=t=>`<div class="row"><h2 class="sp">${t}</h2><button class="btn s" data-act="close">Close</button></div>`;
-function buzz(l){if(!navigator.vibrate)return false;return navigator.vibrate([[0],[200],[400,150,400],SIG[S.sig][1]][l]);}
+function buzz(l){if(!navigator.vibrate)return false;return navigator.vibrate([[0],[200],[400,150,400],[900,200,900,200,900]][l]);}
 const FIRE={
  quest:["Quests","Daily quests have arrived",()=>`${left().length} to clear today. First up: ${(left()[0]||S.quests[0]).t}.`,"Accept"],
  warn:["Warnings","The week ends tonight",()=>"2 cards on your Core board are still open. They slip into next week at midnight.","Show cards"],
  clear:["Quests","All daily quests cleared",()=>"5 of 5. Your streak is now 4 days.","Nice"]};
-function fire(k){const [kind,t,b,a]=FIRE[k];S.log.unshift({k:kind,t,w:new Date().toTimeString().slice(0,5)});S.unread++;draw();buzz(k==="clear"?2:S.levels[kind]);
+function fire(k){const [kind,t,b,a]=FIRE[k];S.log.unshift({k:kind,t,w:new Date().toTimeString().slice(0,5)});S.unread++;draw();buzz(k==="clear"?2:S.quiet&&(hr>=23||hr<7)?0:S.levels[kind]);
  show(`<span class="micro ${k==="warn"?"warn":k==="clear"?"ok":""}">${k==="warn"?"Warning":k==="clear"?"Cleared":"Quest"}</span><h2>${t}</h2><p>${b()}</p><div class="row" style="margin-top:20px"><button class="btn p sp" data-act="close">${a}</button>${k==="clear"?"":'<button class="btn" data-act="close">Snooze 10m</button>'}</div>`);}
 function finish(q,n){const was=left().length;q.have=Math.min(q.goal,n);draw();if(was&&!left().length)setTimeout(()=>fire("clear"),250);}
 const WORDS=["banana","river","keyboard","rain","bridge","coffee","mirror","train"];
@@ -169,22 +175,20 @@ function quest(q){
  show(`${head(q.t)}${extra}<button class="btn p" style="width:100%;margin-top:18px" data-act="finish" data-id="${q.id}">${done(q)?"Already cleared":"Mark done"}</button>`,1);}
 function settings(){show(`${head("Alerts")}<p class="dim">How hard each kind of message gets your attention. Tap a level to feel it.</p>
  ${Object.entries(S.levels).map(([k,l])=>`<div class="set"><div>${k}</div><div class="seg" role="group" aria-label="${k}">${LV.map((n,i)=>`<button data-act="level" data-id="${k}" data-n="${i}" aria-pressed="${l===i}">${n}</button>`).join("")}</div></div>`).join("")}
- <div class="set"><div>Emergency pattern</div><div class="seg" role="group" aria-label="Emergency pattern">${Object.entries(SIG).map(([k,[n]])=>`<button data-act="sig" data-id="${k}" aria-pressed="${S.sig===k}">${n}</button>`).join("")}</div></div>
- <div class="set row"><div class="sp">Quiet hours<div class="dim" style="font-size:13px">Emergency waits until morning</div></div><span class="mono" style="font-size:13px">23:00 to 07:00</span></div>
+ <div class="set row"><div class="sp">Quiet hours<div class="dim" style="font-size:13px">${S.quiet?"23:00 to 07:00. Messages arrive without sound or vibration.":"Off. Emergency can wake you at any hour."}</div></div><button class="sw" role="switch" aria-checked="${S.quiet}" aria-label="Quiet hours" data-act="quiet"></button></div>
  ${navigator.vibrate?"":'<p class="warn" style="margin-top:14px">This browser can\'t vibrate. Open the page in Chrome or Samsung Internet on your phone.</p>'}`,1);}
 function logs(){S.unread=0;draw();show(`${head("Messages")}${S.log.map(m=>`<div class="next"><span class="mono">${m.w}</span><div>${m.t}<div class="dim" style="font-size:13px">${m.k}</div></div></div>`).join("")}`,1);}
 const seg=(label,key,opts)=>`<div class="set"><div>${label}</div><div class="seg" role="group" aria-label="${label}">${opts.map(([v,n])=>`<button data-act="opt" data-k="${key}" data-id="${v}" aria-pressed="${S[key]===v}">${n}</button>`).join("")}</div></div>`;
 function tune(){show(`${head("Try it")}<p class="dim">Prototype controls. These aren't part of the design.</p><div class="set"><div>Make a message arrive</div><div class="row" style="margin-top:8px"><button class="btn s sp" data-act="fire" data-id="quest">Quest</button><button class="btn s sp" data-act="fire" data-id="warn">Warning</button><button class="btn s sp" data-act="fire" data-id="clear">Cleared</button></div></div>
  ${seg("Time of day","time",[["morning","Morning"],["afternoon","Midday"],["night","Night"],["late","Late"]])}${seg("Weather","wx",[["rain","Rain"],["clear","Clear"],["cloud","Cloudy"]])}${seg("Theme","theme",[["ember","Ember"],["abyss","Abyss"]])}`,1);}
-function cycle(d){const k=Object.keys(NAMES);S.v=k[(k.indexOf(S.v)+d+3)%3];draw();scrollTo(0,0);}
+function cycle(d){const k=Object.keys(NAMES);S.v=k[(k.indexOf(S.v)+d+k.length)%k.length];draw();scrollTo(0,0);}
 document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b)return;const {act,id,n,k}=b.dataset,q=S.quests.find(x=>x.id===id);
  if(act==="shade"){if(e.target===b)hide();return}
  ({prev:()=>cycle(-1),next:()=>cycle(1),tune,log:logs,settings,close:hide,quest:()=>quest(q),finish:()=>{hide();finish(q,q.goal)},
- tick:()=>finish(q,done(q)?0:q.goal),skip:()=>{const l=left();S.focus=l[(l.indexOf(q)+1)%l.length].id;draw()},
- add:()=>{finish(q,Math.max(0,q.have+ +n));if(done(q))hide();else quest(q)},mode:()=>{S.mode=id;draw()},fire:()=>fire(id),
- level:()=>{S.levels[id]=+n;const y=$(".sheet").scrollTop;settings();$(".sheet").scrollTop=y;buzz(+n)},sig:()=>{S.sig=id;const y=$(".sheet").scrollTop;settings();$(".sheet").scrollTop=y;buzz(3)},
- opt:()=>{S[k]=id;draw();tune()}})[act]?.();});
+ tick:()=>finish(q,done(q)?0:q.goal),add:()=>{finish(q,Math.max(0,q.have+ +n));if(done(q))hide();else quest(q)},go:()=>{S.v=id;S.pick=null;draw();scrollTo(0,0)},quiet:()=>{S.quiet=!S.quiet;const y=$(".sheet").scrollTop;settings();$(".sheet").scrollTop=y},fire:()=>fire(id),
+ level:()=>{S.levels[id]=+n;const y=$(".sheet").scrollTop;settings();$(".sheet").scrollTop=y;buzz(+n)},opt:()=>{S[k]=id;draw();tune()}})[act]?.();});
 document.addEventListener("keydown",e=>{if(e.key==="Escape")hide();if(e.target.matches("input")||$("#over").innerHTML)return;if(e.key==="ArrowLeft")cycle(-1);if(e.key==="ArrowRight")cycle(1)});
+document.addEventListener("pointerdown",e=>{const g=e.target.closest(".con");if(!g)return;const b=g.getBoundingClientRect();S.pick=Math.max(0,Math.min(29,Math.round(((e.clientX-b.left)/b.width*396-18)/12.4)));draw()});
 draw();
 </script>
 </body></html>
