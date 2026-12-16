@@ -6,8 +6,7 @@ import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { editorTheme, livePreview, markdownStyle, titleLine } from "@/lib/markdown-live";
 import { type Embed, embedsExtension, finishUpload, setEmbeds, startUpload } from "@/lib/markdown-embeds";
-import { vim } from "@replit/codemirror-vim";
-import { applyVimrc, vimTheme } from "@/lib/vim-mode";
+import { applyVimrc, vimExtension } from "@/lib/vim-mode";
 import { cn } from "@/lib/utils";
 
 // MarkdownEditor is where notes are written (#136): markdown shown as it
@@ -172,7 +171,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
         doc: value,
         extensions: [
           // First, so Vim sees a key before the editor's own keymaps.
-          vimMode.current.of(vimKeys ? [vim({ status: true }), vimTheme] : []),
+          vimMode.current.of(vimKeys ? vimExtension() : []),
           Prec.highest(
             EditorView.domEventHandlers({
               keydown: (e) => {
@@ -277,7 +276,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   useEffect(() => {
     const v = view.current;
     if (!v) return;
-    v.dispatch({ effects: vimMode.current.reconfigure(vimKeys ? [vim({ status: true }), vimTheme] : []) });
+    v.dispatch({ effects: vimMode.current.reconfigure(vimKeys ? vimExtension() : []) });
     if (vimKeys) applyVimrc(v, vimrc);
   }, [vimKeys, vimrc]);
 

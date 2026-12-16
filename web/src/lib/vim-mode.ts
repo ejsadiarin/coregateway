@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { getCM, Vim } from "@replit/codemirror-vim";
-import { EditorView } from "@codemirror/view";
+import { getCM, vim, Vim } from "@replit/codemirror-vim";
+import { drawSelection, EditorView, panels } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 
 // Vim keys in a page's editor (coregateway#168), turned on per device in
@@ -10,22 +10,43 @@ import type { Extension } from "@codemirror/state";
 
 export const DEFAULT_VIMRC = "inoremap kj <Esc>";
 
-// vimTheme fits Vim's mode line to the page: a small monospace label at
-// the bottom of the screen while the page scrolls, not a white bar, and
-// the block cursor in the app's accent.
-export const vimTheme: Extension = EditorView.theme({
+// The row under the scrolling page where the mode line goes, so it never
+// sits on the text. The dashboard shell renders it; it is empty, and takes
+// no room, unless an editor has Vim keys on.
+export const MODE_ROW_ID = "editor-mode-row";
+
+// vimTheme fits Vim's mode line to the page: a small monospace label, not
+// a white bar, lined up with the text by the row's --mode-row-x. The block
+// cursor and the selection are in the app's accent.
+const vimTheme: Extension = EditorView.theme({
   ".cm-panels": { backgroundColor: "var(--background)", color: "var(--muted-foreground)" },
   ".cm-panels-bottom": { position: "sticky", bottom: "0", borderTop: "1px solid var(--border)" },
   ".cm-vim-panel": {
-    padding: "0.375rem 0",
+    boxSizing: "border-box",
+    width: "100%",
+    maxWidth: "96rem",
+    margin: "0 auto",
+    padding: "0.375rem var(--mode-row-x, 0)",
     fontFamily: "var(--font-mono, ui-monospace, monospace)",
     fontSize: "11px",
     letterSpacing: "0.18em",
   },
   ".cm-vim-panel input": { color: "var(--foreground)", fontFamily: "inherit", letterSpacing: "normal" },
+  // As specific as CodeMirror's own rule for a focused editor, which would
+  // otherwise win with its pale lilac.
+  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground": {
+    backgroundColor: "color-mix(in oklab, var(--primary) 28%, transparent)",
+  },
   ".cm-fat-cursor": { background: "var(--primary) !important", color: "var(--background) !important" },
   "&:not(.cm-focused) .cm-fat-cursor": { background: "none !important", outline: "1px solid var(--primary) !important" },
 });
+
+// vimExtension is all an editor needs for Vim keys. Vim hides the browser's
+// own selection, so drawSelection paints what visual mode has selected.
+export function vimExtension(): Extension {
+  const row = document.getElementById(MODE_ROW_ID);
+  return [vim({ status: true }), drawSelection(), row ? panels({ bottomContainer: row }) : [], vimTheme];
+}
 
 const ON_KEY = "pages:vim";
 const RC_KEY = "pages:vimrc";

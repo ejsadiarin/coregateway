@@ -37,6 +37,22 @@ The browser suite covers everything after the share sheet
 files, run with the e2e host treated as a secure origin so the service
 worker runs); only the share sheet listing the app needs the phone.
 
+## Keyboard
+
+**Command palette.** Ctrl+K (⌘K on a Mac) opens it from anywhere; on a
+phone, use the search button in the header. It goes to any screen,
+Settings section, page (by title) or Kanban or Draw board (by name), and
+runs a few actions such as New page. **Kanban → Default board** opens the
+default Kanban board directly; it is listed once a board is the default
+(or is the only one). Whatever is typed can also be searched in the Feed.
+
+**Vim keys in pages and journal entries.** Turn them on per device in
+Settings → Pages, with mappings written as in a `.vimrc`
+(`inoremap kj <Esc>` to start with). Visual mode (`v`) highlights the
+selected characters and visual line mode (`V`) the selected lines. The
+mode (NORMAL, INSERT, VISUAL LINE) shows in its own row at the bottom of
+the window, under the page, which is also where `:` and `/` are typed.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
 ## Getting Started

@@ -35,6 +35,7 @@ import {
 } from "@/lib/command-palette";
 import { navItems } from "@/components/layout/sidebar-nav-items";
 import { SETTINGS_SECTIONS } from "@/lib/settings-sections";
+import { defaultBoardOf } from "@/pages/dashboard/kanban/board-logic";
 import { useNewPage } from "@/hooks/use-new-page";
 
 // The command palette (coregateway#169): Ctrl+K / ⌘K from anywhere opens
@@ -48,6 +49,8 @@ interface Entry {
   group: "Go to" | "Pages" | "Boards" | "Actions";
   label: string;
   hint?: string;
+  // Typing the hint's words doesn't find the row.
+  hintUnmatched?: boolean;
   icon: LucideIcon;
   run: () => void;
 }
@@ -111,6 +114,19 @@ export function CommandPalette() {
         // The board list, not the default board Settings may open.
         run: go(item.path, item.path === "/dashboard/kanban" ? { allBoards: true } : undefined),
       });
+      const board = item.path === "/dashboard/kanban" && defaultBoardOf(kanban.data);
+      if (board) {
+        out.push({
+          id: "go:default-board",
+          group: "Go to",
+          label: "Kanban → Default board",
+          // Typing the board's name finds its own row under Boards.
+          hint: board.name,
+          hintUnmatched: true,
+          icon: item.icon,
+          run: go(`/dashboard/kanban/${board.id}`),
+        });
+      }
     }
     for (const s of SETTINGS_SECTIONS) {
       if ("admin" in s && !isAdmin) continue;
@@ -306,13 +322,13 @@ function Row({ value, entry, onPick }: { value: string; entry: Entry; onPick: (e
   return (
     <Command.Item
       value={value}
-      keywords={entry.hint ? [entry.label, entry.hint] : [entry.label]}
+      keywords={entry.hint && !entry.hintUnmatched ? [entry.label, entry.hint] : [entry.label]}
       onSelect={() => onPick(entry)}
       className={rowClass}
     >
       <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
       <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-      {entry.hint && <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{entry.hint}</span>}
+      {entry.hint && <span className="max-w-[45%] shrink-0 truncate font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">{entry.hint}</span>}
     </Command.Item>
   );
 }

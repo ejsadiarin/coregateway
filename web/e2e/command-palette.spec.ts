@@ -53,6 +53,23 @@ test("a page opens by its title, and a board by its name", async ({ page }) => {
   await expect(page).toHaveURL(boardUrl);
 });
 
+test("the default Kanban board has its own row under Go to", async ({ page }) => {
+  await login(page);
+  const board = await newBoard(page, "Palette default");
+  const boardUrl = page.url();
+  const id = boardUrl.split("/").pop();
+  const made = await page.request.patch(`${api}/api/coreban/boards/${id}`, { data: { default: true } });
+  expect(made.ok(), await made.text()).toBe(true);
+
+  await page.goto("/dashboard");
+  await go(page, "default board", new RegExp(`^Kanban → Default board\\s*${board}`));
+  await expect(page).toHaveURL(boardUrl);
+
+  // Kanban itself still comes first for its own name.
+  await go(page, "kanban", "Kanban");
+  await expect(page).toHaveURL(/\/dashboard\/kanban$/);
+});
+
 test("actions run, and anything typed can be searched in the Feed", async ({ page }) => {
   await login(page);
   const before = await page.evaluate(() => document.documentElement.dataset.theme);

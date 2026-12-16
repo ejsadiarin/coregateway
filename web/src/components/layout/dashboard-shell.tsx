@@ -9,6 +9,7 @@ import { PageTitleProvider } from "./page-title";
 import { cn } from "@/lib/utils";
 import { tabEnterFrom } from "@/lib/motion";
 import { bottomTabOf, primaryItems } from "./bottom-nav-items";
+import { MODE_ROW_ID } from "@/lib/vim-mode";
 import { useDrawFocus } from "@/lib/draw-focus";
 import { CommandPalette } from "./command-palette";
 
@@ -69,6 +70,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {children}
         </main>
 
+        {/* Vim's mode line, in a row of its own under the page; above the
+            docked bar and the home indicator on a phone. */}
+        <div
+          id={MODE_ROW_ID}
+          className={cn(
+            "shrink-0 bg-background [--mode-row-x:1rem] md:[--mode-row-x:2rem] lg:[--mode-row-x:4rem]",
+            hasBottomBar
+              ? "not-empty:pb-[calc(4rem+env(safe-area-inset-bottom))] md:not-empty:pb-0"
+              : "not-empty:pb-[env(safe-area-inset-bottom)] md:not-empty:pb-0",
+          )}
+        />
       </div>
 
       {/* phone nav (orb or bottom bar), not under the full-screen editor */}
