@@ -321,12 +321,17 @@ self.addEventListener("push", (event) => {
   } catch {
     p = { body: event.data ? event.data.text() : "" };
   }
+  // ntfy already rang on this phone: Android stops a vibration when another
+  // notification vibrates, so this copy shows without one, or it would cut
+  // the long Emergency vibration short. Other systems have no ntfy app ringing.
+  const silent = p.alerted === true && /Android/.test(self.navigator.userAgent);
   event.waitUntil(
     self.registration.showNotification(p.title || "Reminder", {
       body: p.body || "",
       tag: p.tag || undefined,
       // A replaced reminder still alerts, as a new one would.
-      renotify: Boolean(p.tag),
+      renotify: Boolean(p.tag) && !silent,
+      silent,
       icon: "/icon-192.png",
       // The status bar's small icon: Android draws it white from the
       // alpha, so it is CORE's mark alone (without it, a generic bell).

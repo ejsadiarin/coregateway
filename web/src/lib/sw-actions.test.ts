@@ -88,3 +88,41 @@ describe("the service worker's Done", () => {
     expect(after).toEqual([]);
   });
 });
+
+// showPush runs the worker's push handler as the browser would and returns
+// the options it shows the notification with.
+async function showPush(userAgent: string, payload: object): Promise<Record<string, unknown>> {
+  const source = readFileSync(resolve(__dirname, "../../public/sw.js"), "utf8");
+  const handlers: Record<string, (event: unknown) => void> = {};
+  let shown: Record<string, unknown> = {};
+  let done: Promise<unknown> = Promise.resolve();
+  const self = {
+    addEventListener: (type: string, handler: (event: unknown) => void) => (handlers[type] = handler),
+    location: { origin: "https://core.test" },
+    navigator: { userAgent },
+    registration: {
+      showNotification: async (_title: string, options: Record<string, unknown>) => {
+        shown = options;
+      },
+    },
+  };
+  vm.runInContext(source, vm.createContext({ self, caches: {}, indexedDB: {}, URL, URLSearchParams, console }));
+  handlers.push({ data: { json: () => payload }, waitUntil: (p: Promise<unknown>) => (done = p) });
+  await done;
+  return shown;
+}
+
+describe("the service worker's notification", () => {
+  const android = "Mozilla/5.0 (Linux; Android 10; K) Chrome/143.0.0.0 Mobile Safari/537.36";
+  const desktop = "Mozilla/5.0 (X11; Linux x86_64) Chrome/143.0.0.0 Safari/537.36";
+
+  it("doesn't ring over ntfy's on an Android phone, which would cut its long vibration short", async () => {
+    const shown = await showPush(android, { tag: "reminder-1", level: "emergency", alerted: true });
+    expect(shown).toMatchObject({ silent: true, renotify: false, tag: "reminder-1" });
+  });
+
+  it("rings on Android when ntfy didn't take it, and on a computer either way", async () => {
+    expect(await showPush(android, { tag: "reminder-1" })).toMatchObject({ silent: false, renotify: true });
+    expect(await showPush(desktop, { tag: "reminder-1", alerted: true })).toMatchObject({ silent: false, renotify: true });
+  });
+});
