@@ -16,13 +16,13 @@ Principles, in order:
 4. **Keyboard and touch are both first-class.** Single-key shortcuts and focus rings on desktop; 44px targets and press-and-hold on phones.
 5. **Honest motion.** Motion confirms a change or shows where something went. It never decorates.
 
-Signature moments, at most one per view: HUD corner brackets (entrance portal and service-detail modal only), the floating terminal card (mono query line, big tabular number, micro spark, progress hairline), and the tracking pill (`● TRACKING X: click empty or Esc to release`).
+Signature moments, at most one per view: HUD corner brackets (`HudCorners`: the entrance portal, service details and the message pop-up only), a drawn sky (§7), the floating terminal card (mono query line, big tabular number, micro spark, progress hairline), and the tracking pill (`● TRACKING X: click empty or Esc to release`).
 
 ## 2. Colour
 
 ### Tokens and roles
 
-Components use theme tokens only (`bg-background`, `text-muted-foreground`, `border-border`, `bg-primary`, `var(--chart-N)`, `color-mix(in srgb, var(--token) N%, transparent)`). Hardcoded hexes and Tailwind palette colours (`amber-500`, `cyan-*`) are banned outside `src/lib/theme.ts`, so every surface follows the theme switch.
+Components use theme tokens only (`bg-background`, `text-muted-foreground`, `border-border`, `bg-primary`, `var(--chart-N)`, `color-mix(in srgb, var(--token) N%, transparent)`). Hardcoded hexes and Tailwind palette colours (`amber-500`, `cyan-*`) are banned outside `src/lib/theme.ts` (drawn skies: `src/lib/sky-colors.ts`), so every surface follows the theme switch.
 
 Ember, the default theme:
 
@@ -149,9 +149,20 @@ Use the `motion/react` engine, in isolated leaf components. No `window` scroll l
 - **Moves by key, menu or bulk bar:** the card glides to its new column (a shared layout), and the cards around it close up or make room by sliding. A pointer drop never glides.
 - **Phone board:** columns snap one at a time as you swipe (`snap-x snap-mandatory`, `snap-always`), each about 85% of the width so the next column's edge stays in view.
 - **Perpetual loops:** live dots and the beacon pulse only. Animate `transform` and `opacity` only, never width, height, top or left.
+- **The message pop-up** (`components/messages/message-pop-up.tsx`): the status window. It opens as a line that parts (a `clip-path`, 420ms), framed by the corner brackets, with a soft signal-coloured shadow. One at a time, one or two actions, and it waits while someone is typing or another window is open.
 - **Sound:** WebAudio ticks on select, confirm and error. Off by default and opt-in in Settings; `prefers-reduced-motion` turns them off. Under 30ms, with no external assets.
 - **Reduced motion:** honour `prefers-reduced-motion: reduce` everywhere: no cascade, fade or move.
 - **Targets:** LCP under 2.5s, INP under 200ms, CLS under 0.1, transforms at 60fps.
+
+### Drawn skies
+
+Status has one: the last 30 days as a constellation. It is an illustration, not a surface:
+
+- Its light is its own, the same in all five themes: colours come from `src/lib/sky-colors.ts`, which nothing else may use. Words on it use `SKY_TEXT` and reach 4.5:1 on the sky behind them.
+- It runs edge to edge under the header, with no border, radius or card.
+- It is SVG moved by CSS (`.sky-*` in `app.css`), `transform` and `opacity` only. Loops may run here, out of step with each other, because a sky that holds still is a picture. They pause while it is off screen (`data-still`), and none run with reduced motion.
+- What it shows is data (a star's height is the share of quests cleared), and it can also be read in words, by tap and by arrow key.
+- One per page.
 
 ## 8. Mobile, PWA, offline
 
@@ -174,11 +185,11 @@ Use the `motion/react` engine, in isolated leaf components. No `window` scroll l
 
 - Emoji in the UI. Inter as the display face. Pure `#000` or `#FFF`.
 - `glow-text` and `glow-box` neon outer shadows; gradient banner washes (`from-primary/10 via-accent/10 …`); purple-blue AI gradients; teal or cyan in the warm themes.
-- Shimmer sweeps on card hover, scan lines and particle fields inside the dashboard, custom cursors.
+- Shimmer sweeps on card hover, scan lines and particle fields inside the dashboard (a drawn sky's stars are the one exception, §7), custom cursors.
 - Centred app heroes, "Scroll to explore", three equal cards in a row, an eyebrow on every section.
 - `h-screen`; animating width, height, top or left; `backdrop-blur` on anything that scrolls.
 - More than one primary CTA in a view; duplicate CTA intents.
 - Mixed radii: 8px for interactive elements, 12px for cards, full for pills and statuses.
-- Hardcoded colours outside `theme.ts`.
+- Hardcoded colours outside `theme.ts` and, for drawn skies, `sky-colors.ts`.
 - Fake precision (`99.99%`) unless it comes from the API; placeholder photos.
 - AI copy clichés ("Seamless", "Unleash", "Next-gen"). Labels stay terminal-plain: `SYSTEM VITALS`, `AUTHENTICATION REQUIRED`.

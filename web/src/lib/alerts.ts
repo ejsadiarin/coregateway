@@ -15,6 +15,6 @@ export function coreAddress(origin: string): string | null {
 // quietText says what quiet hours do as they are set.
 export function quietText(quiet: AlertSettings["quiet_hours"]): string {
   return quiet.on
-    ? `From ${quiet.start} to ${quiet.end}, reminders arrive as ordinary notifications. None are held back.`
-    : "Reminders use the level above at any hour.";
+    ? `From ${quiet.start} to ${quiet.end}, everything arrives as an ordinary notification. Nothing is held back.`
+    : "The levels above apply at any hour.";
 }

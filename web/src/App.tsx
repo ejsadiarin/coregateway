@@ -9,6 +9,8 @@ import LoginPage from "@/pages/login";
 import RegisterPage from "@/pages/register";
 import { DashboardLayout } from "@/pages/dashboard/layout";
 import DashboardPage from "@/pages/dashboard/page";
+import StatusPage from "@/pages/dashboard/status/page";
+import MessagesPage from "@/pages/dashboard/status/messages";
 import ServicesPage from "@/pages/dashboard/services";
 import BudgetPage from "@/pages/dashboard/budget/page";
 import ExpensesPage from "@/pages/dashboard/budget/expenses";
@@ -77,6 +79,8 @@ export default function App() {
         <Route path="feed/journal/:name" element={<JournalEntryPage />} />
         <Route path="services" element={<ServicesPage />} />
         <Route path="exchange" element={<ExchangePage />} />
+        <Route path="status" element={<StatusPage />} />
+        <Route path="status/messages" element={<MessagesPage />} />
         <Route path="budget" element={<BudgetPage />} />
         <Route path="budget/expenses" element={<ExpensesPage />} />
         <Route path="budget/incomes" element={<IncomesPage />} />

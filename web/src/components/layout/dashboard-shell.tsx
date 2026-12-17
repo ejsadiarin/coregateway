@@ -12,6 +12,7 @@ import { bottomTabOf, primaryItems } from "./bottom-nav-items";
 import { MODE_ROW_ID } from "@/lib/vim-mode";
 import { useDrawFocus } from "@/lib/draw-focus";
 import { CommandPalette } from "./command-palette";
+import { MessagePopUp } from "@/components/messages/message-pop-up";
 
 const tabs = primaryItems.map((i) => i.path);
 
@@ -46,6 +47,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </div>
         {/* Ctrl+K / ⌘K from anywhere (coregateway#169). */}
         <CommandPalette />
+        {/* A message that has just come, over any page (coregateway#212). */}
+        <MessagePopUp />
 
         {/* Keyed so each route starts at the top. The entrance is a CSS
             animation the compositor runs on its own: the new page's mount

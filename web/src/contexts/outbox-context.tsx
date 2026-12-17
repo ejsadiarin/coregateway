@@ -31,6 +31,7 @@ import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import type { Expense, Income, Tag } from "@/types/api";
 import type { KanbanBoard, KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { repointLabelWrites } from "@/pages/dashboard/kanban/kanban-outbox";
+import { messagesKey } from "@/lib/messages";
 import { questKeys } from "@/lib/quests";
 import type { Quest } from "@/types/quest";
 import { thisWeekKey } from "@/lib/kanban-weeks";
@@ -150,6 +151,8 @@ function sent(
       );
     }
     void queryClient.invalidateQueries({ queryKey: questKeys.all });
+    // The last one of the day makes a message.
+    if (item.kind === "quest-day") void queryClient.invalidateQueries({ queryKey: messagesKey });
     return;
   }
   if (item.kind === "tag") {
@@ -754,6 +757,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       // service worker sent.
       void queryClient.invalidateQueries({ queryKey: ["kanban"] });
       void queryClient.invalidateQueries({ queryKey: questKeys.all });
+      void queryClient.invalidateQueries({ queryKey: messagesKey });
       void reload().then(run);
     };
     channel?.addEventListener("message", onMessage);

@@ -16,6 +16,10 @@ import {
 import { fetchKanbanReminders, remindersKey } from "@/lib/kanban";
 import { bellOf } from "@/lib/reminder-bell";
 import { CLOCK } from "@/lib/format";
+import { kindLabel, pathOf } from "@/lib/messages";
+import { useMessages } from "@/hooks/use-messages";
+import { messageTime } from "@/components/messages/message-list";
+import { cn } from "@/lib/utils";
 import type { KanbanReminder } from "@/types/kanban";
 
 // when says when a reminder next goes out, on this device's clock.
@@ -31,8 +35,12 @@ const held: Record<NonNullable<KanbanReminder["paused"]>, string> = {
   card_archived: "quiet: its card is archived",
 };
 
-// RemindersBell is the header's bell: the owner's next reminders from
-// coreban, with a badge for those going out in the next day.
+// How many messages the bell lists before pointing to all of them.
+const MESSAGES = 4;
+
+// RemindersBell is the header's bell: the latest messages from Core, with a
+// badge for the unread ones, and the next reminders. Closing it reads what
+// it showed.
 export function RemindersBell() {
   const navigate = useNavigate();
   const query = useQuery({
@@ -42,26 +50,28 @@ export function RemindersBell() {
     refetchInterval: 60_000,
   });
   const bell = bellOf(query.data ?? [], new Date());
+  const { messages, unread, isSuccess, read } = useMessages();
+  const latest = messages.slice(0, MESSAGES);
 
-  // The bell wiggles once, and its badge pops, each time more reminders
-  // come due while the app is open; what is already due when it opens, or
-  // a count going down, leaves them still.
+  // The bell wiggles once, and its badge pops, each time a message comes
+  // while the app is open; what is already unread when it opens, or a count
+  // going down, leaves them still.
   const reduce = useReducedMotion();
   const [seen, setSeen] = useState<number | null>(null);
   const [rings, setRings] = useState(0);
-  if (query.isSuccess && bell.dueSoon !== seen) {
-    if (seen !== null && bell.dueSoon > seen) setRings((n) => n + 1);
-    setSeen(bell.dueSoon);
+  if (isSuccess && unread !== seen) {
+    if (seen !== null && unread > seen) setRings((n) => n + 1);
+    setSeen(unread);
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => !open && void read(latest.filter((m) => !m.read_at).map((m) => m.id))}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
           size="icon"
           className="relative h-8 w-8 text-muted-foreground hover:bg-primary/10 hover:text-primary"
-          aria-label={bell.dueSoon ? `Reminders, ${bell.dueSoon} in the next day` : "Reminders"}
+          aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
         >
           <motion.span
             key={`ring-${rings}`}
@@ -71,7 +81,7 @@ export function RemindersBell() {
           >
             <Bell className="h-4 w-4" />
           </motion.span>
-          {bell.dueSoon > 0 && (
+          {unread > 0 && (
             <motion.span
               key={`due-${rings}`}
               initial={rings > 0 && !reduce ? { scale: 0.3, opacity: 0 } : false}
@@ -79,16 +89,30 @@ export function RemindersBell() {
               transition={{ type: "spring", bounce: 0.5, duration: 0.45 }}
               className="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-destructive px-0.5 text-[9px] text-destructive-foreground"
             >
-              {bell.dueSoon > 9 ? "9+" : bell.dueSoon}
+              {unread > 9 ? "9+" : unread}
             </motion.span>
           )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-2rem)]">
-        <DropdownMenuLabel>
-          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Reminders</span>
-        </DropdownMenuLabel>
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Messages</DropdownMenuLabel>
+        {latest.length === 0 && <p className="px-2 pb-2 text-xs text-muted-foreground">Nothing yet.</p>}
+        {latest.map((m) => (
+          <DropdownMenuItem key={m.id} onClick={() => navigate(pathOf(m))} className="flex items-start gap-2">
+            <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", !m.read_at && "bg-primary")} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm">
+                {m.title}
+                {!m.read_at && <span className="sr-only"> (unread)</span>}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">{m.body || kindLabel(m.kind)}</span>
+            </span>
+            <span className="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">{messageTime(m.created_at)}</span>
+          </DropdownMenuItem>
+        ))}
+        {latest.length > 0 && <DropdownMenuItem onClick={() => navigate("/dashboard/status/messages")}>All messages</DropdownMenuItem>}
         <DropdownMenuSeparator />
+        <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Next reminders</DropdownMenuLabel>
 
         {bell.noTarget && (
           <DropdownMenuItem onClick={() => navigate("/dashboard/settings#reminders")} className="items-start gap-2 text-destructive">

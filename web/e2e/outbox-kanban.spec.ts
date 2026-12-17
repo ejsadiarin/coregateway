@@ -218,11 +218,10 @@ test("a board and its cards made offline open at once and sync once", async ({ p
     await page.reload();
     await expect(column(page, "Todo", "Todo").getByText(title, { exact: true })).toBeVisible();
     // Wait for the board and its card to reach coreban, past the queue load.
-    await expect
-      .poll(async () => (await boardOnServer(page, boardId)).columns[0]?.cards.map((k) => k.title) ?? [], {
-        timeout: 20_000,
-      })
-      .toContain(title);
+    // Until then it isn't found, which is a reason to look again, not to fail.
+    await expect(async () => {
+      expect((await boardOnServer(page, boardId)).columns[0]?.cards.map((k) => k.title)).toContain(title);
+    }).toPass({ timeout: 20_000 });
     await expect(waitingCount(page)).toHaveCount(0);
 
     const board = await boardOnServer(page, boardId);

@@ -529,3 +529,106 @@ html:not([data-theme="paper"]) .draw-ink {
 body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]) [data-nav-orb] {
   display: none;
 }
+
+/* The message pop-up (coregateway#212) opens as a status window: a line
+   that parts. Opacity alone with reduced motion. */
+.status-window {
+  box-shadow: 0 24px 60px -24px color-mix(in oklab, var(--primary) 30%, transparent);
+  animation: status-window-open 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes status-window-open {
+  0% {
+    clip-path: inset(49.5% 46% 49.5% 46%);
+  }
+  45% {
+    clip-path: inset(49% -4px 49% -4px);
+  }
+  100% {
+    clip-path: inset(-80px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status-window {
+    animation: fade-in-only 150ms ease-out;
+  }
+}
+@keyframes fade-in-only {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Drawn skies (coregateway#210, #213; DESIGN §7). Opacity and transform
+   only. data-still stops a sky that is off screen. */
+.sky-twinkle,
+.sky-glitter,
+.sky-arrive {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.sky-twinkle {
+  animation: sky-twinkle 4s ease-in-out infinite;
+}
+.sky-glitter {
+  animation: sky-glitter 4s ease-in-out infinite;
+}
+.sky-arrive {
+  animation: sky-arrive 500ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.sky-draw {
+  stroke-dasharray: 1;
+  animation: sky-draw 1.6s ease-in-out backwards;
+}
+.sky-shooting {
+  opacity: 0;
+  animation: sky-shooting 11s linear 3s infinite;
+}
+.sky[data-still] * {
+  animation-play-state: paused;
+}
+@keyframes sky-twinkle {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes sky-glitter {
+  0%,
+  100% {
+    transform: scale(0.35) rotate(0deg);
+    opacity: 0.2;
+  }
+  50% {
+    transform: scale(1) rotate(45deg);
+    opacity: 0.95;
+  }
+}
+@keyframes sky-arrive {
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
+}
+@keyframes sky-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes sky-shooting {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  1.5% {
+    opacity: 0.95;
+  }
+  7%,
+  100% {
+    transform: translate(-190px, 72px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sky * {
+    animation: none !important;
+  }
+}

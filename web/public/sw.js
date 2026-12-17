@@ -325,7 +325,8 @@ self.addEventListener("push", (event) => {
   // notification vibrates, so this copy shows without one, or it would cut
   // the long Emergency vibration short. Other systems have no ntfy app ringing.
   const silent = p.alerted === true && /Android/.test(self.navigator.userAgent);
-  event.waitUntil(
+  event.waitUntil(Promise.all([
+    tellPages(),
     self.registration.showNotification(p.title || "Reminder", {
       body: p.body || "",
       tag: p.tag || undefined,
@@ -341,8 +342,8 @@ self.addEventListener("push", (event) => {
       requireInteraction: p.level === "emergency",
       // Snooze, and Done for a reminder on a card (coreban#57). Android
       // shows up to two; iOS shows none, so a tap there just opens it.
-      // A test alert has no reminder to act on.
-      actions: p.test
+      // A test alert or a quest message has no reminder to act on.
+      actions: p.test || p.quests
         ? []
         : [
             { action: "snooze", title: "Snooze 10m" },
@@ -350,8 +351,15 @@ self.addEventListener("push", (event) => {
           ],
       data: { ...p, url: p.url || "/dashboard/kanban/reminders" },
     }),
-  );
+  ]));
 });
+
+// tellPages has every open page read what's new at once, so the message just
+// pushed opens as the pop-up there (coregateway#212).
+async function tellPages() {
+  const pages = await self.clients.matchAll({ type: "window" });
+  pages.forEach((c) => c.postMessage("changed"));
+}
 
 // A tap opens the reminder's card; Snooze and Done act without opening
 // anything (actOn).

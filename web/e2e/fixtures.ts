@@ -37,6 +37,17 @@ export async function login(page: Page) {
   await page.getByLabel("Password").fill(ADMIN.password);
   await page.getByRole("button", { name: "Access System" }).click();
   await page.waitForURL("**/dashboard");
+  await readMessages(page);
+}
+
+// readMessages reads every message an earlier test left, so none opens as
+// the pop-up over this one (coregateway#212).
+export async function readMessages(page: Page) {
+  const res = await page.request.get(`${API_URL}/api/coreban/messages`);
+  if (!res.ok()) return;
+  const { messages } = (await res.json()) as { messages: { id: string; read_at: string | null }[] };
+  const ids = messages.filter((m) => !m.read_at).map((m) => m.id);
+  if (ids.length) await page.request.post(`${API_URL}/api/coreban/messages/read`, { data: { ids } });
 }
 
 // newBoard creates a uniquely named board and opens it, so tests never

@@ -51,8 +51,7 @@ test("a reminder shows in the bell and is pushed to ntfy", async ({ page }) => {
   try {
     await page.reload();
     // The bell in the top bar, not the sidebar's Reminders page.
-    const bell = page.getByRole("button", { name: /^Reminders, / });
-    await expect(bell).toHaveAccessibleName(/in the next day/);
+    const bell = page.getByRole("button", { name: /^Notifications/ });
     await bell.click();
     await expect(page.getByRole("menuitem", { name: new RegExp(message) })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -82,9 +81,10 @@ test("a test alert is sent at the level picked, and quiet hours are kept", async
   const saved = async () => (await page.request.get(`${api}/api/coreban/alerts`)).json();
 
   await page.goto("/dashboard/settings#reminders");
-  const emergency = page.getByRole("radio", { name: "Emergency" });
-  await expect(page.getByRole("radio", { name: "High" })).toBeChecked();
-  await page.getByText("Emergency", { exact: true }).click();
+  const level = page.getByRole("group", { name: "Reminders" });
+  const emergency = level.getByRole("radio", { name: "Emergency" });
+  await expect(level.getByRole("radio", { name: "High" })).toBeChecked();
+  await level.getByText("Emergency", { exact: true }).click();
   await expect(emergency).toBeChecked();
   await expect.poll(async () => (await saved()).reminders).toBe("emergency");
 

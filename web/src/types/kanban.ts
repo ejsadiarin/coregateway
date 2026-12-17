@@ -181,15 +181,18 @@ export interface KanbanSettings {
   saved: boolean;
 }
 
-// AlertLevel is how hard a reminder gets attention. The phone decides what
-// each sounds and feels like; emergency is ntfy's "max".
-export type AlertLevel = "normal" | "high" | "emergency";
+// AlertLevel is how hard something gets attention. The phone decides what
+// each sounds and feels like; emergency is ntfy's "max". silent is kept in
+// the message list and never pushed.
+export type AlertLevel = "silent" | "normal" | "high" | "emergency";
 
 // AlertSettings mirrors coreban's: the level reminders are sent at, the
 // hours ("23:00", in the owner's timezone) in which none goes above normal,
 // and the address a tap on an ntfy notification opens, null until saved.
 export interface AlertSettings {
   reminders: AlertLevel;
+  // The daily quest messages: what they are sent at, and when ("07:00").
+  quests: { level: AlertLevel; morning: string; evening: string };
   quiet_hours: { on: boolean; start: string; end: string };
   core_url: string | null;
 }

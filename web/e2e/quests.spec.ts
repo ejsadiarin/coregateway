@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API_URL as api, expect, holdToConfirm, login, test } from "./fixtures";
+import { API_URL as api, expect, holdToConfirm, login, readMessages, test } from "./fixtures";
 
 // Daily quests (coregateway#209) and what they open (coregateway#211). They
 // share one account's list, so they run in order and start from none.
@@ -25,8 +25,19 @@ async function add(page: Page, more: object): Promise<string> {
 const quests = (page: Page) => page.getByRole("region", { name: "Daily quests" });
 const progressOf = async (page: Page, title: string) => (await all(page)).find((q) => q.title === title)?.recent.at(-1)?.progress;
 
+// Clearing a day's last quest opens the pop-up, once a date
+// (e2e/messages.spec.ts). Have it behind us, so it never covers these.
+async function clearedAlready(page: Page) {
+  const id = await add(page, {});
+  const today = (await (await page.request.get(`${api}/api/coreban/quests/summary?days=1`)).json()).to;
+  await page.request.put(`${api}/api/coreban/quests/${id}/days/${today}`, { data: { progress: 1 } });
+  await readMessages(page);
+}
+
 test.beforeEach(async ({ page }) => {
   await login(page);
+  await clean(page);
+  await clearedAlready(page);
   await clean(page);
 });
 test.afterAll(async ({ browser }) => {

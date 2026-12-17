@@ -1,5 +1,6 @@
 import {
   LayoutDashboard,
+  Sparkles,
   MessageSquareText,
   PenTool,
   SquareKanban,
@@ -61,6 +62,13 @@ export const navItems: NavItem[] = [
     icon: LayoutDashboard,
     path: "/dashboard",
     section: "overview",
+  },
+  {
+    label: "Status",
+    icon: Sparkles,
+    path: "/dashboard/status",
+    section: "overview",
+    parent: "/dashboard",
   },
   {
     label: "Feed",

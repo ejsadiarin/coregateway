@@ -91,15 +91,18 @@ describe("the service worker's Done", () => {
 
 // showPush runs the worker's push handler as the browser would and returns
 // the options it shows the notification with.
+let told: unknown[] = [];
 async function showPush(userAgent: string, payload: object): Promise<Record<string, unknown>> {
   const source = readFileSync(resolve(__dirname, "../../public/sw.js"), "utf8");
   const handlers: Record<string, (event: unknown) => void> = {};
+  told = [];
   let shown: Record<string, unknown> = {};
   let done: Promise<unknown> = Promise.resolve();
   const self = {
     addEventListener: (type: string, handler: (event: unknown) => void) => (handlers[type] = handler),
     location: { origin: "https://core.test" },
     navigator: { userAgent },
+    clients: { matchAll: async () => [{ postMessage: (m: unknown) => told.push(m) }] },
     registration: {
       showNotification: async (_title: string, options: Record<string, unknown>) => {
         shown = options;
@@ -119,6 +122,11 @@ describe("the service worker's notification", () => {
   it("doesn't ring over ntfy's on an Android phone, which would cut its long vibration short", async () => {
     const shown = await showPush(android, { tag: "reminder-1", level: "emergency", alerted: true });
     expect(shown).toMatchObject({ silent: true, renotify: false, tag: "reminder-1" });
+  });
+
+  it("offers nothing to snooze on a quest message, and tells open pages", async () => {
+    expect((await showPush(android, { tag: "quests", quests: true })).actions).toEqual([]);
+    expect(told).toEqual(["changed"]);
   });
 
   it("rings on Android when ntfy didn't take it, and on a computer either way", async () => {

@@ -13,13 +13,15 @@ import { SwitchRow } from "./kanban-settings";
 const alertsKey = ["kanban", "alerts"];
 
 const levels: { id: AlertLevel; label: string; hint: string }[] = [
+  { id: "silent", label: "Silent", hint: "Nothing on your phone. You'll find it under the bell in Core." },
   { id: "normal", label: "Normal", hint: "An ordinary notification." },
   { id: "high", label: "High", hint: "Vibrates, and shows over what's on your screen." },
   { id: "emergency", label: "Emergency", hint: "Your phone's longest vibration, so you know it's Core without looking." },
 ];
 
-// AlertSettings is how hard reminders get attention: their level, quiet
-// hours, and a test to feel it. Each change saves as it is made.
+// AlertSettings is how hard reminders and the daily quest messages get
+// attention: each one's level, when quests arrive, quiet hours, and a test to
+// feel it. Each change saves as it is made.
 export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: alertsKey, queryFn: fetchAlertSettings });
@@ -59,7 +61,7 @@ export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
   }
 
   const alerts = query.data;
-  const level = levels.find((l) => l.id === alerts.reminders) ?? levels[2];
+  const level = levels.find((l) => l.id === alerts.reminders) ?? levels[3];
   const change = (next: Partial<Alerts>) => {
     test.reset();
     save.mutate({ ...alerts, ...next });
@@ -69,37 +71,14 @@ export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
 
   return (
     <div className="grid gap-6">
-      <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-medium">How reminders alert you</legend>
-        <div className="grid max-w-md grid-cols-3 overflow-hidden rounded-lg border border-border">
-          {levels.map((l) => (
-            <label
-              key={l.id}
-              className={cn(
-                "flex min-h-11 cursor-pointer items-center justify-center border-l border-border px-2 text-sm first:border-l-0 hover:bg-muted/60",
-                "has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring",
-                l.id === alerts.reminders ? "bg-muted font-semibold text-foreground" : "text-muted-foreground",
-              )}
-            >
-              <input
-                type="radio"
-                name="alert-level"
-                value={l.id}
-                checked={l.id === alerts.reminders}
-                onChange={() => change({ reminders: l.id })}
-                className="sr-only"
-              />
-              {l.label}
-            </label>
-          ))}
-        </div>
-        <p className="text-sm text-muted-foreground">{level.hint}</p>
+      <div className="grid gap-2">
+        <LevelPicker legend="Reminders" name="alert-level" value={alerts.reminders} onChange={(reminders) => change({ reminders })} />
         <div className="mt-1 flex flex-wrap items-center gap-3">
           <Button
             type="button"
             variant="outline"
             className="min-h-11"
-            disabled={!hasTarget || test.isPending || save.isPending}
+            disabled={!hasTarget || alerts.reminders === "silent" || test.isPending || save.isPending}
             onClick={() => test.mutate(alerts)}
           >
             <BellRing className="h-4 w-4" aria-hidden />
@@ -117,7 +96,24 @@ export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
           )}
           {!hasTarget && <p className="text-sm text-muted-foreground">Set a notification target first.</p>}
         </div>
-      </fieldset>
+      </div>
+
+      <div className="grid gap-4">
+        <LevelPicker
+          legend="Daily quests"
+          name="quest-level"
+          value={alerts.quests.level}
+          onChange={(level) => change({ quests: { ...alerts.quests, level } })}
+        />
+        <TimePair
+          key={`${alerts.quests.morning}-${alerts.quests.evening}`}
+          id="quest"
+          labels={["Quests arrive", "What's still open"]}
+          value={[alerts.quests.morning, alerts.quests.evening]}
+          problem={([morning, evening]) => (morning >= evening ? "The evening one must come after the morning one." : null)}
+          onChange={([morning, evening]) => change({ quests: { ...alerts.quests, morning, evening } })}
+        />
+      </div>
 
       <div className="grid gap-3">
         <SwitchRow
@@ -129,10 +125,13 @@ export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
           {quietText(alerts.quiet_hours)}
         </SwitchRow>
         {alerts.quiet_hours.on && (
-          <QuietWindow
+          <TimePair
             key={`${alerts.quiet_hours.start}-${alerts.quiet_hours.end}`}
-            quiet={alerts.quiet_hours}
-            onChange={(start, end) => change({ quiet_hours: { on: true, start, end } })}
+            id="quiet"
+            labels={["From", "To"]}
+            value={[alerts.quiet_hours.start, alerts.quiet_hours.end]}
+            problem={([start, end]) => (start === end ? "Quiet hours must start and end at different times." : null)}
+            onChange={([start, end]) => change({ quiet_hours: { on: true, start, end } })}
           />
         )}
       </div>
@@ -146,35 +145,72 @@ export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
   );
 }
 
-// QuietWindow edits when quiet hours start and end. A time is saved on
-// leaving its field, not while it is half typed.
-function QuietWindow({
-  quiet,
+// LevelPicker sets how hard one kind of message alerts its owner.
+function LevelPicker({ legend, name, value, onChange }: { legend: string; name: string; value: AlertLevel; onChange: (level: AlertLevel) => void }) {
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="mb-2 text-sm font-medium">{legend}</legend>
+      <div className="grid max-w-md grid-cols-4 overflow-hidden rounded-lg border border-border">
+        {levels.map((l) => (
+          <label
+            key={l.id}
+            className={cn(
+              "flex min-h-11 cursor-pointer items-center justify-center border-l border-border px-1 text-[13px] first:border-l-0 hover:bg-muted/60 sm:text-sm",
+              "has-[:focus-visible]:outline-2 has-[:focus-visible]:-outline-offset-2 has-[:focus-visible]:outline-ring",
+              l.id === value ? "bg-muted font-semibold text-foreground" : "text-muted-foreground",
+            )}
+          >
+            <input type="radio" name={name} value={l.id} checked={l.id === value} onChange={() => onChange(l.id)} className="sr-only" />
+            {l.label}
+          </label>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground">{levels.find((l) => l.id === value)?.hint}</p>
+    </fieldset>
+  );
+}
+
+type Pair = [string, string];
+
+// TimePair edits two times of day. They are saved on leaving a field, not
+// while one is half typed.
+function TimePair({
+  id,
+  labels,
+  value,
+  problem,
   onChange,
 }: {
-  quiet: Alerts["quiet_hours"];
-  onChange: (start: string, end: string) => void;
+  id: string;
+  labels: Pair;
+  value: Pair;
+  problem: (times: Pair) => string | null;
+  onChange: (times: Pair) => void;
 }) {
-  const [start, setStart] = useState(quiet.start);
-  const [end, setEnd] = useState(quiet.end);
-  const same = start === end;
+  const [times, setTimes] = useState<Pair>(value);
+  const wrong = times[0] && times[1] ? problem(times) : null;
   const commit = () => {
-    if (!start || !end || same || (start === quiet.start && end === quiet.end)) return;
-    onChange(start, end);
+    if (!times[0] || !times[1] || wrong || (times[0] === value[0] && times[1] === value[1])) return;
+    onChange(times);
   };
   return (
     <div>
       <div className="flex gap-4">
-        <div className="grid gap-2">
-          <Label htmlFor="quiet-start">From</Label>
-          <Input id="quiet-start" type="time" value={start} onChange={(e) => setStart(e.target.value)} onBlur={commit} className="min-h-11 w-32 font-mono" />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="quiet-end">To</Label>
-          <Input id="quiet-end" type="time" value={end} onChange={(e) => setEnd(e.target.value)} onBlur={commit} className="min-h-11 w-32 font-mono" />
-        </div>
+        {([0, 1] as const).map((i) => (
+          <div key={i} className="grid gap-2">
+            <Label htmlFor={`${id}-${i}`}>{labels[i]}</Label>
+            <Input
+              id={`${id}-${i}`}
+              type="time"
+              value={times[i]}
+              onChange={(e) => setTimes(i === 0 ? [e.target.value, times[1]] : [times[0], e.target.value])}
+              onBlur={commit}
+              className="min-h-11 w-32 font-mono"
+            />
+          </div>
+        ))}
       </div>
-      {same && <p className="mt-2 text-sm text-destructive">Quiet hours must start and end at different times.</p>}
+      {wrong && <p className="mt-2 text-sm text-destructive">{wrong}</p>}
     </div>
   );
 }

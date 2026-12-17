@@ -65,7 +65,7 @@ export default function SettingsPage() {
       >
         {online ? <CalendarFeedSettings /> : offline("Calendars")}
       </Section>
-      <Section id="reminders" title="Reminders" blurb="Where Kanban reminders are pushed, and the timezone every service reads your times in.">
+      <Section id="reminders" title="Reminders" blurb="Where reminders and daily quests are pushed, how hard they alert you, and the timezone every service reads your times in.">
         {online ? <ReminderSettings /> : offline("Reminder settings")}
       </Section>
       <Section id="budget" title="Budget" blurb="The fixed category lists, and your tags.">

@@ -73,6 +73,20 @@ ideas to add. Ticks and edits work offline and go through the Outbox queue.
 The games' words and prompts are in `src/lib/speaking.ts`. How quests are
 stored and counted: [coreban's README](../services/coreban/README.md#features).
 
+**Status** (from the quests' heading, the sidebar or the nav orb) shows the
+last 30 days as a constellation, each area of life, streaks and the latest
+messages.
+
+## Messages
+
+What Core tells you is kept for 90 days under the bell and on Status: the day's
+quests arriving, quests still open in the evening, a day all cleared, and
+reminders that fired. One less than ten minutes old also opens as a pop-up over
+any page. It waits while you are typing or another window is open, and closing
+it marks it read on every device. Set how hard each kind alerts your phone, and
+when quests arrive, in Settings → Reminders; see
+[Alert levels](../services/coreban/README.md#alert-levels).
+
 ## Getting Started
 
 First, run the development server:

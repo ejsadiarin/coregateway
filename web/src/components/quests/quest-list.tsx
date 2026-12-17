@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { AlertTriangle, ListChecks, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EnterItem } from "@/components/ui/enter-item";
@@ -54,6 +55,9 @@ export function QuestList({ className }: { className?: string }) {
             <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="Edit quests" onClick={() => setOpen({ what: "manage" })}>
               <ListChecks className="h-4 w-4" aria-hidden />
             </Button>
+            <Link to="/dashboard/status" className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary">
+              Status
+            </Link>
           </>
         )}
       </div>
