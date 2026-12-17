@@ -106,7 +106,8 @@ What Core tells you is kept for 90 days under the bell and on Status: the day's
 quests arriving, quests still open in the evening, a day all cleared, and
 reminders that fired. One less than ten minutes old also opens as a pop-up over
 any page. It waits while you are typing or another window is open, and closing
-it marks it read on every device. Set how hard each kind alerts your phone, and
+it marks it read on every device. Tapping one on Status opens it again in the
+same window, without leaving the page. Set how hard each kind alerts your phone, and
 when quests arrive, in Settings → Reminders; see
 [Alert levels](../services/coreban/README.md#alert-levels).
 

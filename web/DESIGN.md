@@ -149,7 +149,7 @@ Use the `motion/react` engine, in isolated leaf components. No `window` scroll l
 - **Moves by key, menu or bulk bar:** the card glides to its new column (a shared layout), and the cards around it close up or make room by sliding. A pointer drop never glides.
 - **Phone board:** columns snap one at a time as you swipe (`snap-x snap-mandatory`, `snap-always`), each about 85% of the width so the next column's edge stays in view.
 - **Perpetual loops:** live dots and the beacon pulse only. Animate `transform` and `opacity` only, never width, height, top or left.
-- **The message pop-up** (`components/messages/message-pop-up.tsx`): the status window. It opens as a line that parts (a `clip-path`, 420ms), framed by the corner brackets, with a soft signal-coloured shadow. One at a time, one or two actions, and it waits while someone is typing or another window is open.
+- **The message pop-up** (`components/messages/message-pop-up.tsx`): the status window. It opens as a line that parts (a `clip-path`, 420ms), framed by the corner brackets, with a soft signal-coloured shadow. One at a time, one or two actions, and it waits while someone is typing or another window is open. A message tapped on Status opens in the same window over the page, with when it came, "Got it" and, if it has a card, "Open card"; a row never navigates by itself.
 - **Sound:** WebAudio ticks on select, confirm and error. Off by default and opt-in in Settings; `prefers-reduced-motion` turns them off. Under 30ms, with no external assets.
 - **Reduced motion:** honour `prefers-reduced-motion: reduce` everywhere: no cascade, fade or move.
 - **Targets:** LCP under 2.5s, INP under 200ms, CLS under 0.1, transforms at 60fps.

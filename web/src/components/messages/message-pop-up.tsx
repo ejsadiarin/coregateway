@@ -10,6 +10,7 @@ import { useMessages } from "@/hooks/use-messages";
 import { type CoreMessage, kindLabel, pathOf, popUpOf } from "@/lib/messages";
 import { newId } from "@/lib/new-id";
 import { nextSeq } from "@/lib/outbox-notes";
+import { cn } from "@/lib/utils";
 import { kanbanCardMoveItem } from "@/pages/dashboard/kanban/kanban-outbox";
 import { queuedReminder, reminderCreateItem } from "@/pages/dashboard/kanban/reminders-outbox";
 
@@ -58,7 +59,10 @@ export function MessagePopUp() {
   return <StatusWindow key={open.id} message={open} onClose={close} />;
 }
 
-function StatusWindow({ message, onClose }: { message: CoreMessage; onClose: () => void }) {
+// StatusWindow is one message, framed. With when it is one read again from the
+// list: it says when it came, and only offers its card, since snoozing or
+// accepting it has had its moment.
+export function StatusWindow({ message, when, onClose }: { message: CoreMessage; when?: string; onClose: () => void }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const outbox = useOutbox();
@@ -88,7 +92,18 @@ function StatusWindow({ message, onClose }: { message: CoreMessage; onClose: () 
   };
 
   const actions =
-    message.kind === "reminder" ? (
+    when !== undefined ? (
+      <>
+        {message.card && (
+          <Button variant="outline" className="h-12 flex-1 text-base" onClick={go}>
+            Open card
+          </Button>
+        )}
+        <Button className="h-12 flex-1 text-base" onClick={onClose}>
+          Got it
+        </Button>
+      </>
+    ) : message.kind === "reminder" ? (
       <>
         {outbox.enabled && (
           <Button variant="outline" className="h-12 flex-1 text-base" onClick={snooze}>
@@ -130,15 +145,23 @@ function StatusWindow({ message, onClose }: { message: CoreMessage; onClose: () 
         >
           <HudCorners />
           <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-primary">{kindLabel(message.kind)}</p>
+            <p className="text-sm font-medium text-primary">
+              {kindLabel(message.kind)}
+              {when && <span className="ml-2 font-mono text-xs font-normal tabular-nums text-muted-foreground">{when}</span>}
+            </p>
             <Dialog.Close asChild>
               <Button variant="ghost" size="icon" className="-mr-3 -mt-2 size-11 text-muted-foreground" aria-label="Close">
                 <X className="h-4 w-4" aria-hidden />
               </Button>
             </Dialog.Close>
           </div>
-          <Dialog.Title className="mt-2 line-clamp-4 text-balance text-2xl font-semibold leading-tight tracking-tight">
-            {message.card ? (
+          <Dialog.Title
+            className={cn(
+              "mt-2 text-balance text-2xl font-semibold leading-tight tracking-tight",
+              when ? "max-h-[40vh] overflow-y-auto break-words" : "line-clamp-4",
+            )}
+          >
+            {message.card && !when ? (
               <button type="button" className="text-left underline-offset-4 hover:underline" onClick={go}>
                 {message.title}
               </button>

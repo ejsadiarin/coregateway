@@ -70,6 +70,17 @@ test("a fired reminder opens as the pop-up, not over typing, and reading it coun
   await page.getByRole("menuitem", { name: "All messages" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Messages" })).toBeVisible();
   await expect(page.getByRole("main").getByText(message)).toBeVisible();
+
+  // On Status and in the list, a tap opens it over the page it is on.
+  for (const path of ["/dashboard/status/messages", "/dashboard/status"]) {
+    await page.goto(path);
+    await page.getByRole("main").getByRole("button", { name: new RegExp(message) }).click();
+    await expect(popUp).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await popUp.getByRole("button", { name: "Got it" }).click();
+    await expect(popUp).toBeHidden();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+  }
 });
 
 test("the quest messages' level and times are set beside the reminders'", async ({ page }) => {
