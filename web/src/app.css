@@ -583,6 +583,33 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
   opacity: 0;
   animation: sky-shooting 11s linear 3s infinite;
 }
+.sky-drift {
+  animation: sky-drift 40s ease-in-out infinite alternate;
+}
+.sky-fall {
+  animation: sky-fall 1s linear infinite;
+}
+.sky-lamp {
+  animation: sky-lamp 900ms ease-out backwards;
+}
+.sky-sail {
+  animation: sky-sail 60s ease-in-out infinite alternate;
+}
+.sky-train {
+  transform: translateX(45%);
+  animation: sky-train 34s linear infinite;
+}
+.sky-birds {
+  animation: sky-birds 46s ease-in-out infinite alternate;
+}
+.sky-flash {
+  opacity: 0;
+  animation: sky-flash 15s linear 2s infinite;
+}
+.sky-firefly {
+  opacity: 0.6;
+  animation: sky-firefly 8s ease-in-out infinite;
+}
 .sky[data-still] * {
   animation-play-state: paused;
 }
@@ -625,6 +652,78 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
   100% {
     transform: translate(-190px, 72px);
     opacity: 0;
+  }
+}
+@keyframes sky-drift {
+  from {
+    transform: translateX(-18px);
+  }
+  to {
+    transform: translateX(22px);
+  }
+}
+@keyframes sky-fall {
+  to {
+    transform: translate(var(--fall-x), var(--fall-y));
+  }
+}
+@keyframes sky-lamp {
+  0% {
+    opacity: 0;
+  }
+  60% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.45;
+  }
+}
+@keyframes sky-sail {
+  from {
+    transform: translateX(-26px);
+  }
+  to {
+    transform: translateX(34px);
+  }
+}
+/* Across in fourteen seconds, then the line lies empty. */
+@keyframes sky-train {
+  0% {
+    transform: translateX(-40px);
+  }
+  42%,
+  100% {
+    transform: translateX(var(--train));
+  }
+}
+@keyframes sky-birds {
+  to {
+    transform: translate(var(--birds), 22px);
+  }
+}
+/* One soft flash a quarter minute, well under any strobe. */
+@keyframes sky-flash {
+  0%,
+  6%,
+  100% {
+    opacity: 0;
+  }
+  1.5% {
+    opacity: 0.8;
+  }
+}
+@keyframes sky-firefly {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    opacity: 0.1;
+  }
+  35% {
+    opacity: 1;
+  }
+  60% {
+    transform: translate(9px, -12px);
+    opacity: 0.3;
   }
 }
 @media (prefers-reduced-motion: reduce) {

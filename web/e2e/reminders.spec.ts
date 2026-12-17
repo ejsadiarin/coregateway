@@ -35,7 +35,7 @@ test("a reminder shows in the bell and is pushed to ntfy", async ({ page }) => {
   await page.goto("/dashboard/settings#reminders");
   await page.getByLabel("Notification target").fill("e2e");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("status")).toHaveText("Saved.");
+  await expect(page.getByRole("region", { name: "Reminders" }).getByRole("status")).toHaveText("Saved.");
 
   const message = `e2e reminder ${Date.now().toString(36)}`;
   const at = new Date(Date.now() + 60_000);

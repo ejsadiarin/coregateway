@@ -156,12 +156,14 @@ Use the `motion/react` engine, in isolated leaf components. No `window` scroll l
 
 ### Drawn skies
 
-Status has one: the last 30 days as a constellation. It is an illustration, not a surface:
+Home has one, the sky as it is now (`components/home/sky-scene.tsx`), and Status has one, the last 30 days as a constellation. They are illustrations, not surfaces:
 
 - Its light is its own, the same in all five themes: colours come from `src/lib/sky-colors.ts`, which nothing else may use. Words on it use `SKY_TEXT` and reach 4.5:1 on the sky behind them.
 - It runs edge to edge under the header, with no border, radius or card.
 - It is SVG moved by CSS (`.sky-*` in `app.css`), `transform` and `opacity` only. Loops may run here, out of step with each other, because a sky that holds still is a picture. They pause while it is off screen (`data-still`), and none run with reduced motion.
-- What it shows is data (a star's height is the share of quests cleared), and it can also be read in words, by tap and by arrow key.
+- What it shows is data, and the page says the same in words: a star's height is the share of quests cleared, read by tap or arrow key; Home's lit windows are today's count, beside *Daily quests*.
+- Home's sky is put together from the hour, the weather, the land the date picks and one live detail (`src/lib/sky.ts`). The near land stays dark at every hour, because the greeting stands on it. A greeting fits two lines at 360px and never reaches the village. The weather line looks like text with a small pin, though it is a 44px button.
+- Nothing flashes more than once in 15 seconds.
 - One per page.
 
 ## 8. Mobile, PWA, offline

@@ -1,0 +1,154 @@
+import { useSyncExternalStore } from "react";
+import { type Sky, skyOf } from "@/lib/sky";
+
+// The weather on Home (coregateway#210), from Open-Meteo: free, no key, CC BY
+// 4.0. The browser asks it directly, and only once a city is chosen. Cities
+// stay on this device, and their coordinates go out rounded to 0.1° (about
+// 11 km).
+
+export interface City {
+  id: number;
+  name: string;
+  // Its region and country, to tell two of one name apart.
+  region: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface Cities {
+  current: City | null;
+  // Chosen before, newest first, the current one left out.
+  recent: City[];
+}
+
+export const OPEN_METEO = "https://open-meteo.com/";
+const KEY = "home:cities";
+const RECENT = 5;
+const NONE: Cities = { current: null, recent: [] };
+const listeners = new Set<() => void>();
+let cached: { raw: string | null; value: Cities } = { raw: null, value: NONE };
+
+function read(): Cities {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    // Storage blocked: no city.
+  }
+  if (raw === cached.raw) return cached.value;
+  let value = NONE;
+  try {
+    const got = JSON.parse(raw ?? "null") as Partial<Cities> | null;
+    if (got) value = { current: got.current ?? null, recent: Array.isArray(got.recent) ? got.recent : [] };
+  } catch {
+    // Not ours, or damaged: start over.
+  }
+  cached = { raw, value };
+  return value;
+}
+
+// chosen is the cities once city is picked (null for none).
+export function chosen(now: Cities, city: City | null): Cities {
+  const recent = [now.current, ...now.recent].filter((c): c is City => c !== null && c.id !== city?.id);
+  return { current: city, recent: recent.slice(0, RECENT) };
+}
+
+export function chooseCity(city: City | null): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(chosen(read(), city)));
+  } catch {
+    // Storage blocked: nothing is kept.
+  }
+  listeners.forEach((l) => l());
+}
+
+export function useCities(): Cities {
+  return useSyncExternalStore((onChange) => {
+    listeners.add(onChange);
+    const onStorage = (e: StorageEvent) => e.key === KEY && onChange();
+    window.addEventListener("storage", onStorage);
+    return () => {
+      listeners.delete(onChange);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, read);
+}
+
+const tenth = (n: number) => Math.round(n * 10) / 10;
+
+// ask sends nothing but the query: no cookies, and not where it came from.
+async function ask<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal });
+  if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}`);
+  return res.json();
+}
+
+export interface Weather {
+  temperature: number;
+  sky: Sky;
+}
+
+// An answer is good for half an hour, across visits too: the last one is kept
+// on this device with its place and time.
+export const WEATHER_LASTS = 30 * 60_000;
+const LAST = "home:weather";
+const placeOf = (city: City) => `${tenth(city.latitude)},${tenth(city.longitude)}`;
+
+export function lastWeather(city: City | null, now = Date.now()): { data: Weather; at: number } | undefined {
+  try {
+    const last = JSON.parse(localStorage.getItem(LAST) ?? "null") as { place: string; at: number; data: Weather } | null;
+    if (city && last?.place === placeOf(city) && now >= last.at && now - last.at < WEATHER_LASTS) return last;
+  } catch {
+    // Blocked or damaged: ask again.
+  }
+}
+
+export function keepWeather(city: City, data: Weather, at = Date.now()): void {
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ place: placeOf(city), at, data }));
+  } catch {
+    // Storage blocked: the next visit asks again.
+  }
+}
+
+export async function fetchWeather(city: City, signal?: AbortSignal): Promise<Weather> {
+  const query = new URLSearchParams({
+    latitude: String(tenth(city.latitude)),
+    longitude: String(tenth(city.longitude)),
+    current: "temperature_2m,weather_code",
+  });
+  const { current } = await ask<{ current?: { temperature_2m?: number; weather_code?: number } }>(
+    `https://api.open-meteo.com/v1/forecast?${query}`,
+    signal,
+  );
+  if (typeof current?.temperature_2m !== "number" || typeof current.weather_code !== "number") {
+    throw new Error("Open-Meteo sent no current weather");
+  }
+  return { temperature: current.temperature_2m, sky: skyOf(current.weather_code) };
+}
+
+interface Place {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  admin1?: string;
+  country?: string;
+}
+
+// cityOf keeps of a place only what is needed, its position rounded.
+export const cityOf = (p: Place): City => ({
+  id: p.id,
+  name: p.name,
+  region: [p.admin1, p.country].filter((s) => s && s !== p.name).join(", "),
+  latitude: tenth(p.latitude),
+  longitude: tenth(p.longitude),
+});
+
+// searchCities finds cities by the start of their name; Open-Meteo needs two
+// letters.
+export async function searchCities(name: string, signal?: AbortSignal): Promise<City[]> {
+  const query = new URLSearchParams({ name, count: "8", language: "en", format: "json" });
+  const { results } = await ask<{ results?: Place[] }>(`https://geocoding-api.open-meteo.com/v1/search?${query}`, signal);
+  return (results ?? []).map(cityOf);
+}

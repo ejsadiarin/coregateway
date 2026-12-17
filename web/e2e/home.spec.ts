@@ -1,3 +1,4 @@
+import { allGreetings } from "../src/lib/sky";
 import { API_URL as api, addCard, deleteBoard, expect, login, newBoard, test } from "./fixtures";
 
 const today = () => {
@@ -31,7 +32,7 @@ test("admin home shows the summary and the service health line", async ({ page }
   await page.goto("/dashboard");
 
   await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("Due today", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
   await expect(page.getByText(/services up/)).toBeVisible();
   await expect(page.getByText("SYSTEM VITALS", { exact: true })).toHaveCount(0);
@@ -49,9 +50,9 @@ test("guest home is the personal summary and never calls the admin service endpo
   await page.waitForURL("**/dashboard");
   const values = await budgetValues(page);
   await page.goto("/dashboard");
-  await expect(page.getByText("HOME", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("home-sky").getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("Due today", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
   const budgetCard = page.getByTestId("budget-glance-card");
   await expect(budgetCard).toContainText(peso(Number(values.money.total_money)));
@@ -115,7 +116,7 @@ test("a corefinance outage only breaks the budget section", async ({ page }) => 
 
   await expect(page.getByTestId("budget-glance-card")).toContainText("Budget unavailable");
   await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
-  await expect(page.getByText("Due today", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
 });
 
@@ -193,7 +194,7 @@ test("one failing downstream leaves the other sections standing", async ({ page 
   await page.goto("/dashboard");
 
   await expect(page.getByText("Couldn't load your notes.")).toBeVisible();
-  await expect(page.getByText("Due today", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
 });
 
@@ -254,4 +255,79 @@ test("a card opened from Home's Calendar closes back to Home", async ({ page, co
 
   await deleteBoard(page, name);
   expect(consoleErrors).toEqual([]);
+});
+
+test("the weather line opens the cities, and the sky follows the one picked", async ({ page }) => {
+  const asked: URL[] = [];
+  await page.route("https://geocoding-api.open-meteo.com/**", (route) =>
+    route.fulfill({
+      json: { results: [{ id: 1, name: "Manila", latitude: 14.6042, longitude: 120.9822, admin1: "Metro Manila", country: "Philippines" }] },
+    }),
+  );
+  let down = false;
+  await page.route("https://api.open-meteo.com/**", (route) => {
+    asked.push(new URL(route.request().url()));
+    return down ? route.abort() : route.fulfill({ json: { current: { temperature_2m: 25.6, weather_code: 63 } } });
+  });
+  await login(page);
+  await page.goto("/dashboard");
+  const sky = page.getByTestId("home-sky");
+  // No city: the date, and nothing asked of Open-Meteo.
+  await expect(sky).toHaveAttribute("data-sky", "unknown");
+  expect(asked).toEqual([]);
+
+  await sky.getByRole("button", { name: /Choose a city/ }).click();
+  await page.getByRole("searchbox", { name: "Search for a city" }).fill("manil");
+  await page.getByRole("button", { name: /^Manila/ }).click();
+  await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
+  await expect(sky).toHaveAttribute("data-sky", "rain");
+  expect(asked[0].searchParams.get("latitude")).toBe("14.6");
+  expect(asked[0].searchParams.get("longitude")).toBe("121");
+
+  // It is kept on this device, and listed first the next time.
+  await page.reload();
+  await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
+  expect(asked).toHaveLength(1);
+  await sky.getByRole("button", { name: /Change city/ }).click();
+  await expect(page.getByRole("list", { name: "Your cities" }).getByRole("button").first()).toContainText("Manila");
+  await page.getByRole("button", { name: /No city/ }).click();
+  await expect(sky).toHaveAttribute("data-sky", "unknown");
+
+  // Unreachable: the hour alone, and no word of it.
+  down = true;
+  await page.evaluate(() =>
+    localStorage.setItem("home:cities", JSON.stringify({ current: { id: 2, name: "Cebu", region: "", latitude: 10.3, longitude: 123.9 }, recent: [] })),
+  );
+  await page.reload();
+  await expect(sky.getByRole("button", { name: /Change city/ })).toBeVisible();
+  await expect(sky).toHaveAttribute("data-sky", "unknown");
+  await expect(sky).not.toContainText(/weather/i);
+});
+
+test("every greeting fits two lines on a small phone, clear of the village", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await login(page);
+  await page.goto("/dashboard");
+  const sky = page.getByTestId("home-sky");
+  await expect(sky.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const tooBig = await sky.evaluate((el, lines) => {
+    const h1 = el.querySelector("h1")!;
+    const houses = [...el.querySelectorAll("[data-house]")].map((h) => h.getBoundingClientRect().bottom);
+    return lines.filter((line) => {
+      h1.textContent = line;
+      const rows = h1.getBoundingClientRect().height / parseFloat(getComputedStyle(h1).lineHeight);
+      return rows > 2.1 || h1.getBoundingClientRect().top < Math.max(...houses);
+    });
+  }, allGreetings());
+  expect(tooBig).toEqual([]);
+});
+
+test("the daily line comes from the list in Settings", async ({ page }) => {
+  await login(page);
+  await page.goto("/dashboard/settings#home");
+  await page.getByLabel("Core reminds you").fill("Drink water.\n\n  ");
+  await page.getByRole("button", { name: "Save lines" }).click();
+  await page.goto("/dashboard");
+  await expect(page.getByText("Drink water.")).toBeVisible();
 });

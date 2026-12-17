@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { setWeekStart, useWeekStart } from "@/lib/week-start";
 import { THEMES, useTheme } from "@/lib/theme";
 import { revealTheme } from "@/lib/theme-reveal";
+import { HomeSettings } from "@/components/home/home-settings";
 import { ReminderSettings } from "@/pages/dashboard/kanban/settings";
 import { KanbanSettings } from "@/pages/dashboard/kanban/kanban-settings";
 import { CalendarFeedSettings } from "@/pages/dashboard/kanban/calendar-feeds-settings";
@@ -55,6 +56,9 @@ export default function SettingsPage() {
         ))}
       </nav>
 
+      <Section id="home" title="Home" blurb="Whose weather Home's sky shows, and its line for the day. Kept on this device.">
+        <HomeSettings />
+      </Section>
       <Section id="kanban" title="Kanban" blurb="How Kanban opens on this device, and whether the default board shows your calendars.">
         <KanbanSettings />
       </Section>

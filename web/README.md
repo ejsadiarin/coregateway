@@ -77,6 +77,25 @@ stored and counted: [coreban's README](../services/coreban/README.md#features).
 last 30 days as a constellation, each area of life, streaks and the latest
 messages.
 
+## Home's sky
+
+Home opens with the sky as it is now: the hour, the weather, a land the date
+picks (hills, sea, rice terraces or rooftops, never the same two days running)
+and one small thing moving in it. The village's windows light as the day's
+quests are cleared. The greeting goes by fixed rules, not AI. All of it is in
+`src/lib/sky.ts`.
+
+Tap the line under the greeting to choose a city. With none, or when the
+weather can't be read, the sky shows the hour alone. The browser asks
+[Open-Meteo](https://open-meteo.com/) (no key, CC BY 4.0) directly, at
+most every 30 minutes, sending only the city's position rounded to 0.1 degrees
+and the search you type. The city and the list behind **Core reminds you** are in
+Settings → Home and stay on that device.
+
+Under the quests, **Coming up** lists what is left of today: calendar events,
+reminders and due cards. From Friday it also warns of cards that will slip when
+a weekly board's week ends.
+
 ## Messages
 
 What Core tells you is kept for 90 days under the bell and on Status: the day's

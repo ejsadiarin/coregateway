@@ -1,6 +1,29 @@
+import type { TimeOfDay } from "@/lib/sky";
+
 // The colours of drawn skies (DESIGN §7): an illustration has its own light,
 // the same in every theme, so these are not theme tokens. Nothing else in the
 // app may use them.
 export const NIGHT = { top: "#070a16", middle: "#141a33", bottom: "#2b2c4e" };
 export const STAR = { bright: "#fff4d6", soft: "#cfd8ff", line: "#9fb0ea", glow: "#ffdf9a" };
 export const SKY_TEXT = "#f3efe4";
+
+// The sky's top and bottom through the day.
+export const SKY: Record<TimeOfDay, [string, string]> = {
+  late: ["#070a16", "#1d2747"],
+  morning: ["#39556f", "#c98a6b"],
+  afternoon: ["#2f6690", "#7fa8bd"],
+  dusk: ["#2d3561", "#c9745a"],
+  night: ["#141a33", "#4a3b5c"],
+};
+
+// The far land is a haze over the sky; the near land holds the words, so it
+// stays dark at every hour. SkyScene sets it as --land.
+export const LAND = { far: "#0b0f18", near: "var(--land)" };
+export const NEAR: Record<TimeOfDay, string> = {
+  late: "#070a11",
+  morning: "#1f222b",
+  afternoon: "#122630",
+  dusk: "#1b1628",
+  night: "#0a0c15",
+};
+export const LIGHT = { moon: "#f3ead7", sun: "#ffe2ae", lamp: "#ffd08a", lampGlow: "#ffbf6b", firefly: "#e9f59a", water: "#dfe9ff" };

@@ -1,6 +1,7 @@
 // The sections of the one Settings page, in page order. Each service's own
 // settings live in its section; Draw and Services have none to set.
 export const SETTINGS_SECTIONS = [
+  { id: "home", label: "Home" },
   { id: "kanban", label: "Kanban" },
   { id: "calendars", label: "Calendars" },
   { id: "reminders", label: "Reminders" },
