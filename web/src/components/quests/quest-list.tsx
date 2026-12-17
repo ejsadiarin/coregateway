@@ -4,7 +4,7 @@ import { AlertTriangle, ListChecks, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EnterItem } from "@/components/ui/enter-item";
 import { useQuests, useQuestSummary } from "@/hooks/use-quests";
-import { BLANK, STARTERS, afterTap, changesOf, dayOf, daysText, isCleared, isTick, progressText, questsOn, streakText } from "@/lib/quests";
+import { BLANK, afterTap, changesOf, dayOf, daysText, isCleared, isTick, progressText, questsOn, streakText } from "@/lib/quests";
 import { gameOf, reflectionOf } from "@/lib/speaking";
 import { cn } from "@/lib/utils";
 import type { Quest, QuestFields } from "@/types/quest";
@@ -37,7 +37,6 @@ export function QuestList({ className }: { className?: string }) {
   const todays = questsOn(quests ?? [], today);
   const cleared = todays.filter((q) => isCleared(q, today)).length;
   const picked = open && "id" in open ? quests?.find((q) => q.id === open.id) : undefined;
-  const none = quests !== undefined && quests.length === 0;
 
   return (
     <section className={className} aria-labelledby="quests-title">
@@ -50,7 +49,7 @@ export function QuestList({ className }: { className?: string }) {
             {cleared}/{todays.length}
           </span>
         )}
-        {!none && quests && (
+        {quests && (
           <>
             <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="Edit quests" onClick={() => setOpen({ what: "manage" })}>
               <ListChecks className="h-4 w-4" aria-hidden />
@@ -75,8 +74,6 @@ export function QuestList({ className }: { className?: string }) {
             Retry
           </Button>
         </div>
-      ) : none ? (
-        <Starters onAdd={add} onNew={() => setOpen({ what: "new", start: BLANK })} />
       ) : todays.length === 0 ? (
         <p className="py-3 text-muted-foreground">Nothing set for today. Rest counts too.</p>
       ) : (
@@ -121,6 +118,12 @@ export function QuestList({ className }: { className?: string }) {
             );
           })}
         </ul>
+      )}
+
+      {quests && (
+        <Button variant="ghost" className="-ml-3 mt-1 min-h-11 text-muted-foreground" onClick={() => setOpen({ what: "new", start: BLANK })}>
+          <Plus className="h-4 w-4" aria-hidden /> Write your own
+        </Button>
       )}
 
       {open?.what === "quest" && picked && picked.kind === "plain" && (
@@ -178,71 +181,5 @@ export function QuestList({ className }: { className?: string }) {
         />
       )}
     </section>
-  );
-}
-
-// Starters offers the five quests to someone with none: leave out any, or
-// change one before adding it.
-function Starters({ onAdd, onNew }: { onAdd: (quests: QuestFields[]) => Promise<void>; onNew: () => void }) {
-  const [offers, setOffers] = useState(() => STARTERS.map((fields) => ({ fields, on: true })));
-  const [editing, setEditing] = useState<number | null>(null);
-  const [adding, setAdding] = useState(false);
-  const chosen = offers.filter((o) => o.on);
-  const set = (at: number, more: Partial<(typeof offers)[number]>) =>
-    setOffers((all) => all.map((o, i) => (i === at ? { ...o, ...more } : o)));
-  return (
-    <div>
-      <p className="max-w-[48ch] pb-2 text-sm text-muted-foreground">
-        Five small things to do each day. Untick any you don't want, or tap one to change it first.
-      </p>
-      <ul className="divide-y divide-border border-y border-border">
-        {offers.map(({ fields, on }, i) => (
-          <li key={i} className="flex items-center gap-1">
-            <label className="-ml-3 grid size-11 shrink-0 cursor-pointer place-items-center">
-              <input
-                type="checkbox"
-                checked={on}
-                aria-label={`Include ${fields.title}`}
-                onChange={() => set(i, { on: !on })}
-                className="size-5 accent-[var(--primary)]"
-              />
-            </label>
-            <button type="button" className={cn("min-h-16 min-w-0 flex-1 py-2 text-left", !on && "opacity-50")} onClick={() => setEditing(i)}>
-              <span className="block font-medium">{fields.title}</span>
-              <span className="block text-sm leading-snug text-muted-foreground">
-                {fields.detail}
-                {fields.goal > 1 && `, ${fields.goal} ${fields.unit}`}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-wrap gap-2 pt-3">
-        <Button
-          className="min-h-11"
-          disabled={chosen.length === 0 || adding}
-          onClick={() => {
-            setAdding(true);
-            void onAdd(chosen.map((o) => o.fields)).finally(() => setAdding(false));
-          }}
-        >
-          {chosen.length === offers.length ? "Add these five" : `Add ${chosen.length}`}
-        </Button>
-        <Button variant="ghost" className="min-h-11" onClick={onNew}>
-          <Plus className="h-4 w-4" aria-hidden /> Write my own
-        </Button>
-      </div>
-      {editing !== null && (
-        <QuestEditor
-          start={offers[editing].fields}
-          offered
-          onSave={(fields) => {
-            set(editing, { fields, on: true });
-            setEditing(null);
-          }}
-          onClose={() => setEditing(null)}
-        />
-      )}
-    </div>
   );
 }

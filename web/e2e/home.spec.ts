@@ -149,6 +149,31 @@ test("home shows the latest note and a reminder due today", async ({ page }) => 
   }
 });
 
+test("reminders of one name share a row in Coming up", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const message = `Enlist ${Date.now().toString(36)}`;
+  const day = today();
+  const ids: string[] = [];
+  try {
+    for (const time of ["23:57", "23:59", "23:58"]) {
+      const res = await page.request.post(`${api}/api/coreban/reminders`, {
+        data: { message, schedule: { kind: "once", at: `${day}T${time}:00` } },
+      });
+      expect(res.ok(), await res.text()).toBe(true);
+      ids.push(((await res.json()) as { id: string }).id);
+    }
+    await page.goto("/dashboard");
+    const row = page.getByRole("region", { name: "Coming up" }).getByRole("link").filter({ hasText: message });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(/11:57 PM|23:57/);
+    await expect(row).toContainText(/again (11|23):58 and (11|23):59/);
+    await page.screenshot({ path: test.info().outputPath("coming-up.png") });
+  } finally {
+    for (const id of ids) await page.request.delete(`${api}/api/coreban/reminders/${id}`);
+  }
+});
+
 test("home fits a phone width", async ({ page }) => {
   await login(page);
   // Real balances run to six digits; a fresh e2e account's are small. Large

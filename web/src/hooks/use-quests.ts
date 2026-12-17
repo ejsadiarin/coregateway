@@ -7,7 +7,7 @@ import { apiBaseUrl } from "@/lib/api";
 import type { OutboxItem } from "@/lib/outbox";
 import { nextSeq } from "@/lib/outbox-notes";
 import {
-  type QuestEdit, fetchQuestSummary, fetchQuests, newQuest, questCreateItem, questDayItem, questDeleteItem,
+  type QuestEdit, STARTERS, fetchQuestSummary, fetchQuests, newQuest, questCreateItem, questDayItem, questDeleteItem,
   questEditItem, questKeys, withQueuedQuests, withToday,
 } from "@/lib/quests";
 import type { Quest, QuestFields } from "@/types/quest";
@@ -20,10 +20,17 @@ export function useQuests() {
   const queryClient = useQueryClient();
   const today = useToday();
   const query = useQuery({ queryKey: questKeys.list(), queryFn: fetchQuests, staleTime: 60_000, retry: false });
-  const quests = useMemo(() => withQueuedQuests(query.data, outbox.items), [query.data, outbox.items]);
+  const kept = useMemo(() => withQueuedQuests(query.data, outbox.items), [query.data, outbox.items]);
+  // With none kept, the five defaults stand in. They are kept, under these
+  // ids, together with the first change to any of them.
+  const defaults = useMemo(() => STARTERS.map((f, i) => newQuest(f, i + 1, today, new Date())), [today]);
+  const untouched = kept?.length === 0;
+  const quests = untouched ? defaults : kept;
 
   const made = () => ({ account: user?.id ?? "", now: new Date(), seq: nextSeq() });
-  const send = async (items: OutboxItem[]) => {
+  const send = async (writes: OutboxItem[], without?: Quest) => {
+    const first = untouched ? defaults.filter((q) => q !== without).map((q) => questCreateItem(made(), q)) : [];
+    const items = [...first, ...writes];
     if (outbox.enabled) return outbox.enqueueAll(items);
     // The demo account has no queue: straight to coreban.
     for (const i of items) {
@@ -56,7 +63,7 @@ export function useQuests() {
     },
     edit: (quest: Quest, edit: QuestEdit) =>
       Object.keys(edit).length > 0 ? send([questEditItem(made(), quest, edit)]) : Promise.resolve(),
-    remove: (quest: Quest) => send([questDeleteItem(made(), quest)]),
+    remove: (quest: Quest) => (untouched ? send([], quest) : send([questDeleteItem(made(), quest)])),
     discard: (quest: Quest) =>
       Promise.all(
         outbox.items

@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInView } from "motion/react";
 import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
@@ -122,9 +122,9 @@ export function SkyScene({
       data-sky={sky ?? "unknown"}
       data-still={!seen || undefined}
       className="sky relative isolate flex h-84 flex-col justify-end overflow-hidden md:h-92"
-      style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} 72%)`, "--land": NEAR[time] } as React.CSSProperties}
+      style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} 72%)`, "--land": NEAR[time] } as CSSProperties}
     >
-      <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 -z-10 size-full" aria-hidden>
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-10 size-full" aria-hidden>
         <defs>
           <radialGradient id="lamp-glow">
             <stop offset="0" stopColor={LIGHT.lampGlow} stopOpacity="0.6" />
@@ -154,12 +154,22 @@ export function SkyScene({
                 style={{ opacity: s.opacity + 0.15, animationDelay: `${-s.delay}s`, animationDuration: `${s.beat}s` }}
               />
             ))}
+            {stars.slice(0, Math.max(4, Math.round(w / 130))).map((s, i) => (
+              <g key={`glint-${i}`} transform={`translate(${s.y * w} ${s.x * h * 0.42})`}>
+                <path
+                  className="sky-glitter"
+                  d="M0-5L.7-.7L5 0L.7.7L0 5L-.7.7L-5 0L-.7-.7Z"
+                  fill={STAR.bright}
+                  style={{ animationDelay: `${-s.delay}s`, animationDuration: `${s.beat + 2}s` }}
+                />
+              </g>
+            ))}
           </g>
         )}
 
         {sky !== "storm" && (
           <g transform={`translate(${orb.x} ${orb.y})`} opacity={grey ? 0.6 : 1}>
-            <circle r="78" fill="url(#orb-glow)" />
+            <circle className="sky-breathe" r="78" fill="url(#orb-glow)" />
             {dark ? (
               <path d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
             ) : (
@@ -176,7 +186,7 @@ export function SkyScene({
           </g>
         )}
         {detail === "lightning" && <Lightning w={w} h={h} seed={seed} />}
-        {detail === "birds" && <Birds w={w} h={h} />}
+        {detail === "birds" && <Birds w={w} h={h} seed={seed} />}
 
         <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />
         {land === "sea" && <Sea w={w} h={h} orbX={orb.x} bright={!grey} />}
@@ -195,11 +205,12 @@ export function SkyScene({
           </g>
         )}
         {(isWet(sky) || sky === "snow") && <Falling w={w} h={h} sky={sky} rain={scene.rain} />}
+        {isWet(sky) && <Splashes land={land} w={w} h={h} seed={seed} />}
 
         <rect width={w} height={h} fill="url(#sky-shade)" />
 
         {houses.map((house, i) => (
-          <House key={i} {...house} lit={i < lit} late={i * 0.12} />
+          <House key={i} {...house} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
         ))}
         {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
       </svg>
@@ -208,14 +219,22 @@ export function SkyScene({
   );
 }
 
-function House({ x, y, tall, lit, late }: { x: number; y: number; tall: number; lit: boolean; late: number }) {
+function House({ x, y, tall, lit, late, smokes }: { x: number; y: number; tall: number; lit: boolean; late: number; smokes: boolean }) {
   const up = 12 + tall;
   return (
     <g data-house transform={`translate(${x} ${y})`}>
-      <path d={`M-8 0V${-up}L0 ${-up - 8}L8 ${-up}V0`} fill={LAND.near} stroke={STAR.line} strokeOpacity="0.16" strokeWidth="0.8" />
+      {smokes &&
+        [0, 1, 2].map((n) => (
+          <g key={n} transform={`translate(4.5 ${-up - 8})`}>
+            <circle className="sky-smoke" r="2.2" fill={STAR.soft} opacity="0" style={{ animationDelay: `${late - n * 2.2}s` }} />
+          </g>
+        ))}
+      {/* The walls go a little into the ground, which slopes. */}
+      <path d={`M3 ${-up - 9}h3v6h-3ZM-8 4V${-up}L0 ${-up - 8}L8 ${-up}V4Z`} fill={LAND.near} />
+      <path d={`M-8 ${-up}L0 ${-up - 8}L8 ${-up}`} fill="none" stroke={STAR.line} strokeOpacity="0.2" strokeWidth="0.8" />
       {lit ? (
         <g className="sky-lamp" style={{ animationDelay: `${late}s` }}>
-          <circle cy={-up + 5} r="15" fill="url(#lamp-glow)" />
+          <circle className="sky-flicker" cy={-up + 5} r="15" fill="url(#lamp-glow)" style={{ animationDelay: `${-late * 17}s` }} />
           <rect x="-2.6" y={-up + 1.5} width="5.2" height="6.5" rx="0.6" fill={LIGHT.lamp} />
         </g>
       ) : (
@@ -225,28 +244,49 @@ function House({ x, y, tall, lit, late }: { x: number; y: number; tall: number; 
   );
 }
 
-function Clouds({ w, h, dark, heavy }: { w: number; h: number; dark: boolean; heavy: boolean }) {
+function Clouds({ w, dark, heavy, h }: { w: number; h: number; dark: boolean; heavy: boolean }) {
+  // The lower a cloud, the nearer and the faster. Each crosses the whole sky
+  // and comes round again, starting from its own place.
   const puffs = [
-    { x: 0.6, y: 0.31, wide: 150 },
-    { x: 0.08, y: 0.22, wide: 124 },
-    { x: 0.36, y: 0.13, wide: 104 },
-    ...(w > 700 ? [{ x: 0.84, y: 0.17, wide: 140 }, { x: 0.22, y: 0.36, wide: 132 }] : []),
+    { x: 0.6, y: 0.31, wide: 150, pace: 7 },
+    { x: 0.08, y: 0.22, wide: 124, pace: 5 },
+    { x: 0.36, y: 0.13, wide: 104, pace: 3.5 },
+    ...(w > 700
+      ? [
+          { x: 0.84, y: 0.17, wide: 140, pace: 4.2 },
+          { x: 0.22, y: 0.36, wide: 132, pace: 7.8 },
+        ]
+      : []),
   ];
   return (
     <g fill={heavy && !dark ? STAR.soft : "#fff"}>
-      {puffs.map((p, i) => (
-        <g key={i} className="sky-drift" style={{ animationDelay: `${-i * 9}s` }}>
-          {/* One opacity for the whole cloud, so its parts don't show through each other. */}
-          <g opacity={dark ? (heavy ? 0.15 : 0.12) : heavy ? 0.34 : 0.42} transform={`translate(${p.x * w} ${p.y * h})`}>
-            <path
-              d={`M11 0H${p.wide - 11}a11 11 0 0 0 0-22H${p.wide * 0.74}a${p.wide * 0.2} 18 0 0 0-${p.wide * 0.4} 0H11a11 11 0 0 0 0 22Z`}
-            />
+      {puffs.map((p, i) => {
+        const way = w + p.wide * 2;
+        const seconds = way / p.pace;
+        const from = p.x * w + p.wide;
+        return (
+          <g
+            key={i}
+            className="sky-cross"
+            style={crossing(-from, way - from, seconds, from / way)}
+          >
+            {/* One opacity for the whole cloud, so its parts don't show through each other. */}
+            <g opacity={dark ? (heavy ? 0.15 : 0.12) : heavy ? 0.34 : 0.42} transform={`translate(${p.x * w} ${p.y * h})`}>
+              <path
+                d={`M11 0H${p.wide - 11}a11 11 0 0 0 0-22H${p.wide * 0.74}a${p.wide * 0.2} 18 0 0 0-${p.wide * 0.4} 0H11a11 11 0 0 0 0 22Z`}
+              />
+            </g>
           </g>
-        </g>
-      ))}
+        );
+      })}
     </g>
   );
 }
+
+// crossing moves something from one side to the other for ever, share of the
+// way along at first. It rests where it is drawn when nothing moves.
+const crossing = (from: number, to: number, seconds: number, share = 0) =>
+  ({ "--from": `${from}px`, "--to": `${to}px`, animationDuration: `${seconds}s`, animationDelay: `${-share * seconds}s` }) as CSSProperties;
 
 function Falling({ w, h, sky, rain }: { w: number; h: number; sky?: Sky; rain: Scene["rain"] }) {
   const snow = sky === "snow";
@@ -270,18 +310,19 @@ function Falling({ w, h, sky, rain }: { w: number; h: number; sky?: Sky; rain: S
         );
         // Rain leaning left starts further right, so the far corner isn't dry.
         return (
-          <g
-            key={l.name}
-            className="sky-fall"
-            fill={snow ? "#fff" : "none"}
-            stroke={snow ? "none" : "#fff"}
-            strokeWidth="1.2"
-            strokeLinecap="round"
-            opacity={l.opacity}
-            style={{ "--fall-x": `${slant}px`, "--fall-y": `${h}px`, animationDuration: `${l.seconds}s` } as React.CSSProperties}
-          >
-            <g>{tile}</g>
-            <g transform={`translate(${-slant} ${-h})`}>{tile}</g>
+          <g key={l.name} className={snow ? "sky-sway" : undefined}>
+            <g
+              className="sky-fall"
+              fill={snow ? "#fff" : "none"}
+              stroke={snow ? "none" : "#fff"}
+              strokeWidth="1.2"
+              strokeLinecap="round"
+              opacity={l.opacity}
+              style={{ "--fall-x": `${slant}px`, "--fall-y": `${h}px`, animationDuration: `${l.seconds}s` } as CSSProperties}
+            >
+              <g>{tile}</g>
+              <g transform={`translate(${-slant} ${-h})`}>{tile}</g>
+            </g>
           </g>
         );
       })}
@@ -289,20 +330,54 @@ function Falling({ w, h, sky, rain }: { w: number; h: number; sky?: Sky; rain: S
   );
 }
 
+// Rings where drops land: on the water, or on the near ground.
+function Splashes({ land, w, h, seed }: { land: Land; w: number; h: number; seed: number }) {
+  const random = seeded(seed + 3);
+  return (
+    <g fill="none" stroke={LIGHT.water} strokeWidth="0.9">
+      {Array.from({ length: Math.round(w / 34) }, (_, i) => {
+        const x = random() * w;
+        const floor = ground(land, x, w, h);
+        const y = land === "sea" && x < w - 210 ? h * (0.6 + random() * 0.08) : floor + 3 + random() * 7;
+        return (
+          <g key={i} transform={`translate(${x} ${y})`}>
+            <ellipse className="sky-splash" rx="6" ry="1.8" opacity="0" style={{ animationDelay: `${-random() * 2.4}s`, animationDuration: `${1.6 + random()}s` }} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 function Sea({ w, h, orbX, bright }: { w: number; h: number; orbX: number; bright: boolean }) {
   const y = h * 0.585;
+  const random = seeded(hash("waves"));
   return (
     <>
       <rect y={y} width={w} height={h - y} fill={LAND.far} opacity="0.5" />
       <g stroke={LIGHT.water} strokeLinecap="round" opacity={bright ? 0.5 : 0.24}>
         {[0, 1, 2, 3, 4].map((i) => (
-          <path
-            key={i}
-            className="sky-twinkle"
-            style={{ animationDelay: `${-i * 0.9}s`, animationDuration: `${3 + (i % 3)}s` }}
-            d={`M${orbX - 64 + (i % 2) * 12} ${y + 5 + i * 6}h${46 - i * 6}`}
-            strokeWidth="1.3"
-          />
+          <g key={i} transform={`translate(${orbX} ${y + 5 + i * 6})`}>
+            <path
+              className="sky-shimmer"
+              style={{ animationDelay: `${-i * 0.9}s`, animationDuration: `${3 + (i % 3)}s` }}
+              d={`M${-30 + i * 4} 0H${30 - i * 4}`}
+              strokeWidth="1.3"
+            />
+          </g>
+        ))}
+        {/* Swell, all across, rolling in. */}
+        {Array.from({ length: Math.round(w / 30) }, (_, i) => (
+          <g key={`swell-${i}`} transform={`translate(${random() * w} ${y + 6 + random() * h * 0.09})`}>
+            <path
+              className="sky-swell"
+              style={{ animationDelay: `${-random() * 7}s`, animationDuration: `${5 + random() * 4}s` }}
+              d="M-8 0Q-4-1.8 0 0T8 0"
+              fill="none"
+              strokeWidth="0.9"
+              opacity="0.4"
+            />
+          </g>
         ))}
       </g>
     </>
@@ -310,16 +385,25 @@ function Sea({ w, h, orbX, bright }: { w: number; h: number; orbX: number; brigh
 }
 
 function Boat({ w, h, dark }: { w: number; h: number; dark: boolean }) {
+  // Open water, short of the headland.
+  const sea = w - 200;
   return (
-    <g className="sky-sail">
-      <g transform={`translate(${w * 0.4} ${h * 0.6})`}>
-        <path d="M-13 0H13L9 6H-9ZM-1 0V-15L9-2H-1Z" fill={LAND.near} />
-        {dark && (
-          <g className="sky-twinkle">
-            <circle cx="-8" cy="-5" r="13" fill="url(#lamp-glow)" />
-            <circle cx="-8" cy="-4" r="1.9" fill={LIGHT.lamp} />
+    <g transform={`translate(${sea * 0.5} ${h * 0.6})`}>
+      {/* Out and back, turning at each end; the hull rocks on the swell. */}
+      <g className="sky-sail" style={{ "--sail": `${Math.min(sea * 0.36, 190)}px` } as CSSProperties}>
+        <g className="sky-turn">
+          <path className="sky-shimmer" d="M-34 7H-17" stroke={LIGHT.water} strokeOpacity="0.5" strokeLinecap="round" />
+          {dark && <path className="sky-shimmer" d="M-11 11h7M-10 15h5" stroke={LIGHT.lamp} strokeOpacity="0.6" strokeLinecap="round" />}
+          <g className="sky-rock">
+            <path d="M-13 0H13L9 6H-9ZM-1 0V-15L9-2H-1Z" fill={LAND.near} />
+            {dark && (
+              <>
+                <circle className="sky-flicker" cx="-8" cy="-5" r="13" fill="url(#lamp-glow)" />
+                <circle cx="-8" cy="-4" r="1.9" fill={LIGHT.lamp} />
+              </>
+            )}
           </g>
-        )}
+        </g>
       </g>
     </g>
   );
@@ -335,7 +419,7 @@ function Train({ w, h, dark }: { w: number; h: number; dark: boolean }) {
         stroke={LAND.near}
         strokeWidth="2"
       />
-      <g className="sky-train" style={{ "--train": `${w + 150}px` } as React.CSSProperties}>
+      <g className="sky-train" style={{ "--train": `${w + 150}px` } as CSSProperties}>
         {[0, 1, 2, 3].map((c) => (
           <g key={c} transform={`translate(${-c * 32} ${y - 11})`}>
             <path d={c === 0 ? "M0 0H22Q29 2 30 10H0Z" : "M0 0H30V10H0Z"} fill={LAND.near} />
@@ -347,12 +431,28 @@ function Train({ w, h, dark }: { w: number; h: number; dark: boolean }) {
   );
 }
 
-function Birds({ w, h }: { w: number; h: number }) {
+// A loose flock that flaps, glides and crosses the sky. Each bird beats in
+// its own time, so they never move as one.
+function Birds({ w, h, seed }: { w: number; h: number; seed: number }) {
+  const random = seeded(seed + 4);
+  const way = w + 160;
+  const from = w * 0.28 + 60;
   return (
-    <g className="sky-birds" style={{ "--birds": `${w * 0.5}px` } as React.CSSProperties} fill="none" stroke={LAND.near} strokeOpacity="0.7" strokeWidth="1.6" strokeLinecap="round">
-      {[[0, 0], [16, 8], [-15, 9], [31, 17], [-29, 19]].map(([x, y], i) => (
-        <path key={i} transform={`translate(${w * 0.28 + x} ${h * 0.2 + y})`} d="M-6-3Q-2-4 0 0Q2-4 6-3" />
-      ))}
+    <g className="sky-cross" style={crossing(-from, way - from, way / 15, from / way)}>
+      {[[0, 0], [-17, 9], [-15, -9], [-33, 18], [-31, -16]].map(([x, y], i) => {
+        const beat = 2.6 + random() * 0.9;
+        const size = 1.15 - i * 0.06;
+        return (
+          <g key={i} transform={`translate(${w * 0.28 + x} ${h * 0.21 + y}) scale(${size})`}>
+            <g className="sky-bob" style={{ animationDelay: `${-random() * 5}s`, animationDuration: `${4 + random() * 2}s` }}>
+              <g className="sky-flap" style={{ animationDelay: `${-random() * beat}s`, animationDuration: `${beat}s` }}>
+                <path d="M-7.5-3.4Q-4-5.2 0 0Q4-5.2 7.5-3.4" fill="none" stroke={LAND.near} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </g>
+              <path d="M-1.4-.4Q1 .9 3.4.1Q1-.9-1.4-.4Z" fill={LAND.near} stroke={LAND.near} strokeWidth="0.6" />
+            </g>
+          </g>
+        );
+      })}
     </g>
   );
 }

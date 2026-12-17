@@ -27,3 +27,19 @@ export function useHour(): number {
   }, [timezone]);
   return hour;
 }
+
+// useMinute is the time now, read again every half minute and when the
+// phone wakes, so what is over drops off.
+export function useMinute(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const look = () => setNow(new Date());
+    const timer = setInterval(look, 30_000);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, []);
+  return now;
+}

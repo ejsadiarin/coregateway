@@ -57,7 +57,10 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## Daily quests
 
-Home lists the quests due today. Tap the circle to clear one (or add a step to
+Home lists the quests due today. Five are there from the start: Move,
+Articulation practice, Reflect, Learn and Build, every day. They are saved with
+your first tap or edit, and **Write your own** under the list adds more. With
+every quest deleted the five come back; archive them to have none. Tap the circle to clear one (or add a step to
 a counted one), tap it again to undo, and tap the row to open it. The list icon
 beside the heading holds every quest, their order, the archived ones and more
 ideas to add. Ticks and edits work offline and go through the Outbox queue.
@@ -93,7 +96,8 @@ and the search you type. The city and the list behind **Core reminds you** are i
 Settings → Home and stay on that device.
 
 Under the quests, **Coming up** lists what is left of today: calendar events,
-reminders and due cards. From Friday it also warns of cards that will slip when
+reminders and due cards. Reminders of one name, and a due card of that name,
+share a row: the next time first, the others under it. From Friday it also warns of cards that will slip when
 a weekly board's week ends.
 
 ## Messages

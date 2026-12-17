@@ -47,17 +47,32 @@ test.afterAll(async ({ browser }) => {
   await page.close();
 });
 
-test("with none, Home offers five quests and adds the ones kept", async ({ page }) => {
+test("the five quests are there from the start, and kept with the first change to any", async ({ page }) => {
   await page.goto("/dashboard");
-  await quests(page).getByLabel("Include Build").uncheck();
-  await quests(page).getByRole("button", { name: /^Learn/ }).click();
-  const editor = page.getByRole("dialog", { name: "Edit quest" });
-  await editor.getByLabel("Name").fill("Study");
-  await editor.getByRole("button", { name: "Save" }).click();
-  await expect(editor).toBeHidden();
-  await quests(page).getByRole("button", { name: "Add 4" }).click();
+  await expect(quests(page).getByLabel("0 of 5 cleared")).toBeVisible();
+  expect(await all(page)).toEqual([]);
+  await page.getByRole("button", { name: "Complete Move" }).click();
+  await expect(quests(page).getByLabel("1 of 5 cleared")).toBeVisible();
+  const five = ["Move", "Articulation practice", "Reflect", "Learn", "Build"];
+  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual(five);
+  await expect.poll(() => progressOf(page, "Move")).toBe(1);
+  // Once: another visit and another change add nothing more.
+  await page.reload();
+  await quests(page).getByRole("button", { name: "Write your own" }).click();
+  const editor = page.getByRole("dialog", { name: "New quest" });
+  await editor.getByLabel("Name").fill("Call home");
+  await editor.getByRole("button", { name: "Add quest" }).click();
+  await expect(quests(page).getByLabel("1 of 6 cleared")).toBeVisible();
+  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual([...five, "Call home"]);
+});
+
+test("a default left out before anything is kept stays out", async ({ page }) => {
+  await page.goto("/dashboard");
+  await quests(page).getByRole("button", { name: /^Build/ }).click();
+  await page.getByRole("dialog", { name: "Build" }).getByRole("button", { name: "Edit" }).click();
+  await holdToConfirm(page, page.getByRole("dialog", { name: "Edit quest" }).getByRole("button", { name: "Hold to delete" }));
   await expect(quests(page).getByLabel("0 of 4 cleared")).toBeVisible();
-  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual(["Move", "Articulation practice", "Reflect", "Study"]);
+  await expect.poll(async () => (await all(page)).map((q) => q.title)).toEqual(["Move", "Articulation practice", "Reflect", "Learn"]);
 });
 
 test("a tap clears a quest and another undoes it", async ({ page }) => {

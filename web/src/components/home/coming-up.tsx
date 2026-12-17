@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { Link } from "react-router-dom";
-import { useHour } from "@/hooks/use-clock";
+import { useMinute } from "@/hooks/use-clock";
 import { useDueToday } from "@/hooks/use-home";
 import { useToday } from "@/hooks/use-today";
 import { calendarEventsKey, fetchCalendarEvents } from "@/lib/calendar-feeds";
@@ -15,8 +15,7 @@ const SHOWN = 6;
 // ComingUp is what is still ahead today, and the cards about to slip.
 export function ComingUp({ className }: { className?: string }) {
   const date = useToday();
-  // Reading the hour draws this again as it turns, dropping what is over.
-  useHour();
+  const now = useMinute();
   const due = useDueToday();
   const events = useQuery({
     queryKey: [...calendarEventsKey, date, date],
@@ -28,7 +27,7 @@ export function ComingUp({ className }: { className?: string }) {
 
   const rows = comingUp({
     date,
-    now: new Date(),
+    now,
     clock: (at) => format(at, CLOCK),
     events: events.data,
     due: due.data,
@@ -64,7 +63,7 @@ export function ComingUp({ className }: { className?: string }) {
                 <span className="w-16 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{r.when}</span>
                 <span className="min-w-0 flex-1">
                   <span className={cn("block truncate font-medium", r.warn && "text-[var(--chart-4)]")}>{r.title}</span>
-                  <span className="block truncate text-sm text-muted-foreground">{r.detail}</span>
+                  <span className="line-clamp-2 text-sm text-muted-foreground">{r.detail}</span>
                 </span>
               </Link>
             </li>

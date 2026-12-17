@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "./calendar-feeds";
 import type { KanbanThisWeek } from "./kanban-weeks";
 import type { DueToday } from "@/hooks/use-home";
-import { comingUp } from "./home-ahead";
+import { comingUp, timesOf } from "./home-ahead";
 
 const clock = (at: Date) => at.toISOString().slice(11, 16);
 const now = new Date("2026-12-17T10:00:00Z");
@@ -34,6 +34,34 @@ describe("comingUp", () => {
     });
     expect(rows.map((r) => [r.when, r.title])).toEqual([
       ["09:30", "Under way"], ["11:00", "Renew the cert"], ["14:00", "Team sync"], ["Today", "Holiday"], ["Today", "Send the report"],
+    ]);
+  });
+
+  it("makes one row of reminders and a due card with one name", () => {
+    const reminder = (id: string, message: string, time: string) => ({ id, message, next_fire_at: `2026-12-17T${time}:00Z` });
+    const due = {
+      reminders: [reminder("3", "Enlist", "11:20"), reminder("0", "Enlist", "09:30"), reminder("1", "Enlist", "10:30"), reminder("2", "enlist ", "11:00"), reminder("4", "Other", "10:45")],
+      cards: [{ id: "c", board_id: "b", boardName: "Quests", title: "Enlist", due: { at: "2026-12-17T11:30:00Z" } }],
+    } as unknown as DueToday;
+    expect(comingUp({ date: "2026-12-17", now, clock, due })).toMatchObject([
+      { when: "10:30", title: "Enlist", detail: "Reminder · again 11:00 and 11:20 · due 11:30, Quests", to: "/dashboard/kanban/b?card=c" },
+      { when: "10:45", title: "Other", detail: "Reminder", to: "/dashboard/kanban/reminders" },
+    ]);
+    // The card comes first when it is due first, and with no time goes by its reminders'.
+    const card = (d: object) => ({ reminders: [reminder("1", "Enlist", "12:00")], cards: [{ ...due.cards[0], due: d }] }) as unknown as DueToday;
+    expect(comingUp({ date: "2026-12-17", now, clock, due: card({ at: "2026-12-17T11:30:00Z" }) })).toMatchObject([
+      { when: "11:30", detail: "Due card, Quests · reminder 12:00" },
+    ]);
+    expect(comingUp({ date: "2026-12-17", now, clock, due: card({ date: "2026-12-17" }) })).toMatchObject([
+      { when: "12:00", detail: "Reminder · due today, Quests" },
+    ]);
+  });
+
+  it("says times briefly", () => {
+    const at = ["11:00 AM", "11:20 AM", "1:00 PM", "2:00 PM"];
+    const say = (n: number[]) => timesOf(n.map((i) => new Date(i)), (d) => at[d.getTime()]);
+    expect([say([0]), say([0, 1]), say([0, 1, 2]), say([0, 1, 2, 3])]).toEqual([
+      "11:00 AM", "11:00 and 11:20 AM", "11:00 AM, 11:20 AM and 1:00 PM", "11:00, 11:20 AM and 2 more",
     ]);
   });
 

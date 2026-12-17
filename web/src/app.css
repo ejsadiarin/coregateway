@@ -592,15 +592,50 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
 .sky-lamp {
   animation: sky-lamp 900ms ease-out backwards;
 }
+.sky-flicker {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sky-flicker 5s ease-in-out infinite;
+}
+.sky-breathe {
+  animation: sky-breathe 9s ease-in-out infinite;
+}
+.sky-cross {
+  animation: sky-cross 60s linear infinite;
+}
+.sky-flap {
+  animation: sky-flap 3s ease-in-out infinite;
+}
+.sky-bob {
+  animation: sky-bob 5s ease-in-out infinite;
+}
+.sky-smoke {
+  animation: sky-smoke 6.6s ease-out infinite;
+}
+.sky-splash {
+  animation: sky-splash 2s ease-out infinite;
+}
+.sky-shimmer {
+  animation: sky-shimmer 4s ease-in-out infinite;
+}
+.sky-swell {
+  animation: sky-swell 6s ease-in-out infinite;
+}
+.sky-sway {
+  animation: sky-sway 7s ease-in-out infinite alternate;
+}
 .sky-sail {
-  animation: sky-sail 60s ease-in-out infinite alternate;
+  animation: sky-sail 80s ease-in-out infinite;
+}
+.sky-turn {
+  animation: sky-turn 80s linear infinite;
+}
+.sky-rock {
+  animation: sky-rock 4.6s ease-in-out infinite;
 }
 .sky-train {
   transform: translateX(45%);
   animation: sky-train 34s linear infinite;
-}
-.sky-birds {
-  animation: sky-birds 46s ease-in-out infinite alternate;
 }
 .sky-flash {
   opacity: 0;
@@ -678,12 +713,146 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
     opacity: 0.45;
   }
 }
-@keyframes sky-sail {
+@keyframes sky-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  30% {
+    transform: scale(0.93);
+    opacity: 0.8;
+  }
+  45% {
+    opacity: 0.95;
+  }
+  70% {
+    transform: scale(1.05);
+    opacity: 0.86;
+  }
+}
+@keyframes sky-breathe {
+  50% {
+    transform: scale(1.14);
+    opacity: 0.72;
+  }
+}
+@keyframes sky-cross {
   from {
-    transform: translateX(-26px);
+    transform: translateX(var(--from));
   }
   to {
-    transform: translateX(34px);
+    transform: translateX(var(--to));
+  }
+}
+/* Three beats, then a glide. Wings go down quicker than they come up. */
+@keyframes sky-flap {
+  0%,
+  22%,
+  44%,
+  66%,
+  100% {
+    transform: scaleY(1);
+  }
+  9%,
+  31%,
+  53% {
+    transform: scaleY(-0.75);
+  }
+  82% {
+    transform: scaleY(0.62);
+  }
+}
+@keyframes sky-bob {
+  50% {
+    transform: translate(3px, -5px);
+  }
+}
+@keyframes sky-smoke {
+  0% {
+    transform: translate(0, 0) scale(0.5);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.34;
+  }
+  100% {
+    transform: translate(13px, -27px) scale(2.5);
+    opacity: 0;
+  }
+}
+@keyframes sky-splash {
+  0% {
+    transform: scale(0.1);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.5;
+  }
+  50%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@keyframes sky-shimmer {
+  50% {
+    transform: scaleX(0.62);
+    opacity: 0.45;
+  }
+}
+@keyframes sky-swell {
+  0%,
+  100% {
+    transform: translateX(-9px);
+    opacity: 0;
+  }
+  50% {
+    transform: translateX(5px);
+    opacity: 0.45;
+  }
+}
+@keyframes sky-sway {
+  from {
+    transform: translateX(-9px);
+  }
+  to {
+    transform: translateX(9px);
+  }
+}
+@keyframes sky-sail {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(var(--sail));
+  }
+  75% {
+    transform: translateX(calc(var(--sail) * -1));
+  }
+}
+/* Comes about at each end of the sail, where it is slowest. */
+@keyframes sky-turn {
+  0%,
+  24% {
+    transform: scaleX(1);
+  }
+  26%,
+  74% {
+    transform: scaleX(-1);
+  }
+  76%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+@keyframes sky-rock {
+  0%,
+  100% {
+    transform: rotate(-2.6deg);
+  }
+  50% {
+    transform: translateY(-1.6px) rotate(2.6deg);
   }
 }
 /* Across in fourteen seconds, then the line lies empty. */
@@ -694,11 +863,6 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
   42%,
   100% {
     transform: translateX(var(--train));
-  }
-}
-@keyframes sky-birds {
-  to {
-    transform: translate(var(--birds), 22px);
   }
 }
 /* One soft flash a quarter minute, well under any strobe. */
@@ -718,12 +882,17 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
     transform: translate(0, 0);
     opacity: 0.1;
   }
-  35% {
+  22% {
+    transform: translate(7px, -5px);
     opacity: 1;
   }
-  60% {
-    transform: translate(9px, -12px);
-    opacity: 0.3;
+  45% {
+    transform: translate(3px, -14px);
+    opacity: 0.15;
+  }
+  70% {
+    transform: translate(-8px, -9px);
+    opacity: 0.95;
   }
 }
 @media (prefers-reduced-motion: reduce) {

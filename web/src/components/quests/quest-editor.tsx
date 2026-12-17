@@ -20,7 +20,6 @@ const KINDS: { id: QuestKind; label: string; hint: string }[] = [
 export function QuestEditor({
   start,
   quest,
-  offered = false,
   onSave,
   onArchive,
   onDelete,
@@ -28,8 +27,6 @@ export function QuestEditor({
 }: {
   start: QuestFields;
   quest?: Quest;
-  // Changes a starting quest before it is added.
-  offered?: boolean;
   onSave: (fields: QuestFields) => void;
   onArchive?: (archived: boolean) => void;
   onDelete?: () => void;
@@ -46,7 +43,7 @@ export function QuestEditor({
     counted && f.kind === "plain" ? { ...f, goal: Number(goal), step: Number(step) } : { ...f, goal: 1, step: 1, unit: "" };
   const error = fieldsError(fields) ?? (counted && f.kind === "plain" && fields.goal === 1 ? "Count to 2 or more, or pick Done or not." : null);
 
-  const title = quest || offered ? "Edit quest" : "New quest";
+  const title = quest ? "Edit quest" : "New quest";
 
   return (
     <BottomSheet
@@ -69,7 +66,7 @@ export function QuestEditor({
               onSave(fields);
             }}
           >
-            {quest || offered ? "Save" : "Add quest"}
+            {quest ? "Save" : "Add quest"}
           </Button>
         </div>
       }
