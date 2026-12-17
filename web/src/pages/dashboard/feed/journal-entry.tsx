@@ -32,7 +32,7 @@ import {
 import type { Embed } from "@/lib/markdown-embeds";
 import { linkedFiles } from "@/lib/page-attachments";
 import { nextSeq } from "@/lib/outbox-notes";
-import { useVimSettings } from "@/lib/vim-mode";
+import { useVimSettings } from "@/lib/vim-settings";
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
 import { journalLink } from "@/hooks/use-journal";
 import { useAuth } from "@/contexts/auth-context";

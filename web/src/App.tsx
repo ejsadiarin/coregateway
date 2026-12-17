@@ -5,32 +5,37 @@ import { LastSeenProvider } from "@/contexts/last-seen-provider";
 import { OutboxProvider } from "@/contexts/outbox-context";
 import { OnlineOnly } from "@/components/layout/needs-connection";
 import { EntrancePortal } from "@/components/entrance/entrance-portal";
-import LoginPage from "@/pages/login";
-import RegisterPage from "@/pages/register";
 import { DashboardLayout } from "@/pages/dashboard/layout";
 import DashboardPage from "@/pages/dashboard/page";
-import StatusPage from "@/pages/dashboard/status/page";
-import MessagesPage from "@/pages/dashboard/status/messages";
-import ServicesPage from "@/pages/dashboard/services";
-import BudgetPage from "@/pages/dashboard/budget/page";
-import ExpensesPage from "@/pages/dashboard/budget/expenses";
-import IncomesPage from "@/pages/dashboard/budget/incomes";
-import SettingsPage from "@/pages/dashboard/settings";
-import UsersPage from "@/pages/dashboard/admin/users";
-import BackupsPage from "@/pages/dashboard/admin/backups";
-import ApiKeysPage from "@/pages/dashboard/admin/keys";
-import KanbanBoardsPage from "@/pages/dashboard/kanban/boards";
-import KanbanBoardPage from "@/pages/dashboard/kanban/board";
-import KanbanRemindersPage from "@/pages/dashboard/kanban/reminders";
-import KanbanThisWeekPage from "@/pages/dashboard/kanban/this-week";
-import KanbanCalendarPage from "@/pages/dashboard/kanban/calendar";
-import FeedPage from "@/pages/dashboard/feed/page";
-import NotePage from "@/pages/dashboard/feed/note-page";
-import PagesPage from "@/pages/dashboard/feed/pages";
-import JournalEntryPage from "@/pages/dashboard/feed/journal-entry";
-import ExchangePage from "@/pages/dashboard/exchange";
-import SharePage from "@/pages/share/page";
+import { lazyPage } from "@/lib/lazy-page";
 import { DrawEditorSkeleton } from "@/pages/dashboard/draw/skeleton";
+
+// Home opens with the app; every other page is its own file, fetched once
+// Home is up (lib/lazy-page), so the first load stays small. A literal path
+// comes before one with a parameter it would also match.
+const LoginPage = lazyPage("/login", () => import("@/pages/login"));
+const RegisterPage = lazyPage("/register", () => import("@/pages/register"));
+const StatusPage = lazyPage("/dashboard/status", () => import("@/pages/dashboard/status/page"));
+const MessagesPage = lazyPage("/dashboard/status/messages", () => import("@/pages/dashboard/status/messages"));
+const ServicesPage = lazyPage("/dashboard/services", () => import("@/pages/dashboard/services"));
+const BudgetPage = lazyPage("/dashboard/budget", () => import("@/pages/dashboard/budget/page"));
+const ExpensesPage = lazyPage("/dashboard/budget/expenses", () => import("@/pages/dashboard/budget/expenses"));
+const IncomesPage = lazyPage("/dashboard/budget/incomes", () => import("@/pages/dashboard/budget/incomes"));
+const SettingsPage = lazyPage("/dashboard/settings", () => import("@/pages/dashboard/settings"));
+const UsersPage = lazyPage("/dashboard/admin/users", () => import("@/pages/dashboard/admin/users"));
+const BackupsPage = lazyPage("/dashboard/admin/backups", () => import("@/pages/dashboard/admin/backups"));
+const ApiKeysPage = lazyPage("/dashboard/admin/keys", () => import("@/pages/dashboard/admin/keys"));
+const KanbanBoardsPage = lazyPage("/dashboard/kanban", () => import("@/pages/dashboard/kanban/boards"));
+const KanbanRemindersPage = lazyPage("/dashboard/kanban/reminders", () => import("@/pages/dashboard/kanban/reminders"));
+const KanbanThisWeekPage = lazyPage("/dashboard/kanban/this-week", () => import("@/pages/dashboard/kanban/this-week"));
+const KanbanCalendarPage = lazyPage("/dashboard/kanban/calendar", () => import("@/pages/dashboard/kanban/calendar"));
+const KanbanBoardPage = lazyPage("/dashboard/kanban/:boardId", () => import("@/pages/dashboard/kanban/board"));
+const FeedPage = lazyPage("/dashboard/feed", () => import("@/pages/dashboard/feed/page"));
+const NotePage = lazyPage("/dashboard/feed/pages/:noteId", () => import("@/pages/dashboard/feed/note-page"));
+const PagesPage = lazyPage("/dashboard/feed/pages", () => import("@/pages/dashboard/feed/pages"));
+const JournalEntryPage = lazyPage("/dashboard/feed/journal/:name", () => import("@/pages/dashboard/feed/journal-entry"));
+const ExchangePage = lazyPage("/dashboard/exchange", () => import("@/pages/dashboard/exchange"));
+const SharePage = lazyPage("/share", () => import("@/pages/share/page"));
 
 // Excalidraw stays out of the dashboard bundle: this chunk loads only on
 // /dashboard/draw/:boardId.
@@ -58,9 +63,9 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <Routes>
       <Route path="/" element={<EntrancePortal />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/share" element={<SharePage />} />
+      <Route path="/login" element={<Suspense><LoginPage /></Suspense>} />
+      <Route path="/register" element={<Suspense><RegisterPage /></Suspense>} />
+      <Route path="/share" element={<Suspense><SharePage /></Suspense>} />
 
       <Route
         path="/dashboard"

@@ -106,7 +106,7 @@ export default function StatusPage() {
               </Link>
             }
           >
-            <MessageList messages={messages.slice(0, 3)} onOpen={(m) => void read([m.id])} />
+            <MessageList messages={messages.slice(0, 3)} onRead={(m) => void read([m.id])} />
           </Section>
         )}
       </div>

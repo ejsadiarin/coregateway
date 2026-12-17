@@ -9,6 +9,9 @@ COPY . .
 # Caps Node's heap so the bundle can't take all of a small host's RAM; it
 # builds with room to spare under 2 GB.
 RUN NODE_OPTIONS=--max-old-space-size=2048 pnpm build
+# nginx sends these as they are (gzip_static in nginx.conf.template).
+RUN find dist -type f -size +1k \( -name '*.js' -o -name '*.mjs' -o -name '*.css' -o -name '*.html' -o -name '*.svg' \
+    -o -name '*.json' -o -name '*.wasm' -o -name '*.webmanifest' \) -exec gzip -9 -k {} +
 
 FROM nginx:alpine
 COPY --from=builder /app/dist /usr/share/nginx/html

@@ -20,13 +20,17 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="CORE" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100..800&family=Space+Grotesk:wght@400..700&display=swap" rel="stylesheet" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/assets/fonts/space-grotesk-latin.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/assets/fonts/jetbrains-mono-latin.woff2" />
     <title>CORE System</title>
   </head>
   <body class="font-sans antialiased">
-    <div id="root"></div>
+    <!-- What shows until the app has downloaded; React replaces it. -->
+    <div id="root">
+      <div role="status" aria-label="Opening CORE" style="min-height: 100dvh; display: grid; place-items: center">
+        <img src="/icon.svg" alt="" width="64" height="64" class="animate-pulse" />
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

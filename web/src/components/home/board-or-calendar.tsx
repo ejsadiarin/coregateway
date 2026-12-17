@@ -1,9 +1,15 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { CalendarDays, KanbanSquare } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { CalendarCard } from "./calendar-card";
-import { DefaultBoardCard } from "./default-board-card";
+import { lazyPart } from "@/lib/lazy-page";
+
+// They bring dragging and the card preview's markdown with them, and sit
+// below the fold on a phone: Home shows first, then these.
+const DefaultBoardCard = lazyPart(() =>
+  import("./default-board-card").then((m) => ({ default: m.DefaultBoardCard })),
+);
+const CalendarCard = lazyPart(() => import("./calendar-card").then((m) => ({ default: m.CalendarCard })));
 
 // Home shows the default board or the Calendar in one place, switched
 // between, so neither pushes the rest of Home down (coregateway#158).
@@ -51,7 +57,9 @@ export function BoardOrCalendar() {
           </button>
         ))}
       </div>
-      {shown === "board" ? <DefaultBoardCard /> : <CalendarCard />}
+      <Suspense fallback={<div className="h-80 animate-pulse rounded-xl border border-border bg-card/40" />}>
+        {shown === "board" ? <DefaultBoardCard /> : <CalendarCard />}
+      </Suspense>
     </section>
   );
 }

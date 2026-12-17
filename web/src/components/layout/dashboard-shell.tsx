@@ -9,7 +9,7 @@ import { PageTitleProvider } from "./page-title";
 import { cn } from "@/lib/utils";
 import { tabEnterFrom } from "@/lib/motion";
 import { bottomTabOf, primaryItems } from "./bottom-nav-items";
-import { MODE_ROW_ID } from "@/lib/vim-mode";
+import { MODE_ROW_ID } from "@/lib/vim-settings";
 import { useDrawFocus } from "@/lib/draw-focus";
 import { CommandPalette } from "./command-palette";
 import { MessagePopUp } from "@/components/messages/message-pop-up";

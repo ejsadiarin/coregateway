@@ -36,8 +36,9 @@ export const LAST_SEEN_MAX_BYTES = 5 * 1024 * 1024;
 export const lastSeenKey = (userId: string) => `last-seen:${userId}`;
 
 // Reads that are never kept on the device: admin data (the users and the
-// backups), which only an admin may see and which needs a connection anyway.
-const NEVER_KEPT = new Set(["users", "backups"]);
+// backups), which only an admin may see and which needs a connection anyway; and
+// the weather, which keeps its own last answer for half an hour (lib/weather).
+const NEVER_KEPT = new Set(["users", "backups", "weather"]);
 
 // Reads every device keeps whatever else it drops: the budget categories
 // and tags, which a record made offline is picked from. They are small and

@@ -55,7 +55,8 @@ export function LastSeenProvider({ children }: { children: ReactNode }) {
       // categories and tags are read whether or not a page shows them, so
       // they are on the device for the next offline record.
       onSuccess={() => {
-        void queryClient.invalidateQueries();
+        // A read already on its way is left to land, not sent again.
+        void queryClient.invalidateQueries({ predicate: (q) => keepsLastSeen(q.queryKey) }, { cancelRefetch: false });
         refreshPickers(queryClient);
       }}
     >

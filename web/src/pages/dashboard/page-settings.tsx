@@ -1,6 +1,6 @@
 import { Textarea } from "@/components/ui/textarea";
 import { SwitchRow } from "@/pages/dashboard/kanban/kanban-settings";
-import { DEFAULT_VIMRC, setVimSettings, useVimSettings } from "@/lib/vim-mode";
+import { DEFAULT_VIMRC, setVimSettings, useVimSettings } from "@/lib/vim-settings";
 
 // Settings → Pages (coregateway#168): Vim keys in a page's editor, and
 // the mappings they start with, kept on this device.

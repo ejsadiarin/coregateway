@@ -107,9 +107,30 @@ quests arriving, quests still open in the evening, a day all cleared, and
 reminders that fired. One less than ten minutes old also opens as a pop-up over
 any page. It waits while you are typing or another window is open, and closing
 it marks it read on every device. Tapping one on Status opens it again in the
-same window, without leaving the page. Set how hard each kind alerts your phone, and
+same window, without leaving the page, and closing that reads it too. Set how hard each kind alerts your phone, and
 when quests arrive, in Settings → Reminders; see
 [Alert levels](../services/coreban/README.md#alert-levels).
+
+## Loading
+
+What a phone downloads to open Core is kept small:
+
+- **Pages are files of their own** (`src/lib/lazy-page.tsx`, used in
+  `src/App.tsx`). Home comes with the app; the page being opened is fetched
+  beside the session check, and every other one quietly once the first is up,
+  so moving around waits for nothing and each still opens offline. Add a page
+  with `lazyPage(path, () => import(…))`, and a heavy part below the fold with
+  `lazyPart`. The Markdown editor must not be imported by anything Home or the
+  shell uses.
+- **Libraries every page needs** are in one `vendor` file (`vite.config.ts`),
+  so a deploy doesn't have the phone download them again.
+- **Files are sent compressed:** the image holds a `.gz` beside each
+  (`Dockerfile`), and nginx compresses the API's JSON as it passes.
+- **Fonts come from Core** (`src/fonts.css`, `src/assets/fonts/`; both SIL Open
+  Font License), not from Google.
+- **On a poor connection** the service worker opens the copy on the device
+  after 2.5 seconds without an answer; a new deploy then shows on the next open.
+  If a deploy removed a page's file while Core was open, it reloads itself once.
 
 ## Getting Started
 

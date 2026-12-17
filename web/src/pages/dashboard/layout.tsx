@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { useAuth } from "@/contexts/auth-context";
@@ -23,6 +24,15 @@ function DashboardSkeleton() {
   );
 }
 
+// Page is the route's page, with the skeleton while its file arrives.
+function Page() {
+  return (
+    <Suspense fallback={<DashboardSkeleton />}>
+      <Outlet />
+    </Suspense>
+  );
+}
+
 function ProtectedLayout() {
   const { isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
@@ -39,7 +49,7 @@ function ProtectedLayout() {
     if (location.pathname === "/dashboard/exchange") {
       return (
         <DashboardShell>
-          <Outlet />
+          <Page />
         </DashboardShell>
       );
     }
@@ -59,7 +69,7 @@ function ProtectedLayout() {
 
   return (
     <DashboardShell>
-      <Outlet />
+      <Page />
     </DashboardShell>
   );
 }

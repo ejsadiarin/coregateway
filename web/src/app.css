@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./fonts.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -531,25 +532,64 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
 }
 
 /* The message pop-up (coregateway#212) opens as a status window: a line
-   that parts. Opacity alone with reduced motion. */
+   that parts, its brackets riding the edges, then the words. Transform and
+   opacity only, on layers of their own, so a phone's compositor runs it
+   without drawing a frame again: the panel stretches while the words, which
+   would stretch with it, sit apart from it. Opacity alone with reduced
+   motion. */
 .status-window {
-  box-shadow: 0 24px 60px -24px color-mix(in oklab, var(--primary) 30%, transparent);
-  animation: status-window-open 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  --part: 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-@keyframes status-window-open {
-  0% {
-    clip-path: inset(49.5% 46% 49.5% 46%);
+.status-window-panel {
+  box-shadow: 0 24px 60px -24px color-mix(in oklab, var(--primary) 30%, transparent);
+}
+.status-window-panel,
+.status-window-half,
+.status-window-words {
+  will-change: transform, opacity;
+}
+.status-window[data-state="open"] .status-window-panel {
+  animation: status-window-part var(--part) backwards;
+}
+.status-window[data-state="open"] .status-window-half {
+  animation: status-window-half var(--part) backwards;
+}
+.status-window[data-state="open"] .status-window-words {
+  animation: status-window-words 260ms cubic-bezier(0.22, 1, 0.36, 1) 130ms backwards;
+}
+.status-window[data-state="closed"] {
+  animation: status-window-leave 160ms ease-in forwards;
+}
+@keyframes status-window-part {
+  from {
+    transform: scaleY(0.01);
   }
-  45% {
-    clip-path: inset(49% -4px 49% -4px);
+}
+/* Each half is half as tall as the window, so its own height is the way from
+   the middle line to its edge. */
+@keyframes status-window-half {
+  from {
+    transform: translateY(var(--from-middle));
   }
-  100% {
-    clip-path: inset(-80px);
+}
+@keyframes status-window-words {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes status-window-leave {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .status-window {
+  .status-window[data-state="open"] :is(.status-window-panel, .status-window-half, .status-window-words) {
     animation: fade-in-only 150ms ease-out;
+  }
+  .status-window[data-state="closed"] {
+    animation: fade-out-only 150ms ease-out forwards;
   }
 }
 @keyframes fade-in-only {
@@ -557,9 +597,15 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
     opacity: 0;
   }
 }
+@keyframes fade-out-only {
+  to {
+    opacity: 0;
+  }
+}
 
 /* Drawn skies (coregateway#210, #213; DESIGN §7). Opacity and transform
-   only. data-still stops a sky that is off screen. */
+   only. data-still stops a sky that is off screen; one behind an open window
+   or sheet stops too, since its drawing would take frames from the opening. */
 .sky-twinkle,
 .sky-glitter,
 .sky-arrive {
@@ -645,7 +691,8 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
   opacity: 0.6;
   animation: sky-firefly 8s ease-in-out infinite;
 }
-.sky[data-still] * {
+.sky[data-still] *,
+body[data-scroll-locked] .sky * {
   animation-play-state: paused;
 }
 @keyframes sky-twinkle {

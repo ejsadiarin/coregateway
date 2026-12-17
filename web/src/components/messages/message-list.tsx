@@ -14,8 +14,8 @@ export function messageTime(iso: string): string {
 }
 
 // MessageList is messages as rows, an unread one marked; a tap opens it
-// in the status window, over the same page.
-export function MessageList({ messages, onOpen }: { messages: CoreMessage[]; onOpen: (m: CoreMessage) => void }) {
+// in the status window, over the same page, and closing that reads it.
+export function MessageList({ messages, onRead }: { messages: CoreMessage[]; onRead: (m: CoreMessage) => void }) {
   const [open, setOpen] = useState<CoreMessage | null>(null);
   return (
     <>
@@ -25,10 +25,7 @@ export function MessageList({ messages, onOpen }: { messages: CoreMessage[]; onO
             <button
               type="button"
               className="flex min-h-16 w-full items-start gap-3 py-3 text-left"
-              onClick={() => {
-                onOpen(m);
-                setOpen(m);
-              }}
+              onClick={() => setOpen(m)}
             >
               <span className={cn("mt-2 size-1.5 shrink-0 rounded-full", m.read_at ? "bg-transparent" : "bg-primary")} aria-hidden />
               <span className="min-w-0 flex-1">
@@ -45,7 +42,17 @@ export function MessageList({ messages, onOpen }: { messages: CoreMessage[]; onO
           </li>
         ))}
       </ul>
-      {open && <StatusWindow key={open.id} message={open} when={messageTime(open.created_at)} onClose={() => setOpen(null)} />}
+      {open && (
+        <StatusWindow
+          key={open.id}
+          message={open}
+          when={messageTime(open.created_at)}
+          onClose={() => {
+            setOpen(null);
+            onRead(open);
+          }}
+        />
+      )}
     </>
   );
 }

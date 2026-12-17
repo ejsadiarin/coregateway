@@ -18,6 +18,18 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # The build leaves a .gz beside each file it helps (web/Dockerfile),
+    # sent as it is; the API's JSON is compressed as it passes through.
+    # Without this a phone downloads several times as much. Media and zips
+    # aren't listed: they are compressed already.
+    gzip_static on;
+    gzip on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_vary on;
+    gzip_types application/json application/javascript text/javascript text/css image/svg+xml application/manifest+json;
+
     # Everything (incl. /api/budget/) → coregateway: only it can mint the
     # internal JWT corefinance requires, so budget calls must NOT bypass it.
     location /api/ {

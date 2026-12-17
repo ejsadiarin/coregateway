@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "react-router-dom";
 import { X } from "lucide-react";
@@ -15,6 +15,8 @@ import { kanbanCardMoveItem } from "@/pages/dashboard/kanban/kanban-outbox";
 import { queuedReminder, reminderCreateItem } from "@/pages/dashboard/kanban/reminders-outbox";
 
 const SNOOZE_MS = 10 * 60 * 1000;
+// As long as the closing in app.css (.status-window).
+const LEAVE_MS = 170;
 
 // busy says opening now would interrupt: the owner is typing, something else
 // is open over the page, or nobody is looking.
@@ -62,12 +64,25 @@ export function MessagePopUp() {
 // StatusWindow is one message, framed. With when it is one read again from the
 // list: it says when it came, and only offers its card, since snoozing or
 // accepting it has had its moment.
-export function StatusWindow({ message, when, onClose }: { message: CoreMessage; when?: string; onClose: () => void }) {
+export function StatusWindow({ message, when, onClose: gone }: { message: CoreMessage; when?: string; onClose: () => void }) {
+  // Closing plays before the window goes, and before the page behind it is
+  // told, whose drawing again would make it stutter.
+  const [open, setOpen] = useState(true);
+  const onClose = () => setOpen(false);
+  const latest = useRef(gone);
+  useEffect(() => {
+    latest.current = gone;
+  });
+  useEffect(() => {
+    if (open) return;
+    const timer = setTimeout(() => latest.current(), LEAVE_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
   const navigate = useNavigate();
   const { user } = useAuth();
   const outbox = useOutbox();
   const go = () => {
-    onClose();
+    gone();
     navigate(pathOf(message));
   };
   const made = () => ({ account: user?.id ?? "", now: new Date(), seq: nextSeq() });
@@ -131,11 +146,11 @@ export function StatusWindow({ message, when, onClose }: { message: CoreMessage;
     );
 
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
+    <Dialog.Root open={open} onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 animate-in fade-in-0 duration-200" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/65 duration-200 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:fill-mode-forwards" />
         <Dialog.Content
-          className="status-window fixed left-1/2 top-[42%] z-50 w-[min(calc(100vw-2.5rem),26rem)] -translate-x-1/2 -translate-y-1/2 border border-primary/30 bg-popover p-6 text-popover-foreground focus:outline-none"
+          className="status-window fixed left-1/2 top-[42%] z-50 w-[min(calc(100vw-2.5rem),26rem)] -translate-x-1/2 -translate-y-1/2 p-6 text-popover-foreground focus:outline-none"
           onOpenAutoFocus={(e) => {
             // The window itself takes focus, so Enter or Space pressed as it
             // opens doesn't act on it.
@@ -143,34 +158,37 @@ export function StatusWindow({ message, when, onClose }: { message: CoreMessage;
             (e.currentTarget as HTMLElement).focus();
           }}
         >
+          <span aria-hidden className="status-window-panel absolute inset-0 border border-primary/30 bg-popover" />
           <HudCorners />
-          <div className="flex items-center justify-between">
-            <p className="text-sm font-medium text-primary">
-              {kindLabel(message.kind)}
-              {when && <span className="ml-2 font-mono text-xs font-normal tabular-nums text-muted-foreground">{when}</span>}
-            </p>
-            <Dialog.Close asChild>
-              <Button variant="ghost" size="icon" className="-mr-3 -mt-2 size-11 text-muted-foreground" aria-label="Close">
-                <X className="h-4 w-4" aria-hidden />
-              </Button>
-            </Dialog.Close>
+          <div className="status-window-words relative">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium text-primary">
+                {kindLabel(message.kind)}
+                {when && <span className="ml-2 font-mono text-xs font-normal tabular-nums text-muted-foreground">{when}</span>}
+              </p>
+              <Dialog.Close asChild>
+                <Button variant="ghost" size="icon" className="-mr-3 -mt-2 size-11 text-muted-foreground" aria-label="Close">
+                  <X className="h-4 w-4" aria-hidden />
+                </Button>
+              </Dialog.Close>
+            </div>
+            <Dialog.Title
+              className={cn(
+                "mt-2 text-balance text-2xl font-semibold leading-tight tracking-tight",
+                when ? "max-h-[40vh] overflow-y-auto break-words" : "line-clamp-4",
+              )}
+            >
+              {message.card && !when ? (
+                <button type="button" className="text-left underline-offset-4 hover:underline" onClick={go}>
+                  {message.title}
+                </button>
+              ) : (
+                message.title
+              )}
+            </Dialog.Title>
+            <Dialog.Description className="mt-2 text-pretty text-muted-foreground empty:hidden">{message.body}</Dialog.Description>
+            <div className="mt-6 flex gap-2">{actions}</div>
           </div>
-          <Dialog.Title
-            className={cn(
-              "mt-2 text-balance text-2xl font-semibold leading-tight tracking-tight",
-              when ? "max-h-[40vh] overflow-y-auto break-words" : "line-clamp-4",
-            )}
-          >
-            {message.card && !when ? (
-              <button type="button" className="text-left underline-offset-4 hover:underline" onClick={go}>
-                {message.title}
-              </button>
-            ) : (
-              message.title
-            )}
-          </Dialog.Title>
-          <Dialog.Description className="mt-2 text-pretty text-muted-foreground empty:hidden">{message.body}</Dialog.Description>
-          <div className="mt-6 flex gap-2">{actions}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

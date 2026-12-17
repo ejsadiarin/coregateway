@@ -20,7 +20,7 @@ import { ATTACH_ACCEPT, isMedia } from "@/lib/attachments";
 import type { Embed } from "@/lib/markdown-embeds";
 import { embedText, linkedNames } from "@/lib/page-attachments";
 import { attachToPage } from "@/lib/page-upload";
-import { useVimSettings } from "@/lib/vim-mode";
+import { useVimSettings } from "@/lib/vim-settings";
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
 import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";

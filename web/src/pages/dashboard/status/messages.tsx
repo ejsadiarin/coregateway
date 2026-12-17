@@ -31,7 +31,7 @@ export default function MessagesPage() {
         <p className="mt-4 text-muted-foreground">Nothing yet. Quests and reminders leave a message here, kept for 90 days.</p>
       ) : (
         <div className="mt-2">
-          <MessageList messages={messages} onOpen={(m) => void read([m.id])} />
+          <MessageList messages={messages} onRead={(m) => void read([m.id])} />
         </div>
       )}
     </div>

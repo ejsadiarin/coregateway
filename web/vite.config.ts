@@ -61,6 +61,9 @@ function packageAssets(name: string, mount: string, dist: string, subdirs: strin
   };
 }
 
+const VENDOR =
+  /\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom|motion|motion-dom|motion-utils|framer-motion|@tanstack\/[^/]+|tailwind-merge)\//;
+
 export default defineConfig({
   plugins: [
     react(),
@@ -79,6 +82,15 @@ export default defineConfig({
     // cmdk (and any dep bundling its own copy) must share the app's React
     // instance, or hooks crash with "invalid hook call" in dev.
     dedupe: ["react", "react-dom"],
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        // The libraries every page needs, apart from the app's own code: a
+        // deploy changes the app, and this file stays on the device.
+        manualChunks: (id) => (VENDOR.test(id) ? "vendor" : undefined),
+      },
+    },
   },
   // pdf.js's worker (the Feed's PDF viewer) is an ES module.
   worker: {

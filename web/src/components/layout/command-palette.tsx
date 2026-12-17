@@ -24,7 +24,7 @@ import { fetchBoards } from "@/lib/draw";
 import { pageTitle, shownPages } from "@/lib/note-page";
 import { THEMES, getStoredTheme } from "@/lib/theme";
 import { revealTheme } from "@/lib/theme-reveal";
-import { setVimSettings, useVimSettings } from "@/lib/vim-mode";
+import { setVimSettings, useVimSettings } from "@/lib/vim-settings";
 import {
   focusWhenThere,
   isPaletteKey,

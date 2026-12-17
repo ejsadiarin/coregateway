@@ -1,12 +1,13 @@
 // Service worker: offline app shell, network-only API.
 // - Page loads go to the network first, so a deploy shows up on the next
-//   open; offline, any route gets the cached shell (the SPA routes itself).
+//   open; offline, or after PAGE_WAIT_MS on a poor connection, any route
+//   gets the cached shell (the SPA routes itself).
 // - /assets/ is content-hashed: cache first, it never changes.
-// - Everything else same-origin, and Google Fonts: cached copy at once,
-//   refreshed in the background.
+// - Everything else same-origin: cached copy at once, refreshed in the
+//   background.
 // Bump VERSION to drop every cached file (old hashed assets pile up until then).
-const VERSION = "core-v5";
-const FONT_ORIGINS = ["https://fonts.googleapis.com", "https://fonts.gstatic.com"];
+const VERSION = "core-v6";
+const PAGE_WAIT_MS = 2500;
 // Files shared from another app, waiting for the Feed to pick them up.
 // Kept apart from VERSION so an update never drops them.
 const SHARED = "core-shared-files";
@@ -105,13 +106,19 @@ function cachePut(request, res) {
   return res;
 }
 
-function networkFirstPage(request) {
-  return fetch(request)
-    .then((res) => {
-      if (res.ok) cachePut("/index.html", res.clone());
-      return res;
-    })
-    .catch(() => caches.match("/index.html").then((hit) => hit || Response.error()));
+function networkFirstPage(event) {
+  const net = fetch(event.request).then((res) => {
+    if (res.ok) cachePut("/index.html", res.clone());
+    return res;
+  });
+  const kept = () => caches.match("/index.html");
+  // The kept shell goes out if the network is slow; the answer still lands
+  // in the cache, so the next open has it.
+  event.waitUntil(net.catch(() => {}));
+  const slow = new Promise((resolve) => setTimeout(resolve, PAGE_WAIT_MS))
+    .then(kept)
+    .then((hit) => hit || net);
+  return Promise.race([net, slow]).catch(() => kept().then((hit) => hit || Response.error()));
 }
 
 // thumbnail answers from the device's copy, or fetches the picture and keeps
@@ -282,10 +289,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.method !== "GET") return;
-  if (FONT_ORIGINS.includes(url.origin)) {
-    event.respondWith(staleWhileRevalidate(event));
-    return;
-  }
   if (url.origin === THUMB_ORIGIN && url.pathname.startsWith("/vi/")) {
     event.respondWith(thumbnail(event).catch(() => Response.error()));
     return;
@@ -299,7 +302,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.mode === "navigate") {
-    event.respondWith(networkFirstPage(request));
+    event.respondWith(networkFirstPage(event));
     return;
   }
   if (url.pathname.startsWith("/assets/")) {
