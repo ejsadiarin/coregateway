@@ -38,7 +38,7 @@ export function CityPicker({ onPick }: { onPick?: () => void }) {
           type="search"
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          placeholder="Search for a city"
+          placeholder="City, or city and province"
           aria-label="Search for a city"
           autoComplete="off"
           className="h-12 pl-10 text-base"

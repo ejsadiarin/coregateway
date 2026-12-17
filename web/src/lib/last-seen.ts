@@ -37,7 +37,7 @@ export const lastSeenKey = (userId: string) => `last-seen:${userId}`;
 
 // Reads that are never kept on the device: admin data (the users and the
 // backups), which only an admin may see and which needs a connection anyway; and
-// the weather, which keeps its own last answer for half an hour (lib/weather).
+// the weather, which keeps its own last answer for a while (lib/weather).
 const NEVER_KEPT = new Set(["users", "backups", "weather"]);
 
 // Reads every device keeps whatever else it drops: the budget categories

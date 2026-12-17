@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, keepWeather, lastWeather } from "./weather";
+import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, keepWeather, lastWeather, searchCities, skyNow } from "./weather";
 
 const city = (id: number, name = `City ${id}`): City => ({ id, name, region: "", latitude: 14.6, longitude: 121 });
 
@@ -27,15 +27,55 @@ it("asks Open-Meteo for the rounded place alone, with no cookies or referrer", a
   vi.stubGlobal("fetch", fetch);
   expect(await fetchWeather({ ...city(1), latitude: 14.6042, longitude: 120.9822 })).toEqual({ temperature: 26.4, sky: "rain" });
   const [url, init] = fetch.mock.calls[0];
-  expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ latitude: "14.6", longitude: "121", current: "temperature_2m,weather_code" });
+  expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ latitude: "14.6", longitude: "121", current: "temperature_2m,weather_code,precipitation,cloud_cover" });
   expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
 });
 
-it("keeps an answer for half an hour, for its own place", () => {
+it("keeps an answer for a quarter of an hour, for its own place", () => {
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
   keepWeather(city(1), { temperature: 26, sky: "rain" }, 1000);
   expect(lastWeather(city(1), 2000)).toMatchObject({ data: { sky: "rain" }, at: 1000 });
   expect(lastWeather({ ...city(2), latitude: 10.3 }, 2000)).toBeUndefined();
   expect(lastWeather(city(1), 1000 + WEATHER_LASTS)).toBeUndefined();
+});
+
+it("doesn't call a trace of rain rain", () => {
+  expect(skyNow(51, 0.03, 30)).toBe("clear");
+  expect(skyNow(51, 0.03, 80)).toBe("cloud");
+  expect(skyNow(53, 0.13, 30)).toBe("drizzle");
+  expect(skyNow(61, 0.5, 90)).toBe("rain");
+  expect(skyNow(95, 0, 90)).toBe("storm");
+  expect(skyNow(63)).toBe("rain");
+});
+
+describe("searching", () => {
+  const places = [
+    { id: 1, name: "San Juan", latitude: 18.5, longitude: -66.1, country: "Puerto Rico", timezone: "America/Puerto_Rico" },
+    { id: 2, name: "San Juan City", latitude: 14.6, longitude: 121, admin1: "National Capital Region", country: "Philippines", timezone: "Asia/Manila" },
+    { id: 3, name: "San Juan", latitude: 16.67, longitude: 120.34, admin1: "Ilocos", admin2: "Province of La Union", country: "Philippines", timezone: "Asia/Manila" },
+    { id: 4, name: "San Juan la Union", latitude: 17.9, longitude: -96.9, admin1: "Oaxaca", country: "Mexico", timezone: "America/Mexico_City" },
+  ];
+  const answer = () =>
+    vi.stubGlobal("fetch", async (url: string) => {
+      const name = new URL(url).searchParams.get("name")!.toLowerCase();
+      return new Response(JSON.stringify({ results: places.filter((p) => p.name.toLowerCase().startsWith(name)) }));
+    });
+
+  it("puts this time zone's cities first, each with its province", async () => {
+    answer();
+    const found = await searchCities("san juan", undefined, "Asia/Manila");
+    expect(found.map((c) => c.id)).toEqual([2, 3, 1, 4]);
+    expect(found[1].region).toBe("La Union, Ilocos, Philippines");
+  });
+
+  it("takes the province too, with or without a comma", async () => {
+    answer();
+    // The town abroad named just that comes after the one here.
+    expect((await searchCities("San Juan La Union", undefined, "Asia/Manila")).map((c) => c.id)).toEqual([3, 4]);
+    for (const typed of ["san juan, la union", "San Juan, la un"]) {
+      expect((await searchCities(typed, undefined, "Asia/Manila")).map((c) => c.id)).toEqual([3]);
+    }
+    expect(await searchCities("San Juan, Cebu", undefined, "Asia/Manila")).toEqual([]);
+  });
 });

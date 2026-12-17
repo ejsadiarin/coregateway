@@ -88,9 +88,10 @@ export interface Weather {
   sky: Sky;
 }
 
-// An answer is good for half an hour, across visits too: the last one is kept
+// An answer is good for a quarter of an hour, as long as Open-Meteo's own
+// takes to change, across visits too: the last one is kept
 // on this device with its place and time.
-export const WEATHER_LASTS = 30 * 60_000;
+export const WEATHER_LASTS = 15 * 60_000;
 const LAST = "home:weather";
 const placeOf = (city: City) => `${tenth(city.latitude)},${tenth(city.longitude)}`;
 
@@ -115,16 +116,30 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
   const query = new URLSearchParams({
     latitude: String(tenth(city.latitude)),
     longitude: String(tenth(city.longitude)),
-    current: "temperature_2m,weather_code",
+    current: "temperature_2m,weather_code,precipitation,cloud_cover",
   });
-  const { current } = await ask<{ current?: { temperature_2m?: number; weather_code?: number } }>(
+  const { current } = await ask<{
+    current?: { temperature_2m?: number; weather_code?: number; precipitation?: number; cloud_cover?: number };
+  }>(
     `https://api.open-meteo.com/v1/forecast?${query}`,
     signal,
   );
   if (typeof current?.temperature_2m !== "number" || typeof current.weather_code !== "number") {
     throw new Error("Open-Meteo sent no current weather");
   }
-  return { temperature: current.temperature_2m, sky: skyOf(current.weather_code) };
+  return { temperature: current.temperature_2m, sky: skyNow(current.weather_code, current.precipitation, current.cloud_cover) };
+}
+
+// Less than this in a quarter of an hour (mm) is a trace: the forecast model
+// calls 0.03 mm under a mostly clear sky drizzle, and nobody there would.
+const FELT = 0.1;
+
+// skyNow is the sky a code means, with a trace of rain left out: then the
+// cloud decides.
+export function skyNow(code: number, rain?: number, cloud?: number): Sky {
+  const sky = skyOf(code);
+  if ((sky !== "drizzle" && sky !== "rain") || rain === undefined || rain >= FELT) return sky;
+  return cloud !== undefined && cloud < 40 ? "clear" : "cloud";
 }
 
 interface Place {
@@ -133,22 +148,66 @@ interface Place {
   latitude: number;
   longitude: number;
   admin1?: string;
+  admin2?: string;
+  admin3?: string;
   country?: string;
+  timezone?: string;
 }
 
 // cityOf keeps of a place only what is needed, its position rounded.
 export const cityOf = (p: Place): City => ({
   id: p.id,
   name: p.name,
-  region: [p.admin1, p.country].filter((s) => s && s !== p.name).join(", "),
+  // With its province: the Philippines alone has a dozen San Juans.
+  region: [p.admin2?.replace(/^Province of /, ""), p.admin1, p.country].filter((s) => s && s !== p.name).join(", "),
   latitude: tenth(p.latitude),
   longitude: tenth(p.longitude),
 });
 
-// searchCities finds cities by the start of their name; Open-Meteo needs two
-// letters.
-export async function searchCities(name: string, signal?: AbortSignal): Promise<City[]> {
-  const query = new URLSearchParams({ name, count: "8", language: "en", format: "json" });
+// Open-Meteo ranks by size over the whole world, so a small town comes far
+// down its list: ask for all it gives and show the likeliest.
+const ASKED = 100;
+const SHOWN = 20;
+
+async function placesCalled(name: string, signal?: AbortSignal): Promise<Place[]> {
+  const query = new URLSearchParams({ name, count: String(ASKED), language: "en", format: "json" });
   const { results } = await ask<{ results?: Place[] }>(`https://geocoding-api.open-meteo.com/v1/search?${query}`, signal);
-  return (results ?? []).map(cityOf);
+  return results ?? [];
+}
+
+const wordsOf = (text: string) => text.toLowerCase().split(/[\s,]+/).filter(Boolean);
+
+// isIn says whether words all name where p is: its province, region or country.
+function isIn(p: Place, words: string[]): boolean {
+  const where = wordsOf([p.admin3, p.admin2, p.admin1, p.country].filter(Boolean).join(" "));
+  return words.every((w) => where.some((part) => part.startsWith(w)));
+}
+
+// searchCities finds cities by the start of their name, and where they are
+// ("San Juan La Union", with or without a comma). Open-Meteo searches names
+// alone, so the last words are then taken as the place, until something in
+// this device's time zone turns up (Mexico has a town called San Juan la
+// Unión). Those in its time zone come first.
+export async function searchCities(
+  typed: string,
+  signal?: AbortSignal,
+  zone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+): Promise<City[]> {
+  const comma = typed.indexOf(",");
+  const words = typed.trim().split(/\s+/);
+  const tries: [string, string[]][] =
+    comma >= 0
+      ? [[typed.slice(0, comma).trim(), wordsOf(typed.slice(comma))]]
+      : words.map((_, i) => [words.slice(0, words.length - i).join(" "), wordsOf(words.slice(words.length - i).join(" "))]);
+  const here = (p: Place) => p.timezone === zone;
+  const found = new Map<number, Place>();
+  for (const [name, where] of tries.slice(0, 4)) {
+    if (name.length < 2) break;
+    for (const p of await placesCalled(name, signal)) if (isIn(p, where)) found.set(p.id, p);
+    if ([...found.values()].some(here)) break;
+  }
+  return [...found.values()]
+    .sort((a, b) => Number(here(b)) - Number(here(a)))
+    .slice(0, SHOWN)
+    .map(cityOf);
 }

@@ -91,8 +91,10 @@ quests are cleared. The greeting goes by fixed rules, not AI. All of it is in
 Tap the line under the greeting to choose a city. With none, or when the
 weather can't be read, the sky shows the hour alone. The browser asks
 [Open-Meteo](https://open-meteo.com/) (no key, CC BY 4.0) directly, at
-most every 30 minutes, sending only the city's position rounded to 0.1 degrees
-and the search you type. The city and the list behind **Core reminds you** are in
+most every 15 minutes, sending only the city's position rounded to 0.1 degrees
+and the search you type. Add the province to find a small town ("San Juan La
+Union"). It is a forecast model's estimate for the area, not a reading, so a
+local shower can be missed; a trace of rain too light to notice is left out. The city and the list behind **Core reminds you** are in
 Settings → Home and stay on that device.
 
 Under the quests, **Coming up** lists what is left of today: calendar events,
