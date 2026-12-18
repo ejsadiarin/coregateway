@@ -65,9 +65,13 @@ a counted one), tap it again to undo, and tap the row to open it. The list icon
 beside the heading holds every quest, their order, the archived ones and more
 ideas to add. Ticks and edits work offline and go through the Outbox queue.
 
-- **Articulation practice** opens a speaking game: six of them, one picked by
+- **Articulation practice** opens a speaking game: eight of them, one picked by
   the date and never the same two days running, or any other under **Other
-  games**. Finishing a round clears the quest. Nothing you say or type is kept.
+  games**. What you explain leans towards SRE and DevOps, with some general
+  software; **Incident update** has you brief a non-technical lead on a live
+  outage, and **Make the case** has you ask a manager for reliability work in
+  terms of customers, money and risk. Finishing a round clears the quest.
+  Nothing you say or type is kept.
 - **Reflect** opens a quiet timer (5, 10 or 15 minutes) with something to look
   back on: the day, the week on Sundays, the month on its last day. A line you
   write at the end goes to your Feed; nothing is read from or written to the

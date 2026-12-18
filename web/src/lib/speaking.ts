@@ -3,7 +3,7 @@ import { pickOfDay, weekdayOf, addDays } from "@/lib/daily";
 // What Articulation practice and Reflect say (coregateway#211). All of it
 // ships with the app, so both work offline, and nothing is recorded.
 
-export type GameId = "words" | "prep" | "sentence" | "listeners" | "pause" | "finish";
+export type GameId = "words" | "prep" | "sentence" | "listeners" | "incident" | "case" | "pause" | "finish";
 
 export interface Phase {
   name: string;
@@ -17,8 +17,9 @@ export interface Game {
   // What it trains, in a few words.
   trains: string;
   how: string;
-  // What each round is about: a word, a concept, or nothing.
-  about: "word" | "concept" | "topic" | "openers";
+  // What each round is about: a word, a concept, a topic, an outage, an ask,
+  // or a list of openers.
+  about: "word" | "concept" | "topic" | "incident" | "ask" | "openers";
   // Parts the screen moves through by itself.
   phases?: Phase[];
   // One timer for the whole round.
@@ -68,7 +69,33 @@ export const GAMES: Game[] = [
     phases: [
       { name: "A curious child", hint: "No jargon at all. Use something they can picture.", seconds: 30 },
       { name: "A teammate", hint: "How it works, and where it goes wrong.", seconds: 30 },
-      { name: "Your manager", hint: "Why it matters, what it costs, what you suggest.", seconds: 30 },
+      { name: "Your manager", hint: "What it means for customers, money or risk, and what you suggest.", seconds: 30 },
+    ],
+  },
+  {
+    id: "incident",
+    name: "Incident update",
+    trains: "Staying clear under pressure",
+    how: "It's happening now. Give the update a support lead or an executive needs: no jargon, no guessing.",
+    about: "incident",
+    phases: [
+      { name: "Impact", hint: "Who is affected, how badly, and since when.", seconds: 25 },
+      { name: "Cause", hint: "What you know, and what you don't know yet. Say both.", seconds: 25 },
+      { name: "Action", hint: "What the team is doing right now, and what you've ruled out.", seconds: 25 },
+      { name: "Next", hint: "When the next update comes, and what to tell customers. Then stop.", seconds: 15 },
+    ],
+  },
+  {
+    id: "case",
+    name: "Make the case",
+    trains: "Tying the work to the business",
+    how: "Ask a manager who doesn't know the system for this. Talk about customers, money and risk, not tools.",
+    about: "ask",
+    phases: [
+      { name: "Problem", hint: "What goes wrong today, in one or two sentences.", seconds: 25 },
+      { name: "Cost", hint: "What it costs to leave it: hours, money, customers, risk. Rough numbers are fine.", seconds: 30 },
+      { name: "Ask", hint: "Exactly what you need: people, time or money.", seconds: 20 },
+      { name: "Payoff", hint: "What gets better, and how you'll show it worked.", seconds: 30 },
     ],
   },
   {
@@ -102,31 +129,61 @@ const WORDS = [
 ];
 
 const TOPICS = [
-  "Working late", "Small teams", "Asking for help", "Learning in public", "Meetings", "Being early", "A skill worth having",
-  "Saying no", "Cooking for yourself", "The best hour of the day", "Remote work", "Reading the docs", "Side projects",
-  "Getting feedback", "Walking", "Public transport", "Owning a mistake", "Deadlines", "Music while working", "Simple tools",
-  "Good defaults", "Sleeping enough", "Writing things down", "A habit you dropped", "Paying for software", "Competition",
-  "Being the new person", "Starting over", "Doing it by hand first", "What makes a good teammate",
+  "Working late", "Small teams", "Asking for help", "Learning in public", "Meetings", "Saying no", "Remote work",
+  "Reading the docs", "Side projects", "Getting feedback", "Owning a mistake", "Deadlines", "Simple tools", "Good defaults",
+  "Sleeping enough", "Writing things down", "Being the new person", "Doing it by hand first", "What makes a good teammate",
+  "Being on call", "Blameless postmortems", "Deploying on a Friday", "Alerts nobody acts on", "100% uptime",
+  "Automating yourself out of a job", "Building versus buying", "Moving fast versus staying up", "Runbooks",
+  "Heroes who fix everything at 2 a.m.", "The cloud bill", "Managed services", "Change freezes", "Ops as a career",
+  "Saying no to a launch date", "Measuring what users feel",
 ];
 
+// Mostly SRE and DevOps, a third general software.
 const CONCEPTS = [
-  "Caching", "A load balancer", "A deadlock", "DNS", "A container", "A database index", "A race condition",
-  "A message queue", "An API", "Encryption", "A Git branch", "Compound interest", "Inflation", "A virtual machine",
-  "Eventual consistency", "A reverse proxy", "Garbage collection", "Rate limiting", "A hash function", "Kubernetes",
-  "A memory leak", "Continuous integration", "Technical debt", "A transaction", "Latency and bandwidth", "Load shedding",
-  "A process and a thread", "Replication", "An operating system", "Observability",
+  "An SLO", "An error budget", "Toil", "A blameless postmortem", "Mean time to recovery", "A canary release",
+  "A rollback", "A feature flag", "Capacity planning", "Infrastructure as code", "Autoscaling", "Cloud cost per customer",
+  "RTO and RPO", "A backup you've never restored", "Alert fatigue", "A runbook", "A single point of failure",
+  "Graceful degradation", "Blue-green deployment", "Observability", "The four golden signals", "Five nines",
+  "Chaos engineering", "An incident commander", "Deployment frequency", "Platform engineering", "Vendor lock-in",
+  "Caching", "A load balancer", "DNS", "A container", "Kubernetes", "A database index", "A race condition",
+  "A message queue", "An API", "Rate limiting", "Replication", "Technical debt", "Continuous integration",
+  "Latency and bandwidth", "Load shedding",
+];
+
+// Live outages, for Incident update.
+const INCIDENTS = [
+  "Checkout fails for 1 in 5 customers", "The app got slow right after this morning's deploy",
+  "Nobody can log in: a certificate expired", "The main database is almost out of disk",
+  "Payments are taking hours to settle", "One cloud region is down", "Emails to customers stopped going out",
+  "The mobile app crashes on open for Android users", "A bad config change took down the API",
+  "Search shows other customers' results", "Order confirmations are going out twice",
+  "A third-party payment provider is down", "Backups have been failing silently for a week",
+  "Traffic tripled after a viral post", "Pages time out for customers in Asia", "The status page itself is down",
+  "A cloud bill alert: spend is up 400% today", "Data from yesterday is missing from reports",
+];
+
+// Asks of the business, for Make the case.
+const ASKS = [
+  "Two weeks with no features, to cut alert noise", "A second region, in case the first goes down",
+  "Moving the database to a managed service", "A second person on call", "Automating releases",
+  "Rehearsing a restore from backup every quarter", "Delaying a launch until load testing is done",
+  "An SLO the product team agrees to", "Paying for a proper monitoring tool", "Retiring a system only one person understands",
+  "Cutting cloud spend by a fifth", "A week to write runbooks for the top ten alerts", "A freeze on changes during the sale",
+  "Hiring a platform engineer", "Replacing servers set up by hand with code", "Upgrading a database version that loses support soon",
 ];
 
 const OPENERS = [
   "The most useful thing I learned this week is…", "If I could redo one decision this month, I would…",
   "People often misunderstand my work because…", "I changed my mind about…", "The problem we should fix first is…",
   "I'm proudest of…", "What slows me down most is…", "The next thing I want to be good at is…",
-  "I disagree with the usual advice that…", "A small habit that pays off is…", "The reason I got into this field is…",
-  "When a project goes wrong, I usually…", "The best feedback I ever got was…", "What I need from my team is…",
-  "In one year, I want to be able to say…", "The simplest way to explain my job is…", "I work best when…",
-  "Something I keep putting off is…", "The trade-off nobody mentions is…", "If I had one more hour a day, I'd…",
-  "The thing I'd tell a beginner is…", "What surprised me recently is…", "I know I'm ready when…",
-  "The risk worth taking right now is…",
+  "I disagree with the usual advice that…", "The reason I got into this field is…",
+  "When a project goes wrong, I usually…", "What I need from my team is…", "In one year, I want to be able to say…",
+  "The simplest way to explain my job is…", "The trade-off nobody mentions is…", "The thing I'd tell a beginner is…",
+  "The risk worth taking right now is…", "The incident I learned the most from was…",
+  "The cheapest reliability win we have is…", "When the site is down, customers notice first that…",
+  "The alert I'd delete tomorrow is…", "The next thing I'd automate is…", "An hour of downtime would cost us…",
+  "Reliability is a business decision because…", "The metric I'd put in front of leadership is…",
+  "Good on-call looks like…", "The system that worries me most is…",
 ];
 export const OPENERS_A_ROUND = 6;
 
@@ -149,10 +206,12 @@ const anyOf = <T,>(list: readonly T[], not: T | undefined, random: () => number)
   return rest[Math.floor(random() * rest.length)];
 };
 
+const SUBJECTS = { word: WORDS, topic: TOPICS, concept: CONCEPTS, incident: INCIDENTS, ask: ASKS };
+
 // subjectOf is what a round is about, never the one just used.
 export function subjectOf(game: Game, last: string | undefined, random = Math.random): string {
   if (game.about === "openers") return "";
-  return anyOf(game.about === "word" ? WORDS : game.about === "topic" ? TOPICS : CONCEPTS, last, random);
+  return anyOf(SUBJECTS[game.about], last, random);
 }
 
 export const adviceFor = (last: string | undefined, random = Math.random) => anyOf(ADVICE, last, random);

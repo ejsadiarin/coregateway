@@ -25,6 +25,14 @@ it("PREP moves through its four parts in two minutes", () => {
   expect(phaseAt(phases, 500)).toEqual({ index: 3, left: 0 });
 });
 
+it("Incident update and Make the case each have something to talk about, in four parts", () => {
+  for (const id of ["incident", "case"]) {
+    const g = GAMES.find((x) => x.id === id)!;
+    expect(subjectOf(g, undefined)).not.toBe("");
+    expect(g.phases).toHaveLength(4);
+  }
+});
+
 it("a new round is about something else, with six different openers", () => {
   const words = GAMES[0];
   expect(subjectOf(words, "banana", () => 0)).not.toBe("banana");
