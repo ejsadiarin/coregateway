@@ -74,7 +74,8 @@ var fakeRoutes = map[string]string{
 	"/api/budget/expenses": `[
 		{"description":"Groceries","amount":"1500.00","currency":"PHP","amount_php":"1500.00","expense_date":"2026-11-03","category_name":"Food","priority":"need","status":"posted"},
 		{"description":"Book","amount":"20.00","currency":"USD","amount_php":"1160.00","expense_date":"2026-11-20","category_name":"Fun","priority":"want","status":"posted"},
-		{"description":"Gym","amount":"500","currency":"PHP","amount_php":"500","expense_date":"2026-11-25","category_name":"Health","priority":"need","status":"skipped"}]`,
+		{"description":"Gym","amount":"500","currency":"PHP","amount_php":"500","expense_date":"2026-11-25","category_name":"Health","priority":"need","status":"skipped"},
+		{"description":"Dinner","amount":"40.00","currency":"USD","amount_php":"2320.00","expense_date":"2026-11-28","category_name":"Food","priority":"want","status":"posted","paid_back":"20.00","still_owed":"10.00"}]`,
 	"/api/budget/current-total-money": `{"total_money":20000,"committed":5000,"average_daily_spend":800,"runway_days":25}`,
 	"/api/budget/period-budget":       `{"period":"month","start_date":"2026-12-01","end_date":"2026-12-31","funded":30000,"spent":12000,"left":18000}`,
 	"/api/budget/forecast/upcoming":   `[{"description":"Internet","amount":1500,"next_date":"2026-12-20"}]`,
@@ -321,15 +322,25 @@ func TestFinance(t *testing.T) {
 
 	var ex ListExpensesOutput
 	call(t, cs, "list_expenses", map[string]any{"start_date": "2026-11-01", "end_date": "2026-11-30", "sort_by": "amount"}, &ex)
-	if ex.Matched != 3 || ex.Total != "2660.00" {
-		t.Errorf("matched %d total %s, want 3 and 2660.00 (skipped left out of the total)", ex.Matched, ex.Total)
+	// Dinner was 40 USD (2320 PHP); 20 USD came back and 10 USD is still
+	// owed, so it cost the owner 1160 PHP until the rest is paid.
+	if ex.Matched != 4 || ex.Total != "3820.00" || ex.PaidBack != "1160.00" {
+		t.Errorf("matched %d total %s paid back %s, want 4, 3820.00 and 1160.00 (skipped left out, paid back taken off)", ex.Matched, ex.Total, ex.PaidBack)
 	}
 	if ex.Expenses[0].Description != "Groceries" || ex.Expenses[1].Original != "20.00 USD" {
 		t.Errorf("expenses = %+v", ex.Expenses)
 	}
+	dinner := ex.Expenses[2]
+	if dinner.Description != "Dinner" || dinner.Amount != "1160.00" || dinner.FullAmount != "2320.00" || dinner.PaidBack != "1160.00" || dinner.StillOwed != "580.00" {
+		t.Errorf("dinner = %+v", dinner)
+	}
 	call(t, cs, "list_expenses", map[string]any{"start_date": "2026-11-01", "end_date": "2026-11-30", "category": "food"}, &ex)
-	if ex.Matched != 1 {
-		t.Errorf("category filter matched %d, want 1", ex.Matched)
+	if ex.Matched != 2 {
+		t.Errorf("category filter matched %d, want 2", ex.Matched)
+	}
+	call(t, cs, "list_expenses", map[string]any{"start_date": "2026-11-01", "end_date": "2026-11-30", "min_amount": 1200}, &ex)
+	if ex.Matched != 1 || ex.Expenses[0].Description != "Groceries" {
+		t.Errorf("min_amount went by the whole bill: %+v", ex.Expenses)
 	}
 
 	var st BudgetStatusOutput

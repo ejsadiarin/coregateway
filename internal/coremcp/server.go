@@ -101,7 +101,7 @@ func NewServer(gw *Gateway, now func() time.Time) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_expenses",
 		Title:       "Expenses",
-		Description: "The expense records themselves over a date range, optionally one category or above an amount, newest or largest first, with their total. Use to answer 'what were the big ones', 'what did I spend on food'.",
+		Description: "The expense records themselves over a date range, optionally one category or above an amount, newest or largest first, with their total. Each counts at what it cost the owner: what others have paid back for it is taken off, and what they still owe is not. Use to answer 'what were the big ones', 'what did I spend on food'.",
 		Annotations: readOnly,
 	}, tool(gw.ListExpenses))
 

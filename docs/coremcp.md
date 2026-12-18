@@ -465,19 +465,28 @@ month. The three parts are corefinance's own answers
 
 ```json
 {
-  "matched": 3,
-  "total": "2660.00",
+  "matched": 4,
+  "total": "3820.00",
+  "paid_back": "1160.00",
   "truncated": true,
   "expenses": [
     {"date": "2026-11-03", "description": "Groceries", "amount": "1500.00", "category": "Food", "priority": "need", "status": "posted"},
-    {"date": "2026-11-20", "description": "Book", "amount": "1160.00", "original_amount": "20.00 USD",
-     "category": "Fun", "priority": "want", "status": "posted"}
+    {"date": "2026-11-28", "description": "Dinner", "amount": "1160.00", "full_amount": "2320.00", "paid_back": "1160.00",
+     "still_owed": "580.00", "original_amount": "40.00 USD", "category": "Food", "priority": "want", "status": "posted"}
   ]
 }
 ```
 
-`total` leaves out skipped records. An expense can also carry `notes` and
-`still_owed` (what others still owe for it).
+Every amount is what the expense cost the owner, in PHP: the bill less the
+shares others have paid back (corefinance's `paid_back`, the linked
+reimbursements). A share still owed counts until it is paid, so `still_owed`
+is part of `amount`. An expense with money paid back also carries
+`full_amount`, the whole bill, and `paid_back`; `original_amount` is the whole
+bill in the currency it was paid in. `total` is the sum of the `amount`s and
+leaves out skipped records; the top-level `paid_back` is what was taken off
+it. `min_amount` and `sort_by: amount` go by `amount` too. An expense can also
+carry `notes`. A reimbursement not linked to a share is in no expense: it is
+in `spending_summary`'s `total_reimbursements`.
 
 **`budget_status`** (`period`: `day`, `week` or `month` (default);
 `week_start`: `monday` (default) or `sunday`): money on hand, this period's

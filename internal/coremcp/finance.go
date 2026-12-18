@@ -81,7 +81,7 @@ func (g *Gateway) SpendingSummary(ctx context.Context, key string, in DateRangeI
 type ListExpensesInput struct {
 	DateRangeInput
 	Category  string  `json:"category,omitempty" jsonschema:"only this category, by name"`
-	MinAmount float64 `json:"min_amount,omitempty" jsonschema:"only expenses of at least this much, in PHP"`
+	MinAmount float64 `json:"min_amount,omitempty" jsonschema:"only expenses that cost the owner at least this much, in PHP"`
 	SortBy    string  `json:"sort_by,omitempty" jsonschema:"date (newest first, the default) or amount (largest first)"`
 	Limit     int     `json:"limit,omitempty" jsonschema:"how many to list; default 50, at most 200"`
 }
@@ -90,18 +90,21 @@ type ListExpensesInput struct {
 type Expense struct {
 	Date        string `json:"date"`
 	Description string `json:"description"`
-	Amount      string `json:"amount" jsonschema:"in PHP"`
-	Original    string `json:"original_amount,omitempty" jsonschema:"the amount and currency it was paid in, when not PHP"`
+	Amount      string `json:"amount" jsonschema:"what it cost the owner, in PHP: the bill less what others have paid back for it"`
+	FullAmount  string `json:"full_amount,omitempty" jsonschema:"the whole bill in PHP, when others have paid some of it back"`
+	PaidBack    string `json:"paid_back,omitempty" jsonschema:"what others have paid back for it, in PHP"`
+	Original    string `json:"original_amount,omitempty" jsonschema:"the whole bill in the currency it was paid in, when not PHP"`
 	Category    string `json:"category,omitempty"`
 	Priority    string `json:"priority,omitempty" jsonschema:"need, want or savings"`
 	Status      string `json:"status,omitempty" jsonschema:"posted, pending (planned, from a recurring rule) or skipped"`
 	Notes       string `json:"notes,omitempty"`
-	StillOwed   string `json:"still_owed,omitempty" jsonschema:"what others still owe the owner for it, in its currency"`
+	StillOwed   string `json:"still_owed,omitempty" jsonschema:"what others still owe the owner for it, in PHP; counted in amount until it is paid"`
 }
 
 type ListExpensesOutput struct {
 	Matched   int       `json:"matched"`
-	Total     string    `json:"total" jsonschema:"sum of the matched expenses, in PHP"`
+	Total     string    `json:"total" jsonschema:"what the matched expenses cost the owner, in PHP: paid-back shares taken off, skipped records left out"`
+	PaidBack  string    `json:"paid_back" jsonschema:"what others paid back for the matched expenses, in PHP, already taken off total"`
 	Expenses  []Expense `json:"expenses"`
 	Truncated bool      `json:"truncated,omitempty"`
 }
@@ -117,6 +120,7 @@ type cfExpense struct {
 	Status      string  `json:"status"`
 	Notes       *string `json:"notes"`
 	StillOwed   any     `json:"still_owed"`
+	PaidBack    any     `json:"paid_back"`
 }
 
 // number reads an amount corefinance sent as a number or a decimal string.
@@ -164,7 +168,7 @@ func (g *Gateway) ListExpenses(ctx context.Context, key string, in ListExpensesI
 		e   Expense
 	}
 	var rows []row
-	var total float64
+	var total, paidBack float64
 	for _, e := range all {
 		cat := ""
 		if e.Category != nil {
@@ -173,10 +177,18 @@ func (g *Gateway) ListExpenses(ctx context.Context, key string, in ListExpensesI
 		if in.Category != "" && !strings.EqualFold(cat, strings.TrimSpace(in.Category)) {
 			continue
 		}
-		php := number(e.AmountPHP)
+		full := number(e.AmountPHP)
 		if e.AmountPHP == nil {
-			php = number(e.Amount)
+			full = number(e.Amount)
 		}
+		// Shares are in the expense's currency; its own rate turns them
+		// into PHP.
+		rate := 1.0
+		if a := number(e.Amount); a > 0 {
+			rate = full / a
+		}
+		back := min(number(e.PaidBack)*rate, full)
+		php := full - back
 		if php < in.MinAmount {
 			continue
 		}
@@ -184,17 +196,22 @@ func (g *Gateway) ListExpenses(ctx context.Context, key string, in ListExpensesI
 			Date: e.Date, Description: e.Description, Amount: money(php),
 			Category: cat, Priority: e.Priority, Status: e.Status,
 		}
+		if back > 0 {
+			out.FullAmount = money(full)
+			out.PaidBack = money(back)
+		}
 		if e.Currency != "" && !strings.EqualFold(e.Currency, "PHP") {
 			out.Original = money(number(e.Amount)) + " " + e.Currency
 		}
 		if e.Notes != nil {
 			out.Notes = truncate(*e.Notes, 300)
 		}
-		if owed := number(e.StillOwed); owed > 0 {
+		if owed := number(e.StillOwed) * rate; owed > 0 {
 			out.StillOwed = money(owed)
 		}
 		if e.Status != "skipped" {
 			total += php
+			paidBack += back
 		}
 		rows = append(rows, row{php, out})
 	}
@@ -203,7 +220,7 @@ func (g *Gateway) ListExpenses(ctx context.Context, key string, in ListExpensesI
 	} else {
 		slices.SortStableFunc(rows, func(a, b row) int { return strings.Compare(b.e.Date, a.e.Date) })
 	}
-	out := ListExpensesOutput{Matched: len(rows), Total: money(total), Expenses: []Expense{}}
+	out := ListExpensesOutput{Matched: len(rows), Total: money(total), PaidBack: money(paidBack), Expenses: []Expense{}}
 	for i, r := range rows {
 		if i == limit {
 			out.Truncated = true
