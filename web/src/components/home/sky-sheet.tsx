@@ -9,6 +9,7 @@ import {
   CloudRain,
   MapPin,
   Moon,
+  RefreshCw,
   Snowflake,
   Sun,
   type LucideIcon,
@@ -44,6 +45,10 @@ export function SkySheet({
   tomorrow,
   yesterday,
   timeZone,
+  updatedAt,
+  onRefresh,
+  refreshing = false,
+  refreshFailed = false,
   onClose,
 }: {
   city: City | null;
@@ -54,6 +59,11 @@ export function SkySheet({
   tomorrow: SunDay | null;
   yesterday: SunDay | null;
   timeZone?: string;
+  // When the weather shown was read (ms), and reading it again now.
+  updatedAt?: number;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  refreshFailed?: boolean;
   onClose: () => void;
 }) {
   const [choosing, setChoosing] = useState(city === null);
@@ -96,7 +106,17 @@ export function SkySheet({
         <CityPicker onPick={onClose} />
       ) : (
         <>
-          <Hours hours={weather?.hours} now={now} sun={sun} tomorrow={tomorrow} timeZone={timeZone} />
+          <Hours
+            hours={weather?.hours}
+            now={now}
+            sun={sun}
+            tomorrow={tomorrow}
+            timeZone={timeZone}
+            updatedAt={updatedAt}
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+            refreshFailed={refreshFailed}
+          />
           {sun && (
             <SunDayList sun={sun} light={light} tomorrow={tomorrow} yesterday={yesterday} now={now} timeZone={timeZone} />
           )}
@@ -130,18 +150,27 @@ export function SkySheet({
 
 // Hours is the next twelve hours in a row that scrolls across: each hour's
 // sky, temperature and chance of rain, the hour under way first as Now.
+// Refresh beside the heading reads the weather again.
 function Hours({
   hours,
   now,
   sun,
   tomorrow,
   timeZone,
+  updatedAt,
+  onRefresh,
+  refreshing,
+  refreshFailed,
 }: {
   hours?: Hour[];
   now: number;
   sun: SunDay | null;
   tomorrow: SunDay | null;
   timeZone?: string;
+  updatedAt?: number;
+  onRefresh?: () => void;
+  refreshing?: boolean;
+  refreshFailed?: boolean;
 }) {
   const ahead = (hours ?? []).filter((h) => h.at + HOUR > now).slice(0, 13);
   const label = (at: number) => {
@@ -161,9 +190,31 @@ function Hours({
 
   return (
     <section aria-labelledby="sky-hours">
-      <h3 id="sky-hours" className="mb-2 text-sm font-medium">
-        Next 12 hours
-      </h3>
+      <div className="mb-2 flex items-center gap-1">
+        <h3 id="sky-hours" className="text-sm font-medium">
+          Next 12 hours
+        </h3>
+        {onRefresh && (
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            aria-label={refreshing ? "Refreshing the weather" : "Refresh the weather"}
+            className="-my-2 inline-flex size-11 items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:size-8"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin motion-reduce:animate-none")} aria-hidden />
+          </button>
+        )}
+        <span role="status" className={cn("ml-auto text-[11px]", refreshFailed ? "text-destructive" : "text-muted-foreground")}>
+          {refreshing
+            ? "Reading…"
+            : refreshFailed
+              ? "Couldn't refresh. Try again"
+              : updatedAt
+                ? `Updated ${clockText(new Date(updatedAt), timeZone)}`
+                : ""}
+        </span>
+      </div>
       {ahead.length === 0 ? (
         <p className="text-sm text-muted-foreground">The hourly forecast shows once the weather is read again.</p>
       ) : (

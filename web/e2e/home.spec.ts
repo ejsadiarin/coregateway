@@ -299,6 +299,7 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
     }),
   );
   let down = false;
+  let temperature = 25.6;
   await page.route("https://api.open-meteo.com/**", (route) => {
     asked.push(new URL(route.request().url()));
     // This hour and the next twelve, the third one wet.
@@ -309,7 +310,7 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
       precipitation_probability: Array.from({ length: 13 }, (_, i) => (i === 2 ? 70 : 10)),
       weather_code: Array.from({ length: 13 }, (_, i) => (i === 2 ? 63 : 2)),
     };
-    return down ? route.abort() : route.fulfill({ json: { current: { temperature_2m: 25.6, weather_code: 63 }, hourly } });
+    return down ? route.abort() : route.fulfill({ json: { current: { temperature_2m: temperature, weather_code: 63 }, hourly } });
   });
   await login(page);
   await page.goto("/dashboard");
@@ -344,6 +345,19 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   const sunRows = sheet.getByRole("region", { name: "The sun" }).getByRole("listitem");
   await expect(sunRows.filter({ hasNotText: "tomorrow" })).toHaveText([/^First light/, /^Sunrise/, /^Golden hour/, /^Golden hour/, /^Sunset/, /^Last light/]);
   await expect(sheet).toContainText(/\d+h \d+m of daylight/);
+  // Refresh reads the weather again now, and the sky follows.
+  await expect(sheet.getByRole("status").filter({ hasText: /^Updated / })).toBeVisible();
+  const before = asked.length;
+  temperature = 22.2;
+  await sheet.getByRole("button", { name: "Refresh the weather" }).click();
+  await expect(sheet).toContainText("22° and raining in Manila");
+  expect(asked).toHaveLength(before + 1);
+  // A failed refresh keeps what's shown and says so.
+  down = true;
+  await sheet.getByRole("button", { name: "Refresh the weather" }).click();
+  await expect(sheet.getByRole("status").filter({ hasText: "Couldn't refresh. Try again" })).toBeVisible();
+  await expect(sheet).toContainText("22° and raining in Manila");
+  down = false;
   // The city is changed from there.
   await sheet.getByRole("button", { name: /Change city/ }).click();
   await expect(page.getByRole("list", { name: "Your cities" }).getByRole("button").first()).toContainText("Manila");

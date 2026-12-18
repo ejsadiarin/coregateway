@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
@@ -29,8 +29,10 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const sun = city ? sunOf(today, city.latitude, city.longitude) : null;
   const sunTomorrow = city ? sunOf(addDays(today, 1), city.latitude, city.longitude) : null;
   const [open, setOpen] = useState(false);
-  const { data: weather, isError } = useQuery({
-    queryKey: ["weather", city?.latitude, city?.longitude],
+  const queryClient = useQueryClient();
+  const weatherKey = ["weather", city?.latitude, city?.longitude];
+  const { data: weather, isError, dataUpdatedAt } = useQuery({
+    queryKey: weatherKey,
     queryFn: async ({ signal }) => {
       const read = await fetchWeather(city!, signal);
       keepWeather(city!, read);
@@ -45,6 +47,25 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   });
   // After a failed read the last answer is too old to show as now.
   const now = city && !isError ? weather : undefined;
+  // Refresh in Today's sky reads the weather again now (coregateway#219). A
+  // failed refresh keeps what is shown, which is still within its quarter
+  // of an hour, and says so.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const refresh = async () => {
+    if (!city || refreshing) return;
+    setRefreshing(true);
+    setRefreshFailed(false);
+    try {
+      const read = await fetchWeather(city);
+      keepWeather(city, read);
+      queryClient.setQueryData(weatherKey, read);
+    } catch {
+      setRefreshFailed(true);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const todays = questsOn(quests ?? [], today);
   const cleared = todays.filter((q) => isCleared(q, today)).length;
@@ -103,7 +124,14 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           tomorrow={sunTomorrow}
           yesterday={city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null}
           timeZone={timezone}
-          onClose={() => setOpen(false)}
+          updatedAt={now ? dataUpdatedAt : undefined}
+          onRefresh={refresh}
+          refreshing={refreshing}
+          refreshFailed={refreshFailed}
+          onClose={() => {
+            setRefreshFailed(false);
+            setOpen(false);
+          }}
         />
       )}
     </>

@@ -117,7 +117,9 @@ Tap anywhere on the sky (or the line under it) for **Today's sky**: the
 next 12 hours (each hour's sky, temperature and chance of rain), the sun's
 day from first light to last light (civil twilight, the sun 6° down) with
 both golden hours, how long the daylight is and how that compares with
-yesterday, and **Change city**. With no city chosen, the tap opens the city
+yesterday, and **Change city**. The refresh button beside **Next 12 hours**
+reads the weather again at once (it says when it last did); a failed refresh
+keeps what is shown and says so. With no city chosen, the tap opens the city
 search. With none, or when the weather can't be read, the sky shows the hour
 alone. The browser asks
 [Open-Meteo](https://open-meteo.com/) (no key, CC BY 4.0) directly, at
