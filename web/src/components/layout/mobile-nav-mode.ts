@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 // The phone nav is either the movable orb or the docked bottom bar; the
-// owner switches by dragging one into the other. The choice is kept on the
-// device and mirrored on <html data-mobile-nav> so CSS can make room for
-// the bar only while it shows.
+// owner switches by dragging one into the other. The app always opens with
+// the bar: a switch to the orb lasts until it is closed (sessionStorage, so
+// a reload keeps it). The mode is mirrored on <html data-mobile-nav> so CSS
+// can make room for the bar only while it shows.
 export type MobileNavMode = "orb" | "bar";
 
 const KEY = "core.mobileNav";
@@ -11,13 +12,15 @@ const listeners = new Set<() => void>();
 
 function read(): MobileNavMode {
   try {
-    return localStorage.getItem(KEY) === "bar" ? "bar" : "orb";
+    // Once kept for good; no longer.
+    localStorage.removeItem(KEY);
+    return sessionStorage.getItem(KEY) === "orb" ? "orb" : "bar";
   } catch {
-    return "orb";
+    return "bar";
   }
 }
 
-let mode: MobileNavMode = typeof window === "undefined" ? "orb" : read();
+let mode: MobileNavMode = typeof window === "undefined" ? "bar" : read();
 if (typeof document !== "undefined") document.documentElement.dataset.mobileNav = mode;
 
 export function setMobileNavMode(next: MobileNavMode) {
@@ -25,9 +28,9 @@ export function setMobileNavMode(next: MobileNavMode) {
   mode = next;
   document.documentElement.dataset.mobileNav = next;
   try {
-    localStorage.setItem(KEY, next);
+    sessionStorage.setItem(KEY, next);
   } catch {
-    /* private mode: the choice lasts the session */
+    /* storage refused: the choice lasts until a reload */
   }
   listeners.forEach((l) => l());
 }
@@ -39,6 +42,6 @@ export function useMobileNavMode(): MobileNavMode {
       return () => listeners.delete(l);
     },
     () => mode,
-    () => "orb",
+    () => "bar",
   );
 }

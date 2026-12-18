@@ -20,6 +20,7 @@ async function closesAndComesBack(page: Page, name: string) {
 }
 
 test("the orb hides while a record sheet is open, on the Feed and the Expenses page", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("core.mobileNav", "orb"));
   await login(page);
 
   await page.goto("/dashboard/feed");

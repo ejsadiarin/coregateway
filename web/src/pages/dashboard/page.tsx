@@ -16,9 +16,9 @@ export default function DashboardPage() {
     <>
       <HomeSky demo={isGuest} />
       <div className="space-y-4 px-4 py-6 md:px-6">
-        <div className="grid gap-x-12 gap-y-8 pb-6 lg:grid-cols-[3fr_2fr]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 pb-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <QuestList />
-          <div className="space-y-8">
+          <div className="min-w-0 space-y-8">
             <ComingUp />
             <DailyQuote />
           </div>

@@ -37,6 +37,12 @@ The browser suite covers everything after the share sheet
 files, run with the e2e host treated as a secure origin so the service
 worker runs); only the share sheet listing the app needs the phone.
 
+## Phone navigation
+
+The app always opens with the bottom bar. Drag the bar up to lift it off and
+turn it into the floating orb, which lasts until the app is closed (a reload
+keeps it); drag the orb down into the bar's strip to dock it again.
+
 ## Keyboard
 
 **Command palette.** Ctrl+K (⌘K on a Mac) opens it from anywhere; on a

@@ -193,6 +193,13 @@ test("home fits a phone width", async ({ page }) => {
   const note = await page.request.post(`${api}/api/coreban/notes`, { data: { text: longText } });
   expect(note.ok()).toBe(true);
   const noteId = ((await note.json()) as { id: string }).id;
+  // A quest with a long unbroken word (a link) let main scroll sideways: the
+  // quests' grid column grew to the word's width.
+  const quest = await page.request.post(`${api}/api/coreban/quests`, {
+    data: { title: `Read https://example.com/${"a_long_link_without_spaces_".repeat(3)}`, area: "mind", days: [1, 2, 3, 4, 5, 6, 7] },
+  });
+  expect(quest.ok()).toBe(true);
+  const questId = ((await quest.json()) as { id: string }).id;
   try {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
@@ -200,6 +207,7 @@ test("home fits a phone width", async ({ page }) => {
       await expect(page.getByTestId("budget-glance-card")).toContainText("Money on hand");
       await expect(page.getByText(longText.trim())).toBeVisible();
       await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
+      await expect(page.getByText(/a_long_link_without_spaces/)).toBeVisible();
       // main scrolls on its own, so the page can fit while main overflows.
       const overflow = await page.evaluate(() =>
         [document.documentElement, document.querySelector("main")!].map((el) => el.scrollWidth - el.clientWidth),
@@ -208,6 +216,7 @@ test("home fits a phone width", async ({ page }) => {
     }
   } finally {
     await page.request.delete(`${api}/api/coreban/notes/${noteId}`);
+    await page.request.delete(`${api}/api/coreban/quests/${questId}`);
   }
 });
 

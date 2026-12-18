@@ -92,7 +92,6 @@ test("visual modes show what is selected, and the mode line has its own row", as
   await page.screenshot({ path: test.info().outputPath("end.png") });
 
   // On a phone the row stays above the docked bottom bar.
-  await page.evaluate(() => localStorage.setItem("core.mobileNav", "bar"));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
   await expect(mode).toBeVisible();

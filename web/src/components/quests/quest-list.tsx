@@ -93,10 +93,10 @@ export function QuestList({ className }: { className?: string }) {
                   />
                   <button type="button" className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 text-left" onClick={() => setOpen({ what: "quest", id: q.id })}>
                     <span className="min-w-0 flex-1">
-                      <span className={cn("block font-medium transition-colors", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
+                      <span className={cn("block font-medium transition-colors wrap-anywhere", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
                         {q.title}
                       </span>
-                      <span className="block text-sm leading-snug text-muted-foreground">{lineOf(q, today)}</span>
+                      <span className="block text-sm leading-snug text-muted-foreground wrap-anywhere">{lineOf(q, today)}</span>
                     </span>
                     {(!isTick(q) || streak > 1) && (
                       <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
