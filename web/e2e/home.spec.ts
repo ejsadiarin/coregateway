@@ -342,6 +342,19 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   await expect(hours).toHaveCount(13);
   await expect(hours.first()).toHaveAccessibleName(/^Now: 26°, cloudy, 10% chance of rain$/);
   await expect(hours.nth(2)).toHaveAccessibleName(/, raining, 70% chance of rain$/);
+  // Sun or moon, switched at the top right of their section.
+  const bodies = sheet.getByRole("radiogroup", { name: "Sun or moon" });
+  await bodies.getByRole("radio", { name: "Moon" }).click();
+  const moonRows = sheet.getByRole("region", { name: "The moon" }).getByRole("listitem");
+  // Today's rise and set (and, once both have passed, tomorrow's first).
+  const todays = moonRows.filter({ hasNotText: "tomorrow" });
+  await expect(todays).toHaveCount(5);
+  await expect(todays.filter({ hasText: /Moonrise|moonrise/ })).toHaveCount(1);
+  await expect(todays.filter({ hasText: /Moonset|moonset/ })).toHaveCount(1);
+  await expect(moonRows.filter({ hasText: /\d+% lit$/ })).toHaveCount(1);
+  await expect(moonRows.filter({ hasText: /^Full moon.*\d:\d\d [AP]M$/ })).toHaveCount(1);
+  await expect(moonRows.filter({ hasText: /^New moon.*\d:\d\d [AP]M$/ })).toHaveCount(1);
+  await bodies.getByRole("radio", { name: "Sun" }).click();
   const sunRows = sheet.getByRole("region", { name: "The sun" }).getByRole("listitem");
   await expect(sunRows.filter({ hasNotText: "tomorrow" })).toHaveText([/^First light/, /^Sunrise/, /^Golden hour/, /^Golden hour/, /^Sunset/, /^Last light/]);
   await expect(sheet).toContainText(/\d+h \d+m of daylight/);

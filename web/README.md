@@ -117,7 +117,13 @@ Tap anywhere on the sky (or the line under it) for **Today's sky**: the
 next 12 hours (each hour's sky, temperature and chance of rain), the sun's
 day from first light to last light (civil twilight, the sun 6° down) with
 both golden hours, how long the daylight is and how that compares with
-yesterday, and **Change city**. The refresh button beside **Next 12 hours**
+yesterday, and **Change city**. A **Sun | Moon** switch beside the sun's
+heading shows the moon instead (it opens on the moon after dark): moonrise
+and moonset, its phase drawn and named with how much of it is lit, and the
+next full and new moons, worked out on the device too (`src/lib/moon.ts`,
+Meeus's low-precision series, within an hour of the almanac for the
+phases). Each row has its icon on the left, the next one in the reminder
+colour. The refresh button beside **Next 12 hours**
 reads the weather again at once (it says when it last did); a failed refresh
 keeps what is shown and says so. With no city chosen, the tap opens the city
 search. With none, or when the weather can't be read, the sky shows the hour

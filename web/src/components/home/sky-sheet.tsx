@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -9,14 +9,21 @@ import {
   CloudRain,
   MapPin,
   Moon,
+  MoonStar,
   RefreshCw,
   Snowflake,
   Sun,
+  SunDim,
+  SunMedium,
+  Sunrise,
+  Sunset,
   type LucideIcon,
 } from "lucide-react";
-import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
+import { BottomSheet, Segmented } from "@/components/budget/ledger/bottom-sheet";
 import { useMinute } from "@/hooks/use-clock";
 import { SKY_WORDS, type Sky } from "@/lib/sky";
+import { addDays } from "@/lib/daily";
+import { midnightIn, moonLightAt, moonOf, nextPhase, phaseName } from "@/lib/moon";
 import { type SunDay, clockText, daylightChange, lengthText, sunMoments } from "@/lib/sun";
 import { type City, type Hour, type Weather, OPEN_METEO } from "@/lib/weather";
 import { cn } from "@/lib/utils";
@@ -45,6 +52,7 @@ export function SkySheet({
   tomorrow,
   yesterday,
   timeZone,
+  today,
   updatedAt,
   onRefresh,
   refreshing = false,
@@ -59,6 +67,8 @@ export function SkySheet({
   tomorrow: SunDay | null;
   yesterday: SunDay | null;
   timeZone?: string;
+  // Today's date (YYYY-MM-DD) in timeZone, for the moon's day.
+  today: string;
   // When the weather shown was read (ms), and reading it again now.
   updatedAt?: number;
   onRefresh?: () => void;
@@ -117,8 +127,17 @@ export function SkySheet({
             refreshing={refreshing}
             refreshFailed={refreshFailed}
           />
-          {sun && (
-            <SunDayList sun={sun} light={light} tomorrow={tomorrow} yesterday={yesterday} now={now} timeZone={timeZone} />
+          {sun && city && (
+            <SkyBodies
+              sun={sun}
+              light={light}
+              tomorrow={tomorrow}
+              yesterday={yesterday}
+              city={city}
+              today={today}
+              now={now}
+              timeZone={timeZone}
+            />
           )}
           {city && (
             <button
@@ -140,7 +159,7 @@ export function SkySheet({
             <a href={OPEN_METEO} target="_blank" rel="noreferrer" className="underline underline-offset-2">
               Open-Meteo
             </a>
-            ; the sun's times worked out on this device.
+            ; the sun's and moon's times worked out on this device.
           </p>
         </>
       )}
@@ -259,10 +278,97 @@ function Hours({
   );
 }
 
-// SunDayList is the sun's day as quiet rows, from first light to last light:
-// what has passed is muted, and the next one is marked; once it is all
+// Row is one line of the sun's or the moon's day: an icon, its name, and
+// when. Passed rows are muted; the next one has its icon in the reminder
+// colour.
+function Row({
+  icon,
+  name,
+  when,
+  passed,
+  next,
+  note,
+}: {
+  icon: ReactNode;
+  name: string;
+  when: string;
+  passed?: boolean;
+  next?: boolean;
+  note?: string;
+}) {
+  return (
+    <li
+      aria-current={next ? "time" : undefined}
+      className={cn("flex min-h-10 items-center gap-3 text-sm", passed && "text-muted-foreground")}
+    >
+      <span
+        className={cn("flex size-5 shrink-0 items-center justify-center", next ? "text-[var(--chart-4)]" : "text-muted-foreground")}
+        aria-hidden
+      >
+        {icon}
+      </span>
+      <span className="flex-1">
+        {name}
+        {note && <span className="ml-2 text-xs text-[var(--chart-4)]">{note}</span>}
+      </span>
+      <span className="font-mono text-xs tabular-nums">{when}</span>
+    </li>
+  );
+}
+
+const SUN_ICONS: Record<string, LucideIcon> = {
+  "First light": SunDim,
+  Sunrise: Sunrise,
+  "Golden hour": SunMedium,
+  Sunset: Sunset,
+  "Last light": MoonStar,
+};
+
+// SkyBodies is the sun's day or the moon's, switched at the top right; it
+// opens on the moon between last light and first light.
+function SkyBodies({
+  sun,
+  light,
+  tomorrow,
+  yesterday,
+  city,
+  today,
+  now,
+  timeZone,
+}: {
+  sun: SunDay;
+  light: SunDay | null;
+  tomorrow: SunDay | null;
+  yesterday: SunDay | null;
+  city: City;
+  today: string;
+  now: number;
+  timeZone?: string;
+}) {
+  const day = light ?? sun;
+  const dark = now < day.rise.getTime() || now >= day.set.getTime();
+  const [body, setBody] = useState<"sun" | "moon">(dark ? "moon" : "sun");
+
+  return (
+    <section aria-labelledby="sky-body">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h3 id="sky-body" className="text-sm font-medium">
+          {body === "sun" ? "The sun" : "The moon"}
+        </h3>
+        <Segmented options={["sun", "moon"] as const} value={body} onChange={setBody} label="Sun or moon" className="w-36" />
+      </div>
+      {body === "sun" ? (
+        <SunRows sun={sun} light={light} tomorrow={tomorrow} yesterday={yesterday} now={now} timeZone={timeZone} />
+      ) : (
+        <MoonRows city={city} today={today} now={now} timeZone={timeZone} />
+      )}
+    </section>
+  );
+}
+
+// SunRows is the sun's day from first light to last light; once it is all
 // past, tomorrow's sunrise is next.
-function SunDayList({
+function SunRows({
   sun,
   light,
   tomorrow,
@@ -283,45 +389,135 @@ function SunDayList({
   const change = daylightChange(sun, yesterday);
 
   return (
-    <section aria-labelledby="sky-sun">
-      <h3 id="sky-sun" className="mb-1 text-sm font-medium">
-        The sun
-      </h3>
+    <>
       <ul className="divide-y divide-border">
         {rows.map((r, i) => {
+          const Icon = SUN_ICONS[r.name] ?? Sun;
           const under = !!r.until && r.at.getTime() <= now && now < r.until.getTime();
           return (
-            <li
+            <Row
               key={`${r.name}-${i}`}
-              aria-current={i === next ? "time" : undefined}
-              className={cn("flex min-h-10 items-center gap-2 text-sm", i < next || next === -1 ? "text-muted-foreground" : "")}
-            >
-              <span
-                className={cn("size-1.5 shrink-0 rounded-full", i === next ? "bg-[var(--chart-4)]" : "bg-transparent")}
-                aria-hidden
-              />
-              <span className="flex-1">
-                {r.name}
-                {under && <span className="ml-2 text-xs text-[var(--chart-4)]">now</span>}
-              </span>
-              <span className="font-mono text-xs tabular-nums">
-                {clockText(r.at, timeZone)}
-                {r.until && ` – ${clockText(r.until, timeZone)}`}
-              </span>
-            </li>
+              icon={<Icon className="h-4 w-4" />}
+              name={r.name}
+              note={under ? "now" : undefined}
+              when={`${clockText(r.at, timeZone)}${r.until ? ` – ${clockText(r.until, timeZone)}` : ""}`}
+              passed={i < next || next === -1}
+              next={i === next}
+            />
           );
         })}
         {next === -1 && tomorrow && (
-          <li aria-current="time" className="flex min-h-10 items-center gap-2 text-sm">
-            <span className="size-1.5 shrink-0 rounded-full bg-[var(--chart-4)]" aria-hidden />
-            <span className="flex-1">Sunrise tomorrow</span>
-            <span className="font-mono text-xs tabular-nums">{clockText(tomorrow.rise, timeZone)}</span>
-          </li>
+          <Row icon={<Sunrise className="h-4 w-4" />} name="Sunrise tomorrow" when={clockText(tomorrow.rise, timeZone)} next />
         )}
       </ul>
       <p className="mt-2 text-xs text-muted-foreground">
         {length} of daylight{change && ` · ${change}`}
       </p>
-    </section>
+    </>
+  );
+}
+
+// MoonRows is the moon's day: when it rises and sets (in the order they
+// come), its phase and how much is lit, and the next full and new moons.
+function MoonRows({ city, today, now, timeZone }: { city: City; today: string; now: number; timeZone?: string }) {
+  const day = moonOf(midnightIn(today, timeZone), city.latitude, city.longitude);
+  const light = moonLightAt(new Date(now));
+  const south = city.latitude < 0;
+  const dated = (d: Date) => {
+    const show = (zone?: string) =>
+      new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: zone }).format(d);
+    try {
+      return `${show(timeZone)}, ${clockText(d, timeZone)}`;
+    } catch {
+      return `${show()}, ${clockText(d)}`;
+    }
+  };
+  const crossings = [
+    { name: "Moonrise", at: day.rise, up: true },
+    { name: "Moonset", at: day.set, up: false },
+  ].sort((a, b) => (a.at?.getTime() ?? Infinity) - (b.at?.getTime() ?? Infinity));
+  const next = crossings.find((c) => c.at && c.at.getTime() > now);
+  // Once both have passed, tomorrow's first is next.
+  const later = next
+    ? undefined
+    : (() => {
+        const t = moonOf(midnightIn(addDays(today, 1), timeZone), city.latitude, city.longitude);
+        return [
+          { name: "Moonrise tomorrow", at: t.rise, up: true },
+          { name: "Moonset tomorrow", at: t.set, up: false },
+        ]
+          .filter((c): c is { name: string; at: Date; up: boolean } => !!c.at)
+          .sort((a, b) => a.at.getTime() - b.at.getTime())[0];
+      })();
+  const ahead = [
+    { name: "Full moon", at: nextPhase(new Date(now), 0.5), phase: 0.5 },
+    { name: "New moon", at: nextPhase(new Date(now), 0), phase: 0 },
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const always = day.always === "up" ? "Up all day" : day.always === "down" ? "Down all day" : "–";
+
+  return (
+    <ul className="divide-y divide-border">
+      {crossings.map((c) => (
+        <Row
+          key={c.name}
+          icon={<HorizonMoon up={c.up} />}
+          name={c.at ? c.name : `No ${c.name.toLowerCase()} today`}
+          when={c.at ? clockText(c.at, timeZone) : always}
+          passed={!c.at || c.at.getTime() <= now}
+          next={c === next}
+        />
+      ))}
+      {later && <Row icon={<HorizonMoon up={later.up} />} name={later.name} when={clockText(later.at, timeZone)} next />}
+      <Row icon={<MoonPhase phase={light.phase} south={south} />} name={phaseName(light.phase)} when={`${Math.round(light.lit * 100)}% lit`} />
+      {ahead.map((a) => (
+        <Row key={a.name} icon={<MoonPhase phase={a.phase} south={south} />} name={a.name} when={dated(a.at)} />
+      ))}
+    </ul>
+  );
+}
+
+// MoonPhase draws the moon as it looks: its dark disc, and the lit part
+// bounded by the terminator, an ellipse across it. Lit on the right while
+// it waxes, seen from the north; the other way round in the south.
+function MoonPhase({ phase, south }: { phase: number; south?: boolean }) {
+  const R = 7;
+  const p = ((phase % 1) + 1) % 1;
+  const waxing = p < 0.5;
+  const rx = R * Math.abs(Math.cos(2 * Math.PI * p));
+  const crescent = p < 0.25 || p > 0.75;
+  // The limb, top to bottom, round the lit side; then the terminator back
+  // up, bulging towards the lit side for a crescent, away for a gibbous.
+  const limb = waxing ? 1 : 0;
+  const term = waxing ? (crescent ? 0 : 1) : crescent ? 1 : 0;
+  const lit = `M0 ${-R}A${R} ${R} 0 0 ${limb} 0 ${R}A${rx.toFixed(2)} ${R} 0 0 ${term} 0 ${-R}Z`;
+  return (
+    <svg viewBox="-8 -8 16 16" className="size-4" aria-hidden>
+      <circle r={R} fill="currentColor" opacity="0.18" />
+      <circle r={R} fill="none" stroke="currentColor" strokeOpacity="0.5" strokeWidth="1" />
+      {p > 0.02 && p < 0.98 && <path d={lit} fill="currentColor" transform={south ? "scale(-1 1)" : undefined} />}
+    </svg>
+  );
+}
+
+// HorizonMoon is a half moon on the horizon with an arrow, up for moonrise
+// and down for moonset, drawn as lucide's Sunrise and Sunset are.
+function HorizonMoon({ up }: { up: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M2 22h20" />
+      <path d="M17 18a5 5 0 0 0-10 0" />
+      <path d="M13.5 18a3.5 3.5 0 0 0-4.6-3.3" />
+      <path d="M12 2v6" />
+      {up ? <path d="m9 5 3-3 3 3" /> : <path d="m9 5 3 3 3-3" />}
+    </svg>
   );
 }

@@ -124,6 +124,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           tomorrow={sunTomorrow}
           yesterday={city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null}
           timeZone={timezone}
+          today={today}
           updatedAt={now ? dataUpdatedAt : undefined}
           onRefresh={refresh}
           refreshing={refreshing}
