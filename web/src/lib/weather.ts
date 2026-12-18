@@ -83,10 +83,27 @@ async function ask<T>(url: string, signal?: AbortSignal): Promise<T> {
   return res.json();
 }
 
+// Hour is one hour of the forecast: when it starts (ms), its temperature,
+// the chance of rain in it (percent, null when the model gives none) and its
+// sky.
+export interface Hour {
+  at: number;
+  temperature: number;
+  rain: number | null;
+  sky: Sky;
+}
+
 export interface Weather {
   temperature: number;
   sky: Sky;
+  // The hours from this one on, for Today's sky; missing from an answer kept
+  // before they were asked for.
+  hours?: Hour[];
 }
+
+// HOURS is how many hours of forecast are asked for: this one and the next
+// twelve.
+export const HOURS = 13;
 
 // An answer is good for a quarter of an hour, as long as Open-Meteo's own
 // takes to change, across visits too: the last one is kept
@@ -117,9 +134,13 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
     latitude: String(tenth(city.latitude)),
     longitude: String(tenth(city.longitude)),
     current: "temperature_2m,weather_code,precipitation,cloud_cover",
+    hourly: "temperature_2m,precipitation_probability,weather_code",
+    forecast_hours: String(HOURS),
+    timeformat: "unixtime",
   });
-  const { current } = await ask<{
+  const { current, hourly } = await ask<{
     current?: { temperature_2m?: number; weather_code?: number; precipitation?: number; cloud_cover?: number };
+    hourly?: HourlyAnswer;
   }>(
     `https://api.open-meteo.com/v1/forecast?${query}`,
     signal,
@@ -127,7 +148,32 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
   if (typeof current?.temperature_2m !== "number" || typeof current.weather_code !== "number") {
     throw new Error("Open-Meteo sent no current weather");
   }
-  return { temperature: current.temperature_2m, sky: skyNow(current.weather_code, current.precipitation, current.cloud_cover) };
+  return {
+    temperature: current.temperature_2m,
+    sky: skyNow(current.weather_code, current.precipitation, current.cloud_cover),
+    hours: hoursOf(hourly),
+  };
+}
+
+interface HourlyAnswer {
+  time?: number[];
+  temperature_2m?: (number | null)[];
+  precipitation_probability?: (number | null)[];
+  weather_code?: (number | null)[];
+}
+
+// hoursOf reads Open-Meteo's hourly columns (unix seconds) into hours,
+// leaving out any it has no temperature or sky for.
+export function hoursOf(hourly: HourlyAnswer | undefined): Hour[] {
+  const hours: Hour[] = [];
+  (hourly?.time ?? []).forEach((t, i) => {
+    const temperature = hourly?.temperature_2m?.[i];
+    const code = hourly?.weather_code?.[i];
+    if (typeof t !== "number" || typeof temperature !== "number" || typeof code !== "number") return;
+    const rain = hourly?.precipitation_probability?.[i];
+    hours.push({ at: t * 1000, temperature, rain: typeof rain === "number" ? rain : null, sky: skyOf(code) });
+  });
+  return hours;
 }
 
 // Less than this in a quarter of an hour (mm) is a trace: the forecast model

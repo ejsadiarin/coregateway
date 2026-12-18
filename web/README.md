@@ -113,8 +113,13 @@ offline; the drawn sun rises and sets at them too.
 An open page reads the time every half minute and when the phone wakes, so
 it moves on without a reload.
 
-Tap the line under the greeting to choose a city. With none, or when the
-weather can't be read, the sky shows the hour alone. The browser asks
+Tap anywhere on the sky (or the line under it) for **Today's sky**: the
+next 12 hours (each hour's sky, temperature and chance of rain), the sun's
+day from first light to last light (civil twilight, the sun 6° down) with
+both golden hours, how long the daylight is and how that compares with
+yesterday, and **Change city**. With no city chosen, the tap opens the city
+search. With none, or when the weather can't be read, the sky shows the hour
+alone. The browser asks
 [Open-Meteo](https://open-meteo.com/) (no key, CC BY 4.0) directly, at
 most every 15 minutes, sending only the city's position rounded to 0.1 degrees
 and the search you type. Add the province to find a small town ("San Juan La

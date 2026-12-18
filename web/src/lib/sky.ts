@@ -197,7 +197,7 @@ export const allGreetings = (): string[] => [
   "One quest left tonight",
 ];
 
-const SKY_WORDS: Record<Sky, string> = {
+export const SKY_WORDS: Record<Sky, string> = {
   clear: "clear", cloud: "cloudy", fog: "foggy", drizzle: "drizzling", rain: "raining", storm: "storming", snow: "snowing",
 };
 

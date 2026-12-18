@@ -291,7 +291,7 @@ test("a card opened from Home's Calendar closes back to Home", async ({ page, co
   expect(consoleErrors).toEqual([]);
 });
 
-test("the weather line opens the cities, and the sky follows the one picked", async ({ page }) => {
+test("a tap on the sky opens Today's sky and the cities, and the sky follows the one picked", async ({ page }) => {
   const asked: URL[] = [];
   await page.route("https://geocoding-api.open-meteo.com/**", (route) =>
     route.fulfill({
@@ -301,7 +301,15 @@ test("the weather line opens the cities, and the sky follows the one picked", as
   let down = false;
   await page.route("https://api.open-meteo.com/**", (route) => {
     asked.push(new URL(route.request().url()));
-    return down ? route.abort() : route.fulfill({ json: { current: { temperature_2m: 25.6, weather_code: 63 } } });
+    // This hour and the next twelve, the third one wet.
+    const hour = Math.floor(Date.now() / 3_600_000) * 3600;
+    const hourly = {
+      time: Array.from({ length: 13 }, (_, i) => hour + i * 3600),
+      temperature_2m: Array.from({ length: 13 }, (_, i) => 26 - i * 0.3),
+      precipitation_probability: Array.from({ length: 13 }, (_, i) => (i === 2 ? 70 : 10)),
+      weather_code: Array.from({ length: 13 }, (_, i) => (i === 2 ? 63 : 2)),
+    };
+    return down ? route.abort() : route.fulfill({ json: { current: { temperature_2m: 25.6, weather_code: 63 }, hourly } });
   });
   await login(page);
   await page.goto("/dashboard");
@@ -311,7 +319,7 @@ test("the weather line opens the cities, and the sky follows the one picked", as
   expect(asked).toEqual([]);
   await expect(page.getByTestId("day-line")).toHaveCount(0);
 
-  await sky.getByRole("button", { name: /Choose a city/ }).click();
+  await sky.getByRole("button", { name: "Choose a city for the weather", exact: true }).click();
   await page.getByRole("searchbox", { name: "Search for a city" }).fill("manil");
   await page.getByRole("button", { name: /^Manila/ }).click();
   await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
@@ -325,7 +333,19 @@ test("the weather line opens the cities, and the sky follows the one picked", as
   await page.reload();
   await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
   expect(asked).toHaveLength(1);
-  await sky.getByRole("button", { name: /Change city/ }).click();
+  // The sky opens Today's sky: the next hours and the sun's day.
+  await sky.getByRole("button", { name: "Today's sky", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Today's sky" });
+  await expect(sheet).toBeVisible();
+  const hours = sheet.getByRole("region", { name: "Next 12 hours" }).getByRole("listitem");
+  await expect(hours).toHaveCount(13);
+  await expect(hours.first()).toHaveAccessibleName(/^Now: 26°, cloudy, 10% chance of rain$/);
+  await expect(hours.nth(2)).toHaveAccessibleName(/, raining, 70% chance of rain$/);
+  const sunRows = sheet.getByRole("region", { name: "The sun" }).getByRole("listitem");
+  await expect(sunRows.filter({ hasNotText: "tomorrow" })).toHaveText([/^First light/, /^Sunrise/, /^Golden hour/, /^Golden hour/, /^Sunset/, /^Last light/]);
+  await expect(sheet).toContainText(/\d+h \d+m of daylight/);
+  // The city is changed from there.
+  await sheet.getByRole("button", { name: /Change city/ }).click();
   await expect(page.getByRole("list", { name: "Your cities" }).getByRole("button").first()).toContainText("Manila");
   await page.getByRole("button", { name: /No city/ }).click();
   await expect(sky).toHaveAttribute("data-sky", "unknown");
@@ -336,7 +356,7 @@ test("the weather line opens the cities, and the sky follows the one picked", as
     localStorage.setItem("home:cities", JSON.stringify({ current: { id: 2, name: "Cebu", region: "", latitude: 10.3, longitude: 123.9 }, recent: [] })),
   );
   await page.reload();
-  await expect(sky.getByRole("button", { name: /Change city/ })).toBeVisible();
+  await expect(sky.getByRole("button", { name: "Today's sky", exact: true })).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "unknown");
   await expect(sky).not.toContainText(/weather/i);
 });

@@ -1,6 +1,6 @@
 import { useMinute } from "@/hooks/use-clock";
 import { LIGHT, SKY_TEXT, STAR } from "@/lib/sky-colors";
-import { type SunDay, dayLineOf } from "@/lib/sun";
+import { type SunDay, clockText, dayLineOf } from "@/lib/sun";
 
 // The sun's path in small: a shallow arc over a horizon, sunrise on the
 // left and sunset on the right. Its x runs straight along with t, so the sun
@@ -21,15 +21,7 @@ const travelled = (t: number) => {
 export function DayLine({ today, tomorrow, timeZone }: { today: SunDay; tomorrow: SunDay | null; timeZone?: string }) {
   const now = useMinute();
   const { through, caption } = dayLineOf(now, today, tomorrow);
-  const clock = (d: Date) => {
-    const show = (zone?: string) => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(d);
-    try {
-      return show(timeZone);
-    } catch {
-      return show();
-    }
-  };
-  const [rise, set] = [clock(today.rise), clock(today.set)];
+  const [rise, set] = [clockText(today.rise, timeZone), clockText(today.set, timeZone)];
   const golden = caption.startsWith("Golden");
   const sun = through === null ? null : pointAt(through);
 

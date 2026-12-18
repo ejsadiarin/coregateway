@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, keepWeather, lastWeather, searchCities, skyNow } from "./weather";
+import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, hoursOf, keepWeather, lastWeather, searchCities, skyNow } from "./weather";
 
 const city = (id: number, name = `City ${id}`): City => ({ id, name, region: "", latitude: 14.6, longitude: 121 });
 
@@ -25,10 +25,32 @@ describe("cities", () => {
 it("asks Open-Meteo for the rounded place alone, with no cookies or referrer", async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ current: { temperature_2m: 26.4, weather_code: 63 } })));
   vi.stubGlobal("fetch", fetch);
-  expect(await fetchWeather({ ...city(1), latitude: 14.6042, longitude: 120.9822 })).toEqual({ temperature: 26.4, sky: "rain" });
+  expect(await fetchWeather({ ...city(1), latitude: 14.6042, longitude: 120.9822 })).toEqual({ temperature: 26.4, sky: "rain", hours: [] });
   const [url, init] = fetch.mock.calls[0];
-  expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ latitude: "14.6", longitude: "121", current: "temperature_2m,weather_code,precipitation,cloud_cover" });
+  expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
+    latitude: "14.6",
+    longitude: "121",
+    current: "temperature_2m,weather_code,precipitation,cloud_cover",
+    hourly: "temperature_2m,precipitation_probability,weather_code",
+    forecast_hours: "13",
+    timeformat: "unixtime",
+  });
   expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+});
+
+it("reads the hours, leaving out any with a gap", () => {
+  expect(
+    hoursOf({
+      time: [1_800_000_000, 1_800_003_600, 1_800_007_200],
+      temperature_2m: [27.1, null, 25.4],
+      precipitation_probability: [10, 40, null],
+      weather_code: [1, 61, 63],
+    }),
+  ).toEqual([
+    { at: 1_800_000_000_000, temperature: 27.1, rain: 10, sky: "clear" },
+    { at: 1_800_007_200_000, temperature: 25.4, rain: null, sky: "rain" },
+  ]);
+  expect(hoursOf(undefined)).toEqual([]);
 });
 
 it("keeps an answer for a quarter of an hour, for its own place", () => {

@@ -15,9 +15,16 @@ export interface SunDay {
   set: Date;
 }
 
+// The sun's centre this far below the horizon (degrees) is sunrise and
+// sunset (refraction and its radius counted), and civil twilight's ends:
+// first light and last light, when it is light enough to see by outdoors.
+export const RISE = -0.833;
+export const TWILIGHT = -6;
+
 // sunOf is a date's sunrise and sunset at a place, or null when the sun
-// stays up or down all day there.
-export function sunOf(date: string, latitude: number, longitude: number): SunDay | null {
+// stays up or down all day there. Given angle, the moments the sun's centre
+// passes that height instead (TWILIGHT for first and last light).
+export function sunOf(date: string, latitude: number, longitude: number, angle = RISE): SunDay | null {
   const [y, m, d] = date.split("-").map(Number);
   const n = Math.ceil(julianOf(Date.UTC(y, m - 1, d)) - J2000 + 0.0008);
   const mean = n - longitude / 360;
@@ -28,7 +35,7 @@ export function sunOf(date: string, latitude: number, longitude: number): SunDay
   const transit = J2000 + mean + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * lambda);
   const declination = Math.asin(Math.sin(lambda) * Math.sin(23.4397 * RAD));
   const phi = latitude * RAD;
-  const cos = (Math.sin(-0.833 * RAD) - Math.sin(phi) * Math.sin(declination)) / (Math.cos(phi) * Math.cos(declination));
+  const cos = (Math.sin(angle * RAD) - Math.sin(phi) * Math.sin(declination)) / (Math.cos(phi) * Math.cos(declination));
   if (cos < -1 || cos > 1) return null;
   const half = Math.acos(cos) / RAD / 360;
   return { rise: new Date(msOf(transit - half)), set: new Date(msOf(transit + half)) };
@@ -42,7 +49,7 @@ export const lengthText = (ms: number) => {
 };
 
 // The light's first and last hour.
-const GOLDEN = 60 * 60_000;
+export const GOLDEN = 60 * 60_000;
 
 export interface DayLine {
   // How far the sun is through the day, 0 to 1; null while it is down.
@@ -65,4 +72,49 @@ export function dayLineOf(now: Date, today: SunDay, tomorrow: SunDay | null): Da
   if (at - rise < GOLDEN) return { through, caption: `Golden hour, ${lengthText(rise + GOLDEN - at)} more` };
   if (set - at <= GOLDEN) return { through, caption: `Golden hour · sunset in ${lengthText(set - at)}` };
   return { through, caption: `Sunset in ${lengthText(set - at)}` };
+}
+
+// clockText is a moment on the clock in a timezone ("6:16 AM"), or the
+// device's when that zone is unknown.
+export function clockText(d: Date, timeZone?: string): string {
+  const show = (zone?: string) => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(d);
+  try {
+    return show(timeZone);
+  } catch {
+    return show();
+  }
+}
+
+// daylightChange says how today's daylight compares with yesterday's: in
+// minutes, or in seconds near a solstice, when it hardly moves.
+export function daylightChange(today: SunDay, yesterday: SunDay | null): string | null {
+  if (!yesterday) return null;
+  const span = (d: SunDay) => d.set.getTime() - d.rise.getTime();
+  const diff = Math.round((span(today) - span(yesterday)) / 1000);
+  if (diff === 0) return "the same as yesterday";
+  const size = Math.abs(diff) < 60 ? `${Math.abs(diff)}s` : lengthText(Math.abs(diff) * 1000);
+  return `${size} ${diff > 0 ? "longer" : "shorter"} than yesterday`;
+}
+
+// SunMoment is one row of the sun's day: its name and when, or from and to.
+export interface SunMoment {
+  name: string;
+  at: Date;
+  until?: Date;
+}
+
+// sunMoments are the sun's day in order: first light, sunrise, the morning
+// golden hour, the evening one, sunset and last light (left out where the
+// twilight never ends).
+export function sunMoments(day: SunDay, light: SunDay | null): SunMoment[] {
+  const rise = day.rise.getTime();
+  const set = day.set.getTime();
+  return [
+    ...(light ? [{ name: "First light", at: light.rise }] : []),
+    { name: "Sunrise", at: day.rise },
+    { name: "Golden hour", at: day.rise, until: new Date(Math.min(rise + GOLDEN, set)) },
+    { name: "Golden hour", at: new Date(Math.max(set - GOLDEN, rise)), until: day.set },
+    { name: "Sunset", at: day.set },
+    ...(light ? [{ name: "Last light", at: light.set }] : []),
+  ];
 }
