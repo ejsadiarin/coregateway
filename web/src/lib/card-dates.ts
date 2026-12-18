@@ -34,7 +34,8 @@ export function dueOf(d: CardDates | null): KanbanDue | null {
 // editorDueOf is the due as the reminder pickers read it.
 export function editorDueOf(d: CardDates | null): EditorDue | null {
   if (!d) return null;
-  return d.time ? { kind: "at", value: `${d.due}T${d.time}` } : { kind: "date", value: d.due };
+  const due: EditorDue = d.time ? { kind: "at", value: `${d.due}T${d.time}` } : { kind: "date", value: d.due };
+  return d.start && d.start < d.due ? { ...due, start: d.start } : due;
 }
 
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00Z`) - Date.parse(`${b}T00:00Z`)) / 86_400_000);

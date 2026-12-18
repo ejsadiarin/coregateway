@@ -208,6 +208,14 @@ export function DueCalendar({
     return f ? feedColor(f) : "var(--muted-foreground)";
   };
 
+  const cardSpans = new Map(all.map((c) => [c.card.id, c]));
+  const coveredByCard = (r: KanbanReminder, day: string) => {
+    // coreban saves a card's reminder made without a message with the
+    // card's title as its message.
+    const own = r.card && (!r.message.trim() || r.message.trim() === r.card.title.trim());
+    const span = own ? cardSpans.get(r.card!.id) : undefined;
+    return !!span && span.start <= day && day <= span.day;
+  };
   // A day's chips: its cards, then its events.
   // Every chip on show: the cards due, then the events, each across its days.
   const chips: DayChip[] = [
@@ -223,9 +231,12 @@ export function DueCalendar({
       struck: c.card.status === "done",
     })),
     // One-off reminders on their day; repeating ones stay in the day's list.
+    // A card's own reminder (no message but the card's title) on a day its bar already
+    // covers, such as the default ones (coregateway#217), stays in the day's
+    // list too, so the card's title isn't on the day twice.
     ...[...occurrences.values()]
       .flat()
-      .filter((o) => o.reminder.schedule.kind === "once")
+      .filter((o) => o.reminder.schedule.kind === "once" && !coveredByCard(o.reminder, o.at.slice(0, 10)))
       .map((o) => ({
         key: `r-${o.reminder.id}-${o.at}`,
         start: o.at.slice(0, 10),

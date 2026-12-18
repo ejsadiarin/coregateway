@@ -31,7 +31,15 @@ import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
 import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
 import { dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
-import { describeOffset, maxNewCardReminders, reminderAt, sameOffset, type DueOffset } from "@/lib/due-reminders";
+import {
+  defaultReminders,
+  describeOffset,
+  fits,
+  maxNewCardReminders,
+  reminderAt,
+  sameOffset,
+  type DueOffset,
+} from "@/lib/due-reminders";
 import { todayIn, wallNowIn } from "@/lib/kanban-schedule";
 import { CardDatesField } from "./card-dates";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
@@ -167,26 +175,31 @@ export function NewCardForm({
   // The card's due: none, a day (with a time), or a range (coreban#62).
   const [dates, setDatesState] = useState<CardDates | null>(null);
   // Reminders before the due, as a calendar event's notifications (at most
-  // maxNewCardReminders); made on the card once it is. Those before the due
-  // are of its kind, so changing between a day and a time clears them; a
-  // picked date and time stays.
+  // maxNewCardReminders); made on the card once it is. Until one is added or
+  // removed by hand they are the defaults for the dates (defaultReminders)
+  // and follow them; after, those that no longer fit the dates go (a day's
+  // don't fit a timed due, nor the reverse) and a picked date and time stays.
   const [reminders, setReminders] = useState<DueOffset[]>([]);
+  const [ownReminders, setOwnReminders] = useState(false);
   const [customReminder, setCustomReminder] = useState(false);
   const [pickingTime, setPickingTime] = useState(false);
   const [reminderError, setReminderError] = useState("");
   const editorDue = editorDueOf(dates);
   const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const setDates = (next: CardDates | null) => {
-    // A day's reminders don't fit a timed due, nor the reverse; a picked
-    // date and time fits either. No date takes them all.
-    if (!next) {
+    const nextDue = editorDueOf(next);
+    // No date takes them all, and the defaults with them.
+    if (!nextDue) {
       setReminders([]);
+      setOwnReminders(false);
       setCustomReminder(false);
       setPickingTime(false);
-    } else if (!next.time !== !dates?.time) {
-      setReminders((rs) => rs.filter((r) => "at" in r));
-      setCustomReminder(false);
+    } else if (!ownReminders) {
+      setReminders(defaultReminders(nextDue, wallNowIn(new Date(), zone)));
+    } else {
+      setReminders((rs) => rs.filter((r) => fits(nextDue, r)));
     }
+    if (next && !next.time !== !dates?.time) setCustomReminder(false);
     setDatesState(next);
   };
   const reminderQueue = useRemindersQueue();
@@ -194,6 +207,7 @@ export function NewCardForm({
     setReminderError("");
     setCustomReminder(false);
     setPickingTime(false);
+    setOwnReminders(true);
     setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
   };
   const [chosen, setChosen] = useState<string[]>([]);
@@ -240,7 +254,7 @@ export function NewCardForm({
   // still links to it. Later edits leave the Feed as it is.
   const posts = parent && note === "new" ? undefined : note;
   const mutation = useMutation({
-    mutationFn: async ({ title, description }: { title: string; description: string }) => {
+    mutationFn: async ({ title, description, kept }: { title: string; description: string; kept: DueOffset[] }) => {
       let card = await queue.createCard(columnId, title, posts, backlog ? null : week, parent);
       // The rest are edits on the card just made, each its own write (and
       // Outbox item offline), as if made in its editor.
@@ -252,7 +266,7 @@ export function NewCardForm({
             ...(due && { due }),
           });
         }
-        for (const o of editorDue ? reminders : []) {
+        for (const o of editorDue ? kept : []) {
           const at = reminderAt(editorDue!, o);
           if (at) await reminderQueue.create({ message: "", schedule: { kind: "once", at }, card });
         }
@@ -280,6 +294,7 @@ export function NewCardForm({
         setDescription("");
         setDatesState(null);
         setReminders([]);
+        setOwnReminders(false);
         setCustomReminder(false);
         setPickingTime(false);
         setChosen([]);
@@ -293,15 +308,18 @@ export function NewCardForm({
     const t = title.trim();
     if (mutation.isPending || (parentId && boardCards.isLoading)) return;
     setMissingTitle(!t);
-    // A reminder whose moment has already passed would never send.
+    // A reminder whose moment has already passed would never send. A
+    // default that has passed while the form was open is just dropped.
     const now = wallNowIn(new Date(), zone);
-    const passed = editorDue ? reminders.filter((o) => (reminderAt(editorDue, o) ?? "") <= now) : [];
+    const isPast = (o: DueOffset) => !!editorDue && (reminderAt(editorDue, o) ?? "") <= now;
+    const kept = ownReminders ? reminders : reminders.filter((o) => !isPast(o));
+    const passed = kept.filter(isPast);
     if (passed.length > 0) {
       setReminderError(`“${describeOffset(passed[0])}” has already passed. Remove it, or move the due.`);
       return;
     }
     setReminderError("");
-    if (t) mutation.mutate({ title: t, description: description.trim() });
+    if (t) mutation.mutate({ title: t, description: description.trim(), kept });
   };
 
   return (
@@ -515,6 +533,7 @@ export function NewCardForm({
                   className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:text-foreground md:h-6 md:w-6"
                   onClick={() => {
                     setReminderError("");
+                    setOwnReminders(true);
                     setReminders((rs) => rs.filter((r) => !sameOffset(r, o)));
                   }}
                 >

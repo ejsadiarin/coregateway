@@ -127,6 +127,16 @@ reminders and due cards. Reminders of one name, and a due card of that name,
 share a row: the next time first, the others under it. From Friday it also warns of cards that will slip when
 a weekly board's week ends.
 
+## Default reminders on cards
+
+A card that gets its first date takes reminders by default, in New card and
+in the card editor: **At due** when it has a time, **On the day at 08:00**
+when it is a whole day, and for a range also **When it starts, at 08:00**.
+08:00 is in your account's timezone. In New card they show as chips you can
+remove before Create; they follow the date while you change it, until you add
+or remove one yourself. One already past is left out, and the editor adds
+none to a card that has reminders already or whose date only moves.
+
 ## Messages
 
 What Core tells you is kept for 90 days under the bell and on Status: the day's

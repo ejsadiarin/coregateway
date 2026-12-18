@@ -48,7 +48,7 @@ import { fetchKanbanBoards, fetchKanbanCards, fetchKanbanReminders, kanbanErrorT
 import { columnOption, statusLabel } from "@/lib/kanban-columns";
 import { datesOf, dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
 import { describeSchedule, reminderStatus, todayIn, wallNowIn } from "@/lib/kanban-schedule";
-import { describeOffset, reminderAt, type DueOffset, type EditorDue } from "@/lib/due-reminders";
+import { defaultReminders, describeOffset, reminderAt, type DueOffset, type EditorDue } from "@/lib/due-reminders";
 import { cn } from "@/lib/utils";
 import { isPastWeek, weekLabel, weekOptions } from "@/lib/weeks";
 import type {
@@ -208,6 +208,31 @@ export function CardEditor({
     if (currentWeek && p !== saved.current.plan) edit.week = p === "backlog" ? null : p;
     return edit;
   };
+  // A card getting its first date takes the default reminders
+  // (defaultReminders), as New card picks them, unless reminders are on it
+  // already. Called before the edit is marked saved.
+  const reminderQueue = useRemindersQueue();
+  const queryClient = useQueryClient();
+  const addDefaultReminders = (edit: KanbanCardEdit, d: CardDates | null) => {
+    const due = editorDueOf(d);
+    if (!card || !edit.due || !due || saved.current.due !== "null") return;
+    const offsets = defaultReminders(due, wallNowIn(new Date(), zone));
+    if (offsets.length === 0) return;
+    void (async () => {
+      const have = await queryClient
+        .ensureQueryData({
+          queryKey: ["kanban", "reminders", "card", card.id],
+          queryFn: () => fetchKanbanReminders(card.id),
+        })
+        .catch(() => []);
+      if (have.length > 0) return;
+      for (const o of offsets) {
+        const at = reminderAt(due, o);
+        if (at) await reminderQueue.create({ message: "", schedule: { kind: "once", at }, card });
+      }
+      void queryClient.invalidateQueries({ queryKey: ["kanban", "reminders"] });
+    })().catch(() => {});
+  };
   // markSaved records an edit as saved.
   const markSaved = (edit: KanbanCardEdit) => {
     if (edit.title !== undefined) saved.current.title = edit.title;
@@ -220,6 +245,7 @@ export function CardEditor({
   const commit = (over?: { dates?: CardDates | null; plan?: string }) => {
     const edit = pendingEdit(over);
     if (!edit || Object.keys(edit).length === 0) return;
+    addDefaultReminders(edit, over && "dates" in over ? (over.dates ?? null) : dates);
     markSaved(edit);
     saveMutation.mutate(edit);
   };
@@ -229,6 +255,7 @@ export function CardEditor({
   flush.current = () => {
     const edit = card && !gone.current && title.trim() ? pendingEdit() : null;
     if (!edit || Object.keys(edit).length === 0) return;
+    addDefaultReminders(edit, dates);
     markSaved(edit);
     void queue.editCard(card!, edit).then(onSaved, () => {});
   };

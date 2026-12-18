@@ -19,7 +19,12 @@ describe("card dates", () => {
   });
 
   it("gives the reminder pickers a day or a moment", () => {
-    expect(editorDueOf({ due: "2026-12-19", time: "", start: "2026-12-17" })).toEqual({ kind: "date", value: "2026-12-19" });
+    expect(editorDueOf({ due: "2026-12-19", time: "", start: "2026-12-17" })).toEqual({
+      kind: "date",
+      value: "2026-12-19",
+      start: "2026-12-17",
+    });
+    expect(editorDueOf({ due: "2026-12-19", time: "", start: "2026-12-19" })).toEqual({ kind: "date", value: "2026-12-19" });
     expect(editorDueOf({ due: "2026-12-19", time: "08:00", start: null })).toEqual({ kind: "at", value: "2026-12-19T08:00" });
   });
 });

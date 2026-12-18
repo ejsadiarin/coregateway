@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { dayPresets, describeOffset, fits, reminderAt, sameOffset, timedPresets } from "@/lib/due-reminders";
+import {
+  dayPresets,
+  defaultReminders,
+  describeOffset,
+  fits,
+  presetsFor,
+  reminderAt,
+  sameOffset,
+  timedPresets,
+} from "@/lib/due-reminders";
 
 describe("reminderAt", () => {
   const timed = { kind: "at" as const, value: "2026-12-08T10:00" };
@@ -17,7 +26,7 @@ describe("reminderAt", () => {
 
   it("puts a day's due reminders on a day at a time", () => {
     expect(dayPresets.map((o) => reminderAt(day, o))).toEqual([
-      "2026-12-08T09:00",
+      "2026-12-08T08:00",
       "2026-12-07T09:00",
       "2026-12-07T17:00",
       "2026-12-01T09:00",
@@ -46,7 +55,7 @@ describe("describeOffset", () => {
       "1 day before",
     ]);
     expect(dayPresets.map(describeOffset)).toEqual([
-      "On the day at 09:00",
+      "On the day at 08:00",
       "The day before at 09:00",
       "The day before at 17:00",
       "1 week before at 09:00",
@@ -83,5 +92,50 @@ describe("a picked date and time", () => {
     expect(sameOffset(pick, { at: "2026-12-09T15:45" })).toBe(false);
     expect(sameOffset(pick, { minutes: 0 })).toBe(false);
     expect(sameOffset({ minutes: 0 }, pick)).toBe(false);
+  });
+});
+
+describe("a range's first day", () => {
+  const range = { kind: "date" as const, value: "2026-12-19", start: "2026-12-17" };
+
+  it("takes a reminder on the day it starts", () => {
+    expect(reminderAt(range, { start: "08:00" })).toBe("2026-12-17T08:00");
+    expect(describeOffset({ start: "08:00" })).toBe("When it starts, at 08:00");
+    expect(sameOffset({ start: "08:00" }, { start: "08:00" })).toBe(true);
+    expect(sameOffset({ start: "08:00" }, { days: 0, time: "08:00" })).toBe(false);
+  });
+
+  it("only on a range", () => {
+    expect(fits({ kind: "date", value: "2026-12-19" }, { start: "08:00" })).toBe(false);
+    expect(presetsFor({ kind: "date", value: "2026-12-19" }).some((o) => "start" in o)).toBe(false);
+    expect(presetsFor(range)[0]).toEqual({ start: "08:00" });
+  });
+});
+
+describe("defaultReminders", () => {
+  const before = "2026-12-01T00:00";
+
+  it("is at the due for a timed due, 08:00 on the day for a day's", () => {
+    expect(defaultReminders({ kind: "at", value: "2026-12-08T17:30" }, before)).toEqual([{ minutes: 0 }]);
+    expect(defaultReminders({ kind: "date", value: "2026-12-08" }, before)).toEqual([{ days: 0, time: "08:00" }]);
+  });
+
+  it("adds 08:00 on the first day of a range", () => {
+    expect(defaultReminders({ kind: "date", value: "2026-12-19", start: "2026-12-17" }, before)).toEqual([
+      { start: "08:00" },
+      { days: 0, time: "08:00" },
+    ]);
+    expect(defaultReminders({ kind: "at", value: "2026-12-19T15:00", start: "2026-12-17" }, before)).toEqual([
+      { start: "08:00" },
+      { minutes: 0 },
+    ]);
+  });
+
+  it("leaves out a moment already passed", () => {
+    expect(defaultReminders({ kind: "date", value: "2026-12-08" }, "2026-12-08T10:00")).toEqual([]);
+    expect(defaultReminders({ kind: "date", value: "2026-12-19", start: "2026-12-17" }, "2026-12-17T09:00")).toEqual([
+      { days: 0, time: "08:00" },
+    ]);
+    expect(defaultReminders({ kind: "at", value: "2026-12-08T17:30" }, "2026-12-08T17:30")).toEqual([]);
   });
 });
