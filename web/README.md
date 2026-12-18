@@ -92,6 +92,13 @@ and one small thing moving in it. The village's windows light as the day's
 quests are cleared. The greeting goes by fixed rules, not AI. All of it is in
 `src/lib/sky.ts`.
 
+The day has six parts: late (until 05:00), morning, midday (10:00 to 14:00:
+a high sun with rays, and a kite or a plane on clear days), afternoon, dusk
+(17:00) and night (19:00). The sun and moon cross the sky by the minute,
+and each part's colours turn into the next over the hour around its start.
+An open page reads the time every half minute and when the phone wakes, so
+it moves on without a reload.
+
 Tap the line under the greeting to choose a city. With none, or when the
 weather can't be read, the sky shows the hour alone. The browser asks
 [Open-Meteo](https://open-meteo.com/) (no key, CC BY 4.0) directly, at

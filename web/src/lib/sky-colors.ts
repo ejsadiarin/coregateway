@@ -1,4 +1,4 @@
-import type { TimeOfDay } from "@/lib/sky";
+import { STARTS, type TimeOfDay } from "@/lib/sky";
 
 // The colours of drawn skies (DESIGN §7): an illustration has its own light,
 // the same in every theme, so these are not theme tokens. Nothing else in the
@@ -11,6 +11,7 @@ export const SKY_TEXT = "#f3efe4";
 export const SKY: Record<TimeOfDay, [string, string]> = {
   late: ["#070a16", "#1d2747"],
   morning: ["#39556f", "#c98a6b"],
+  midday: ["#2272b0", "#9cc8dc"],
   afternoon: ["#2f6690", "#7fa8bd"],
   dusk: ["#2d3561", "#c9745a"],
   night: ["#141a33", "#4a3b5c"],
@@ -22,8 +23,33 @@ export const LAND = { far: "#0b0f18", near: "var(--land)" };
 export const NEAR: Record<TimeOfDay, string> = {
   late: "#070a11",
   morning: "#1f222b",
+  midday: "#0f2a3a",
   afternoon: "#122630",
   dusk: "#1b1628",
   night: "#0a0c15",
 };
 export const LIGHT = { moon: "#f3ead7", sun: "#ffe2ae", lamp: "#ffd08a", lampGlow: "#ffbf6b", firefly: "#e9f59a", water: "#dfe9ff" };
+
+const mix = (a: string, b: string, t: number) => {
+  const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
+  return `#${[0, 1, 2].map((i) => Math.round(at(a, i) + (at(b, i) - at(a, i)) * t).toString(16).padStart(2, "0")).join("")}`;
+};
+
+// How long one part of the day takes to turn into the next, centred on the
+// hour it starts.
+const TURN = 60;
+
+// skyAt is the sky's top, bottom and near land at a minute of the day: one
+// part's colours, turning into the next over the hour around its start.
+export function skyAt(minute: number): { top: string; bottom: string; near: string } {
+  for (const [i, [start, time]] of STARTS.entries()) {
+    const before = STARTS[(i + STARTS.length - 1) % STARTS.length][1];
+    const into = (minute - start + TURN / 2 + 1440) % 1440;
+    if (into < TURN) {
+      const t = into / TURN;
+      return { top: mix(SKY[before][0], SKY[time][0], t), bottom: mix(SKY[before][1], SKY[time][1], t), near: mix(NEAR[before], NEAR[time], t) };
+    }
+  }
+  const time = [...STARTS].reverse().find(([start]) => minute >= start)![1];
+  return { top: SKY[time][0], bottom: SKY[time][1], near: NEAR[time] };
+}

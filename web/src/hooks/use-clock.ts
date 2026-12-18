@@ -1,22 +1,27 @@
 import { useEffect, useState } from "react";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 
-const hourIn = (timeZone: string | undefined, at: Date): number => {
-  const hour = (zone?: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", hourCycle: "h23" }).format(at));
+export const minuteIn = (timeZone: string | undefined, at: Date): number => {
+  const read = (zone?: string) => {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at);
+    const v = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return v("hour") * 60 + v("minute");
+  };
   try {
-    return hour(timeZone);
+    return read(timeZone);
   } catch {
-    return hour();
+    return read();
   }
 };
 
-// useHour is the hour now, 0 to 23, in the user's timezone, as useToday is
-// its date.
-export function useHour(): number {
+// useMinuteOfDay is the time now as minutes since midnight, 0 to 1439, in
+// the user's timezone, as useToday is its date. It is read again every half
+// minute and when the phone wakes, so what shows it moves on by itself.
+export function useMinuteOfDay(): number {
   const timezone = useUserTimezone().data?.timezone;
-  const [hour, setHour] = useState(() => hourIn(timezone, new Date()));
+  const [minute, setMinute] = useState(() => minuteIn(timezone, new Date()));
   useEffect(() => {
-    const look = () => setHour(hourIn(timezone, new Date()));
+    const look = () => setMinute(minuteIn(timezone, new Date()));
     look();
     const timer = setInterval(look, 30_000);
     document.addEventListener("visibilitychange", look);
@@ -25,7 +30,7 @@ export function useHour(): number {
       document.removeEventListener("visibilitychange", look);
     };
   }, [timezone]);
-  return hour;
+  return minute;
 }
 
 // useMinute is the time now, read again every half minute and when the

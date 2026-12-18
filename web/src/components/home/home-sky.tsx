@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
-import { useHour } from "@/hooks/use-clock";
+import { useMinuteOfDay } from "@/hooks/use-clock";
 import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
@@ -17,7 +17,8 @@ const longDay = (date: string) =>
 // weather, which opens the cities when tapped.
 export function HomeSky({ demo }: { demo?: boolean }) {
   const { quests, today } = useQuests();
-  const time = timeOfDay(useHour());
+  const minute = useMinuteOfDay();
+  const time = timeOfDay(Math.floor(minute / 60));
   const { current: city } = useCities();
   const [choosing, setChoosing] = useState(false);
   const { data: weather, isError } = useQuery({
@@ -46,6 +47,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
     <>
       <SkyScene
         time={time}
+        minute={minute}
         sky={now?.sky}
         scene={sceneOf(today, time, now?.sky)}
         lit={litWindows(cleared, todays.length)}

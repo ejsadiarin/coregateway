@@ -691,6 +691,25 @@ body:has([role="dialog"][data-state="open"], [role="alertdialog"][data-state="op
   opacity: 0.6;
   animation: sky-firefly 8s ease-in-out infinite;
 }
+.sky-orb {
+  transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sky-fade-in {
+  animation: sky-fade-in 1.6s ease-out backwards;
+}
+.sky-rays {
+  animation: sky-spin 90s linear infinite;
+}
+.sky-kite {
+  transform-box: view-box;
+  transform-origin: 0 8px;
+  animation: sky-kite 5.5s ease-in-out infinite alternate;
+}
+.sky-tail {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: sky-tail 1.8s ease-in-out infinite alternate;
+}
 .sky[data-still] *,
 body[data-scroll-locked] .sky * {
   animation-play-state: paused;
@@ -781,6 +800,36 @@ body[data-scroll-locked] .sky * {
   50% {
     transform: scale(1.14);
     opacity: 0.72;
+  }
+}
+@keyframes sky-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sky-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Dips and climbs on the wind, leaning as it goes. */
+@keyframes sky-kite {
+  0% {
+    transform: translate(-4px, 2px) rotate(-9deg);
+  }
+  45% {
+    transform: translate(3px, -5px) rotate(6deg);
+  }
+  100% {
+    transform: translate(-1px, -1px) rotate(-3deg);
+  }
+}
+@keyframes sky-tail {
+  from {
+    transform: skewX(-14deg);
+  }
+  to {
+    transform: skewX(14deg);
   }
 }
 @keyframes sky-cross {
@@ -945,5 +994,6 @@ body[data-scroll-locked] .sky * {
 @media (prefers-reduced-motion: reduce) {
   .sky * {
     animation: none !important;
+    transition: none !important;
   }
 }

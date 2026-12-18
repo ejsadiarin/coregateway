@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./daily";
-import { allGreetings, greetingOf, litWindows, sceneOf, skyOf, timeOfDay, weatherText } from "./sky";
+import { allGreetings, greetingOf, litWindows, orbAt, sceneOf, skyOf, timeOfDay, weatherText } from "./sky";
+import { SKY, skyAt } from "./sky-colors";
 
 const year = Array.from({ length: 366 }, (_, i) => addDays("2026-12-17", i));
 
@@ -17,6 +18,9 @@ describe("the scene", () => {
     for (const date of year) {
       expect(sceneOf(date, "morning", "clear").detail).not.toMatch(/fireflies|lightning/);
       expect(sceneOf(date, "night", "rain").detail).not.toMatch(/fireflies|birds/);
+      expect(sceneOf(date, "midday", "rain").detail).not.toMatch(/kite|plane/);
+      expect(sceneOf(date, "night", "clear").detail).not.toMatch(/kite|plane/);
+      if (sceneOf(date, "midday", "clear").detail === "kite") expect(sceneOf(date, "midday", "clear").land).not.toBe("sea");
       const { land, detail } = sceneOf(date, "night", "clear");
       if (detail === "boat") expect(land).toBe("sea");
       if (detail === "train") expect(land).not.toBe("sea");
@@ -25,10 +29,41 @@ describe("the scene", () => {
 });
 
 it("reads the hour and the weather code", () => {
-  expect([0, 5, 12, 17, 19, 23].map(timeOfDay)).toEqual(["late", "morning", "afternoon", "dusk", "night", "night"]);
+  expect([0, 5, 9, 10, 13, 14, 17, 19, 23].map(timeOfDay)).toEqual([
+    "late", "morning", "morning", "midday", "midday", "afternoon", "dusk", "night", "night",
+  ]);
   expect([0, 3, 48, 53, 65, 81, 75, 86, 95].map(skyOf)).toEqual([
     "clear", "cloud", "fog", "drizzle", "rain", "rain", "snow", "snow", "storm",
   ]);
+});
+
+describe("the sky through the day", () => {
+  it("moves the sun from the right to the left, highest at noon", () => {
+    const [seven, noon, four] = [420, 720, 960].map(orbAt);
+    expect(seven.x).toBeGreaterThan(noon.x);
+    expect(noon.x).toBeGreaterThan(four.x);
+    expect(noon.y).toBeLessThan(seven.y);
+    expect(noon.y).toBeLessThan(four.y);
+    expect([seven, noon, four].some((o) => o.moon)).toBe(false);
+    expect([orbAt(1200).moon, orbAt(0).moon, orbAt(299).moon]).toEqual([true, true, true]);
+  });
+
+  it("moves a little each minute, never in a jump", () => {
+    for (let m = 0; m < 1440; m++) {
+      const a = orbAt(m);
+      const b = orbAt((m + 1) % 1440);
+      if (a.moon === b.moon) expect(Math.abs(a.x - b.x) + Math.abs(a.y - b.y)).toBeLessThan(0.01);
+    }
+  });
+
+  it("holds each part's colours, and turns into the next around the hour it starts", () => {
+    expect(skyAt(660)).toMatchObject({ top: SKY.midday[0], bottom: SKY.midday[1] });
+    expect(skyAt(480)).toMatchObject({ top: SKY.morning[0] });
+    const turning = skyAt(600).top;
+    expect(turning).not.toBe(SKY.morning[0]);
+    expect(turning).not.toBe(SKY.midday[0]);
+    expect(skyAt(0).top).toMatch(/^#[0-9a-f]{6}$/);
+  });
 });
 
 it("lights a window for the first quest cleared, and the last only for all of them", () => {

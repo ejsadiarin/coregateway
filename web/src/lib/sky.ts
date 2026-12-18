@@ -4,18 +4,37 @@ import { hash, pickOfDay, seeded } from "@/lib/daily";
 // a date gets. Pure, so a day always looks the same on every visit, and
 // never like the day before.
 
-export type TimeOfDay = "late" | "morning" | "afternoon" | "dusk" | "night";
+export type TimeOfDay = "late" | "morning" | "midday" | "afternoon" | "dusk" | "night";
 export type Sky = "clear" | "cloud" | "fog" | "drizzle" | "rain" | "storm" | "snow";
 export type Land = "hills" | "sea" | "terraces" | "rooftops";
 export type Rain = "drizzle" | "steady" | "slanting";
-export type Detail = "train" | "boat" | "fireflies" | "birds" | "lightning";
+export type Detail = "train" | "boat" | "fireflies" | "birds" | "lightning" | "kite" | "plane";
 
 export function timeOfDay(hour: number): TimeOfDay {
   if (hour < 5) return "late";
-  if (hour < 12) return "morning";
+  if (hour < 10) return "morning";
+  if (hour < 14) return "midday";
   if (hour < 17) return "afternoon";
   if (hour < 19) return "dusk";
   return "night";
+}
+
+// Where each part of the day starts, in minutes since midnight.
+export const STARTS: [number, TimeOfDay][] = [
+  [0, "late"], [300, "morning"], [600, "midday"], [840, "afternoon"], [1020, "dusk"], [1140, "night"],
+];
+
+const SUNRISE = 300;
+const SUNSET = 1140;
+
+// orbAt is where the sun or the moon stands at a minute of the day, as
+// shares of the sky's width and height. Both rise on the right, over the
+// village, and set on the left; the sun is highest at noon.
+export function orbAt(minute: number): { x: number; y: number; moon: boolean } {
+  const day = minute >= SUNRISE && minute < SUNSET;
+  const t = day ? (minute - SUNRISE) / (SUNSET - SUNRISE) : (((minute - SUNSET + 1440) % 1440) / (1440 - SUNSET + SUNRISE));
+  const arc = Math.sin(Math.PI * t);
+  return day ? { x: 0.88 - 0.48 * t, y: 0.46 - 0.32 * arc, moon: false } : { x: 0.84 - 0.42 * t, y: 0.4 - 0.18 * arc, moon: true };
 }
 
 export const isDark = (time: TimeOfDay) => time === "night" || time === "late";
@@ -53,7 +72,13 @@ export function sceneOf(date: string, time: TimeOfDay, sky?: Sky): Scene {
   if (sky === "storm" || (sky === "rain" && isDark(time))) fits.push("lightning");
   if (land === "sea") fits.push("boat");
   else fits.push("train");
-  if (!isWet(sky) && sky !== "snow") fits.push(isDark(time) || time === "dusk" ? "fireflies" : "birds");
+  const dry = !isWet(sky) && sky !== "snow";
+  if (dry) fits.push(isDark(time) || time === "dusk" ? "fireflies" : "birds");
+  // Late morning to mid-afternoon: something high in the sky.
+  if (dry && sky !== "fog" && (time === "midday" || time === "afternoon")) {
+    fits.push("plane");
+    if (land !== "sea") fits.push("kite");
+  }
   const random = seeded(hash(`detail:${date}`));
   return {
     land,
@@ -79,6 +104,7 @@ type Lines = [string, string, ...string[]];
 const PLAIN: Record<TimeOfDay, Lines> = {
   late: ["Still up, night owl?", "The house is asleep", "Late, and quiet"],
   morning: ["Good morning", "A fresh page", "Start with one thing"],
+  midday: ["Halfway through the day", "Lunch, then one more", "Midday. Keep going"],
   afternoon: ["Good afternoon", "Half the day is yours", "Keep it moving"],
   dusk: ["The light is going", "Evening comes in", "One more good hour"],
   night: ["Good evening", "Time to wind down", "The day is closing"],
@@ -88,6 +114,7 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
   clear: {
     late: ["A moonlit session", "Stars out, house quiet", "Clear and very late"],
     morning: ["Clear morning, fresh start", "Sun's up. So are you", "Blue sky, first coffee"],
+    midday: ["Sun's high. Keep going", "Bright noon, clear head", "High sun, steady pace"],
     afternoon: ["Bright afternoon ahead", "Good light to work by", "Sun out, head down"],
     dusk: ["Gold light, last push", "A clear end to the day", "The sky is showing off"],
     night: ["A clear night to wind down", "Stars are out", "Quiet sky tonight"],
@@ -95,6 +122,7 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
   cloud: {
     late: ["Soft clouds, late hour", "Still up, night owl?", "The moon is hiding"],
     morning: ["Slow grey morning", "Grey sky, warm coffee", "Soft light this morning"],
+    midday: ["A soft grey midday", "Clouds over, carry on", "Mild noon, good focus"],
     afternoon: ["A quiet afternoon", "Clouds in, focus on", "Cool and steady"],
     dusk: ["A soft end to the day", "Clouds catching the light", "Evening, gently"],
     night: ["A soft, cloudy evening", "No stars, no rush", "Clouds over, lamps on"],
@@ -102,6 +130,7 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
   fog: {
     late: ["Fog at the window", "The world is muffled", "Late, in the fog"],
     morning: ["Fog this morning", "Start slow, it's foggy", "The hills are hiding"],
+    midday: ["Still hazy at noon", "The fog is lingering", "A muffled midday"],
     afternoon: ["Still foggy out", "One step at a time", "Soft edges today"],
     dusk: ["Fog rolling in", "Lamps in the fog", "A hazy evening"],
     night: ["Fog over the lamps", "A hushed evening", "Foggy. Stay in"],
@@ -109,6 +138,7 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
   rain: {
     late: ["Late night, soft rain", "Rain on the roof", "Only rain is awake"],
     morning: ["Rainy morning, warm start", "Rain first, then coffee", "Let it rain. Begin"],
+    midday: ["Rainy noon, warm lunch", "Midday rain, dry desk", "Rain at noon. Carry on"],
     afternoon: ["Rain outside, focus inside", "Good rain to work to", "Wet streets, dry desk"],
     dusk: ["Rain at the day's end", "Streetlights in the rain", "Evening rain"],
     night: ["Rain on the window tonight", "A night for staying in", "Rain, lamp, quiet"],
@@ -116,6 +146,7 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
   storm: {
     late: ["Thunder, far and late", "Storm out, you in", "Loud sky tonight"],
     morning: ["Storm this morning", "Thunder before coffee", "Stay in, start here"],
+    midday: ["Thunder at noon", "Storm out, lunch in", "Loud sky, calm desk"],
     afternoon: ["Storm out, calm in", "Thunder this afternoon", "Let the sky shout"],
     dusk: ["Storm at sundown", "Thunder rolling in", "Dark early today"],
     night: ["Stormy. Stay in", "Thunder tonight", "Let the storm pass"],
@@ -123,6 +154,7 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
   snow: {
     late: ["Snow, and no sound", "Late snow falling", "The snow is awake"],
     morning: ["Snow this morning", "White out there", "Warm hands first"],
+    midday: ["Snow at midday", "Bright snow, cold air", "Snowy noon, warm lunch"],
     afternoon: ["Snow all afternoon", "Cold out, warm in", "Soft snow today"],
     dusk: ["Blue snow, evening", "Snow in the last light", "Cold night coming"],
     night: ["Snow tonight", "Snow under the lamps", "Stay warm tonight"],
@@ -131,7 +163,8 @@ const BY_SKY: Partial<Record<Sky, Record<TimeOfDay, Lines>>> = {
 
 const CLEARED: Record<TimeOfDay, Lines> = {
   late: ["All clear. Go to sleep", "Every window is lit", "Done. Rest now"],
-  morning: ["All clear before noon", "Done already. Nice", "The day is all yours"],
+  morning: ["All clear before ten", "Done already. Nice", "The day is all yours"],
+  midday: ["All clear by lunch", "Done by noon. Nice", "The afternoon is yours"],
   afternoon: ["All clear. Day's yours", "Nothing left to chase", "Every quest, done"],
   dusk: ["All clear by sundown", "Done before dark", "Every window is lit"],
   night: ["All clear. Good work", "Every window is lit", "Done. Look up"],

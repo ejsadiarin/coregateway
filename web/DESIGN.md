@@ -162,7 +162,7 @@ Home has one, the sky as it is now (`components/home/sky-scene.tsx`), and Status
 - It runs edge to edge under the header, with no border, radius or card.
 - It is SVG moved by CSS (`.sky-*` in `app.css`), `transform` and `opacity` only. Loops may run here, out of step with each other, because a sky that holds still is a picture. They pause while it is off screen (`data-still`), and none run with reduced motion.
 - What it shows is data, and the page says the same in words: a star's height is the share of quests cleared, read by tap or arrow key; Home's lit windows are today's count, beside *Daily quests*.
-- Home's sky is put together from the hour, the weather, the land the date picks and one live detail (`src/lib/sky.ts`). The near land stays dark at every hour, because the greeting stands on it. A greeting fits two lines at 360px and never reaches the village. The weather line looks like text with a small pin, though it is a 44px button.
+- Home's sky is put together from the minute (its colours and the sun's place follow the clock; the sun's one transition is the glide to where it should be after the phone wakes), the weather, the land the date picks and one live detail (`src/lib/sky.ts`). The near land stays dark at every hour, because the greeting stands on it. A greeting fits two lines at 360px and never reaches the village. The weather line looks like text with a small pin, though it is a 44px button.
 - Things move as they do in life: birds flap and glide and never fly backwards, clouds cross and come round, a boat turns before it sails back, smoke rises only from lit houses. Give repeated things their own delay and beat, so they never move as one.
 - Nothing flashes more than once in 15 seconds.
 - One per page.

@@ -1,12 +1,14 @@
-import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInView } from "motion/react";
 import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
-import { type Land, type Scene, type Sky, type TimeOfDay, HOUSES, isDark, isWet } from "@/lib/sky";
-import { LAND, LIGHT, NEAR, SKY, SKY_TEXT, STAR } from "@/lib/sky-colors";
+import { type Land, type Scene, type Sky, type TimeOfDay, HOUSES, isDark, isWet, orbAt } from "@/lib/sky";
+import { LAND, LIGHT, SKY_TEXT, STAR, skyAt } from "@/lib/sky-colors";
 
 // SkyScene draws Home's sky: the hour, the weather, and the land the date
 // picked, with a village whose windows light as quests are cleared. The
+// colours and the sun or moon follow the minute, so an open page moves
+// through the day by itself. The
 // land is worked out in pixels, so a wide screen shows more of it rather
 // than a stretched one. Motion is CSS (app.css .sky-*), still off screen
 // and with reduced motion.
@@ -72,6 +74,7 @@ function drops(count: number, w: number, h: number, slant: number, name: string)
 
 export function SkyScene({
   time,
+  minute,
   sky,
   scene,
   lit,
@@ -79,6 +82,8 @@ export function SkyScene({
   children,
 }: {
   time: TimeOfDay;
+  // The minute of the day, 0 to 1439, in the same time as time.
+  minute: number;
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -99,11 +104,18 @@ export function SkyScene({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // The sun glides only once the sky has its size, not from where it was
+  // first guessed.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setSettled(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   const dark = isDark(time);
   const grey = sky !== undefined && sky !== "clear";
   const { land, detail, seed } = scene;
-  const [top, bottom] = SKY[time];
+  const { top, bottom, near: nearColour } = skyAt(minute);
   const stars = useMemo(() => starfield(Math.round(w / 5), `home:${seed}`), [w, seed]);
   const far = useMemo(() => farLand(land, w, h, seed), [land, w, h, seed]);
   const near = useMemo(() => along(w, land === "rooftops" ? 1 : 3, (x) => ground(land, x, w, h), h), [land, w, h]);
@@ -111,7 +123,10 @@ export function SkyScene({
     const x = w - 100 + i * 20;
     return { x, y: ground(land, x, w, h) + 2 + (land === "rooftops" ? 0 : [2, -2, 1, -3, 2][i]), tall: [0, 3, 1, 4, 0][i] };
   });
-  const orb = { x: w * 0.74, y: h * { late: 0.27, night: 0.25, morning: 0.36, afternoon: 0.2, dusk: 0.45 }[time] };
+  const at = orbAt(minute);
+  const orb = { x: w * at.x, y: h * at.y };
+  // Rays turn round a high sun in a clear sky.
+  const rays = !at.moon && !grey && (time === "midday" || time === "afternoon");
 
   return (
     <div
@@ -120,9 +135,10 @@ export function SkyScene({
       data-land={land}
       data-lit={lit}
       data-sky={sky ?? "unknown"}
+      data-time={time}
       data-still={!seen || undefined}
       className="sky relative isolate flex h-84 flex-col justify-end overflow-hidden md:h-92"
-      style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} 72%)`, "--land": NEAR[time] } as CSSProperties}
+      style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} 72%)`, "--land": nearColour } as CSSProperties}
     >
       <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-10 size-full" aria-hidden>
         <defs>
@@ -168,9 +184,17 @@ export function SkyScene({
         )}
 
         {sky !== "storm" && (
-          <g transform={`translate(${orb.x} ${orb.y})`} opacity={grey ? 0.6 : 1}>
+          // Moved by CSS, so a phone waking hours later sees it glide there.
+          <g className={settled ? "sky-orb" : undefined} style={{ transform: `translate(${orb.x}px, ${orb.y}px)` }} opacity={grey ? 0.6 : 1}>
             <circle className="sky-breathe" r="78" fill="url(#orb-glow)" />
-            {dark ? (
+            {rays && (
+              <g className="sky-rays" stroke={LIGHT.sun} strokeLinecap="round" strokeWidth="2" opacity="0.32">
+                {Array.from({ length: 12 }, (_, i) => (
+                  <path key={i} d="M0-38V-50" transform={`rotate(${i * 30})`} />
+                ))}
+              </g>
+            )}
+            {at.moon ? (
               <path d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
             ) : (
               <circle r="28" fill={LIGHT.sun} />
@@ -186,7 +210,11 @@ export function SkyScene({
           </g>
         )}
         {detail === "lightning" && <Lightning w={w} h={h} seed={seed} />}
-        {detail === "birds" && <Birds w={w} h={h} seed={seed} />}
+        {/* A detail that comes in as the day turns fades in. */}
+        <g key={`far-${detail}`} className="sky-fade-in">
+          {detail === "birds" && <Birds w={w} h={h} seed={seed} />}
+          {detail === "plane" && <Plane w={w} h={h} />}
+        </g>
 
         <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />
         {land === "sea" && <Sea w={w} h={h} orbX={orb.x} bright={!grey} />}
@@ -212,7 +240,10 @@ export function SkyScene({
         {houses.map((house, i) => (
           <House key={i} {...house} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
         ))}
-        {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
+        <g key={`near-${detail}`} className="sky-fade-in">
+          {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
+          {detail === "kite" && <Kite w={w} h={h} />}
+        </g>
       </svg>
       {children}
     </div>
@@ -520,6 +551,48 @@ function Fireflies({ w, h, seed }: { w: number; h: number; seed: number }) {
           </g>
         );
       })}
+    </g>
+  );
+}
+
+// A plane far up, right to left, with a trail that thins behind it.
+function Plane({ w, h }: { w: number; h: number }) {
+  const way = w + 260;
+  return (
+    <g className="sky-cross" style={crossing(w + 40, -220, way / 9, 0.3)}>
+      <g transform={`translate(0 ${h * 0.29})`}>
+        <defs>
+          <linearGradient id="plane-trail">
+            <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
+            <stop offset="1" stopColor="#fff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <rect x="5" y="-0.9" width="150" height="1.8" rx="0.9" fill="url(#plane-trail)" />
+        <path d="M-7 0L5-1.2L5 1.2ZM-1 0L3-5H5L3.4 0L5 5H3Z" fill={LAND.near} opacity="0.85" />
+      </g>
+    </g>
+  );
+}
+
+// A kite flown from just beyond the village, swaying on the wind. Its line
+// fades out before the ground, clear of the words.
+function Kite({ w, h }: { w: number; h: number }) {
+  const x = w * 0.46;
+  const y = h * 0.24;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <defs>
+        <linearGradient id="kite-line" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={LAND.near} stopOpacity="0.7" />
+          <stop offset="1" stopColor={LAND.near} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <g className="sky-kite">
+        <path d={`M0 8Q${w * 0.1} ${h * 0.12} ${w * 0.2} ${h * 0.24}`} fill="none" stroke="url(#kite-line)" strokeWidth="0.9" />
+        <path d="M0-10L7 0L0 8L-7 0Z" fill="#d9534f" />
+        <path d="M0-10V8M-7 0H7" stroke={LAND.near} strokeOpacity="0.5" strokeWidth="0.6" />
+        <path className="sky-tail" d="M0 8q-4 5 0 9t0 9q-4 5 0 9" fill="none" stroke={LAND.near} strokeOpacity="0.7" strokeWidth="0.9" strokeLinecap="round" />
+      </g>
     </g>
   );
 }
