@@ -38,14 +38,23 @@ it("reads the hour and the weather code", () => {
 });
 
 describe("the sky through the day", () => {
-  it("moves the sun from the right to the left, highest at noon", () => {
-    const [seven, noon, four] = [420, 720, 960].map(orbAt);
-    expect(seven.x).toBeGreaterThan(noon.x);
-    expect(noon.x).toBeGreaterThan(four.x);
+  it("moves the sun from the left to the right, highest at noon", () => {
+    const [seven, noon, four] = [420, 720, 960].map((m) => orbAt(m));
+    expect(seven.x).toBeLessThan(noon.x);
+    expect(noon.x).toBeLessThan(four.x);
     expect(noon.y).toBeLessThan(seven.y);
     expect(noon.y).toBeLessThan(four.y);
     expect([seven, noon, four].some((o) => o.moon)).toBe(false);
-    expect([orbAt(1200).moon, orbAt(0).moon, orbAt(299).moon]).toEqual([true, true, true]);
+    expect([orbAt(1200).moon, orbAt(0).moon, orbAt(240).moon]).toEqual([true, true, true]);
+  });
+
+  it("rises and sets when the place's sun does, sinking out of sight first", () => {
+    const day = { rise: 380, set: 1050 };
+    expect(orbAt(370, day)).toMatchObject({ moon: false });
+    expect(orbAt(370, day).y).toBeGreaterThan(0.46);
+    expect(orbAt(715, day).y).toBeCloseTo(0.14, 2);
+    expect(orbAt(1100, day).moon).toBe(true);
+    expect(orbAt(200, day).moon).toBe(true);
   });
 
   it("moves a little each minute, never in a jump", () => {

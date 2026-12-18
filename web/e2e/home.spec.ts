@@ -300,12 +300,15 @@ test("the weather line opens the cities, and the sky follows the one picked", as
   // No city: the date, and nothing asked of Open-Meteo.
   await expect(sky).toHaveAttribute("data-sky", "unknown");
   expect(asked).toEqual([]);
+  await expect(page.getByTestId("day-line")).toHaveCount(0);
 
   await sky.getByRole("button", { name: /Choose a city/ }).click();
   await page.getByRole("searchbox", { name: "Search for a city" }).fill("manil");
   await page.getByRole("button", { name: /^Manila/ }).click();
   await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "rain");
+  // The city's sunrise and sunset, worked out here, under the sky.
+  await expect(page.getByTestId("day-line")).toContainText(/Sunrise \d{1,2}:\d{2} AM, sunset \d{1,2}:\d{2} PM\./);
   expect(asked[0].searchParams.get("latitude")).toBe("14.6");
   expect(asked[0].searchParams.get("longitude")).toBe("121");
 

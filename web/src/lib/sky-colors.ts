@@ -28,7 +28,7 @@ export const NEAR: Record<TimeOfDay, string> = {
   dusk: "#1b1628",
   night: "#0a0c15",
 };
-export const LIGHT = { moon: "#f3ead7", sun: "#ffe2ae", lamp: "#ffd08a", lampGlow: "#ffbf6b", firefly: "#e9f59a", water: "#dfe9ff" };
+export const LIGHT = { moon: "#f3ead7", sun: "#ffe2ae", dawn: "#f2a07b", lamp: "#ffd08a", lampGlow: "#ffbf6b", firefly: "#e9f59a", water: "#dfe9ff" };
 
 const mix = (a: string, b: string, t: number) => {
   const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);

@@ -75,6 +75,8 @@ function drops(count: number, w: number, h: number, slant: number, name: string)
 export function SkyScene({
   time,
   minute,
+  day,
+  below,
   sky,
   scene,
   lit,
@@ -84,6 +86,10 @@ export function SkyScene({
   time: TimeOfDay;
   // The minute of the day, 0 to 1439, in the same time as time.
   minute: number;
+  // The minutes the sun rises and sets, when the place is known.
+  day?: { rise: number; set: number };
+  // A strip on the same ground under the sky.
+  below?: ReactNode;
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -123,130 +129,133 @@ export function SkyScene({
     const x = w - 100 + i * 20;
     return { x, y: ground(land, x, w, h) + 2 + (land === "rooftops" ? 0 : [2, -2, 1, -3, 2][i]), tall: [0, 3, 1, 4, 0][i] };
   });
-  const at = orbAt(minute);
+  const at = orbAt(minute, day);
   const orb = { x: w * at.x, y: h * at.y };
   // Rays turn round a high sun in a clear sky.
   const rays = !at.moon && !grey && (time === "midday" || time === "afternoon");
 
   return (
-    <div
-      ref={box}
-      data-testid="home-sky"
-      data-land={land}
-      data-lit={lit}
-      data-sky={sky ?? "unknown"}
-      data-time={time}
-      data-still={!seen || undefined}
-      className="sky relative isolate flex h-84 flex-col justify-end overflow-hidden md:h-92"
-      style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} 72%)`, "--land": nearColour } as CSSProperties}
-    >
-      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-10 size-full" aria-hidden>
-        <defs>
-          <radialGradient id="lamp-glow">
-            <stop offset="0" stopColor={LIGHT.lampGlow} stopOpacity="0.6" />
-            <stop offset="1" stopColor={LIGHT.lampGlow} stopOpacity="0" />
-          </radialGradient>
-          <radialGradient id="orb-glow">
-            <stop offset="0.2" stopColor={dark ? LIGHT.moon : LIGHT.sun} stopOpacity={dark ? 0.2 : 0.45} />
-            <stop offset="1" stopColor={dark ? LIGHT.moon : LIGHT.sun} stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id="sky-shade" x2="0" y2="1">
-            <stop offset="0.4" stopColor={LAND.near} stopOpacity="0" />
-            <stop offset="0.72" stopColor={LAND.near} stopOpacity="0.72" />
-            <stop offset="1" stopColor={LAND.near} stopOpacity="0.86" />
-          </linearGradient>
-        </defs>
+    <>
+      <div
+        ref={box}
+        data-testid="home-sky"
+        data-land={land}
+        data-lit={lit}
+        data-sky={sky ?? "unknown"}
+        data-time={time}
+        data-still={!seen || undefined}
+        className="sky relative isolate flex h-84 flex-col justify-end overflow-hidden md:h-92"
+        style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} 72%)`, "--land": nearColour } as CSSProperties}
+      >
+        <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-10 size-full" aria-hidden>
+          <defs>
+            <radialGradient id="lamp-glow">
+              <stop offset="0" stopColor={LIGHT.lampGlow} stopOpacity="0.6" />
+              <stop offset="1" stopColor={LIGHT.lampGlow} stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="orb-glow">
+              <stop offset="0.2" stopColor={dark ? LIGHT.moon : LIGHT.sun} stopOpacity={dark ? 0.2 : 0.45} />
+              <stop offset="1" stopColor={dark ? LIGHT.moon : LIGHT.sun} stopOpacity="0" />
+            </radialGradient>
+            <linearGradient id="sky-shade" x2="0" y2="1">
+              <stop offset="0.4" stopColor={LAND.near} stopOpacity="0" />
+              <stop offset="0.72" stopColor={LAND.near} stopOpacity="0.72" />
+              <stop offset="1" stopColor={LAND.near} stopOpacity="0.86" />
+            </linearGradient>
+          </defs>
 
-        {dark && !isWet(sky) && sky !== "snow" && sky !== "fog" && (
-          <g opacity={sky === "cloud" ? 0.45 : 1}>
-            {stars.map((s, i) => (
-              <circle
-                key={i}
-                className="sky-twinkle"
-                cx={s.x * w}
-                cy={s.y * h * 0.6}
-                r={s.r}
-                fill={STAR.soft}
-                style={{ opacity: s.opacity + 0.15, animationDelay: `${-s.delay}s`, animationDuration: `${s.beat}s` }}
-              />
-            ))}
-            {stars.slice(0, Math.max(4, Math.round(w / 130))).map((s, i) => (
-              <g key={`glint-${i}`} transform={`translate(${s.y * w} ${s.x * h * 0.42})`}>
-                <path
-                  className="sky-glitter"
-                  d="M0-5L.7-.7L5 0L.7.7L0 5L-.7.7L-5 0L-.7-.7Z"
-                  fill={STAR.bright}
-                  style={{ animationDelay: `${-s.delay}s`, animationDuration: `${s.beat + 2}s` }}
+          {dark && !isWet(sky) && sky !== "snow" && sky !== "fog" && (
+            <g opacity={sky === "cloud" ? 0.45 : 1}>
+              {stars.map((s, i) => (
+                <circle
+                  key={i}
+                  className="sky-twinkle"
+                  cx={s.x * w}
+                  cy={s.y * h * 0.6}
+                  r={s.r}
+                  fill={STAR.soft}
+                  style={{ opacity: s.opacity + 0.15, animationDelay: `${-s.delay}s`, animationDuration: `${s.beat}s` }}
                 />
-              </g>
-            ))}
+              ))}
+              {stars.slice(0, Math.max(4, Math.round(w / 130))).map((s, i) => (
+                <g key={`glint-${i}`} transform={`translate(${s.y * w} ${s.x * h * 0.42})`}>
+                  <path
+                    className="sky-glitter"
+                    d="M0-5L.7-.7L5 0L.7.7L0 5L-.7.7L-5 0L-.7-.7Z"
+                    fill={STAR.bright}
+                    style={{ animationDelay: `${-s.delay}s`, animationDuration: `${s.beat + 2}s` }}
+                  />
+                </g>
+              ))}
+            </g>
+          )}
+
+          {sky !== "storm" && (
+            // Moved by CSS, so a phone waking hours later sees it glide there.
+            <g className={settled ? "sky-orb" : undefined} style={{ transform: `translate(${orb.x}px, ${orb.y}px)` }} opacity={grey ? 0.6 : 1}>
+              <circle className="sky-breathe" r="78" fill="url(#orb-glow)" />
+              {rays && (
+                <g className="sky-rays" stroke={LIGHT.sun} strokeLinecap="round" strokeWidth="2" opacity="0.32">
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <path key={i} d="M0-38V-50" transform={`rotate(${i * 30})`} />
+                  ))}
+                </g>
+              )}
+              {at.moon ? (
+                <path d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
+              ) : (
+                <circle r="28" fill={LIGHT.sun} />
+              )}
+            </g>
+          )}
+
+          {grey && sky !== "fog" && <Clouds w={w} h={h} dark={dark} heavy={sky !== "cloud"} />}
+
+          {cleared && dark && (
+            <g className="sky-shooting">
+              <path d={`M${w * 0.62} ${h * 0.12}l84 -32`} stroke={STAR.bright} strokeWidth="1.8" strokeLinecap="round" />
+            </g>
+          )}
+          {detail === "lightning" && <Lightning w={w} h={h} seed={seed} />}
+          {/* A detail that comes in as the day turns fades in. */}
+          <g key={`far-${detail}`} className="sky-fade-in">
+            {detail === "birds" && <Birds w={w} h={h} seed={seed} />}
+            {detail === "plane" && <Plane w={w} h={h} />}
           </g>
-        )}
 
-        {sky !== "storm" && (
-          // Moved by CSS, so a phone waking hours later sees it glide there.
-          <g className={settled ? "sky-orb" : undefined} style={{ transform: `translate(${orb.x}px, ${orb.y}px)` }} opacity={grey ? 0.6 : 1}>
-            <circle className="sky-breathe" r="78" fill="url(#orb-glow)" />
-            {rays && (
-              <g className="sky-rays" stroke={LIGHT.sun} strokeLinecap="round" strokeWidth="2" opacity="0.32">
-                {Array.from({ length: 12 }, (_, i) => (
-                  <path key={i} d="M0-38V-50" transform={`rotate(${i * 30})`} />
-                ))}
-              </g>
-            )}
-            {at.moon ? (
-              <path d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
-            ) : (
-              <circle r="28" fill={LIGHT.sun} />
-            )}
+          <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />
+          {land === "sea" && <Sea w={w} h={h} orbX={orb.x} bright={!grey} />}
+          {detail === "boat" && <Boat w={w} h={h} dark={dark || time === "dusk"} />}
+          {detail === "train" && <Train w={w} h={h} dark={dark || time === "dusk"} />}
+
+          <path d={near} fill={LAND.near} opacity="0.94" />
+          {land === "terraces" && <Paddies w={w} h={h} />}
+          {land === "rooftops" && <Roofs w={w} h={h} seed={seed} />}
+
+          {sky === "fog" && (
+            <g fill={STAR.soft}>
+              <ellipse className="sky-drift" cx={w * 0.35} cy={h * 0.5} rx={w * 0.6} ry="20" opacity="0.2" />
+              <ellipse className="sky-drift" style={{ animationDelay: "-14s" }} cx={w * 0.7} cy={h * 0.4} rx={w * 0.5} ry="15" opacity="0.15" />
+              <ellipse className="sky-drift" style={{ animationDelay: "-7s" }} cx={w * 0.2} cy={h * 0.3} rx={w * 0.45} ry="12" opacity="0.1" />
+            </g>
+          )}
+          {(isWet(sky) || sky === "snow") && <Falling w={w} h={h} sky={sky} rain={scene.rain} />}
+          {isWet(sky) && <Splashes land={land} w={w} h={h} seed={seed} />}
+
+          <rect width={w} height={h} fill="url(#sky-shade)" />
+
+          {houses.map((house, i) => (
+            <House key={i} {...house} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
+          ))}
+          <g key={`near-${detail}`} className="sky-fade-in">
+            {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
+            {detail === "kite" && <Kite w={w} h={h} />}
           </g>
-        )}
-
-        {grey && sky !== "fog" && <Clouds w={w} h={h} dark={dark} heavy={sky !== "cloud"} />}
-
-        {cleared && dark && (
-          <g className="sky-shooting">
-            <path d={`M${w * 0.62} ${h * 0.12}l84 -32`} stroke={STAR.bright} strokeWidth="1.8" strokeLinecap="round" />
-          </g>
-        )}
-        {detail === "lightning" && <Lightning w={w} h={h} seed={seed} />}
-        {/* A detail that comes in as the day turns fades in. */}
-        <g key={`far-${detail}`} className="sky-fade-in">
-          {detail === "birds" && <Birds w={w} h={h} seed={seed} />}
-          {detail === "plane" && <Plane w={w} h={h} />}
-        </g>
-
-        <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />
-        {land === "sea" && <Sea w={w} h={h} orbX={orb.x} bright={!grey} />}
-        {detail === "boat" && <Boat w={w} h={h} dark={dark || time === "dusk"} />}
-        {detail === "train" && <Train w={w} h={h} dark={dark || time === "dusk"} />}
-
-        <path d={near} fill={LAND.near} opacity="0.94" />
-        {land === "terraces" && <Paddies w={w} h={h} />}
-        {land === "rooftops" && <Roofs w={w} h={h} seed={seed} />}
-
-        {sky === "fog" && (
-          <g fill={STAR.soft}>
-            <ellipse className="sky-drift" cx={w * 0.35} cy={h * 0.5} rx={w * 0.6} ry="20" opacity="0.2" />
-            <ellipse className="sky-drift" style={{ animationDelay: "-14s" }} cx={w * 0.7} cy={h * 0.4} rx={w * 0.5} ry="15" opacity="0.15" />
-            <ellipse className="sky-drift" style={{ animationDelay: "-7s" }} cx={w * 0.2} cy={h * 0.3} rx={w * 0.45} ry="12" opacity="0.1" />
-          </g>
-        )}
-        {(isWet(sky) || sky === "snow") && <Falling w={w} h={h} sky={sky} rain={scene.rain} />}
-        {isWet(sky) && <Splashes land={land} w={w} h={h} seed={seed} />}
-
-        <rect width={w} height={h} fill="url(#sky-shade)" />
-
-        {houses.map((house, i) => (
-          <House key={i} {...house} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
-        ))}
-        <g key={`near-${detail}`} className="sky-fade-in">
-          {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
-          {detail === "kite" && <Kite w={w} h={h} />}
-        </g>
-      </svg>
-      {children}
-    </div>
+        </svg>
+        {children}
+      </div>
+      {below && <div style={{ background: nearColour }}>{below}</div>}
+    </>
   );
 }
 

@@ -24,17 +24,26 @@ export const STARTS: [number, TimeOfDay][] = [
   [0, "late"], [300, "morning"], [600, "midday"], [840, "afternoon"], [1020, "dusk"], [1140, "night"],
 ];
 
-const SUNRISE = 300;
-const SUNSET = 1140;
+// The sun's hours when the place isn't known, in minutes since midnight.
+export const PLAIN_DAY = { rise: 300, set: 1140 };
 
 // orbAt is where the sun or the moon stands at a minute of the day, as
-// shares of the sky's width and height. Both rise on the right, over the
-// village, and set on the left; the sun is highest at noon.
-export function orbAt(minute: number): { x: number; y: number; moon: boolean } {
-  const day = minute >= SUNRISE && minute < SUNSET;
-  const t = day ? (minute - SUNRISE) / (SUNSET - SUNRISE) : (((minute - SUNSET + 1440) % 1440) / (1440 - SUNSET + SUNRISE));
-  const arc = Math.sin(Math.PI * t);
-  return day ? { x: 0.88 - 0.48 * t, y: 0.46 - 0.32 * arc, moon: false } : { x: 0.84 - 0.42 * t, y: 0.4 - 0.18 * arc, moon: true };
+// shares of the sky's width and height, given the minutes the sun rises and
+// sets. Both rise on the left, as Home's day line reads, and set on the
+// right behind the village; the sun is highest halfway between.
+export function orbAt(minute: number, day = PLAIN_DAY): { x: number; y: number; moon: boolean } {
+  const light = (day.set - day.rise + 1440) % 1440 || 1440;
+  const t = ((minute - day.rise + 1440) % 1440) / light;
+  // A little past each end the sun is still just under the horizon, so it
+  // sinks out of sight rather than turning into the moon.
+  const below = 0.06;
+  if (t <= 1 + below || t >= (1440 / light) - below) {
+    const s = t > 1 + below ? t - 1440 / light : t;
+    return { x: 0.14 + 0.72 * s, y: 0.46 - 0.32 * Math.sin(Math.PI * s), moon: false };
+  }
+  const dark = 1440 - light;
+  const n = (((minute - day.set + 1440) % 1440) - below * light) / (dark - 2 * below * light);
+  return { x: 0.18 + 0.64 * n, y: 0.4 - 0.18 * Math.sin(Math.PI * n), moon: true };
 }
 
 export const isDark = (time: TimeOfDay) => time === "night" || time === "late";

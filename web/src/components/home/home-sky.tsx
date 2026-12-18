@@ -2,7 +2,11 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
-import { useMinuteOfDay } from "@/hooks/use-clock";
+import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
+import { useUserTimezone } from "@/hooks/use-user-timezone";
+import { addDays } from "@/lib/daily";
+import { sunOf } from "@/lib/sun";
+import { DayLine } from "./day-line";
 import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
@@ -20,6 +24,9 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const minute = useMinuteOfDay();
   const time = timeOfDay(Math.floor(minute / 60));
   const { current: city } = useCities();
+  const timezone = useUserTimezone().data?.timezone;
+  const sun = city ? sunOf(today, city.latitude, city.longitude) : null;
+  const sunTomorrow = city ? sunOf(addDays(today, 1), city.latitude, city.longitude) : null;
   const [choosing, setChoosing] = useState(false);
   const { data: weather, isError } = useQuery({
     queryKey: ["weather", city?.latitude, city?.longitude],
@@ -48,6 +55,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
       <SkyScene
         time={time}
         minute={minute}
+        day={sun ? { rise: minuteIn(timezone, sun.rise), set: minuteIn(timezone, sun.set) } : undefined}
+        below={sun && <DayLine today={sun} tomorrow={sunTomorrow} timeZone={timezone} />}
         sky={now?.sky}
         scene={sceneOf(today, time, now?.sky)}
         lit={litWindows(cleared, todays.length)}
