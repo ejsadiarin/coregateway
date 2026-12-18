@@ -129,3 +129,42 @@ test("Status draws the last 30 days, and each day can be read by tap or arrow ke
     await page.request.delete(`${api}/api/coreban/quests/${id}`);
   }
 });
+
+// A quest message's "See what's left" brings Home's Daily quests into view,
+// with Home open and scrolled already too (coregateway#221). Quest messages
+// come at set times, so this one is served in place of the real list.
+test("See what's left scrolls Home to its quests, from anywhere on Home", async ({ page }) => {
+  let shown = false;
+  await page.route(`${api}/api/coreban/messages?*`, (route) => {
+    const message = {
+      id: "e2e-quests-evening",
+      kind: "quests_evening",
+      title: "Two quests left",
+      body: "Finish strong.",
+      day: null,
+      reminder_id: null,
+      card: null,
+      created_at: new Date(Date.now() - 60_000).toISOString(),
+      read_at: null,
+    };
+    return route.fulfill({ json: shown ? { messages: [], unread: 0 } : { messages: [message], unread: 1 } });
+  });
+  await page.route(`${api}/api/coreban/messages/read`, (route) => {
+    shown = true;
+    return route.fulfill({ status: 204 });
+  });
+
+  await page.goto("/dashboard");
+  const popUp = page.getByRole("dialog", { name: "Two quests left" });
+  await expect(popUp).toBeVisible();
+  // Home is open, and scrolled down past its quests. (The pop-up hides the
+  // page from the accessibility tree, so these are found by tag and id.)
+  await page.locator("main").evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  const quests = page.locator("#quests");
+  await expect(quests).not.toBeInViewport();
+
+  await popUp.getByRole("button", { name: "See what's left" }).click();
+  await expect(popUp).toBeHidden();
+  await expect(quests).toBeInViewport();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});

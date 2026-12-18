@@ -157,7 +157,10 @@ quests arriving, quests still open in the evening, a day all cleared, and
 reminders that fired. One less than ten minutes old also opens as a pop-up over
 any page. It waits while you are typing or another window is open, and closing
 it marks it read on every device. Tapping one on Status opens it again in the
-same window, without leaving the page, and closing that reads it too. Set how hard each kind alerts your phone, and
+same window, without leaving the page, and closing that reads it too. A
+quest message's **Accept** or **See what's left** (and the message in the
+bell) opens Home with Daily quests scrolled into view, Home open already or
+not. Set how hard each kind alerts your phone, and
 when quests arrive, in Settings → Reminders; see
 [Alert levels](../services/coreban/README.md#alert-levels).
 

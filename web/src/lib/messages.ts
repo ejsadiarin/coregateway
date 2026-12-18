@@ -69,6 +69,17 @@ export function popUpOf(messages: CoreMessage[], closed: ReadonlySet<string>, no
 // kindLabel names what a message is about.
 export const kindLabel = (kind: MessageKind) => (kind === "reminder" ? "Reminder" : "Daily quests");
 
+// QUESTS is the place on Home a quest message opens at: Home's Daily quests,
+// brought into view whether Home is open already or scrolled
+// (coregateway#221). It goes in the navigation's state as scrollTo.
+export const QUESTS = "quests";
+
+// openOf is where a message opens: its page, and for a quest message the
+// state that brings Home's quests into view.
+export function openOf(m: CoreMessage): [string, { state?: { scrollTo: string } }] {
+  return [pathOf(m), m.kind === "quests_morning" || m.kind === "quests_evening" ? { state: { scrollTo: QUESTS } } : {}];
+}
+
 // pathOf is the page a message opens.
 export function pathOf(m: CoreMessage): string {
   if (m.kind === "quests_cleared") return "/dashboard/status";

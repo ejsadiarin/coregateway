@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type CoreMessage, pathOf, popUpOf, withRead } from "./messages";
+import { type CoreMessage, openOf, pathOf, popUpOf, withRead } from "./messages";
 
 const now = Date.parse("2026-12-17T07:00:00Z");
 const message = (id: string, minutesAgo: number, more: Partial<CoreMessage> = {}): CoreMessage => ({
@@ -21,6 +21,12 @@ it("reading counts down only what was unread", () => {
   const after = withRead(d, ["a", "b", "gone"], "now");
   expect(after.unread).toBe(3);
   expect(after.messages.map((m) => m.read_at)).toEqual(["now", "x"]);
+});
+
+it("a quest message opens Home at its quests", () => {
+  expect(openOf(message("a", 1, { kind: "quests_evening" }))).toEqual(["/dashboard", { state: { scrollTo: "quests" } }]);
+  expect(openOf(message("a", 1, { kind: "quests_morning" }))).toEqual(["/dashboard", { state: { scrollTo: "quests" } }]);
+  expect(openOf(message("a", 1))).toEqual(["/dashboard/kanban/reminders", {}]);
 });
 
 it("each kind opens its page", () => {

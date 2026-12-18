@@ -7,7 +7,7 @@ import { HudCorners } from "@/components/ui/hud-frame";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { useMessages } from "@/hooks/use-messages";
-import { type CoreMessage, kindLabel, pathOf, popUpOf } from "@/lib/messages";
+import { type CoreMessage, kindLabel, openOf, popUpOf } from "@/lib/messages";
 import { newId } from "@/lib/new-id";
 import { nextSeq } from "@/lib/outbox-notes";
 import { cn } from "@/lib/utils";
@@ -83,7 +83,7 @@ export function StatusWindow({ message, when, onClose: gone }: { message: CoreMe
   const outbox = useOutbox();
   const go = () => {
     gone();
-    navigate(pathOf(message));
+    navigate(...openOf(message));
   };
   const made = () => ({ account: user?.id ?? "", now: new Date(), seq: nextSeq() });
 

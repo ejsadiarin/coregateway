@@ -16,7 +16,7 @@ import {
 import { fetchKanbanReminders, remindersKey } from "@/lib/kanban";
 import { bellOf } from "@/lib/reminder-bell";
 import { CLOCK } from "@/lib/format";
-import { kindLabel, pathOf } from "@/lib/messages";
+import { kindLabel, openOf } from "@/lib/messages";
 import { useMessages } from "@/hooks/use-messages";
 import { messageTime } from "@/components/messages/message-list";
 import { cn } from "@/lib/utils";
@@ -98,7 +98,7 @@ export function RemindersBell() {
         <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Messages</DropdownMenuLabel>
         {latest.length === 0 && <p className="px-2 pb-2 text-xs text-muted-foreground">Nothing yet.</p>}
         {latest.map((m) => (
-          <DropdownMenuItem key={m.id} onClick={() => navigate(pathOf(m))} className="flex items-start gap-2">
+          <DropdownMenuItem key={m.id} onClick={() => navigate(...openOf(m))} className="flex items-start gap-2">
             <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", !m.read_at && "bg-primary")} aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">

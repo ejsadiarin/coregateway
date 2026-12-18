@@ -8,9 +8,31 @@ import { DailyQuote } from "@/components/home/daily-quote";
 import { HomeSky } from "@/components/home/home-sky";
 import { QuestList } from "@/components/quests/quest-list";
 import { ServiceHealthLine } from "@/components/home/service-health-line";
+import { useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { QUESTS } from "@/lib/messages";
+
+// useScrollToQuests brings Daily quests into view when Home is opened from a
+// quest message, each time, Home open already or not (coregateway#221); the
+// state is then cleared, so a reload or Back doesn't scroll again.
+function useScrollToQuests() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const wanted = (location.state as { scrollTo?: string } | null)?.scrollTo === QUESTS;
+  useEffect(() => {
+    if (!wanted) return;
+    const frame = requestAnimationFrame(() => {
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.getElementById(QUESTS)?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+      navigate({ pathname: location.pathname, search: location.search, hash: location.hash }, { replace: true, state: null });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.key, wanted, navigate, location.pathname, location.search, location.hash]);
+}
 
 export default function DashboardPage() {
   const { isAdmin, isGuest } = useAuth();
+  useScrollToQuests();
 
   return (
     <>

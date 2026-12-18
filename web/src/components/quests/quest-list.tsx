@@ -7,6 +7,7 @@ import { useQuests, useQuestSummary } from "@/hooks/use-quests";
 import { BLANK, afterTap, changesOf, dayOf, daysText, isCleared, isTick, progressText, questsOn, streakText } from "@/lib/quests";
 import { gameOf, reflectionOf } from "@/lib/speaking";
 import { cn } from "@/lib/utils";
+import { QUESTS } from "@/lib/messages";
 import type { Quest, QuestFields } from "@/types/quest";
 import { QuestCheck } from "./quest-check";
 import { QuestEditor } from "./quest-editor";
@@ -39,7 +40,7 @@ export function QuestList({ className }: { className?: string }) {
   const picked = open && "id" in open ? quests?.find((q) => q.id === open.id) : undefined;
 
   return (
-    <section className={className} aria-labelledby="quests-title">
+    <section id={QUESTS} className={cn("scroll-mt-4", className)} aria-labelledby="quests-title">
       <div className="flex min-h-11 items-center gap-3">
         <h2 id="quests-title" className="flex-1 text-xl font-semibold tracking-tight">
           Daily quests
