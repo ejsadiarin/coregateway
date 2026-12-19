@@ -419,6 +419,47 @@ test("the day line follows the sun by day and the moon by night (coregateway#226
     .toBeCloseTo(0.5, 1);
 });
 
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("Today's sky switches Sun and Moon with a slide across, never a dip (coregateway#226)", async ({ page }) => {
+    const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+    await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
+    await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 27, weather_code: 0 } } }));
+    await login(page);
+    await page.clock.setFixedTime(new Date("2026-12-20T12:00:00+08:00"));
+    await page.goto("/dashboard");
+    await page.getByTestId("home-sky").getByRole("button", { name: "Today's sky", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Today's sky" });
+    const group = sheet.getByRole("radiogroup", { name: "Sun or moon" });
+    await expect(group.getByRole("radio", { name: "Sun" })).toHaveAttribute("aria-checked", "true");
+    await page.waitForTimeout(700);
+
+    // Every frame of the glide to Moon: the fill moves across, its top and
+    // height steady against the switch it sits in.
+    for (const to of ["Moon", "Sun"]) {
+      const frames = group.evaluate(async (row) => {
+        const out: { dy: number; dh: number; x: number }[] = [];
+        const start = performance.now();
+        while (performance.now() - start < 600) {
+          const fill = row.querySelector<HTMLElement>("span[aria-hidden]")!.getBoundingClientRect();
+          const box = row.getBoundingClientRect();
+          out.push({ dy: fill.top - box.top, dh: fill.height, x: fill.left - box.left });
+          await new Promise(requestAnimationFrame);
+        }
+        return out;
+      });
+      await group.getByRole("radio", { name: to }).click();
+      const seen = await frames;
+      expect(Math.max(...seen.map((f) => f.dy)) - Math.min(...seen.map((f) => f.dy))).toBeLessThan(0.5);
+      expect(Math.max(...seen.map((f) => f.dh)) - Math.min(...seen.map((f) => f.dh))).toBeLessThan(0.5);
+      // It went somewhere, sideways.
+      expect(Math.abs(seen.at(-1)!.x - seen[0].x)).toBeGreaterThan(20);
+      await expect(sheet.getByRole("heading", { name: to === "Moon" ? "The moon" : "The sun" })).toBeVisible();
+    }
+  });
+});
+
 test("every greeting fits two lines on a small phone, clear of the village", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await login(page);

@@ -1,9 +1,9 @@
 import type { ButtonHTMLAttributes } from "react";
 import type { ReactNode } from "react";
-import { useId, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { X } from "lucide-react";
-import { SelectionPill } from "@/components/ui/selection-pill";
+import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { CLOSE_THRESHOLD, useSheetClose, useSheetIsPhone } from "./use-sheet-close";
 
@@ -128,12 +128,40 @@ export function Segmented<T extends string>({
   labels?: Partial<Record<T, string>>;
   className?: string;
 }) {
-  const group = useId();
   // The fill glides with the choice; the text colour stays on the option.
   const fill = activeClass.split(" ").filter((c) => c.startsWith("bg-")).join(" ");
   const ink = activeClass.split(" ").filter((c) => !c.startsWith("bg-")).join(" ");
+  // Where the chosen option sits within the row, measured there (not on
+  // screen), and again whenever the row changes size.
+  const row = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<{ x: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => {
+      const on = el.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (on) setSpot({ x: on.offsetLeft, width: on.offsetWidth });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value]);
   return (
-    <div role="radiogroup" aria-label={label} className={cn("flex rounded-xl bg-muted p-[3px]", className)}>
+    <div ref={row} role="radiogroup" aria-label={label} className={cn("relative isolate flex rounded-xl bg-muted p-[3px]", className)}>
+      {/* One fill for the group, slid across by x within the row: a
+          shared-layout glide measures on screen, so when the sheet around
+          it shifted as the choice changed what's below (Sun to Moon), it
+          dipped on the way, a V (coregateway#226). */}
+      {spot && (
+        <motion.span
+          aria-hidden
+          className={cn("absolute top-[3px] bottom-[3px] left-0 -z-10 rounded-[10px]", fill)}
+          initial={false}
+          animate={{ x: spot.x, width: spot.width }}
+          transition={{ type: "spring", bounce: 0.18, duration: 0.4 }}
+        />
+      )}
       {options.map((o) => (
         <button
           key={o}
@@ -146,7 +174,6 @@ export function Segmented<T extends string>({
             o === value ? cn("font-semibold", ink) : "font-medium text-foreground/80 hover:text-foreground",
           )}
         >
-          {o === value && <SelectionPill group={group} className={cn("rounded-[10px]", fill)} />}
           {labels?.[o] ?? o[0].toUpperCase() + o.slice(1)}
         </button>
       ))}
