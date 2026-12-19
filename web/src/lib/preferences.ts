@@ -5,7 +5,6 @@
 // records last shown), sign-in state and review cursors stay where they are.
 export const PREFERENCE_KEYS: { key: string; label: string }[] = [
   { key: "core-theme", label: "Color scheme" },
-  { key: "core.mobileNav.orb", label: "Where the navigation orb rests" },
   { key: "kanban-view", label: "Board view" },
   { key: "kanban-open-default", label: "Open the default board" },
   { key: "kanban-default-board-calendars", label: "Calendars on the default board" },

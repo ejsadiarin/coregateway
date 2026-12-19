@@ -1,8 +1,7 @@
 import { expect, login, test } from "./fixtures";
 
 // The phone's nav: the docked bar holds the main services as tabs, with
-// every other page under More; the opened orb has the same tabs as a row.
-// The app always opens with the bar; the orb lasts until it is closed.
+// every other page under More. It is the phone's only nav (coregateway#222).
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -34,19 +33,6 @@ test("the bar's tabs are the main services, and More holds the rest", async ({ p
   await bar.getByRole("button", { name: "More" }).click();
   await page.keyboard.press("Escape");
   await expect(more).toBeHidden();
-});
-
-test("the opened orb has a row of the main services", async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("core.mobileNav", "orb"));
-  await login(page);
-  await page.goto("/dashboard/kanban");
-  await page.locator('[aria-label="Open navigation"]').click();
-
-  const row = page.getByRole("navigation", { name: "Main pages" });
-  await expect(row.getByRole("button", { name: "Kanban" })).toHaveAttribute("aria-current", "page");
-  await row.getByRole("button", { name: "Feed" }).click();
-  await page.waitForURL("**/dashboard/feed");
-  await expect(row).toBeHidden();
 });
 
 test("tapping the tab you're in shows the pages under it", async ({ page }) => {
@@ -83,20 +69,20 @@ test("tapping the tab you're in shows the pages under it", async ({ page }) => {
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
-test("the app opens with the bar, and a switch to the orb lasts until it is closed", async ({ page }) => {
+test("the bar stays put: dragging it up lifts nothing off, and an old orb setting is ignored", async ({ page }) => {
+  // What the removed orb left behind in a phone's storage.
+  await page.addInitScript(() => sessionStorage.setItem("core.mobileNav", "orb"));
   await login(page);
-  const orb = page.locator('[aria-label="Open navigation"]');
-  await expect(page.getByRole("navigation").getByRole("button", { name: "More" })).toBeVisible();
-  await expect(orb).toHaveCount(0);
+  const bar = page.getByRole("navigation").filter({ has: page.getByRole("button", { name: "More" }) });
+  await expect(bar).toBeVisible();
+  await expect(page.locator('[aria-label="Open navigation"]')).toHaveCount(0);
 
-  // As dragging the bar's handle out would leave it.
-  await page.evaluate(() => sessionStorage.setItem("core.mobileNav", "orb"));
-  await page.reload();
-  await expect(orb).toBeVisible();
-
-  // Opened again: the bar.
-  const again = await page.context().newPage();
-  await again.goto("/dashboard");
-  await expect(again.getByRole("navigation").getByRole("button", { name: "More" })).toBeVisible();
-  await expect(again.locator('[aria-label="Open navigation"]')).toHaveCount(0);
+  const box = (await bar.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 120, { steps: 8 });
+  await page.mouse.up();
+  await expect(bar).toBeVisible();
+  expect((await bar.boundingBox())!.y).toBeCloseTo(box.y, 0);
+  await expect(page.locator('[aria-label="Open navigation"]')).toHaveCount(0);
 });

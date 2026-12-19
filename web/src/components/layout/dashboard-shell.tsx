@@ -2,8 +2,7 @@ import { useState } from "react";
 import { useLocation, useMatch } from "react-router-dom";
 import { SidebarProvider } from "./sidebar-context";
 import { Sidebar } from "./sidebar";
-import { MobileNav } from "./mobile-nav";
-import { useMobileNavMode } from "./mobile-nav-mode";
+import { MobileBottomNav } from "./mobile-bottom-nav";
 import { ContentHeader } from "./content-header";
 import { PageTitleProvider } from "./page-title";
 import { cn } from "@/lib/utils";
@@ -24,8 +23,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const isDrawEditor = useMatch("/dashboard/draw/:boardId") !== null;
   // Focus mode hides the desktop chrome around the editor (#115).
   const focus = useDrawFocus() && isDrawEditor;
-  // Only the docked bar takes room at the bottom; the orb floats.
-  const hasBottomBar = useMobileNavMode() === "bar";
 
   // Which side the new page comes in from: a move between bottom-nav tabs
   // slides in from the side of the tab picked (phones only, in app.css);
@@ -63,11 +60,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             isDrawEditor ? "route-fade" : route.from && `route-from-${route.from}`,
             isDrawEditor
               ? "min-h-0 max-md:overflow-hidden max-md:pb-0"
-              : hasBottomBar
-                ? "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0"
-                : // The orb floats over the page and may cover what is under
-                  // it; pages keep no room for it.
-                  "pb-[env(safe-area-inset-bottom)] md:pb-0",
+              : "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0",
           )}
         >
           {children}
@@ -79,15 +72,13 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           id={MODE_ROW_ID}
           className={cn(
             "shrink-0 bg-background [--mode-row-x:1rem] md:[--mode-row-x:2rem] lg:[--mode-row-x:4rem]",
-            hasBottomBar
-              ? "not-empty:pb-[calc(4rem+env(safe-area-inset-bottom))] md:not-empty:pb-0"
-              : "not-empty:pb-[env(safe-area-inset-bottom)] md:not-empty:pb-0",
+            "not-empty:pb-[calc(4rem+env(safe-area-inset-bottom))] md:not-empty:pb-0",
           )}
         />
       </div>
 
-      {/* phone nav (orb or bottom bar), not under the full-screen editor */}
-      {!isDrawEditor && <MobileNav />}
+      {/* the phone's bottom bar, not under the full-screen editor */}
+      {!isDrawEditor && <MobileBottomNav />}
     </div>
   );
 }

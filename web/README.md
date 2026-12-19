@@ -39,9 +39,9 @@ worker runs); only the share sheet listing the app needs the phone.
 
 ## Phone navigation
 
-The app always opens with the bottom bar. Drag the bar up to lift it off and
-turn it into the floating orb, which lasts until the app is closed (a reload
-keeps it); drag the orb down into the bar's strip to dock it again.
+A phone navigates with the bottom bar: the main services are its tabs (tap
+the tab you're in for the pages under it), and every other page is under
+**More**. The floating nav orb is gone (coregateway#222).
 
 ## Keyboard
 
@@ -86,7 +86,7 @@ ideas to add. Ticks and edits work offline and go through the Outbox queue.
 The games' words and prompts are in `src/lib/speaking.ts`. How quests are
 stored and counted: [coreban's README](../services/coreban/README.md#features).
 
-**Status** (from the quests' heading, the sidebar or the nav orb) shows the
+**Status** (from the quests' heading, the sidebar or More on a phone) shows the
 last 30 days as a constellation, each area of life, streaks and the latest
 messages.
 

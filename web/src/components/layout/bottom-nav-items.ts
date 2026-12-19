@@ -1,7 +1,7 @@
 import { matchNavPath, navItems, sectionLabels, type NavItem, type NavSection } from "./sidebar-nav-items";
 
 // The phone's nav, built from the sidebar's list so the two never drift:
-// the main services are tabs (on the bar, and as the orb's quick row), and
+// the main services are tabs on the bar, and
 // every other page sits under More.
 export type BottomNavItem = NavItem;
 
