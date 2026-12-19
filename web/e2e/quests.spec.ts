@@ -98,6 +98,55 @@ test("a counted quest goes up by its step, in its row and in its sheet", async (
   await expect.poll(() => progressOf(page, "Learn")).toBe(5);
 });
 
+test("a quest in parts counts each part, and clears once every part does (coregateway#223)", async ({ page }) => {
+  await add(page, { detail: "A workout, or a 20-minute walk on rest days" });
+  await page.goto("/dashboard");
+  await quests(page).getByRole("button", { name: /^Move/ }).click();
+  await page.getByRole("dialog", { name: "Move" }).getByRole("button", { name: "Edit" }).click();
+  const editor = page.getByRole("dialog", { name: "Edit quest" });
+  await editor.getByRole("radio", { name: "In parts" }).click();
+  await editor.getByLabel("Part 1 name").fill("Workout or walk");
+  for (const [i, name] of [[2, "Push-ups"], [3, "Squats"]] as const) {
+    await editor.getByRole("button", { name: "Add a part" }).click();
+    await editor.getByLabel(`Part ${i} name`).fill(name);
+    const part = editor.getByRole("group", { name: `Part ${i}` });
+    await part.getByLabel("Amount").fill("100");
+    await part.getByLabel("Of what").fill("reps");
+    await part.getByLabel("Each tap adds").fill("10");
+  }
+  await editor.getByRole("button", { name: "Save" }).click();
+  await expect.poll(async () => ((await all(page))[0] as Quest & { goal: number }).goal).toBe(3);
+
+  // The row says what's left; its check opens the parts, not a guess.
+  await expect(quests(page).getByText("Workout or walk · Push-ups 100 · Squats 100")).toBeVisible();
+  await page.getByRole("button", { name: "Open Move's parts" }).click();
+  const sheet = page.getByRole("dialog", { name: "Move" });
+  await sheet.getByRole("button", { name: "Workout or walk: mark done" }).click();
+  for (let i = 0; i < 10; i++) await sheet.getByRole("button", { name: "Add 10 reps to Push-ups" }).click();
+  await expect(sheet.getByText("2 of 3 parts done")).toBeVisible();
+  await expect.poll(() => progressOf(page, "Move")).toBe(2);
+  await page.keyboard.press("Escape");
+  await expect(quests(page).getByText("Squats 100", { exact: true })).toBeVisible();
+  await expect(quests(page).getByLabel("0 of 1 cleared")).toBeVisible();
+
+  // Squats in one go, as an import or another device would send them.
+  const today = (await (await page.request.get(`${api}/api/coreban/quests/summary?days=1`)).json()).to;
+  const id = (await all(page))[0].id;
+  await page.request.put(`${api}/api/coreban/quests/${id}/days/${today}`, { data: { parts: [1, 100, 100] } });
+  await page.reload();
+  await expect(quests(page).getByLabel("1 of 1 cleared")).toBeVisible();
+});
+
+test("a link in a quest's note opens as its guide (coregateway#224)", async ({ page }) => {
+  await add(page, { title: "NSDR", area: "mind", detail: "10 minutes of guided non-sleep deep relaxation https://youtu.be/AKGrmY8OSHM" });
+  await page.goto("/dashboard");
+  await expect(quests(page).getByText("10 minutes of guided non-sleep deep relaxation", { exact: true })).toBeVisible();
+  await quests(page).getByRole("button", { name: /^NSDR/ }).click();
+  const guide = page.getByRole("dialog", { name: "NSDR" }).getByRole("link", { name: /Open the guide/ });
+  await expect(guide).toHaveAttribute("href", "https://youtu.be/AKGrmY8OSHM");
+  await expect(guide).toHaveAttribute("target", "_blank");
+});
+
 test("a quest ticked offline shows at once and is kept once back online", async ({ page, context }) => {
   await add(page, {});
   await page.goto("/dashboard");

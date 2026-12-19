@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  EXTRAS, STARTERS, afterTap, changesOf, daysText, fieldsError, isCleared, newQuest, positionBetween, questCreateItem,
+  EXTRAS, STARTERS, afterTap, changesOf, countsOn, dayOf, daysText, fieldsError, isCleared, linkOf, newQuest, noteText, partTap,
+  partsLeft, positionBetween, questCreateItem, tally,
   questDayItem, questDeleteItem, questEditItem, questsOn, withQueuedQuests, withToday,
 } from "./quests";
 import type { Quest } from "@/types/quest";
@@ -112,4 +113,71 @@ it("the last 30 days take today from this device, and fill in days since coreban
     { date: "2026-12-16", scheduled: 1, cleared: 1 },
     { date: today, scheduled: 1, cleared: 1 },
   ]);
+});
+
+describe("a quest with parts (coregateway#223)", () => {
+  const parts = [
+    { name: "Workout or 20-minute walk", goal: 1, unit: "", step: 1 },
+    { name: "Push-ups", goal: 100, unit: "reps", step: 10 },
+    { name: "V-crunches", goal: 100, unit: "reps", step: 10 },
+    { name: "Squats", goal: 100, unit: "reps", step: 10 },
+  ];
+  const move = (counts?: number[]) =>
+    quest({ ...newQuest({ ...STARTERS[0], parts }, 1, "2026-12-01", now, "q1"), recent: counts ? [{ date: today, progress: 0, goal: 4, parts: counts }] : [] });
+
+  it("counts its parts as its goal, with no unit of its own", () => {
+    const q = move();
+    expect([q.goal, q.unit, q.step, q.parts?.length]).toEqual([4, "", 1, 4]);
+    expect(fieldsError(q)).toBeNull();
+  });
+
+  it("is as far as its parts that reached their goal, and says what's left", () => {
+    const q = move([1, 140, 40]);
+    expect(dayOf(q, today)).toEqual({ date: today, progress: 2, goal: 4, parts: [1, 140, 40, 0] });
+    expect(isCleared(q, today)).toBe(false);
+    expect(partsLeft(q, today)).toBe("V-crunches 60 · Squats 100");
+    expect(partsLeft(move(), today)).toBe("Workout or 20-minute walk · Push-ups 100 · V-crunches 100 · Squats 100");
+    expect(isCleared(move([1, 100, 100, 100]), today)).toBe(true);
+  });
+
+  it("a tap ticks or unticks a tick part, and steps a counted one, past its goal too", () => {
+    expect([partTap(parts[0], 0), partTap(parts[0], 1)]).toEqual([1, 0]);
+    expect([partTap(parts[1], 95), partTap(parts[1], 5, -1)]).toEqual([105, 0]);
+  });
+
+  it("sends each part's count, and shows it before coreban has it", () => {
+    const q = move();
+    const i = questDayItem(made(), q, today, tally(parts, [1, 100, 0, 0]), [1, 100, 0, 0]);
+    expect(i.body).toMatchObject({ progress: 2, parts: [1, 100, 0, 0] });
+    const shown = withQueuedQuests([q], [i])![0];
+    expect(dayOf(shown, today).progress).toBe(2);
+    expect(countsOn(shown, today)).toEqual([1, 100, 0, 0]);
+  });
+
+  it("creates with its parts, and an edit to a part sends the parts with the goal", () => {
+    const q = move();
+    expect(questCreateItem(made(), q).body).toMatchObject({ goal: 4, parts });
+    const fewer = parts.slice(1).map((p) => ({ ...p, goal: 50 }));
+    expect(changesOf(q, { ...q, parts: fewer })).toEqual({ goal: 3, unit: "", step: 1, parts: fewer });
+    expect(changesOf(q, { ...q, parts: parts.map((p) => ({ ...p, name: ` ${p.name} ` })) })).toEqual({});
+    expect(questCreateItem(made(), quest()).body).not.toHaveProperty("parts");
+  });
+
+  it("refuses a nameless part, a step past its amount, and more than six", () => {
+    const base = { ...STARTERS[0] };
+    expect(fieldsError({ ...base, parts: [{ ...parts[1], name: " " }] })).toMatch(/name/);
+    expect(fieldsError({ ...base, parts: [{ ...parts[1], step: 200 }] })).toMatch(/Push-ups/);
+    expect(fieldsError({ ...base, parts: Array(7).fill(parts[0]) })).toMatch(/6 parts/);
+  });
+});
+
+describe("a link in a quest's note (coregateway#224)", () => {
+  it("is the guide, and the note reads without it", () => {
+    const note = "10 minutes of guided non-sleep deep relaxation: https://youtu.be/AKGrmY8OSHM";
+    expect(linkOf(note)).toBe("https://youtu.be/AKGrmY8OSHM");
+    expect(noteText(note)).toBe("10 minutes of guided non-sleep deep relaxation");
+    expect(linkOf("Guide (https://example.com/a?b=1).")).toBe("https://example.com/a?b=1");
+    expect(noteText("https://youtu.be/x")).toBe("");
+    expect([linkOf("No link here"), noteText("No link here")]).toEqual([null, "No link here"]);
+  });
 });

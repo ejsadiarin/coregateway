@@ -71,6 +71,15 @@ a counted one), tap it again to undo, and tap the row to open it. The list icon
 beside the heading holds every quest, their order, the archived ones and more
 ideas to add. Ticks and edits work offline and go through the Outbox queue.
 
+A quest can be made **in parts** (in its editor, *How you clear it → In
+parts*, up to six): each part is a tick or a count of its own, such as a walk
+plus 100 push-ups, V-crunches and squats by 10. Its row says what's left
+(`Push-ups 40 · Squats 100`) and its circle opens the parts, since a tap there
+couldn't say which part you did; it clears once every part does
+(coregateway#223). A link in a quest's note becomes an **Open the guide**
+button in its sheet, such as the NSDR quest's video, and the row shows the
+note without the link (coregateway#224).
+
 - **Articulation practice** opens a speaking game: eight of them, one picked by
   the date and never the same two days running, or any other under **Other
   games**. What you explain leans towards SRE and DevOps, with some general

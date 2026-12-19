@@ -4,7 +4,9 @@ import { AlertTriangle, ListChecks, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EnterItem } from "@/components/ui/enter-item";
 import { useQuests, useQuestSummary } from "@/hooks/use-quests";
-import { BLANK, afterTap, changesOf, dayOf, daysText, isCleared, isTick, progressText, questsOn, streakText } from "@/lib/quests";
+import {
+  BLANK, afterTap, changesOf, dayOf, daysText, hasParts, isCleared, isTick, noteText, partsLeft, progressText, questsOn, streakText,
+} from "@/lib/quests";
 import { gameOf, reflectionOf } from "@/lib/speaking";
 import { cn } from "@/lib/utils";
 import { QUESTS } from "@/lib/messages";
@@ -26,12 +28,13 @@ type Open =
 function lineOf(q: Quest, date: string): string {
   if (q.kind === "speak") return `Today: ${gameOf(date).name}`;
   if (q.kind === "reflect") return reflectionOf(date).title;
-  return q.detail || daysText(q.days);
+  if (hasParts(q) && !isCleared(q, date)) return partsLeft(q, date);
+  return noteText(q.detail) || daysText(q.days);
 }
 
 // QuestList is today's quests on Home, and everything a tap on one opens.
 export function QuestList({ className }: { className?: string }) {
-  const { quests, today, isLoading, failed, retry, setProgress, add, edit, remove, discard } = useQuests();
+  const { quests, today, isLoading, failed, retry, setProgress, setParts, add, edit, remove, discard } = useQuests();
   const { summary } = useQuestSummary();
   const [open, setOpen] = useState<Open | null>(null);
   const close = () => setOpen(null);
@@ -89,8 +92,17 @@ export function QuestList({ className }: { className?: string }) {
                   <QuestCheck
                     share={Math.min(1, progress / goal)}
                     cleared={done}
-                    label={done ? `Undo ${q.title}` : isTick(q) ? `Complete ${q.title}` : `Add ${q.step}${q.unit && ` ${q.unit}`} to ${q.title}`}
-                    onClick={() => void setProgress(q, afterTap(q, today))}
+                    label={
+                      hasParts(q)
+                        ? `Open ${q.title}'s parts`
+                        : done
+                          ? `Undo ${q.title}`
+                          : isTick(q)
+                            ? `Complete ${q.title}`
+                            : `Add ${q.step}${q.unit && ` ${q.unit}`} to ${q.title}`
+                    }
+                    // A quest with parts can't say which part a tap meant.
+                    onClick={() => (hasParts(q) ? setOpen({ what: "quest", id: q.id }) : void setProgress(q, afterTap(q, today)))}
                   />
                   <button type="button" className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 text-left" onClick={() => setOpen({ what: "quest", id: q.id })}>
                     <span className="min-w-0 flex-1">
@@ -132,6 +144,7 @@ export function QuestList({ className }: { className?: string }) {
           quest={picked}
           date={today}
           onProgress={(n) => void setProgress(picked, n)}
+          onParts={(counts) => void setParts(picked, counts)}
           onEdit={() => setOpen({ what: "edit", id: picked.id })}
           onClose={close}
         />

@@ -1,9 +1,10 @@
 import { useState } from "react";
+import { Plus, X } from "lucide-react";
 import { BottomSheet, Field, Pill, Segmented } from "@/components/budget/ledger/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
 import { Input } from "@/components/ui/input";
-import { AREAS, EVERY_DAY, fieldsError } from "@/lib/quests";
+import { AREAS, EVERY_DAY, MAX_PARTS, fieldsError, partsOf } from "@/lib/quests";
 import type { Quest, QuestFields, QuestKind } from "@/types/quest";
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -15,6 +16,11 @@ const KINDS: { id: QuestKind; label: string; hint: string }[] = [
   { id: "speak", label: "Speaking game", hint: "Opens the day's speaking game. Finishing it clears the quest." },
   { id: "reflect", label: "Reflect", hint: "Opens a quiet timer with something to look back on." },
 ];
+
+type Clear = "tick" | "count" | "parts";
+// A part as typed: its numbers kept as text, so one can be emptied.
+type PartDraft = { name: string; goal: string; unit: string; step: string };
+const BLANK_PART: PartDraft = { name: "", goal: "1", unit: "", step: "1" };
 
 // QuestEditor makes a quest from `start`, or changes `quest`.
 export function QuestEditor({
@@ -33,15 +39,33 @@ export function QuestEditor({
   onClose: () => void;
 }) {
   const [f, setF] = useState<QuestFields>({ ...start });
-  const [counted, setCounted] = useState(start.goal > 1);
+  const [clear, setClear] = useState<Clear>(partsOf(start).length > 0 ? "parts" : start.goal > 1 ? "count" : "tick");
+  const counted = clear === "count";
+  const [parts, setParts] = useState<PartDraft[]>(() =>
+    partsOf(start).map((p) => ({ name: p.name, goal: String(p.goal), unit: p.unit, step: String(p.step) })),
+  );
+  const setPart = (i: number, more: Partial<PartDraft>) => setParts((now) => now.map((p, j) => (j === i ? { ...p, ...more } : p)));
   // Number fields are kept as typed, so one can be emptied and retyped.
   const [goal, setGoal] = useState(String(start.goal > 1 ? start.goal : 20));
   const [step, setStep] = useState(String(start.goal > 1 ? start.step : 5));
   const [tried, setTried] = useState(false);
   const set = (more: Partial<QuestFields>) => setF((now) => ({ ...now, ...more }));
-  const fields: QuestFields =
-    counted && f.kind === "plain" ? { ...f, goal: Number(goal), step: Number(step) } : { ...f, goal: 1, step: 1, unit: "" };
-  const error = fieldsError(fields) ?? (counted && f.kind === "plain" && fields.goal === 1 ? "Count to 2 or more, or pick Done or not." : null);
+  const inParts = clear === "parts" && f.kind === "plain";
+  const fields: QuestFields = inParts
+    ? {
+        ...f,
+        goal: parts.length,
+        step: 1,
+        unit: "",
+        parts: parts.map((p) => ({ name: p.name, goal: Number(p.goal), unit: p.unit, step: Number(p.goal) === 1 ? 1 : Number(p.step) })),
+      }
+    : counted && f.kind === "plain"
+      ? { ...f, goal: Number(goal), step: Number(step), parts: [] }
+      : { ...f, goal: 1, step: 1, unit: "", parts: [] };
+  const error =
+    (inParts && parts.length === 0 ? "Add a part, or pick another way to clear it." : null) ??
+    fieldsError(fields) ??
+    (counted && f.kind === "plain" && fields.goal === 1 ? "Count to 2 or more, or pick Done or not." : null);
 
   const title = quest ? "Edit quest" : "New quest";
 
@@ -121,11 +145,66 @@ export function QuestEditor({
         <Field label="How you clear it">
           <Segmented
             label="How you clear it"
-            options={["tick", "count"] as const}
-            labels={{ tick: "Done or not", count: "Count up to" }}
-            value={counted ? "count" : "tick"}
-            onChange={(v) => setCounted(v === "count")}
+            options={["tick", "count", "parts"] as const}
+            labels={{ tick: "Done or not", count: "Count up to", parts: "In parts" }}
+            value={clear}
+            onChange={(v) => {
+              setClear(v);
+              if (v === "parts" && parts.length === 0) setParts([{ ...BLANK_PART }]);
+            }}
           />
+          {inParts && (
+            <div className="grid gap-3 pt-1">
+              <p className="text-[13px] text-muted-foreground">Each part counts on its own; the quest clears when every part does. An amount of 1 is a tick.</p>
+              {parts.map((p, i) => (
+                <fieldset key={i} className="grid gap-2 rounded-lg border border-border p-3" aria-label={`Part ${i + 1}`}>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      aria-label={`Part ${i + 1} name`}
+                      value={p.name}
+                      maxLength={40}
+                      placeholder={i === 0 ? "Push-ups" : "Name"}
+                      onChange={(e) => setPart(i, { name: e.target.value })}
+                      className="h-11 flex-1 text-base"
+                      autoComplete="off"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 shrink-0 text-muted-foreground"
+                      aria-label={`Remove ${p.name.trim() || `part ${i + 1}`}`}
+                      onClick={() => setParts((now) => now.filter((_, j) => j !== i))}
+                    >
+                      <X className="h-4 w-4" aria-hidden />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="grid gap-1 text-[13px] text-muted-foreground">
+                      Amount
+                      <Input inputMode="numeric" value={p.goal} onChange={(e) => setPart(i, { goal: e.target.value.replace(/\D/g, "") })} className="h-11 font-mono text-base text-foreground" />
+                    </label>
+                    {Number(p.goal) > 1 && (
+                      <>
+                        <label className="grid gap-1 text-[13px] text-muted-foreground">
+                          Of what
+                          <Input value={p.unit} maxLength={16} placeholder="reps" onChange={(e) => setPart(i, { unit: e.target.value })} className="h-11 text-base text-foreground" autoCapitalize="off" />
+                        </label>
+                        <label className="grid gap-1 text-[13px] text-muted-foreground">
+                          Each tap adds
+                          <Input inputMode="numeric" value={p.step} onChange={(e) => setPart(i, { step: e.target.value.replace(/\D/g, "") })} className="h-11 font-mono text-base text-foreground" />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                </fieldset>
+              ))}
+              {parts.length < MAX_PARTS && (
+                <Button variant="ghost" className="-ml-3 min-h-11 justify-self-start text-primary" onClick={() => setParts((now) => [...now, { ...BLANK_PART }])}>
+                  <Plus className="h-4 w-4" aria-hidden /> Add a part
+                </Button>
+              )}
+            </div>
+          )}
           {counted && (
             <div className="grid grid-cols-3 gap-2 pt-1">
               <label className="grid gap-1 text-[13px] text-muted-foreground">

@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
 import { Button } from "@/components/ui/button";
-import { EXTRAS, daysText, positionBetween } from "@/lib/quests";
+import { EXTRAS, daysText, noteText, positionBetween } from "@/lib/quests";
 import type { Quest, QuestFields } from "@/types/quest";
 
 // QuestManager is every quest the owner has, whatever the day: their order,
@@ -61,7 +61,7 @@ export function QuestManager({
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{e.title}</span>
                     <span className="block text-[13px] text-muted-foreground">
-                      {daysText(e.days)}. {e.detail}
+                      {daysText(e.days)}. {noteText(e.detail)}
                     </span>
                   </span>
                   <Plus className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />

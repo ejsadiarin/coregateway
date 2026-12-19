@@ -8,7 +8,7 @@ import type { OutboxItem } from "@/lib/outbox";
 import { nextSeq } from "@/lib/outbox-notes";
 import {
   type QuestEdit, STARTERS, fetchQuestSummary, fetchQuests, newQuest, questCreateItem, questDayItem, questDeleteItem,
-  questEditItem, questKeys, withQueuedQuests, withToday,
+  questEditItem, questKeys, partsOf, tally, withQueuedQuests, withToday,
 } from "@/lib/quests";
 import type { Quest, QuestFields } from "@/types/quest";
 
@@ -52,6 +52,9 @@ export function useQuests() {
     failed: query.isError && !quests,
     retry: () => void query.refetch(),
     setProgress: (quest: Quest, progress: number) => send([questDayItem(made(), quest, today, progress)]),
+    // A quest with parts: each part's count today.
+    setParts: (quest: Quest, counts: number[]) =>
+      send([questDayItem(made(), quest, today, tally(partsOf(quest), counts), counts)]),
     add: (fields: QuestFields[]) => {
       const last = Math.max(0, ...(quests ?? []).map((q) => q.position));
       return send(

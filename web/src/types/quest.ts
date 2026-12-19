@@ -12,6 +12,17 @@ export interface QuestDay {
   date: string;
   progress: number;
   goal: number;
+  // Each part's count that day, for a quest with parts.
+  parts?: number[];
+}
+
+// One counter of a quest with parts (coregateway#223), such as "Push-ups,
+// 100 reps, by 10". A goal of 1 is ticked.
+export interface QuestPart {
+  name: string;
+  goal: number;
+  unit: string;
+  step: number;
 }
 
 export interface QuestFields {
@@ -24,6 +35,9 @@ export interface QuestFields {
   goal: number;
   unit: string;
   step: number;
+  // Its counters, when it has them: then the goal is how many there are,
+  // and the quest clears when each reaches its own.
+  parts?: QuestPart[];
 }
 
 export interface Quest extends QuestFields {
