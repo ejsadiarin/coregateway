@@ -1,19 +1,64 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Shuffle } from "lucide-react";
+import { format } from "date-fns";
+import { NotebookPen, Shuffle } from "lucide-react";
 import { BottomSheet, Pill } from "@/components/budget/ledger/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { FillBar } from "@/components/ui/fill-bar";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/contexts/auth-context";
+import { useOutbox } from "@/contexts/outbox-context";
 import { useCountdown } from "@/hooks/use-countdown";
-import { GAMES, type Game, adviceFor, clockText, gameOf, openersFor, phaseAt, roundSeconds, subjectOf } from "@/lib/speaking";
+import { useQueryClient } from "@tanstack/react-query";
+import { type ShownPracticeNote, keptPracticeNote, usePracticeNotes } from "@/hooks/use-practice-notes";
+import { newId } from "@/lib/new-id";
+import { nextSeq, noteItem } from "@/lib/outbox-notes";
+import {
+  GAMES, PRACTICE_TAG, type Game, adviceFor, clockText, gameOf, openersFor, phaseAt, practiceNoteText, roundSeconds, subjectOf,
+} from "@/lib/speaking";
+
+const dayText = (at: string) => format(new Date(at), "EEE d MMM");
+
+// NoteText is one practice note: when, which game, and what was written.
+function NoteText({ note, clamp }: { note: ShownPracticeNote; clamp?: boolean }) {
+  return (
+    <>
+      <p className="text-[13px] text-muted-foreground">
+        <time dateTime={note.at}>{dayText(note.at)}</time> · {note.game}
+        {note.subject && ` · ${note.subject}`}
+      </p>
+      <p className={cn("mt-1 whitespace-pre-line leading-snug", clamp && "line-clamp-3")}>{note.text}</p>
+    </>
+  );
+}
+
+// Notes is every practice note, newest first, to see how it's going.
+function Notes({ notes, isLoading }: { notes: ShownPracticeNote[]; isLoading: boolean }) {
+  if (isLoading) return <p className="py-3 text-muted-foreground" role="status">Loading your notes…</p>;
+  if (notes.length === 0)
+    return <p className="py-3 text-muted-foreground">No notes yet. After a round, write a line on how it went, and it shows here.</p>;
+  return (
+    <ol className="divide-y divide-border" aria-label="Your notes">
+      {notes.map((n) => (
+        <li key={n.id} className="py-3">
+          <NoteText note={n} />
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 // SpeakingGame is Articulation practice: the day's game, or another the
-// owner picks. Finishing a round clears the quest. Nothing is recorded.
+// owner picks. Finishing a round clears the quest; a note on how it went is
+// kept only if one is written (coregateway#225).
 export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: string; cleared: boolean; onFinish: () => void; onClose: () => void }) {
   const [game, setGame] = useState<Game>(() => gameOf(date));
-  const [picking, setPicking] = useState(false);
+  const [view, setView] = useState<"game" | "pick" | "notes">("game");
+  const picking = view === "pick";
   const [round, setRound] = useState(0);
+  const { notes, isLoading } = usePracticeNotes();
   return (
     <BottomSheet
       open
@@ -27,13 +72,20 @@ export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: strin
             <h2 className="text-xl font-semibold tracking-tight">{game.name}</h2>
             <p className="mt-0.5 text-sm text-muted-foreground">{game.trains}</p>
           </div>
-          <Button variant="ghost" className="min-h-11" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
-            {picking ? "Back" : "Other games"}
+          {view === "game" && (
+            <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="Your notes" onClick={() => setView("notes")}>
+              <NotebookPen className="h-4 w-4" aria-hidden />
+            </Button>
+          )}
+          <Button variant="ghost" className="min-h-11" aria-expanded={picking} onClick={() => setView(view === "game" ? "pick" : "game")}>
+            {view === "game" ? "Other games" : "Back"}
           </Button>
         </div>
       }
     >
-      {picking ? (
+      {view === "notes" ? (
+        <Notes notes={notes} isLoading={isLoading} />
+      ) : picking ? (
         <ul className="divide-y divide-border">
           {GAMES.map((g) => (
             <li key={g.id}>
@@ -44,7 +96,7 @@ export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: strin
                 onClick={() => {
                   setGame(g);
                   setRound((n) => n + 1);
-                  setPicking(false);
+                  setView("game");
                 }}
               >
                 <span className="block font-medium">{g.name}</span>
@@ -54,13 +106,39 @@ export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: strin
           ))}
         </ul>
       ) : (
-        <Round key={`${game.id}-${round}`} game={game} cleared={cleared} onFinish={onFinish} onAgain={() => setRound((n) => n + 1)} onClose={onClose} />
+        <Round
+          key={`${game.id}-${round}`}
+          game={game}
+          cleared={cleared}
+          last={notes[0]}
+          onFinish={onFinish}
+          onAgain={() => setRound((n) => n + 1)}
+          onClose={onClose}
+        />
       )}
     </BottomSheet>
   );
 }
 
-function Round({ game, cleared, onFinish, onAgain, onClose }: { game: Game; cleared: boolean; onFinish: () => void; onAgain: () => void; onClose: () => void }) {
+function Round({
+  game,
+  cleared,
+  last,
+  onFinish,
+  onAgain,
+  onClose,
+}: {
+  game: Game;
+  cleared: boolean;
+  last?: ShownPracticeNote;
+  onFinish: () => void;
+  onAgain: () => void;
+  onClose: () => void;
+}) {
+  const { user } = useAuth();
+  const outbox = useOutbox();
+  const queryClient = useQueryClient();
+  const [note, setNote] = useState("");
   const [subject, setSubject] = useState(() => subjectOf(game, undefined));
   const [advice] = useState(() => adviceFor(undefined));
   const [openers] = useState(() => openersFor());
@@ -86,6 +164,17 @@ function Round({ game, cleared, onFinish, onAgain, onClose }: { game: Game; clea
     felt.current = index;
   }, [index, timer.running]);
 
+  // A note written is kept, to the Feed, however the round is left.
+  const keep = async () => {
+    const text = note.trim();
+    if (!text || !user || !outbox.enabled) return;
+    const body = practiceNoteText({ game: game.name, subject: game.about === "openers" ? "" : subject, text });
+    const id = newId();
+    const now = new Date();
+    await outbox.enqueue(noteItem({ account: user.id, id, text: body, now, seq: nextSeq(), queued: new Set() }));
+    keptPracticeNote(queryClient, { id, text: body, posted_at: now.toISOString() });
+  };
+
   if (over) {
     return (
       <div className="flex flex-1 flex-col justify-between gap-6 py-4">
@@ -103,12 +192,26 @@ function Round({ game, cleared, onFinish, onAgain, onClose }: { game: Game; clea
             {game.id === "pause" && fillers > 0 ? "Next time, let the gap be silent. It feels longer to you than to them." : advice}
           </p>
         </div>
+        <div className="grid gap-2">
+          <label htmlFor="practice-note" className="font-medium">
+            How did it go? <span className="font-normal text-muted-foreground">(optional)</span>
+          </label>
+          <Textarea
+            id="practice-note"
+            value={note}
+            maxLength={3000}
+            placeholder="What went well, what slipped, what to try next time"
+            onChange={(e) => setNote(e.target.value)}
+            className="min-h-28 text-base"
+          />
+          <p className="text-[13px] text-muted-foreground">Kept in your Feed under {PRACTICE_TAG}, so you can look back on how you're doing.</p>
+        </div>
         <div className="flex gap-2">
-          <Button variant="outline" className="h-12 flex-1 text-base" onClick={onAgain}>
+          <Button variant="outline" className="h-12 flex-1 text-base" onClick={() => void keep().then(onAgain)}>
             One more
           </Button>
-          <Button className="h-12 flex-1 text-base" onClick={onClose}>
-            Close
+          <Button className="h-12 flex-1 text-base" onClick={() => void keep().then(onClose)}>
+            {note.trim() ? "Save and close" : "Close"}
           </Button>
         </div>
       </div>
@@ -129,6 +232,12 @@ function Round({ game, cleared, onFinish, onAgain, onClose }: { game: Game; clea
       )}
 
       {!begun && game.about !== "openers" && <p className="max-w-[48ch] text-muted-foreground">{game.how}</p>}
+
+      {!begun && last && (
+        <section aria-label="Last time" className="rounded-lg border border-border px-3 py-2.5">
+          <NoteText note={last} clamp />
+        </section>
+      )}
 
       {phase && begun && (
         <div className="min-h-28">

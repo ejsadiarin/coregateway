@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GAMES, OPENERS_A_ROUND, clockText, gameOf, openersFor, phaseAt, reflectionOf, roundSeconds, subjectOf } from "./speaking";
+import { GAMES, OPENERS_A_ROUND, clockText, gameOf, openersFor, phaseAt, practiceNoteOf, practiceNoteText, reflectionOf, roundSeconds, subjectOf } from "./speaking";
 import { addDays } from "./daily";
 
 describe("the game of the day", () => {
@@ -47,4 +47,19 @@ it("Reflect looks back on the month on its last day, the week on Sundays, else t
 
 it("reads a clock", () => {
   expect([600, 59.2, 0, -3].map(clockText)).toEqual(["10:00", "1:00", "0:00", "0:00"]);
+});
+
+describe("practice notes (coregateway#225)", () => {
+  it("are headed with the tag, the game and the subject, and read back", () => {
+    const text = practiceNoteText({ game: "One sentence", subject: " DNS ", text: " Lost my train of thought.\nNext: one point, then an analogy. " });
+    expect(text).toBe("#articulation · One sentence · DNS\nLost my train of thought.\nNext: one point, then an analogy.");
+    expect(practiceNoteOf(text)).toEqual({ game: "One sentence", subject: "DNS", text: "Lost my train of thought.\nNext: one point, then an analogy." });
+  });
+
+  it("leave out an empty subject, and never read another note as one", () => {
+    expect(practiceNoteText({ game: "Finish the thought", subject: "", text: "ok" })).toBe("#articulation · Finish the thought\nok");
+    expect(practiceNoteOf("#articulation · Finish the thought\nok")).toEqual({ game: "Finish the thought", subject: "", text: "ok" });
+    expect(practiceNoteOf("milk, eggs #articulation")).toBeNull();
+    expect(practiceNoteOf("#articulationx · a\nb")).toBeNull();
+  });
 });

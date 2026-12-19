@@ -86,7 +86,12 @@ note without the link (coregateway#224).
   software; **Incident update** has you brief a non-technical lead on a live
   outage, and **Make the case** has you ask a manager for reliability work in
   terms of customers, money and risk. Finishing a round clears the quest.
-  Nothing you say or type is kept.
+  At the end, an optional **How did it go?** note is kept in your Feed, headed
+  `#articulation · <game> · <subject>` (and sent through the Outbox, so it
+  works offline); left empty, nothing is kept. Before a round the game shows
+  your last note, and the notebook button lists them all, newest first, to
+  see whether you're getting better or stuck (coregateway#225). Nothing else
+  you say or type is kept.
 - **Reflect** opens a quiet timer (5, 10 or 15 minutes) with something to look
   back on: the day, the week on Sundays, the month on its last day. A line you
   write at the end goes to your Feed; nothing is read from or written to the

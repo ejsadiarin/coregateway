@@ -211,3 +211,33 @@ test("Reflect keeps a line in the Feed only when one is written", async ({ page 
     .poll(async () => JSON.stringify(await (await page.request.get(`${api}/api/coreban/notes`)).json()))
     .toContain(line);
 });
+
+test("a speaking game keeps a note on how it went, and shows the last one next time (coregateway#225)", async ({ page }) => {
+  await add(page, { title: "Articulation practice", area: "voice", kind: "speak" });
+  await page.goto("/dashboard");
+  await quests(page).getByRole("button", { name: /^Articulation practice/ }).click();
+  await page.getByRole("button", { name: "Other games" }).click();
+  await page.getByRole("button", { name: /^One sentence/ }).click();
+  const game = page.getByRole("dialog", { name: "One sentence" });
+  await game.getByRole("button", { name: "Start" }).click();
+  await game.getByRole("button", { name: "Finish early" }).click();
+
+  // Left empty, nothing is kept.
+  await expect(game.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+  const line = `Lost my train of thought ${Date.now().toString(36)}`;
+  await game.getByLabel(/How did it go/).fill(`${line}\nNext: one point, then an analogy.`);
+  await game.getByRole("button", { name: "Save and close" }).click();
+  await expect(game).toBeHidden();
+  await expect
+    .poll(async () => JSON.stringify(await (await page.request.get(`${api}/api/coreban/notes`)).json()))
+    .toContain(`#articulation · One sentence · `);
+
+  // Next time: the last note before starting, and every note in Your notes.
+  await quests(page).getByRole("button", { name: /^Articulation practice/ }).click();
+  const again = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "Other games" }) });
+  await expect(again.getByRole("region", { name: "Last time" })).toContainText(line);
+  await again.getByRole("button", { name: "Your notes" }).click();
+  const notes = page.getByRole("list", { name: "Your notes" });
+  await expect(notes.getByRole("listitem").first()).toContainText("One sentence");
+  await expect(notes.getByRole("listitem").first()).toContainText("Next: one point, then an analogy.");
+});

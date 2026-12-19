@@ -1,7 +1,8 @@
 import { pickOfDay, weekdayOf, addDays } from "@/lib/daily";
 
 // What Articulation practice and Reflect say (coregateway#211). All of it
-// ships with the app, so both work offline, and nothing is recorded.
+// ships with the app, so both work offline. Only what the owner writes at
+// the end is kept, to their Feed (practice notes, coregateway#225).
 
 export type GameId = "words" | "prep" | "sentence" | "listeners" | "incident" | "case" | "pause" | "finish";
 
@@ -274,3 +275,27 @@ export const clockText = (seconds: number) => {
   const s = Math.max(0, Math.ceil(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
+
+// A practice note (coregateway#225) is a Feed note headed with this tag,
+// the game and the round's subject, so the Feed's search finds every one.
+export const PRACTICE_TAG = "#articulation";
+
+export interface PracticeNote {
+  game: string;
+  subject: string;
+  text: string;
+}
+
+// practiceNoteText is a note as the Feed keeps it.
+export function practiceNoteText({ game, subject, text }: PracticeNote): string {
+  const head = [PRACTICE_TAG, game, subject.trim()].filter(Boolean).join(" · ");
+  return `${head}\n${text.trim()}`;
+}
+
+// practiceNoteOf reads a Feed note's text back, or null for any other.
+export function practiceNoteOf(body: string): PracticeNote | null {
+  const [head, ...rest] = body.split("\n");
+  if (!head.startsWith(`${PRACTICE_TAG} · `)) return null;
+  const [, game = "", ...subject] = head.split(" · ");
+  return { game, subject: subject.join(" · "), text: rest.join("\n").trim() };
+}
