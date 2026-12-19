@@ -417,14 +417,16 @@
    stands, instead of vaul's slide from the screen edge, and loses vaul's
    fill below the drawer. The class is tripled because vaul's slide rules
    carry four attributes and are injected after this file, so they win a
-   tie. Opacity only: the transform stays free for a drag of the handle. */
+   tie. It grows in a little as it fades (coregateway#227) through the
+   scale property, which leaves translate (its place) and transform (vaul's)
+   alone. */
 @keyframes sheet-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from { opacity: 0; scale: 0.97; }
+  to { opacity: 1; scale: 1; }
 }
 @keyframes sheet-fade-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
+  from { opacity: 1; scale: 1; }
+  to { opacity: 0; scale: 0.98; }
 }
 @media (min-width: 640px) {
   .bottom-sheet.bottom-sheet.bottom-sheet[data-vaul-drawer][data-state=open] {
@@ -438,6 +440,33 @@
   .bottom-sheet-overlay.bottom-sheet-overlay[data-vaul-overlay][data-state=closed] { animation: fadeOut 150ms ease-in forwards; }
   .bottom-sheet-handle.bottom-sheet-handle[data-vaul-handle] { cursor: grab; }
   .bottom-sheet-handle.bottom-sheet-handle[data-vaul-handle]:active { cursor: grabbing; }
+}
+
+/* A sheet on a desktop, worked with a mouse (coregateway#227): controls
+   sized for a pointer rather than a thumb, and text at desktop size. The
+   sheets ask for touch sizes (h-12 buttons and fields, 44px icon buttons);
+   here they come down a step, as one rule rather than in every sheet. A
+   touch tablet keeps the touch sizes. Unlayered, so it outranks the
+   utilities it adjusts. */
+@media (min-width: 640px) and (pointer: fine) {
+  .bottom-sheet .h-12 { height: 2.5rem; }
+  .bottom-sheet .h-11 { height: 2.25rem; }
+  .bottom-sheet .min-h-11 { min-height: 2.25rem; }
+  .bottom-sheet .size-11 { width: 2.25rem; height: 2.25rem; }
+  .bottom-sheet .min-h-14 { min-height: 3rem; }
+  .bottom-sheet .min-h-16 { min-height: 3.25rem; }
+  .bottom-sheet .min-h-\[52px\] { min-height: 2.75rem; }
+  .bottom-sheet :is(input, textarea, button).text-base { font-size: 0.875rem; }
+  /* A footer's one full-width action sits at the right, as a desktop
+     dialog's does, rather than spanning the card for a thumb. */
+  .bottom-sheet-footer :is(button, a).w-full {
+    width: auto;
+    min-width: 10rem;
+    padding-inline: 1.25rem;
+    align-self: flex-end;
+    justify-self: end;
+    margin-left: auto;
+  }
 }
 
 /* A record just saved from the sheet, where its Feed note landed: a

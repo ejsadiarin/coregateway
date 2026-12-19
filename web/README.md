@@ -118,10 +118,16 @@ a high sun with rays, and a kite or a plane on clear days), afternoon, dusk
 left to right, and each part's colours turn into the next over the hour
 around its start.
 
-With a city chosen, a line under the sky gives its sunrise and sunset, the
-sun's place on a small arc between them, and what comes next ("Sunset in
-2h 14m", the golden hour after sunrise and before sunset, or the next
-sunrise). The times are worked out on the device from the city's position
+With a city chosen, a line under the sky gives its sunrise and sunset, with
+their icons, the sun's place on a small arc between them, and what comes
+next ("Sunset in 2h 14m", the golden hour after sunrise and before sunset).
+At night the line turns into the night itself (coregateway#226): from the
+last sunset on the left to the next sunrise on the right, dipping under the
+horizon, with the moon drawn in today's phase as far along it as the night
+has gone, and the caption naming the phase ("Sunrise in 6h 16m · Waxing
+gibbous"). As Home opens the part travelled draws in and the sun or moon
+glides to its place (at once with reduced motion); on a wide screen the line
+keeps to a readable width so its curve shows. The times are worked out on the device from the city's position
 (`src/lib/sun.ts`, within a minute or two), so they need no request and work
 offline; the drawn sun rises and sets at them too.
 An open page reads the time every half minute and when the phone wakes, so

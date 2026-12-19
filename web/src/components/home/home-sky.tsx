@@ -28,6 +28,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const timezone = useUserTimezone().data?.timezone;
   const sun = city ? sunOf(today, city.latitude, city.longitude) : null;
   const sunTomorrow = city ? sunOf(addDays(today, 1), city.latitude, city.longitude) : null;
+  const sunYesterday = city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null;
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const weatherKey = ["weather", city?.latitude, city?.longitude];
@@ -83,7 +84,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
             // The day line opens Today's sky too; the sky's own button is
             // the way there by keyboard.
             <div onClick={() => setOpen(true)} className="cursor-pointer" role="presentation">
-              <DayLine today={sun} tomorrow={sunTomorrow} timeZone={timezone} />
+              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} south={(city?.latitude ?? 0) < 0} />
             </div>
           )
         }
@@ -122,7 +123,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           sun={sun}
           light={city ? sunOf(today, city.latitude, city.longitude, TWILIGHT) : null}
           tomorrow={sunTomorrow}
-          yesterday={city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null}
+          yesterday={sunYesterday}
           timeZone={timezone}
           today={today}
           updatedAt={now ? dataUpdatedAt : undefined}

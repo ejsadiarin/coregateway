@@ -56,17 +56,29 @@ export interface DayLine {
   through: number | null;
   // What comes next, in a few words.
   caption: string;
+  // While the sun is down (coregateway#226): the night from the last sunset
+  // to the next sunrise, and how far through it, 0 to 1. Absent when either
+  // end isn't known.
+  night?: { from: Date; to: Date; through: number };
 }
+
+const nightOf = (at: number, from: Date | undefined, to: Date | undefined): DayLine["night"] =>
+  from && to && to > from ? { from, to, through: Math.min(1, Math.max(0, (at - from.getTime()) / (to.getTime() - from.getTime()))) } : undefined;
 
 // dayLineOf says where the day stands: before sunrise, the golden hours,
 // the day, and after sunset (when tomorrow's sunrise is next).
-export function dayLineOf(now: Date, today: SunDay, tomorrow: SunDay | null): DayLine {
+export function dayLineOf(now: Date, today: SunDay, tomorrow: SunDay | null, yesterday: SunDay | null = null): DayLine {
   const at = now.getTime();
   const rise = today.rise.getTime();
   const set = today.set.getTime();
-  if (at < rise) return { through: null, caption: `Sunrise in ${lengthText(rise - at)}` };
+  const night = (n: DayLine["night"]) => (n ? { night: n } : {});
+  if (at < rise) return { through: null, caption: `Sunrise in ${lengthText(rise - at)}`, ...night(nightOf(at, yesterday?.set, today.rise)) };
   if (at >= set) {
-    return { through: null, caption: tomorrow ? `Sunrise in ${lengthText(tomorrow.rise.getTime() - at)}` : "The sun is down" };
+    return {
+      through: null,
+      caption: tomorrow ? `Sunrise in ${lengthText(tomorrow.rise.getTime() - at)}` : "The sun is down",
+      ...night(nightOf(at, today.set, tomorrow?.rise)),
+    };
   }
   const through = (at - rise) / (set - rise);
   if (at - rise < GOLDEN) return { through, caption: `Golden hour, ${lengthText(rise + GOLDEN - at)} more` };

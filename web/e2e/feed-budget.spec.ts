@@ -426,7 +426,7 @@ test("an expense made offline picks from the categories and tags read when the a
     await expect(dialog.getByRole("button", { name: "food", exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: `#${tag}` }).click();
     await expect(dialog.getByRole("button", { name: `#${tag}` })).toHaveAttribute("aria-pressed", "true");
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
   } finally {
     await goOnline(context);
     await page.request.delete(`${api}/api/budget/tags/${tagId}`);

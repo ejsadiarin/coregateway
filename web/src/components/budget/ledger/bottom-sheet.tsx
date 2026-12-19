@@ -2,18 +2,21 @@ import type { ButtonHTMLAttributes } from "react";
 import type { ReactNode } from "react";
 import { useId, useRef } from "react";
 import { Drawer } from "vaul";
+import { X } from "lucide-react";
 import { SelectionPill } from "@/components/ui/selection-pill";
 import { cn } from "@/lib/utils";
 import { CLOSE_THRESHOLD, useSheetClose, useSheetIsPhone } from "./use-sheet-close";
 
-// BottomSheet slides up from the bottom on a phone and fades in centred on
-// a wider screen. Its parts: a header that stays, a body that scrolls, a
-// footer that stays.
+// BottomSheet slides up from the bottom on a phone, and on a wider screen is
+// a dialog near the top. Its parts: a header that stays, a body that
+// scrolls, a footer that stays.
 //
-// Vaul supplies dismissal by drag. On a phone the whole card follows the
-// finger (a scrolled body scrolls instead, until it is back at the top);
-// on a wider screen only the handle drags, so text stays selectable, and
-// the card fades in and out in place (.bottom-sheet in app.css).
+// On a phone vaul supplies dismissal by drag: the whole card follows the
+// finger (a scrolled body scrolls instead, until it is back at the top). On
+// a wider screen (coregateway#227) there is nothing to drag: a Close button
+// in the corner, Escape or a click outside closes it; it sits near the top
+// so it never jumps as its content grows, grows in as it fades (app.css),
+// and with a mouse its controls are pointer-sized (app.css).
 export function BottomSheet({
   open,
   onOpenChange,
@@ -73,8 +76,8 @@ export function BottomSheet({
           onOpenAutoFocus={(e) => e.preventDefault()}
           className={cn(
             "bottom-sheet fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-3xl border-t border-border bg-popover p-0 shadow-lg outline-none",
-            // From a tablet up it is a card in the middle of the screen.
-            "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:max-h-[88dvh] sm:w-[480px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border",
+            // From a tablet up it is a dialog near the top, centred across.
+            "sm:inset-x-auto sm:top-[max(1.5rem,9dvh)] sm:bottom-auto sm:left-1/2 sm:max-h-[calc(100dvh-max(1.5rem,9dvh)-1.5rem)] sm:w-[480px] sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:shadow-2xl sm:shadow-black/50",
             // A wide sheet is a full form: on a phone it keeps nearly the
             // whole screen, keyboard or not, so its chips are a tap away
             // rather than a scroll.
@@ -84,12 +87,23 @@ export function BottomSheet({
         >
           <Drawer.Title className="sr-only">{title}</Drawer.Title>
           <Drawer.Description className="sr-only">{description ?? title}</Drawer.Description>
-          <div className={cn("flex flex-col gap-3 px-4 pt-2.5 pb-1.5 sm:pt-2", wide && "lg:px-6")}>
-            <Drawer.Handle className="bottom-sheet-handle mx-auto" />
+          <div className={cn("flex flex-col gap-3 px-4 pt-2.5 pb-1.5 sm:pt-4 sm:pr-14", wide && "lg:px-6 lg:pr-14")}>
+            {phone && <Drawer.Handle className="bottom-sheet-handle mx-auto" />}
             {header}
           </div>
+          {!phone && (
+            <button
+              type="button"
+              aria-label="Close"
+              title="Close (Esc)"
+              onClick={dismiss.close}
+              className="absolute top-3 right-3 grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
           <div className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-4", wide && "lg:px-6")}>{children}</div>
-          {footer && <div className={cn("border-t border-border px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4", wide && "lg:px-6")}>{footer}</div>}
+          {footer && <div className={cn("bottom-sheet-footer border-t border-border px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4", wide && "lg:px-6")}>{footer}</div>}
         </Drawer.Content>
       </Drawer.Portal>
     </Drawer.Root>

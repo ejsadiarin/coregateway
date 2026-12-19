@@ -162,7 +162,9 @@ function ReminderSheet({
       }
       header={
         <div className="flex items-center justify-between">
-          <button type="button" onClick={sheet.close} className="h-9 w-16 text-left text-[15px] font-medium text-muted-foreground hover:text-foreground">
+          {/* On a wider screen the sheet's own Close (×) stands in; this keeps
+              its room so the title stays centred. */}
+          <button type="button" onClick={sheet.close} className="h-9 w-16 text-left text-[15px] font-medium text-muted-foreground hover:text-foreground sm:invisible">
             Cancel
           </button>
           <p className="flex items-center gap-2 text-[15px] font-semibold">

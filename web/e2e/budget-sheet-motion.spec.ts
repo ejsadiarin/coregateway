@@ -94,24 +94,26 @@ test.describe("on a wider screen", () => {
     expect(frames.at(-1)!.opacity).toBe(1);
   });
 
-  test("only the handle drags, and Cancel lets the card fade out before it goes", async ({ page }) => {
+  test("nothing drags; Close (×) and Escape let the card fade out before it goes (coregateway#227)", async ({ page }) => {
     const sheet = await openSheet(page);
     const box = (await sheet.boundingBox())!;
+    // A desktop dialog: no handle to drag, and the phone's Cancel gives way
+    // to a Close in the corner.
+    await expect(page.locator("[data-vaul-handle]")).toHaveCount(0);
+    await expect(sheet.getByRole("button", { name: "Cancel" })).toBeHidden();
 
     // Dragging the form leaves the card where it is.
     await drag(page, box.x + box.width / 2, box.y + 150, 300);
     await page.waitForTimeout(400);
     await expect(sheet).toBeVisible();
 
-    // Cancel: the card is still there, leaving, for a moment.
-    await sheet.getByRole("button", { name: "Cancel" }).click();
+    // Close: the card is still there, leaving, for a moment.
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
     await expect(sheet).toHaveAttribute("data-state", "closed");
     await expect(sheet).toBeHidden();
 
-    // The handle drags it away.
     const again = await openSheet(page);
-    const handle = (await page.locator("[data-vaul-handle]").boundingBox())!;
-    await drag(page, handle.x + handle.width / 2, handle.y + handle.height / 2, 450);
+    await page.keyboard.press("Escape");
     await expect(again).toBeHidden();
   });
 });

@@ -173,7 +173,7 @@ test("the Calendar marks each day a reminder is sent and adds one on a chosen da
     await main.getByRole("button", { name: `Add a reminder on ${label}` }).click();
     const dialog = page.getByRole("dialog", { name: "New reminder" });
     await expect(dialog.getByLabel("When")).toHaveValue(/T09:00$/);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
   } finally {
     await page.request.delete(`${api}/api/coreban/reminders/${id}`);
   }

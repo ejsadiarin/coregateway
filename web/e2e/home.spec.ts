@@ -326,7 +326,7 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "rain");
   // The city's sunrise and sunset, worked out here, under the sky.
-  await expect(page.getByTestId("day-line")).toContainText(/Sunrise \d{1,2}:\d{2} AM, sunset \d{1,2}:\d{2} PM\./);
+  await expect(page.getByTestId("day-line")).toContainText(/(Sunrise|Sunset) \d{1,2}:\d{2} [AP]M, (sunset|sunrise) \d{1,2}:\d{2} [AP]M\./);
   expect(asked[0].searchParams.get("latitude")).toBe("14.6");
   expect(asked[0].searchParams.get("longitude")).toBe("121");
 
@@ -386,6 +386,37 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   await expect(sky.getByRole("button", { name: "Today's sky", exact: true })).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "unknown");
   await expect(sky).not.toContainText(/weather/i);
+});
+
+test("the day line follows the sun by day and the moon by night (coregateway#226)", async ({ page }) => {
+  const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+  await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
+  await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 27, weather_code: 0 } } }));
+  await login(page);
+  const line = page.getByTestId("day-line");
+
+  // Noon in Manila: sunrise to sunset, the sun near the top of its arc.
+  await page.clock.setFixedTime(new Date("2026-12-20T12:00:00+08:00"));
+  await page.goto("/dashboard");
+  await expect(line).toContainText(/Sunrise 6:\d\d AM, sunset 5:\d\d PM\. Sunset in 5h/);
+  await expect(line.getByTestId("day-line-sun")).toBeVisible();
+  await expect(line.getByTestId("day-line-moon")).toHaveCount(0);
+
+  // Midnight: the night, from the last sunset to the next sunrise, and the
+  // moon in its phase partway along it.
+  await page.clock.setFixedTime(new Date("2026-12-21T00:00:00+08:00"));
+  await page.reload();
+  await expect(line).toContainText(/Sunset 5:\d\d PM, sunrise 6:\d\d AM\. Sunrise in 6h \d+m · (Waxing|Full|Waning|New|First|Last)/);
+  const moon = line.getByTestId("day-line-moon");
+  await expect(moon).toBeVisible();
+  await expect(line.getByTestId("day-line-sun")).toHaveCount(0);
+  // Midnight is about half-way through Manila's night.
+  await expect
+    .poll(async () => {
+      const [m, track] = [await moon.boundingBox(), await line.getByTestId("day-line-track").boundingBox()];
+      return Math.round(((m!.x + m!.width / 2 - track!.x) / track!.width) * 10) / 10;
+    })
+    .toBeCloseTo(0.5, 1);
 });
 
 test("every greeting fits two lines on a small phone, clear of the village", async ({ page }) => {

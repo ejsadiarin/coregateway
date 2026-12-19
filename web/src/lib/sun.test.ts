@@ -45,7 +45,21 @@ describe("the day line", () => {
     expect(at("06:50").caption).toBe("Golden hour, 30m more");
     expect(at("12:00").caption).toBe("Sunset in 5h 30m");
     expect(at("16:52").caption).toBe("Golden hour · sunset in 38m");
-    expect(at("19:00")).toEqual({ through: null, caption: "Sunrise in 11h 21m" });
+    expect(at("19:00")).toMatchObject({ through: null, caption: "Sunrise in 11h 21m" });
+  });
+
+  it("follows the night from the last sunset to the next sunrise (coregateway#226)", () => {
+    const yesterday = { rise: new Date("2026-12-17T06:19:00+08:00"), set: new Date("2026-12-17T17:30:00+08:00") };
+    const evening = dayLineOf(new Date("2026-12-18T23:55:30+08:00"), today, tomorrow, yesterday);
+    expect(evening.night?.from).toEqual(today.set);
+    expect(evening.night?.to).toEqual(tomorrow.rise);
+    expect(evening.night?.through).toBeCloseTo(0.5, 2);
+    const early = dayLineOf(new Date("2026-12-18T05:05:00+08:00"), today, tomorrow, yesterday);
+    expect(early.night?.from).toEqual(yesterday.set);
+    expect(early.night?.through).toBeCloseTo(0.9, 1);
+    // Without the day before, the early night has no start.
+    expect(at("05:05").night).toBeUndefined();
+    expect(at("12:00").night).toBeUndefined();
   });
 
   it("follows the sun through the day", () => {
