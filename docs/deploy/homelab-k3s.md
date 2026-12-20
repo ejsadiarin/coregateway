@@ -32,7 +32,7 @@ of it: it grows the cluster once a third machine, `zolt`, exists.
 | 1 | Build the platform on `sirius` | Sections 2–5 | No |
 | 2 | Join the N100 as `homelab` | Section 6 | Adds k3s beside Docker; Compose keeps running |
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
-| 4 | Platform backups work, and the platform drill passes | Section 18, [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 8 | No |
+| 4 | Platform backups work, and the platform drill passes | Section 18 ("The drill machine" first: it must be ready before the drill), [`homelab-backup-restore.md`](./homelab-backup-restore.md) section 8 | No: the drill runs on a separate machine |
 | 5 | Syncthing and restic on `sirius` | Section 3.2 | No: `sirius` joins the vault as one more device |
 | 6 | `coredb` into CloudNativePG, then the coregateway stack (vault worker and journal on `sirius`), then ntfy | Section 15.8, then 15.1–15.7, then 16.1 and 3.2 step 4 | Moves those services and their database: a short CORE outage at the database move; `homelab`'s vault becomes a receive-only copy |
 | 7 | Immich, library copied to `sirius` | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
@@ -4348,6 +4348,76 @@ that problem rather than solving it. Until they are in the off-site store,
 the machine holding them cannot be restored from its own backup.
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 3 tests
 exactly this.
+
+### The drill machine
+
+A backup counts only once it has been restored, and the drills rebuild the
+cluster on a **separate** machine: never `sirius`, never `homelab`, and not a
+virtual machine on either. Have it ready before step 4.
+
+What it needs, from the platform as measured on 2026-12-21 (all pods together
+used 0.3 CPU and 1.5 GB of memory, requested about 2 CPUs, and each node
+held about 7 GB of images):
+
+| | Minimum | Recommended | Why |
+|---|---|---|---|
+| CPU | 2 cores | 4 cores | The platform requests about 2; Longhorn reserves a share of every node |
+| Memory | 4 GB | 8 GB | About 2 GB for the platform, plus k3s and room to look around |
+| Disk | 40 GB | 60 GB SSD | About 15 GB of OS and images. Longhorn keeps 25 % free and holds back 30 % of a root disk, so a small disk has no room for a restored volume |
+| OS | Ubuntu Server 26.04 LTS | The same | Same as `sirius`: section 3.1 applies unchanged, and k3s `v1.36.8` or later is required on it ("Where things stand") |
+| Network | Internet, Tailscale | Wired | Images, charts, B2 and GitHub come from the internet; `kubectl` reaches it over the tailnet |
+
+The full drill (build step 9, then monthly) also restores a sample of the
+Immich library and every database: give it 100 GB of disk or more, and all
+of the library (quarterly) needs about 250 GB.
+
+Where it can run:
+
+| Option | Fits | Notes |
+|---|---|---|
+| A spare laptop or PC | Yes, if it meets the table | What this homelab uses: a spare laptop, wiped and reinstalled for drills. Keep it out of daily use, so it can be wiped again |
+| A cloud server by the hour (4 cores, 8 GB, 80 GB) | Yes | Delete it afterwards. Also proves recovery away from home |
+| A VM on your workstation | If it has the disk | 4 cores and 8 GB are easy; the disk is usually the limit |
+| A VM on `sirius` or `homelab` | **No** | The drill must not touch production, and shares its disk and power |
+
+Preparing it, once (owner):
+
+1. Install Ubuntu Server 26.04 LTS. Host name **`drill`**, the same user name
+   as on the nodes, OpenSSH server on (the installer can import your SSH keys
+   from GitHub). Whole disk, no other OS.
+2. A laptop must keep running with the lid closed:
+
+   ```sh
+   [ "$(hostname)" = drill ] || echo "STOP: this is not drill"
+   sudo mkdir -p /etc/systemd/logind.conf.d
+   printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\n' \
+     | sudo tee /etc/systemd/logind.conf.d/lid.conf
+   sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+   sudo systemctl restart systemd-logind
+   ```
+
+3. Tailscale, signed in as **`drill`**, **without `tag:server`** and without
+   advertising routes: a tagged drill would be auto-approved for `*.lab`,
+   and tailnet devices could be sent to it instead of production.
+
+   ```sh
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --hostname=drill
+   ```
+
+4. On the workstation, a `drill` entry in `~/.ssh/config` with its tailnet
+   address, then:
+
+   ```sh
+   ssh drill 'hostname; . /etc/os-release; echo "$PRETTY_NAME"; nproc; free -h | sed -n 2p; df -h / | tail -1; tailscale ip -4'
+   tailscale status --json | jq -r '.Peer[] | select(.HostName == "drill") | "\(.HostName) tags=\(.Tags) routes=\(.PrimaryRoutes)"'
+   #   drill, Ubuntu 26.04, the cores, memory and disk above; tags=null routes=null
+   ```
+
+Section 3.1 and the rest happen in the drill itself
+([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.3).
+Afterwards, wipe the machine and remove the `drill` device from Tailscale
+(the same runbook, section 4.10).
 
 How to know these backups still work (a daily check), how to restore from
 them, and the monthly drill on a separate cluster are in their own runbook:

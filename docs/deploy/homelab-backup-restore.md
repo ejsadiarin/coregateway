@@ -263,7 +263,7 @@ back an empty or partial database.
 
 | | `real` | `drill` |
 |---|---|---|
-| Machines | `sirius` and `homelab` | One spare machine or VM. Host name `drill`; k3s `node-name: sirius`, so pins to `sirius` still match |
+| Machines | `sirius` and `homelab` | One separate machine, prepared as in the build guide's section 18, "The drill machine" (sizes and options; a spare laptop here). Host name `drill`; k3s `node-name: sirius`, so pins to `sirius` still match |
 | Flux path | `clusters/homelab` | `clusters/drill`: `clusters/homelab` with the patches below |
 | etcd snapshots | As in [`homelab-k3s.md`](./homelab-k3s.md) section 4 | Local only: no `etcd-s3*` lines. S3 retention prunes the whole folder, so a drill uploading to `etcd/` would delete production's snapshots |
 | `tls-san` | As production | `<DRILL_TS_IP>` only. The `k3s.lab` record is not touched |
