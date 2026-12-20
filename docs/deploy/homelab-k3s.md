@@ -227,7 +227,7 @@ server.
 | prometheus-operator-crds | chart `33.0.2` | Prometheus Operator `v0.95.2` CRDs only; checked 2026-12-13 |
 | Reloader | chart `2.2.21` | |
 | system-upgrade-controller | `v0.21.0` | |
-| cloudflared | `2026.12.0` | |
+| cloudflared | `2026.12.2` | |
 | sops / age | `v3.13.3` / `v1.3.2` | |
 | ntfy | `v2.37.2` | |
 
@@ -2076,7 +2076,7 @@ spec:
           - {name: net.ipv4.ping_group_range, value: "65532 65532"}
       containers:
         - name: cloudflared
-          image: cloudflare/cloudflared:2026.12.0
+          image: cloudflare/cloudflared:2026.12.2
           args: [tunnel, --config, /etc/cloudflared/config/config.yaml, run]
           livenessProbe:
             httpGet: {path: /ready, port: 2000}
