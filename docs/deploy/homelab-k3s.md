@@ -1052,13 +1052,29 @@ curl -skI https://immich.local.ejsadiarin.com | head -1
 Two recipients on every secret: the cluster decrypts with one, you edit with
 the other. Losing either is recoverable.
 
+The cluster key is made in `/dev/shm`, which is memory: `core-infra` is
+public, and `shred` cannot be relied on to wipe a file on the laptop's btrfs
+disk. A reboot empties `/dev/shm`, so save the key (below) before one.
+
 ```sh
-mkdir -p ~/.config/sops/age
+mkdir -p ~/.config/sops/age && chmod 700 ~/.config/sops/age
 age-keygen -o ~/.config/sops/age/keys.txt        # personal key, stays on the laptop
-age-keygen -o cluster.agekey                     # cluster key
+age-keygen -o /dev/shm/cluster.agekey            # cluster key
 
 age-keygen -y ~/.config/sops/age/keys.txt        # → age1personal…
-age-keygen -y cluster.agekey                     # → age1cluster…
+age-keygen -y /dev/shm/cluster.agekey            # → age1cluster…
+```
+
+Save the cluster key in the off-site store now (section 2: the password
+manager and the paper copy): the `AGE-SECRET-KEY-…` line of
+`cat /dev/shm/cluster.agekey`. Then prove the saved copy, pasting it from the
+password manager:
+
+```sh
+printf 'key from the password manager: '; read -rs K; echo
+[ "$(printf '%s\n' "$K" | age-keygen -y)" = "$(age-keygen -y /dev/shm/cluster.agekey)" ] \
+  && echo "saved copy matches" || echo "DOES NOT MATCH"
+unset K
 ```
 
 `core-infra/.sops.yaml` (must be at the repo root):
@@ -1080,11 +1096,10 @@ Give the cluster its key, then take the plaintext off the laptop:
 ```sh
 kubectl create namespace flux-system
 kubectl -n flux-system create secret generic sops-age \
-  --from-file=age.agekey=cluster.agekey
+  --from-file=age.agekey=/dev/shm/cluster.agekey
 ```
 
-Store `cluster.agekey` in the off-site store (section 2: the password
-manager and the paper copy) **before deleting it**. Then `shred -u cluster.agekey`.
+Once "saved copy matches" and the Secret exists: `rm /dev/shm/cluster.agekey`.
 
 Everyday use:
 
