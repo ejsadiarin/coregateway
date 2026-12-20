@@ -1866,15 +1866,16 @@ On `sirius` and `homelab`, and on `zolt` when it joins (section 20):
 
 ```sh
 hostname                                   # sirius, homelab or zolt: never a drill machine
-sudo tailscale set --advertise-routes=172.31.255.1/32,172.31.255.2/32
-tailscale debug prefs | jq '{AdvertiseRoutes, RouteAll}'
+sudo tailscale set --accept-routes=false --advertise-routes=172.31.255.1/32,172.31.255.2/32
+tailscale debug prefs | jq -c '{AdvertiseRoutes, RouteAll}'
 #   AdvertiseRoutes: both addresses; RouteAll: false
 ```
 
-- **Leave `--accept-routes` off on the nodes** (`RouteAll: false`, the Linux
-  default; `tailscale set` changes only the flags it is given). A node that
-  accepts the routes would send traffic for its own Gateway to the other
-  node.
+- **`--accept-routes` must be off on the nodes** (`RouteAll: false`). It is the
+  Linux default, but `homelab` had it on from before, so the command sets it.
+  A node that accepts the routes would send traffic for its own Gateway to the
+  other node. Before turning it off on a machine, check that nothing there
+  uses another device's routes.
 - **A restore drill never runs this.** If its machine carries
   `tag:server`, its routes would be approved at once, and tailnet devices
   could be sent to the drill instead of production ([`homelab-backup-restore.md`](./homelab-backup-restore.md)
@@ -1894,10 +1895,24 @@ tailscale status --json | jq -r '.Peer[] | select(.HostName == "sirius" or .Host
 curl -sI --resolve hubble.lab.ejsadiarin.com:443:172.31.255.1 https://hubble.lab.ejsadiarin.com | head -1   # 200
 ```
 
-Then the failover. On the node that is serving the routes,
-`sudo tailscale set --advertise-routes=`; within a few seconds the other
-node lists them and the `curl` answers again. Put the routes back with the
-`tailscale set` line above.
+Then the failover: one node stops offering the routes, and the other must
+take over. On the node that is serving them (`sirius` here):
+
+```sh
+[ "$(hostname)" = sirius ] && sudo tailscale set --advertise-routes=
+```
+
+On the laptop:
+
+```sh
+who() { tailscale status --json | jq -r '.Peer[] | select((.PrimaryRoutes // []) | length > 0) | .HostName'; }
+for i in $(seq 30); do [ "$(who)" = homelab ] && break; sleep 2; done; echo "now serving: $(who)"   # homelab
+curl -sS -m 10 -o /dev/null -w '%{http_code}\n' \
+  --resolve hubble.lab.ejsadiarin.com:443:172.31.255.1 https://hubble.lab.ejsadiarin.com            # 200
+```
+
+Put the routes back on that node with the full `tailscale set` line above.
+Either node may serve them afterwards.
 
 ### 13.3 DNS
 
@@ -1910,9 +1925,9 @@ and address are publicly visible. It is fixed in Git, so a rebuild or
 restore never changes the record. Internal DNS depends on no node being up.
 
 Nodes and pods resolve the same record. Pods reach the address inside the
-cluster (section 12's probe). A node's own processes should too, through
-Cilium's socket load balancing, but that is not proven for the Gateways'
-proxy. One host process needs it: the backup check on `sirius`
+cluster (section 12's probe). A node's own processes do too, through
+Cilium's socket load balancing (seen on `sirius` on 2026-12-21: 200). One host
+process needs it: the backup check on `sirius`
 ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 2.3),
 which posts to `ntfy.lab`. It is in the checks below; if it fails, point
 that check's env file at ntfy's in-cluster address instead
@@ -1937,13 +1952,17 @@ beside it.
 ```sh
 dig +short hubble.lab.ejsadiarin.com            # 172.31.255.1
 curl -sI https://hubble.lab.ejsadiarin.com | head -1     # 200, valid certificate
-tailscale down && curl -m5 -sI https://hubble.lab.ejsadiarin.com; tailscale up
-#   times out with Tailscale off, even on the home network
+
+# Tailscale off, on the home network: it must time out (000). Drops SSH sessions over Tailscale
+sudo tailscale down
+curl -m 5 -sS -o /dev/null -w '%{http_code}\n' https://hubble.lab.ejsadiarin.com
+sudo tailscale up
+
 ssh sirius 'curl -m5 -sI https://hubble.lab.ejsadiarin.com | head -1'   # 200: a node reaches it too
 ```
 
-Repeat the last check from a phone on mobile data with Tailscale on: the page
-loads.
+Last, a phone with Wi-Fi off (mobile data) and Tailscale on: open
+`https://hubble.lab.ejsadiarin.com`, and the page loads.
 
 ### 13.4 What "tailnet-only" does and does not guarantee
 
