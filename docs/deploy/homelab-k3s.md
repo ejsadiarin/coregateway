@@ -2163,21 +2163,37 @@ How the wildcard behaves:
 
 | Setting | Value | Why |
 |---|---|---|
-| SSL/TLS → Overview | **Full** | Applies to the zone's other records; tunnel traffic is encrypted regardless |
+| SSL/TLS → Overview | **Full (strict)** | Applies to the zone's other records (`ejsadiarin.com` is on Cloudflare Pages); tunnel traffic is encrypted regardless. The default, Automatic, had picked Flexible, which leaves Cloudflare → origin unencrypted |
 | SSL/TLS → Edge Certificates → Always Use HTTPS | On | No plaintext hop from the browser |
 | Security → WAF → Rate limiting rules | Section 14.6 | The gateway cannot see real client IPs behind the tunnel |
 | Security → Bots → Bot Fight Mode | On | Free tier |
+
+Right after changing the encryption mode, check both kinds of name:
+
+```sh
+for u in https://ejsadiarin.com https://not-a-real-app.ejsadiarin.com; do
+  curl -sS -m 15 -o /dev/null -w "$u %{http_code}\n" $u       # 200, then 404 from the Gateway
+done
+```
+
+A 525 or 526 means that record's origin has no valid certificate: go back to
+Automatic and fix the origin first.
 
 ### 14.6 Rate-limit the credential endpoints
 
 Free plans allow one rate-limiting rule. Login, register, demo login and key
 creation all sit under `/api/auth/` (`internal/server/routes.go`):
 
-- **When incoming requests match**: `http.host eq "core.ejsadiarin.com" and
+Security → WAF → Rate limiting rules, one rule named `login-endpoints`, with
+these fields in the form's own words (2026-12):
+
+- **When incoming requests match** (Edit expression): `http.host eq "core.ejsadiarin.com" and
   starts_with(http.request.uri.path, "/api/auth/")`
-- **Characteristics**: IP
-- **Rate**: 10 requests per 10 seconds
-- **Action**: Block for 10 seconds (the free-plan maximum)
+- **With the same characteristics**: IP (locked on the free plan)
+- **When rate exceeds**: Requests 10, Period 10 seconds
+- **Then take action**: Block
+- **For duration**: 10 seconds (the free-plan maximum)
+- **Status**: Active
 
 With one rule and many public apps, widen the match instead of naming one
 host: drop the `http.host` condition and match the login paths of every app
