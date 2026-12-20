@@ -2071,6 +2071,8 @@ spec:
           whenUnsatisfiable: DoNotSchedule   # never both on one node
           labelSelector:
             matchLabels: {app: cloudflared}
+          # Count only pods of the same version, or an update can leave both on one node.
+          matchLabelKeys: [pod-template-hash]
       securityContext:
         sysctls:
           - {name: net.ipv4.ping_group_range, value: "65532 65532"}
@@ -2132,6 +2134,10 @@ cloudflared tunnel route dns homelab '*.ejsadiarin.com'
 
 Or by hand in the dashboard: `*` → `CNAME` → `<TUNNEL_ID>.cfargotunnel.com`,
 proxied (orange cloud).
+
+A name you looked up before the record existed can stay "not found" for up to
+half an hour on that device: resolvers remember the miss. Try a name you have
+not used, or ask Cloudflare directly: `dig +short <name>.ejsadiarin.com @1.1.1.1`.
 
 This is the equivalent of the Traefik wildcard setup, with one difference in
 who holds the certificate: Cloudflare's edge certificate already covers
