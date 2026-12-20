@@ -4515,9 +4515,19 @@ ssh homelab 'ls ~/services/immich/library 2>/dev/null | head -1'     # empty, or
 
 #### Before: `zolt` ready but stopped, backups fresh
 
-1. `zolt`: Debian, host name `zolt`, section 3.1, Tailscale up. Note
-   `<ZOLT_IP>`, `<ZOLT_TS_IP>` and `<ZOLT_NIC>`: the last must match
-   Cilium's `en+` (section 5.2), and must not be `enp1s0`. Firewalls open between all three
+1. `zolt`: Ubuntu Server 26.04 LTS like `sirius` (Debian works too), host
+   name `zolt`, a static lease on the router, Tailscale up and tagged
+   `tag:server`, then **all of section 3.1**: packages, kernel modules,
+   sysctls, the proxy fix and the port guard are per machine. On Ubuntu:
+   - `multipathd` runs by default, so section 3.1's blacklist applies.
+   - k3s must be `v1.36.8+k3s1` or later ("Where things stand": containerd
+     before `v2.3.8` stops PostgreSQL there).
+
+   Note `<ZOLT_IP>`, `<ZOLT_TS_IP>` and `<ZOLT_NIC>` (`ip -br -4 addr`). Any
+   wired name starting with `en` works (`eno1`, `enp7s0`) **except exactly
+   `enp1s0`**: section 5.2's `devices` leaves that name out on every node,
+   because it is `homelab`'s unused second port. If `zolt`'s card has it, stop
+   and change `devices` first. Firewalls open between all three
    (section 3.1), including 2379–2380: add `<ZOLT_IP>` to the `cluster` set
    in `/etc/k3s-lan-guard.nft` on **every** node and
    `sudo systemctl restart k3s-lan-guard`, or etcd cannot reach its peers.
