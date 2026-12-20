@@ -210,7 +210,7 @@ the database primary and the data are on `sirius`. Some downtime is
 acceptable here, and the cure is three servers (section 20), not a second
 server.
 
-### Pinned versions (checked 2026-11-10; patches raised 2026-12-14, k3s 2026-12-20, section 9's charts 2026-12-21)
+### Pinned versions (checked 2026-11-10; patches raised 2026-12-14, k3s 2026-12-20, the charts of sections 9 and 10 2026-12-21)
 
 | Component | Version | Note |
 |---|---|---|
@@ -220,7 +220,7 @@ server.
 | CoreDNS chart | `1.50.8` | CoreDNS `1.14.7`; replaces k3s's bundled copy (section 5.4) |
 | Flux | `v2.10.2` | |
 | cert-manager | `v1.21.4` | |
-| Longhorn | `1.13.0` | |
+| Longhorn | `1.13.1` | Not `1.13.0`: it can lose data while a replica rebuilds |
 | local-path-provisioner | `v0.0.37` | Installed by Flux, not the k3s bundled copy |
 | CloudNativePG | chart `0.29.2` (operator 1.30.2) | Barman Cloud plugin chart `0.9.0` |
 | victoria-metrics-k8s-stack | chart `0.100.2` | VictoriaMetrics `v1.158.0`; checked 2026-12-13 |
@@ -1328,7 +1328,7 @@ added by their own sections (10, 17 and 19), the rest now:
 | `coredns` | `coredns` (`https://coredns.github.io/helm`) | `1.50.8` | `kube-system` | The `values.yaml` from section 5.4, loaded like Cilium's. Release name must stay `coredns` so Flux adopts the manual install |
 | `cert-manager` | `cert-manager` (`https://charts.jetstack.io`) | `v1.21.4` | `cert-manager` | Above |
 | `local-path` | Plain manifests, see section 10 | `v0.0.37` | `local-path-storage` | |
-| `longhorn` | `longhorn` (`https://charts.longhorn.io`) | `1.13.0` | `longhorn-system` | Section 10 |
+| `longhorn` | `longhorn` (`https://charts.longhorn.io`) | `1.13.1` | `longhorn-system` | Section 10 |
 | `reloader` | `reloader` (`https://stakater.github.io/stakater-charts`) | `2.2.21` | `reloader` | Defaults |
 | `cnpg` | `cloudnative-pg` (`https://cloudnative-pg.github.io/charts`) | `0.29.2` | `cnpg-system` | Defaults |
 | `cnpg-barman` | `plugin-barman-cloud` (same repository) | `0.9.0` | `cnpg-system` | Needs cert-manager; add `dependsOn` |
@@ -1398,6 +1398,18 @@ scheduled to, and the pod is then tied to that node.
 
 ### 10.2 Longhorn
 
+**No old storage folders.** A node that was in another cluster may still have
+its volumes, and Longhorn would pick up the old disk record. On each node,
+before the first install:
+
+```sh
+ls -d /var/lib/longhorn /opt/local-path-provisioner      # No such file or directory, twice
+```
+
+If one exists, nothing in this cluster has written to it yet. Ask the owner,
+then move it aside or delete it. (`homelab` had 10 GB from a 2025 cluster,
+deleted on 2026-12-21.)
+
 `HelmRelease` values:
 
 ```yaml
@@ -1417,18 +1429,29 @@ defaultBackupStore:
   backupTargetCredentialSecret: b2-longhorn
 ```
 
-Credentials, as `infrastructure/controllers/longhorn/b2.sops.yaml`:
+Credentials, as `infrastructure/controllers/longhorn/b2.sops.yaml`. The key
+goes from a hidden prompt straight into `sops`, so it is never on disk
+unencrypted. Keep the quotes around the values: an all-digit key would
+otherwise become a number.
 
-```yaml
+```sh
+cd core-infra
+F=infrastructure/controllers/longhorn/b2.sops.yaml
+printf 'B2 keyID: '; read -rs A; echo
+printf 'B2 applicationKey: '; read -rs B; echo
+sops encrypt --filename-override $F --input-type yaml --output-type yaml /dev/stdin > $F <<EOF
 apiVersion: v1
 kind: Secret
 metadata:
   name: b2-longhorn
   namespace: longhorn-system
 stringData:
-  AWS_ACCESS_KEY_ID: <B2 keyID>
-  AWS_SECRET_ACCESS_KEY: <B2 applicationKey>
+  AWS_ACCESS_KEY_ID: '$A'
+  AWS_SECRET_ACCESS_KEY: '$B'
   AWS_ENDPOINTS: https://s3.<B2_REGION>.backblazeb2.com
+EOF
+unset A B
+grep -c 'ENC\[' $F                # 4: three values and the checksum
 ```
 
 Longhorn stores replicas on the root SSDs under `/var/lib/longhorn`, shared
