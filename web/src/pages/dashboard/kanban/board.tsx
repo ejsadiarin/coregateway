@@ -938,6 +938,7 @@ export default function KanbanBoardPage() {
         boardId={boardId}
         open={templatesOpen}
         labels={boardLabels}
+        columns={columns}
         onClose={closePanel}
       />
 

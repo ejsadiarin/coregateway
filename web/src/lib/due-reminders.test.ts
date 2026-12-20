@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dayPresets,
   defaultReminders,
+  fittingReminders,
   describeOffset,
   fits,
   presetsFor,
@@ -137,5 +138,23 @@ describe("defaultReminders", () => {
       { days: 0, time: "08:00" },
     ]);
     expect(defaultReminders({ kind: "at", value: "2026-12-08T17:30" }, "2026-12-08T17:30")).toEqual([]);
+  });
+});
+
+describe("fittingReminders", () => {
+  const offsets = [{ minutes: 60 }, { days: 1, time: "09:00" }, { start: "08:00" }, { minutes: 0 }];
+
+  it("keeps a timed due's for a timed due, a day's for a day's, the start's for a range", () => {
+    const now = "2026-12-01T00:00";
+    expect(fittingReminders(offsets, { kind: "at", value: "2026-12-08T17:30" }, now)).toEqual([{ minutes: 60 }, { minutes: 0 }]);
+    expect(fittingReminders(offsets, { kind: "date", value: "2026-12-08" }, now)).toEqual([{ days: 1, time: "09:00" }]);
+    expect(fittingReminders(offsets, { kind: "date", value: "2026-12-08", start: "2026-12-06" }, now)).toEqual([
+      { days: 1, time: "09:00" },
+      { start: "08:00" },
+    ]);
+  });
+
+  it("leaves out those already past", () => {
+    expect(fittingReminders(offsets, { kind: "at", value: "2026-12-08T17:30" }, "2026-12-08T17:00")).toEqual([{ minutes: 0 }]);
   });
 });

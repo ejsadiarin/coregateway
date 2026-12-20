@@ -35,10 +35,12 @@ import {
   defaultReminders,
   describeOffset,
   fits,
+  fittingReminders,
   maxNewCardReminders,
   reminderAt,
   sameOffset,
   type DueOffset,
+  type EditorDue,
 } from "@/lib/due-reminders";
 import { todayIn, wallNowIn } from "@/lib/kanban-schedule";
 import { CardDatesField } from "./card-dates";
@@ -176,11 +178,17 @@ export function NewCardForm({
   const [dates, setDatesState] = useState<CardDates | null>(null);
   // Reminders before the due, as a calendar event's notifications (at most
   // maxNewCardReminders); made on the card once it is. Until one is added or
-  // removed by hand they are the defaults for the dates (defaultReminders)
-  // and follow them; after, those that no longer fit the dates go (a day's
-  // don't fit a timed due, nor the reverse) and a picked date and time stays.
+  // removed by hand they are the defaults for the dates (defaultReminders),
+  // or a picked template's (coregateway#230), and follow them; after, those
+  // that no longer fit the dates go (a day's don't fit a timed due, nor the
+  // reverse) and a picked date and time stays.
   const [reminders, setReminders] = useState<DueOffset[]>([]);
   const [ownReminders, setOwnReminders] = useState(false);
+  const [templateReminders, setTemplateReminders] = useState<DueOffset[] | null>(null);
+  const startingReminders = (due: EditorDue, from = templateReminders) => {
+    const now = wallNowIn(new Date(), zone);
+    return from ? fittingReminders(from, due, now) : defaultReminders(due, now);
+  };
   const [customReminder, setCustomReminder] = useState(false);
   const [pickingTime, setPickingTime] = useState(false);
   const [reminderError, setReminderError] = useState("");
@@ -195,7 +203,7 @@ export function NewCardForm({
       setCustomReminder(false);
       setPickingTime(false);
     } else if (!ownReminders) {
-      setReminders(defaultReminders(nextDue, wallNowIn(new Date(), zone)));
+      setReminders(startingReminders(nextDue));
     } else {
       setReminders((rs) => rs.filter((r) => fits(nextDue, r)));
     }
@@ -231,6 +239,17 @@ export function NewCardForm({
     setTitle(next.title);
     setDescription(next.description);
     setChosen(next.labelIds.filter((l) => labels.some((b) => b.id === l)));
+    // Its column, if the board still has it; its reminders in place of the
+    // defaults, following the date until changed by hand.
+    if (t.column_id && columns.some((c) => c.id === t.column_id)) setColumnId(t.column_id);
+    if (t.reminders.length > 0) {
+      setTemplateReminders(t.reminders);
+      setOwnReminders(false);
+      setCustomReminder(false);
+      setPickingTime(false);
+      setReminderError("");
+      if (editorDue) setReminders(startingReminders(editorDue, t.reminders));
+    }
     setTemplate(t.name);
     setMissingTitle(false);
     // Back to the title, the cursor after the template's start.
@@ -295,6 +314,7 @@ export function NewCardForm({
         setDatesState(null);
         setReminders([]);
         setOwnReminders(false);
+        setTemplateReminders(null);
         setCustomReminder(false);
         setPickingTime(false);
         setChosen([]);
@@ -405,7 +425,7 @@ export function NewCardForm({
                   <LayoutTemplate className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="grid min-w-0 gap-1">
                     <span className="truncate text-sm">{t.name}</span>
-                    <TemplateSummary template={t} />
+                    <TemplateSummary template={t} columns={columns} />
                   </span>
                 </DropdownMenuItem>
               ))}

@@ -106,6 +106,14 @@ export function reminderAt(due: EditorDue, offset: DueOffset): string | null {
   return shift(`${due.value.slice(0, 10)}T${offset.time}`, offset.days * 1440);
 }
 
+// fittingReminders are those of offsets (a template's, coregateway#230) that
+// fit due, as many as a new card takes, leaving out any whose moment is at
+// or before now: a template made for both a timed and a day's due gives
+// each its own.
+export function fittingReminders(offsets: DueOffset[], due: EditorDue, now: string): DueOffset[] {
+  return offsets.filter((o) => (reminderAt(due, o) ?? "") > now).slice(0, maxNewCardReminders);
+}
+
 // defaultReminders are those a card takes when it gets its first date: at
 // the due when it has a time, else on its day at DEFAULT_TIME, and on a
 // range's first day at DEFAULT_TIME too. Any whose moment is at or before

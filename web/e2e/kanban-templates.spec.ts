@@ -1,4 +1,4 @@
-import { boardOption, expect, login, newBoard, test } from "./fixtures";
+import { boardOption, deleteBoard, expect, login, newBoard, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -40,4 +40,66 @@ test("a template fills New card with its title, description and labels", async (
   await expect(composer).toBeHidden();
 
   await expect(main.getByRole("button", { name: /^\[P&G\] medical forms, Todo, .*labels P&G$/ })).toBeVisible();
+});
+
+// coregateway#230: a template also picks the column a card starts in and
+// its reminders, which take the place of the usual ones once it has a date.
+test("a template starts a card in its column with its reminders", async ({ page, consoleErrors }) => {
+  const name = await newBoard(page, "Event templates");
+  const main = page.getByRole("main");
+
+  await page.getByRole("button", { name: "Add column" }).click();
+  const columnDialog = page.getByRole("dialog", { name: "Add column" });
+  await columnDialog.getByRole("textbox", { name: "Name" }).fill("Events");
+  await columnDialog.getByRole("button", { name: "Add" }).click();
+  await expect(main.getByRole("region", { name: /^Events \(/ })).toBeVisible();
+
+  await boardOption(page, "Templates");
+  const templates = page.getByRole("dialog", { name: "Templates" });
+  await templates.getByRole("button", { name: "New template" }).click();
+  await templates.getByLabel("Name").fill("Event");
+  await templates.getByLabel("Column").click();
+  await page.getByRole("option", { name: /Events/ }).click();
+  await templates.getByRole("button", { name: "Add reminder" }).click();
+  await page.getByRole("menuitem", { name: "1 hour before" }).click();
+  await templates.getByRole("button", { name: "Another" }).click();
+  await page.getByRole("menuitem", { name: "The day before at 09:00" }).click();
+  await expect(templates.getByText(/A card with a time takes the “before” ones/)).toBeVisible();
+  await templates.getByRole("button", { name: "Add template" }).click();
+  const row = templates.getByRole("button", { name: "Edit template Event" });
+  await expect(row).toContainText("Events");
+  await expect(row).toContainText("2 reminders");
+  await page.keyboard.press("Escape");
+
+  await main.getByRole("button", { name: "New card" }).click();
+  const composer = page.getByRole("dialog", { name: "New card" });
+  const chip = (text: string) => composer.getByRole("button", { name: `Remove “${text}”` });
+  await composer.getByRole("textbox", { name: "Title" }).fill("Team dinner");
+  await composer.getByRole("button", { name: "Template" }).click();
+  await page.getByRole("menuitem", { name: /Event/ }).click();
+  await expect(composer.getByLabel("Column")).toContainText("Events");
+
+  // A day takes the day's reminder in place of 08:00 on it; a time, the hour before.
+  const day = new Date(Date.now() + 10 * 86_400_000).toLocaleDateString("en-CA");
+  await composer.getByRole("button", { name: "Add a date" }).click();
+  await composer.getByLabel("Due", { exact: true }).fill(day);
+  await expect(chip("The day before at 09:00")).toBeVisible();
+  await expect(chip("On the day at 08:00")).toHaveCount(0);
+  await composer.getByRole("switch", { name: "Time" }).click();
+  await composer.getByLabel("At (due time, in your timezone)").fill("19:00");
+  await expect(chip("1 hour before")).toBeVisible();
+  await expect(chip("At due")).toHaveCount(0);
+  await expect(chip("The day before at 09:00")).toHaveCount(0);
+
+  await composer.getByRole("button", { name: "Create" }).click();
+  await expect(composer).toBeHidden();
+  const events = main.getByRole("region", { name: /^Events \(/ });
+  await events.getByRole("button", { name: /^Team dinner/ }).click();
+  const editor = page.getByRole("dialog", { name: "Edit card" });
+  await expect(editor.getByRole("region", { name: "Reminders" }).getByRole("listitem")).toHaveCount(1);
+  await editor.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(editor).toBeHidden();
+
+  await deleteBoard(page, name);
+  expect(consoleErrors).toEqual([]);
 });

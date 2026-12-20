@@ -180,6 +180,18 @@ remove before Create; they follow the date while you change it, until you add
 or remove one yourself. One already past is left out, and the editor adds
 none to a card that has reminders already or whose date only moves.
 
+## Card templates
+
+A board's templates (its `⋯` menu → **Templates**) fill New card: a title
+start, a description and labels, and (coregateway#230) the **column** the card
+starts in and its **reminders**. A template has no dates. Its reminders are
+offsets from whatever date the card gets: "1 hour before" for a card with a
+time, "The day before at 09:00" for a card on a day, "When it starts" for a
+range. Once the card has a date, the ones that fit it take the place of the
+default reminders above, and follow the date in the same way. A template can
+hold both kinds, so one Event template serves timed and all-day events. If
+its column is deleted, the template goes back to **Any column**.
+
 ## Messages
 
 What Core tells you is kept for 90 days under the bell and on Status: the day's

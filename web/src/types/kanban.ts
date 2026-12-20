@@ -83,22 +83,33 @@ export type KanbanLabelColor =
   | "pink";
 
 // KanbanTemplate is a named starting point for a board's new cards
-// (coreban#58): a title and description to prefill and labels to apply.
+// (coreban#58): a title and description to prefill and labels to apply;
+// and (coregateway#230) the column a card starts in, null to leave the
+// composer's, and reminders before the date the card is given.
 export interface KanbanTemplate {
   id: string;
   name: string;
   title: string;
   description: string;
   labels: KanbanLabel[];
+  column_id: string | null;
+  reminders: TemplateReminder[];
 }
 
+// TemplateReminder is a DueOffset a template can hold: one relative to the
+// card's date, as a template has no dates to pick a moment from.
+export type TemplateReminder = { minutes: number } | { days: number; time: string } | { start: string };
+
 // KanbanTemplateInput is a template create (name required) or partial edit;
-// label_ids replaces the labels.
+// label_ids replaces the labels, reminders the reminders; column_id null
+// clears the column.
 export interface KanbanTemplateInput {
   name?: string;
   title?: string;
   description?: string;
   label_ids?: string[];
+  column_id?: string | null;
+  reminders?: TemplateReminder[];
 }
 
 // KanbanLabelEdit is a partial label edit; color null makes it automatic.
