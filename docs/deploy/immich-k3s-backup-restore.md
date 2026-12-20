@@ -56,7 +56,7 @@ takes both. Everything below exists because of that sentence.
 
 Three independent copies of the database, two tools, two buckets. The dump at
 02:00 is the one that still works with no cluster at all: it is a plain SQL
-file that any Postgres 18 can load.
+file that any Postgres 19 with VectorChord can load.
 
 The restic timer is described in
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 12. Without it
@@ -88,7 +88,7 @@ kubectl -n immich get cluster immich-database \
 
 # 4. Last night's dump exists
 ssh sirius 'ls -lt ~/services/immich/library/backups | head -2'
-#    immich-db-backup-<today>T020000-...-pg18.x.sql.gz, about 60 MB
+#    immich-db-backup-<today>T020000-...-pg19.x.sql.gz, about 60 MB
 
 # 5. Last night's restic run happened
 ssh sirius 'source ~/services/restic/restic-env && sudo -E restic snapshots --latest 1'
@@ -206,7 +206,8 @@ echo "psql exit=$?"                           # 0
 The second `sed` expression drops the dump's ownership lines, so every table
 belongs to `immich` whichever user wrote the dump. This exact pipeline was
 run on 2026-11-15 against the live nightly dump and a Postgres 18.6 +
-VectorChord 1.1.1 container: 17 seconds, no errors, 49,215 assets.
+VectorChord 1.1.1 container: 17 seconds, no errors, 49,215 assets. Run
+section 7.2 for the same check on Postgres 19.
 
 Start Immich. The dump must come from the same Immich version that is
 running, or an older one; Immich migrates an older database forward on start
@@ -403,8 +404,8 @@ always a way out. Stop Immich in the cluster, then on `sirius` follow
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 8 with the
 files already in place. Two differences from the Compose-era drill:
 
-- The dump is from Postgres 18 (`…-pg18.x.sql.gz`). The Compose database
-  image must be a Postgres 18 build of `ghcr.io/immich-app/postgres`, not the
+- The dump is from Postgres 19 (`…-pg19.x.sql.gz`). The Compose database
+  image must be a Postgres 19 build of `ghcr.io/immich-app/postgres`, not the
   `14-…` tag in the old Compose file.
 - The paths in the database start with `/data/`, so the Compose file must
   mount the library at `/data`, as the current release file does.
@@ -429,12 +430,16 @@ metadata:
   namespace: immich
 spec:
   instances: 1
-  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1   # same as the live cluster
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-standard-trixie   # same as the live cluster
   storage:
     storageClass: local-path          # the deleting class: cleans up after itself
     size: 20Gi
   postgresql:
     shared_preload_libraries: ["vchord.so"]
+    extensions:                       # same as the live cluster
+      - name: vchord
+        image:
+          reference: ghcr.io/pgsty/cnpg/vchord:1.5.0-19
   bootstrap:
     recovery:
       source: origin
@@ -458,7 +463,7 @@ done
 kubectl -n immich delete cluster immich-drill
 ```
 
-Use the `imageName` and `serverName` that `database.yaml` has at the time.
+Use the `imageName`, `extensions` and `serverName` that `database.yaml` has at the time.
 
 ### 7.2 Nightly dump: every three months, 2 minutes
 
@@ -467,7 +472,7 @@ database with no network and removes it afterwards.
 
 ```sh
 DUMP=$(ls -t ~/services/immich/library/backups/immich-db-backup-*.sql.gz | head -1)
-IMG=ghcr.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
+IMG=ghcr.io/immich-app/postgres:19-vectorchord1.5.0     # the live cluster's Postgres major and VectorChord
 
 docker run -d --rm --name immich-dump-drill --network none --shm-size 256mb \
   --user postgres --entrypoint bash $IMG -c \

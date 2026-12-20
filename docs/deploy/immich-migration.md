@@ -46,27 +46,47 @@ Once Immich runs in the cluster, backups and every kind of restore are in
 | Server | `immich_server` container | Official Helm chart, pinned to `sirius` |
 | Machine learning | `immich_machine_learning` | Same chart, prefers `sirius` |
 | Redis | `redis:6.2` container | Valkey from the chart, no persistence |
-| Database | `immich_postgres`, Postgres 14.19 + VectorChord 0.4.3, superuser `postgres`, 341 MB | CloudNativePG, Postgres 18 + VectorChord 1.1.1, on `sirius`'s SSD |
+| Database | `immich_postgres`, Postgres 14.19 + VectorChord 0.4.3, superuser `postgres`, 341 MB | CloudNativePG, Postgres 19 + VectorChord 1.5.0, on `sirius`'s SSD |
 | Library mount inside the container | `/usr/src/app/upload` (Compose file from an older release) | `/data` (fixed by the chart) |
 | URL | `immich.local.ejsadiarin.com` via Traefik (tailnet address, public DNS record) | `immich.lab.ejsadiarin.com` via the internal Gateway (tailnet devices only) |
 | Media backup | restic on `homelab`, run by hand | Same job, on `sirius`, on a timer |
 | Database backup | Immich's nightly dump into `library/backups` | That, plus continuous backup to B2 |
 
-State and versions checked 2026-11-15: Immich `v3.4.1` is both the latest
-release and what Compose runs (its tag floats on `release`). Chart `0.13.4`
-has a default image tag of `v3.2.0`, so the tag is set explicitly. Immich's
-image carries Postgres clients for 14 to 18 and supports VectorChord 0.3 up
-to, not including, 2.0.
+Versions, checked 2026-12-20:
 
-The move and an Immich upgrade never happen together: Compose is first pinned
-to the exact version the cluster will run.
+| | Today (Compose) | In the cluster |
+|---|---|---|
+| Immich | `v3.4.1` | `<IMMICH_VERSION>`: the `v4.0.x` that Compose runs by then (section 3.8) |
+| Chart | none | `0.14.0`, made for v4 |
+| Postgres | 14.19 | 19.0. CloudNativePG 1.30 supports 15 to 19 |
+| VectorChord | 0.4.3 | 1.5.0. Immich v4 accepts 0.3 up to, not including, 2 |
 
-The riskiest step is loading a Postgres 14 dump into Postgres 18 with a newer
-VectorChord. That was rehearsed on 2026-11-15: the live nightly dump was
-loaded into a throwaway `cloudnative-vectorchord:18.6-1.1.1` container with
-the command from section 6.3. It took 17 seconds with no errors; all 49,215
-assets, both search indexes and `vchord` 1.1.1 were present, and every table
-was owned by `immich`.
+The move and an Immich upgrade never happen together, so there are three
+steps, each proven before the next:
+
+1. **Now:** pin Compose to `v3.4.1`, the version it runs (section 3.3).
+2. **Before the move:** upgrade Compose to a settled `v4.0.x`, still on
+   Postgres 14 (section 3.8). `v4.0.0` came out on 2026-12-18 and upgrade bugs
+   were still open two days later.
+3. **The move:** the same Immich version, with the database loaded into
+   Postgres 19 (sections 4 to 8).
+
+Why not the older pair, `v3.4.1` with Postgres 18: chart `0.13.4` does not
+render on Helm 4.3.3
+([immich-charts#428](https://github.com/immich-app/immich-charts/issues/428)),
+which Flux `v2.10.2` ships, and it would leave a major Postgres upgrade for
+later. VectorChord now comes from the
+[pgsty fork](https://github.com/pgsty/vchord), which Immich's own images and
+chart example use; tensorchord's combined image has no Postgres 19 build.
+
+Immich's one-step Postgres upgrade (the `-upgrade` image) is for Compose. It
+is not used here: a dump loads into a new, empty Postgres 19, and the
+Postgres 14 directory stays untouched as the way back.
+
+The riskiest step is loading that dump. Postgres 14 into 18.6 with VectorChord
+1.1.1 was rehearsed on 2026-11-15: 17 seconds, no errors, all 49,215 assets and
+both search indexes. **Postgres 14 into 19 has not been rehearsed yet**;
+section 3.9 does it, and the cutover waits for it.
 
 ---
 
@@ -144,13 +164,17 @@ now.
 
 ### 3.3 Pin the version and replace the Compose file
 
-Compose runs `v3.4.1` through a floating tag. Pin it, so nothing upgrades
-underneath the migration:
+Compose runs `v3.4.1` through a floating tag (`release`), so the next
+`docker compose pull` would bring v4. Pin it. This changes the file only: the
+running containers are already `v3.4.1` and are not restarted.
 
 ```sh
+cd ~/services/immich
 grep -q '^IMMICH_VERSION=' .env \
   && sed -i 's/^IMMICH_VERSION=.*/IMMICH_VERSION=v3.4.1/' .env \
   || echo 'IMMICH_VERSION=v3.4.1' >> .env
+grep '^IMMICH_VERSION=' .env                           # IMMICH_VERSION=v3.4.1
+docker compose config --images | grep immich-app/immich   # both end in :v3.4.1
 ```
 
 The `docker-compose.yml` in `core-infra` is from an older release. It differs
@@ -257,6 +281,56 @@ docker exec immich_postgres psql -U postgres -d immich -At -c "
 ```
 
 On 2026-11-15: 49,215 assets, 44 albums, 1,941 faces, 1 user.
+
+### 3.8 Upgrade Compose to v4
+
+Do this once a `v4.0.x` has settled, at least a week before the move. Read
+the [v4 migration guide](https://immich.app/blog/v4-migration) and the release
+notes of every version up to `<IMMICH_VERSION>` first. What matters here:
+
+- **Keep the Postgres image as it is.** The v4 release's Compose file names
+  `postgres:19-vectorchord1.5.0`, which cannot start on a Postgres 14
+  directory. v4 still supports Postgres 14, so do not copy that line.
+- **The phone app must be v3 or v4.** v2 cannot talk to a v4 server.
+- **Going back means restoring the dump** below with `v3.4.1`: an older Immich
+  does not run on a newer version's database.
+- The machine-learning container downloads new models on first use.
+
+1. Take a database dump (**Administration → Job Queues → Create job → Create
+   Database Dump**), then run `,backup-homelab`.
+2. In `docker-compose.yml`, add `- ./cache:/cache` to `immich-server`'s volumes,
+   and `immich/cache/` to the repository's `.gitignore`. Change nothing else.
+3. Upgrade:
+
+   ```sh
+   cd ~/services/immich
+   sed -i 's/^IMMICH_VERSION=.*/IMMICH_VERSION=<IMMICH_VERSION>/' .env
+   docker compose config --images      # immich at <IMMICH_VERSION>; postgres still 14-vectorchord0.4.3-...
+   docker compose pull && docker compose up -d
+   docker compose logs -f immich-server
+   ```
+
+**Verify:** the timeline, an old photo, an old video, a search by content, an
+upload from the phone, and the next night's dump in `library/backups`. Then
+take the baseline in 3.7 again.
+
+### 3.9 Rehearse Postgres 14 into 19
+
+Run the database drill in
+[`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section 7.2
+with the newest dump Compose wrote after 3.8. It uses a throwaway Postgres 19
+container with no network. Before its last line (`docker stop`), also run:
+
+```sh
+docker exec immich-dump-drill psql -h /tmp -U postgres -d immich -c '\dx'
+#   vchord 1.5.0, vector, earthdistance, cube; no "vectors"
+docker exec immich-dump-drill psql -h /tmp -U postgres -d immich -Atc \
+  "SELECT indexname FROM pg_indexes WHERE indexdef ILIKE '%vchordrq%';"
+#   clip_index and face_index
+```
+
+`psql exit=0`, the asset count from 3.7 and both indexes: go on. Anything else:
+stop, and do not start section 6.
 
 ---
 
@@ -443,7 +517,7 @@ metadata:
   namespace: immich
 spec:
   instances: 1
-  imageName: ghcr.io/tensorchord/cloudnative-vectorchord:18.6-1.1.1
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-standard-trixie   # includes pgvector
 
   storage:
     storageClass: local-path-retain
@@ -455,6 +529,10 @@ spec:
 
   postgresql:
     shared_preload_libraries: ["vchord.so"]
+    extensions:                        # VectorChord, mounted from its own image
+      - name: vchord
+        image:
+          reference: ghcr.io/pgsty/cnpg/vchord:1.5.0-19   # <VectorChord>-<Postgres major>
 
   bootstrap:
     initdb:
@@ -500,10 +578,11 @@ spec:
 A single instance has no failover. If `sirius` is down, Immich is down anyway,
 because the library is on that node.
 
-The alternative the chart's own example uses is the stock CloudNativePG
-Postgres image with VectorChord attached as an extension image. It is cleaner
-long-term but depends on a newer Kubernetes feature; the single combined image
-above is the simpler start.
+This is the setup in the chart's own example: the stock CloudNativePG image,
+with VectorChord mounted from an extension image. That needs Kubernetes 1.35,
+containerd 2.1 and Postgres 18, or later; this cluster has all three. The
+`-19` in the extension's tag must match the Postgres major version. The
+restore in section 6.3 creates the extensions, so nothing else does.
 
 **Verify**
 
@@ -514,6 +593,7 @@ kubectl -n immich exec immich-database-1 -c postgres -- psql -c '\du immich'
 #   attributes include Superuser
 kubectl -n immich exec immich-database-1 -c postgres -- \
   psql -d immich -c "SELECT name, default_version FROM pg_available_extensions WHERE name IN ('vchord','vector');"
+#   both listed, vchord at 1.5.0
 ```
 
 If `immich` is not a superuser, the operator did not apply the managed role to
@@ -599,7 +679,7 @@ scp homelab:immich-cutover.sql.gz .
 The `sed` line is from Immich's own restore procedure. `--single-transaction`
 with `ON_ERROR_STOP` means a failure leaves the database empty rather than
 half-loaded; fix the cause and run it again. Expect it to finish in under a
-minute (17 seconds in the 2026-11-15 rehearsal).
+minute (17 seconds into Postgres 18 in the 2026-11-15 rehearsal).
 
 **Verify**
 
@@ -607,7 +687,7 @@ minute (17 seconds in the 2026-11-15 rehearsal).
 kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich -Atc \
   'SELECT count(*) FROM asset;'                       # matches the baseline from 3.7
 kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich -c '\dx'
-#   vchord at 1.1.x, vector, earthdistance, cube; no "vectors"
+#   vchord at 1.5.0, vector, earthdistance, cube; no "vectors"
 kubectl -n immich exec immich-database-1 -c postgres -- psql -d immich -Atc \
   "SELECT tableowner, count(*) FROM pg_tables WHERE schemaname='public' GROUP BY 1;"
 #   every table owned by immich
@@ -629,7 +709,7 @@ spec:
   interval: 12h
   url: oci://ghcr.io/immich-app/immich-charts/immich
   ref:
-    tag: 0.13.4
+    tag: 0.14.0
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -648,7 +728,7 @@ spec:
         containers:
           main:
             image:
-              tag: v3.4.1                      # same as Compose; bump deliberately
+              tag: <IMMICH_VERSION>            # same as Compose (3.8); bump deliberately
             env:
               TZ: Asia/Manila
               DB_HOSTNAME: immich-database-rw    # Service created by CloudNativePG
@@ -708,7 +788,7 @@ go depends on that library's version. Before pushing, render it and check the
 three things that matter:
 
 ```sh
-helm template immich oci://ghcr.io/immich-app/immich-charts/immich --version 0.13.4 \
+helm template immich oci://ghcr.io/immich-app/immich-charts/immich --version 0.14.0 \
   -n immich -f values.yaml > /tmp/immich.yaml
 grep -n -A3 'nodeSelector' /tmp/immich.yaml          # server pinned to sirius
 grep -n -B2 -A2 'mountPath: /data' /tmp/immich.yaml  # library mounted at /data
@@ -717,7 +797,14 @@ grep -n 'DB_HOSTNAME' /tmp/immich.yaml               # present on the server
 
 The chart mounts the library claim at `/data` by default. If the rendered
 output shows anything else, stop: the paths in the database (section 3.4)
-must match the mount.
+must match the mount. Rendered on 2026-12-20 with chart `0.14.0` and these
+values: the server is pinned to `sirius`, the library is at `/data`, and the
+Service is `immich-server` on 2283.
+
+The chart sets the machine-learning address through
+`IMMICH_CONFIG_MACHINE_LEARNING_URLS`, so that one field is read-only in the
+web UI. The server's `/cache` is an `emptyDir`: what it holds is downloaded
+again when needed.
 
 The route, `apps/immich/route.yaml`:
 
@@ -855,7 +942,7 @@ kubectl -n immich get backup                     # phase: completed
 kubectl -n immich get cluster immich-database -o jsonpath='{.status.conditions}' | jq
 #   ContinuousArchiving: True
 ssh sirius 'ls -lt ~/services/immich/library/backups | head -2'
-#   a dump named ...-pg18.x.sql.gz from last night
+#   a dump named ...-pg19.x.sql.gz from last night
 ```
 
 Day-to-day checks and every restore path (one bad day, a lost database
