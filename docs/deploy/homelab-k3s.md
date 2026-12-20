@@ -95,7 +95,7 @@ section assumes something else, this table wins.
 | Backups | restic to B2 through `,backup-homelab`, run by hand; no timer. Its 12 targets already include `~/vault`; `,verify-backup` checks a snapshot | The job moves to `sirius` with the library (section 3.2) |
 | Restore drill | `~/services/RESTORE.md`, `homelab` → `sirius`, 2026-12-13: **PASS**. 222 GiB restored in 3 h 42 min; Immich rows equal, every original's SHA-1 matched; `coredb` 41/41 tables; Gitea clone and push | Step 0 is done. The times are the yardstick for restoring from restic ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.4) |
 | `core-infra` | The repository checked out at `~/services`; public on GitHub | Everything secret goes in as sops-encrypted files (section 7). The pre-commit guard there is not optional |
-| Ubuntu 26.04 and k3s's containerd | On 2026-12-14, section 5's `cilium connectivity test` failed on `sirius`: AppArmor denied every signal between processes in one container ([k3s#15079](https://github.com/k3s-io/k3s/issues/15079), [containerd#14485](https://github.com/containerd/containerd/issues/14485)). Ubuntu's `kernel.apparmor_restrict_unprivileged_unconfined=1` stacks each container's label (`cri-containerd.apparmor.d//&unconfined`), and containerd's profile before `v2.3.8` allows signals only to the plain name. k3s `v1.36.7+k3s1` bundles containerd `v2.3.7`; `v1.36.8+k3s1` bundles `v2.3.8` | A node on Ubuntu 26.04 needs k3s with containerd `v2.3.8` or later, and a reboot after the upgrade (a loaded profile survives it). Without it PostgreSQL 18 hangs, so `coredb` and Immich's database cannot run on `sirius`. Section 5's Verify waits for `v1.36.8+k3s1`; section 21 has the symptom |
+| Ubuntu 26.04 and k3s's containerd | On 2026-12-14, section 5's `cilium connectivity test` failed on `sirius`: AppArmor denied every signal between processes in one container ([k3s#15079](https://github.com/k3s-io/k3s/issues/15079), [containerd#14485](https://github.com/containerd/containerd/issues/14485)). Ubuntu's `kernel.apparmor_restrict_unprivileged_unconfined=1` stacks each container's label (`cri-containerd.apparmor.d//&unconfined`), and containerd's profile before `v2.3.8` allows signals only to the plain name. k3s `v1.36.7+k3s1` bundles containerd `v2.3.7`; `v1.36.8+k3s1` bundles `v2.3.8` | A node on Ubuntu 26.04 needs k3s with containerd `v2.3.8` or later, and a reboot after the upgrade (a loaded profile survives it). Without it PostgreSQL 18 hangs, so `coredb` and Immich's database cannot run on `sirius`. `v1.36.8+k3s1` (2026-12-16) is the pin. A node installed on an older k3s upgrades in place: section 4's (or 6's) install line with the new version, then a reboot. Section 21 has the symptom |
 
 - [1. Design](#1-design)
 - [2. Before you start](#2-before-you-start)
@@ -210,11 +210,11 @@ the database primary and the data are on `sirius`. Some downtime is
 acceptable here, and the cure is three servers (section 20), not a second
 server.
 
-### Pinned versions (checked 2026-11-10; patches raised 2026-12-14)
+### Pinned versions (checked 2026-11-10; patches raised 2026-12-14, k3s 2026-12-20)
 
 | Component | Version | Note |
 |---|---|---|
-| k3s | `v1.36.7+k3s1` | **Not** 1.37: Cilium 1.20 is tested with Kubernetes 1.33–1.36 |
+| k3s | `v1.36.8+k3s1` | **Not** 1.37: Cilium 1.20 is tested with Kubernetes 1.33–1.36. At least `v1.36.8`: it bundles containerd `v2.3.8`, which Ubuntu 26.04 needs ("Where things stand") |
 | Cilium (chart and CLI target) | `1.20.5` | cilium-cli `v0.20.3` |
 | Gateway API CRDs | `v1.6.3` | The version Cilium 1.20 documents, not the newest release |
 | CoreDNS chart | `1.50.8` | CoreDNS `1.14.7`; replaces k3s's bundled copy (section 5.4) |
@@ -664,7 +664,7 @@ sudo install -d -m 700 /etc/rancher/k3s
 sudo chmod 600 /etc/rancher/k3s/config.yaml
 
 [ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
-curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.7+k3s1' sh -s - server
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.8+k3s1' sh -s - server
 sudo cat /var/lib/rancher/k3s/server/token      # into the off-site store, now
 ```
 
@@ -943,7 +943,7 @@ node-name: homelab
 ```
 
 ```sh
-curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.7+k3s1' sh -s - agent
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='v1.36.8+k3s1' sh -s - agent
 ```
 
 Label the nodes so workloads can express a preference:
@@ -4232,7 +4232,7 @@ manager understands on its own, and names where to look for releases:
 
 ```yaml
 # renovate: datasource=github-releases depName=k3s-io/k3s
-version: v1.36.7+k3s1
+version: v1.36.8+k3s1
 ```
 
 ### Renovate
@@ -4350,7 +4350,7 @@ spec:
   concurrency: 1
   cordon: true
   # renovate: datasource=github-releases depName=k3s-io/k3s
-  version: v1.36.7+k3s1
+  version: v1.36.8+k3s1
   serviceAccountName: system-upgrade
   nodeSelector:
     matchExpressions:
@@ -4367,7 +4367,7 @@ spec:
   concurrency: 1
   cordon: true
   # renovate: datasource=github-releases depName=k3s-io/k3s
-  version: v1.36.7+k3s1
+  version: v1.36.8+k3s1
   serviceAccountName: system-upgrade
   nodeSelector:
     matchExpressions:
@@ -4382,7 +4382,7 @@ spec:
 Renovate bumps both Plans in one pull request. Release candidates
 (`-rc1+k3s1`) do not match the versioning pattern and are never offered.
 
-**Patch** (`v1.36.7` → `v1.36.8`): merge it.
+**Patch** (`v1.36.8` → `v1.36.9`): merge it.
 
 **Minor** (`v1.36` → `v1.37`): it waits in the Dependency Dashboard. Before
 ticking it:
