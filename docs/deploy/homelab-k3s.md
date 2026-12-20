@@ -86,7 +86,7 @@ section assumes something else, this table wins.
 | Topic | Today | What it means for this guide |
 |---|---|---|
 | Machines | `homelab` (N100, 12 GB, Debian 12) runs everything. `sirius` (i5-7500T, 16 GB, **Ubuntu 26.04**) is on the tailnet; it ran the restore drill and its teardown left it empty, with Docker and restic installed and a fresh clone of `~/services`. After the drill it ran one container, `aurelith` (the owner's game, port 4180); it was removed and Docker disabled on 2026-12-14, in section 3.1. There is no SSH between the two servers | Both keep their host names; the node names match them (sections 4 and 6). Section 3.1 has what differs on Ubuntu and what the drill left. `zolt` is a third node, later (section 20) |
-| Disks | `homelab`: one 477 GB NVMe (467 GB usable), **90 % full, 49 GB free**: the Immich library, and about 100 GB of Docker leftovers (build cache 47, unused images 38, unused volumes 14). `sirius`: one 512 GB SSD (checked: etcd needs fast disk writes). No data drives are attached | Longhorn places nothing on `homelab` until its leftovers are freed: section 10.2 says how, before Longhorn goes in. Skip "Data drives" in section 3 |
+| Disks | `homelab`: one 477 GB NVMe (467 GB usable), 90 % full on 2026-12-13, **71 % full with 133 GB free** since its Docker leftovers were removed on 2026-12-20 (section 6). 14 GB of unused volumes are left on purpose. `sirius`: one 512 GB SSD (checked: etcd needs fast disk writes). No data drives are attached | Longhorn places nothing on `homelab` below about 117 GB free: check again before it goes in (section 10.2). Skip "Data drives" in section 3 |
 | Immich | `v3.4.1` on Compose on `homelab` (v4 came out 2026-12-18; Compose goes to it before the move, and the cluster's database is Postgres 19: [`immich-migration.md`](./immich-migration.md) section 1). Library at `~/services/immich/library` on that NVMe: **209 GB** (176 GB of originals), 52,388 assets. It was 181 GB on 2026-11-15 | The library moves to `sirius` with Immich (step 7); `homelab`'s copy is kept until the move is proven. Its growth decides when `sirius` needs a data drive (section 10.2) |
 | Running on Compose | Traefik, Immich, Gitea, ntfy, Glance, BentoPDF, the coregateway stack | Each moves: the coregateway stack in section 15, Immich in its own guide, the rest in section 16. Section 16.5 then empties Compose and retires Traefik |
 | Not running | AdGuard Home (stopped for months; dropped from this design), Vaultwarden, Authentik, Uptime Kuma, Beszel | Secrets this guide says to keep "off-site" go in the off-site store (section 2), never on a node |
@@ -953,8 +953,22 @@ kubectl -n kube-system get svc kube-dns         # CLUSTER-IP 10.43.0.10
 kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # one Running; the second Pending until section 6
 kubectl run dnstest --rm -i --restart=Never --image=busybox:1.37 -- nslookup kubernetes.default.svc.cluster.local
 #   Address: 10.43.0.1. Use the full name: busybox's nslookup skips the search domains
-cilium connectivity test                        # passes (takes several minutes)
+cilium connectivity test --external-target www.google.com.   # about 10 minutes; let it finish
 ```
+
+Two things about the connectivity test:
+
+- **`--external-target`**: the default site, `one.one.one.one`, has a P-384
+  certificate since 2026, which Cilium's proxy does not accept. With it, the
+  `client-egress-l7-tls-headers` tests fail with 503 on a healthy cluster.
+- **`no-unexpected-packet-drops` may fail, alone.** It did on 2026-12-20 (79 of
+  80 passed): the router sends VLAN-tagged announcements, which Cilium drops
+  because no node has a VLAN. Accept it only when the reason listed is `VLAN
+  traffic disallowed by VLAN filter` (a stray fragment beside it is fine).
+
+After a node reboot, `check-log-errors` fails on the pods' restart counts.
+Restart Cilium's pods first: `kubectl -n kube-system rollout restart ds/cilium
+ds/cilium-envoy deploy/cilium-operator deploy/hubble-relay deploy/hubble-ui`.
 
 ---
 
@@ -962,6 +976,24 @@ cilium connectivity test                        # passes (takes several minutes)
 
 Do this only after section 5 verifies. `homelab` keeps Docker and the Compose
 stack; k3s uses its own containerd and the two do not share containers.
+
+**Free the disk first.** k3s evicts pods when about 5 % of the disk is free,
+and needs room for its own images. Docker's leftovers grow with every `make
+stack-up`. Ask the owner first. Nothing running uses them, and `image prune
+-a` keeps every image a container uses:
+
+```sh
+# homelab
+[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
+docker system df                 # RECLAIMABLE: build cache and images
+docker builder prune -a -f | tail -1
+docker image prune -a -f | tail -1
+df -h / | tail -1                # 130 GB or more free
+docker ps -q | wc -l             # the same number of containers as before
+```
+
+On 2026-12-20 this took the disk from 92 % to 71 % full (133 GB free). Then do
+section 3.1 on `homelab`, if it is not done yet.
 
 `/etc/rancher/k3s/config.yaml` on `homelab`:
 
@@ -1008,7 +1040,7 @@ kubectl -n kube-system exec "$(kubectl -n kube-system get pod -l k8s-app=cilium 
   | grep -E '<HOMELAB_NIC>|enp1s0|tailscale0'
 #   <HOMELAB_NIC> and tailscale0: Selected true; enp1s0: false (section 5.2's devices)
 kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide   # 2 Running, one per node
-cilium connectivity test                        # passes across both nodes
+cilium connectivity test --external-target www.google.com.   # passes across both nodes (section 5's two notes apply)
 # On homelab: Compose apps still answer
 curl -skI https://immich.local.ejsadiarin.com | head -1
 ```
@@ -1393,16 +1425,12 @@ the OS when it counts what it may schedule
 **no** replicas, and every two-replica volume, starting with this section's
 probe claim, stays degraded.
 
-**Before installing Longhorn**, free `homelab`'s Docker leftovers. Ask the
-owner first. Nothing running uses them, and `image prune -a` keeps every
-image a container uses:
+**Before installing Longhorn**, check `homelab`'s free space. Section 6 freed
+its Docker leftovers; they grow back while Compose builds there. Below 130 GB
+free, run section 6's cleanup again:
 
 ```sh
 # homelab
-[ "$(hostname)" = homelab ] || echo "STOP: this is not homelab"
-docker system df                 # RECLAIMABLE: build cache ~47 GB, images ~38 GB
-docker builder prune -a -f
-docker image prune -a -f
 df -h / | tail -1                # 130 GB or more free
 ```
 
