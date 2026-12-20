@@ -1658,7 +1658,10 @@ spec:
 
 Start on staging: production has strict rate limits and a misconfigured token
 burns them quickly. When the staging certificate is `Ready`, change the issuer
-to `letsencrypt-prod`, push, and delete the old Secret so it is re-issued.
+to `letsencrypt-prod` and push. cert-manager sees the new issuer and replaces
+the certificate by itself, in a few minutes (done so on 2026-12-21). Do not
+delete the Secret to hurry it: that can order a second certificate, and
+production allows only a few identical ones a week.
 
 **Verify**
 
@@ -1666,6 +1669,8 @@ to `letsencrypt-prod`, push, and delete the old Secret so it is re-issued.
 kubectl get clusterissuer                              # both Ready True
 kubectl -n gateway get certificate lab-wildcard        # Ready True (1–3 minutes)
 kubectl -n gateway describe challenge                  # empty once solved
+kubectl -n gateway get secret lab-wildcard-tls -o jsonpath='{.data.tls\.crt}' | base64 -d \
+  | openssl x509 -noout -issuer -enddate               # Let's Encrypt, without "(STAGING)"
 ```
 
 ---
