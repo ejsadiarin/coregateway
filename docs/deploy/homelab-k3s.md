@@ -1578,17 +1578,28 @@ once that drill has passed.
 The internal wildcard is issued over DNS-01, so nothing has to be reachable
 from the internet. Cloudflare's own edge certificate covers the public name.
 
-`infrastructure/configs/cloudflare-token.sops.yaml`:
+`infrastructure/configs/cloudflare-token.sops.yaml`, encrypted straight from a
+hidden prompt, as in section 10.2:
 
-```yaml
+```sh
+cd core-infra
+F=infrastructure/configs/cloudflare-token.sops.yaml
+printf 'Cloudflare token: '; read -rs A; echo          # cert-manager-dns01
+sops encrypt --filename-override $F --input-type yaml --output-type yaml /dev/stdin > $F <<EOF
 apiVersion: v1
 kind: Secret
 metadata:
   name: cloudflare-api-token
   namespace: cert-manager
 stringData:
-  api-token: <cert-manager-dns01 token>
+  api-token: '$A'
+EOF
+unset A
+grep -c 'ENC\[' $F                # 2: the token and the checksum
 ```
+
+The issuers carry no `email`: `core-infra` is public, the field is optional,
+and Let's Encrypt no longer sends expiry mails. cert-manager renews by itself.
 
 `infrastructure/configs/issuers.yaml`:
 
@@ -1600,7 +1611,6 @@ metadata:
 spec:
   acme:
     server: https://acme-staging-v02.api.letsencrypt.org/directory
-    email: <your email>
     privateKeySecretRef: {name: letsencrypt-staging-account}
     solvers:
       - dns01:
@@ -1616,7 +1626,6 @@ metadata:
 spec:
   acme:
     server: https://acme-v02.api.letsencrypt.org/directory
-    email: <your email>
     privateKeySecretRef: {name: letsencrypt-prod-account}
     solvers:
       - dns01:
