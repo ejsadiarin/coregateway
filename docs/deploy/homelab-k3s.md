@@ -410,6 +410,35 @@ EOF
 sudo sysctl --system
 ```
 
+**Let Cilium's proxy work beside Tailscale.** Tailscale sets
+`net.ipv4.conf.all.src_valid_mark=1`. The kernel then counts Cilium's mark on
+proxied packets when it checks where they came from, takes them for packets
+from the node itself, and drops them
+([cilium#48706](https://github.com/cilium/cilium/issues/48706), closed
+without a fix). Everything through the proxy times out or answers 503: DNS and
+HTTP policies, and by the same check both Gateways. `accept_local` lets those
+packets in, on the pods' interfaces, the wired card and `tailscale0`:
+
+```sh
+cat <<'EOF' | sudo tee /etc/sysctl.d/91-cilium-tailscale.conf
+-net.ipv4.conf.lxc*.accept_local = 1
+-net.ipv4.conf.en*.accept_local = 1
+-net.ipv4.conf.tailscale0.accept_local = 1
+EOF
+sudo sysctl -p /etc/sysctl.d/91-cilium-tailscale.conf
+cat /proc/sys/net/ipv4/conf/{<NIC>,tailscale0}/accept_local     # 1 and 1
+```
+
+The pods' interfaces (`lxc…`) do not exist before Cilium runs; systemd applies
+the file to each interface as it appears. Do not set `src_valid_mark` to 0
+instead: Tailscale sets it again when it starts.
+
+What it gives up: the kernel no longer drops a packet on these interfaces that
+claims to come from the node's own address. Only a device on the home network
+could send one, and the answer goes to the node, not to the sender. Nothing on
+the internet can: the nodes have no public address and the router forwards no
+port.
+
 If `multipathd` is installed, stop it from claiming Longhorn devices:
 
 ```sh
@@ -4662,6 +4691,8 @@ one record per `HTTPRoute`.
 | Symptom | Likely cause | Check |
 |---|---|---|
 | `cilium connectivity test` fails `waiting for lookup … exit code 139 … kill: Permission denied`; PostgreSQL hangs or `pg_ctl` cannot signal; `kill` of a child inside a pod gives `Permission denied` | AppArmor on Ubuntu 26.04 stacks the container label, and containerd before `v2.3.8` does not allow signals to the stacked name ("Where things stand") | On the node: `journalctl -k \| grep 'apparmor="DENIED" operation="signal"'` shows `peer="cri-containerd.apparmor.d//&unconfined"`; `sysctl kernel.apparmor_restrict_unprivileged_unconfined` is `1`. Fix: k3s with containerd `v2.3.8` or later (`v1.36.8+k3s1`), then reboot the node |
+| `cilium connectivity test`: `l7` or DNS tests fail with `exit code 28` or 503 while plain pod traffic passes; a Gateway accepts connections but times out | Tailscale's `src_valid_mark=1` makes the kernel drop packets marked for Cilium's proxy | On the node: `cat /proc/sys/net/ipv4/conf/{lxc*,en*,tailscale0}/accept_local` is all `1` (section 3.1). `ip route get <pod IP> from 1.0.0.1 iif <NIC> mark 0x200` answers `local …`, not `Invalid argument` |
+| `cilium connectivity test` stops at once with `timeout reached waiting for lookup` | A run stopped with Ctrl-C left its policies behind | `kubectl delete ns cilium-test-1 cilium-test-ccnp1 cilium-test-ccnp2`, then run it again |
 | Node stays `NotReady` after install | No CNI yet, or Cilium cannot reach the API | `cilium status`; `k8sServiceHost` must be `k3s.lab.ejsadiarin.com`, resolvable on the node (section 2), not `127.0.0.1` |
 | `GatewayClass cilium` missing | CRDs were applied after Cilium started | `kubectl -n kube-system rollout restart deploy/cilium-operator ds/cilium` |
 | Gateway `PROGRAMMED False`, no address | Address pool missing or exhausted | `kubectl get ciliumloadbalancerippool`, `kubectl -n gateway describe svc cilium-gateway-internal` |
