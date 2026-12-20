@@ -1113,7 +1113,8 @@ Add a guard so plaintext never gets committed. In `core-infra`,
 
 ```sh
 #!/bin/sh
-for f in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.sops\.ya?ml$'); do
+# [^/] skips .sops.yaml itself: the rules file holds only public keys
+for f in $(git diff --cached --name-only --diff-filter=ACM | grep -E '[^/]\.sops\.ya?ml$'); do
   grep -q '^sops:' "$f" || { echo "NOT ENCRYPTED: $f"; exit 1; }
 done
 ```
