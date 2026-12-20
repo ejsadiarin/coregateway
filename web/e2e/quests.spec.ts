@@ -241,3 +241,47 @@ test("a speaking game keeps a note on how it went, and shows the last one next t
   await expect(notes.getByRole("listitem").first()).toContainText("One sentence");
   await expect(notes.getByRole("listitem").first()).toContainText("Next: one point, then an analogy.");
 });
+
+test.describe("on a desktop", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("the quests' sheets lay out across (coregateway#229)", async ({ page }) => {
+    await add(page, {
+      parts: [
+        { name: "Walk", goal: 1, step: 1 },
+        { name: "Push-ups", goal: 100, unit: "reps", step: 10 },
+        { name: "V-crunches", goal: 100, unit: "reps", step: 10 },
+        { name: "Squats", goal: 100, unit: "reps", step: 10 },
+      ],
+    });
+    await add(page, { title: "Articulation practice", area: "voice", kind: "speak" });
+    await page.goto("/dashboard");
+    // b sits to the right of a; in a row of cards, level with it too.
+    const across = async (a: { boundingBox(): Promise<{ x: number; y: number; width: number } | null> }, b: typeof a, level = false) => {
+      const [one, two] = [(await a.boundingBox())!, (await b.boundingBox())!];
+      expect(two.x).toBeGreaterThan(one.x + one.width);
+      if (level) expect(Math.abs(one.y - two.y)).toBeLessThan(2);
+    };
+
+    // Parts as cards, two across.
+    await quests(page).getByRole("button", { name: "Open Move's parts" }).click();
+    const sheet = page.getByRole("dialog", { name: "Move" });
+    const parts = sheet.getByRole("list", { name: "Parts of Move" }).getByRole("listitem");
+    await across(parts.nth(0), parts.nth(1), true);
+
+    // The editor: what it is on the left, how it clears on the right.
+    await sheet.getByRole("button", { name: "Edit" }).click();
+    const editor = page.getByRole("dialog", { name: "Edit quest" });
+    await across(editor.getByLabel("Name", { exact: true }), editor.getByRole("radiogroup", { name: "How you clear it" }));
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
+
+    // The game: what to talk about on the left, the clock and Start on the right.
+    await quests(page).getByRole("button", { name: /^Articulation practice/ }).click();
+    const game = page.getByRole("dialog").last();
+    await across(game.getByRole("button", { name: "Another one" }), game.getByRole("timer"));
+    await game.getByRole("button", { name: "Other games" }).click();
+    const games = game.getByRole("listitem");
+    await across(games.nth(0), games.nth(1), true);
+  });
+});

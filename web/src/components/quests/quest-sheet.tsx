@@ -32,7 +32,7 @@ function PartRow({ part, count, onCount }: { part: QuestPart; count: number; onC
   const unit = part.unit ? ` ${part.unit}` : "";
   if (part.goal === 1) {
     return (
-      <li className="flex min-h-14 items-center gap-3">
+      <li className="flex min-h-14 items-center gap-3 lg:rounded-xl lg:border lg:border-border lg:px-4 lg:py-3">
         <span className={cn("flex-1 font-medium", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>{part.name}</span>
         <Button
           variant={done ? "outline" : "default"}
@@ -48,7 +48,7 @@ function PartRow({ part, count, onCount }: { part: QuestPart; count: number; onC
     );
   }
   return (
-    <li className="py-2">
+    <li className="py-2 lg:rounded-xl lg:border lg:border-border lg:p-4">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <p className={cn("font-medium", done && "text-muted-foreground")}>{part.name}</p>
@@ -105,6 +105,10 @@ export function QuestSheet({
   return (
     <BottomSheet
       open
+      // A quest in parts lays its parts out as cards, two across, on a
+      // desktop (coregateway#229); one tick or one count stays compact.
+      wide={hasParts(quest) ? "desktop" : undefined}
+      className={hasParts(quest) ? "lg:w-[min(760px,calc(100vw-4rem))]" : undefined}
       onOpenChange={(open) => !open && onClose()}
       title={quest.title}
       description={`Today's progress on ${quest.title}`}
@@ -157,7 +161,7 @@ export function QuestSheet({
       }
     >
       {hasParts(quest) && (
-        <ul className="divide-y divide-border" aria-label={`Parts of ${quest.title}`}>
+        <ul className="divide-y divide-border lg:grid lg:grid-cols-2 lg:gap-3 lg:divide-y-0" aria-label={`Parts of ${quest.title}`}>
           {parts.map((p, i) => (
             <PartRow
               key={`${i}:${p.name}`}

@@ -97,6 +97,14 @@ note without the link (coregateway#224).
   write at the end goes to your Feed; nothing is read from or written to the
   journal.
 
+On a desktop the quests' pop-ups lay out across (coregateway#229): a quest
+in parts shows its parts as cards, two across; a speaking game has what to
+talk about (and the part under way) on the left and the parts, clock and
+buttons on the right, its end has the result on the left and the note on the
+right, and **Other games** and your notes are two columns; the editor has
+name, note, area, days and what it opens on the left, and how it clears on
+the right. A quest that is one tick or one count stays a compact pop-up.
+
 The games' words and prompts are in `src/lib/speaking.ts`. How quests are
 stored and counted: [coreban's README](../services/coreban/README.md#features).
 
