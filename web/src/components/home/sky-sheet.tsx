@@ -83,6 +83,9 @@ export function SkySheet({
   return (
     <BottomSheet
       open
+      // On a desktop it lays out across (coregateway#228): the hours fill
+      // the width and the sun and the moon sit side by side.
+      wide={choosing ? undefined : "desktop"}
       onOpenChange={(open) => !open && onClose()}
       title={choosing ? "Weather" : "Today's sky"}
       description={choosing ? "The city whose weather Home shows" : `The next hours and the sun's day in ${city?.name}`}
@@ -140,28 +143,30 @@ export function SkySheet({
               timeZone={timeZone}
             />
           )}
-          {city && (
-            <button
-              type="button"
-              onClick={() => setChoosing(true)}
-              className="flex min-h-11 items-center gap-3 rounded-xl border border-border px-3 py-2 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{city.name}</span>
-                <span className="block truncate text-xs text-muted-foreground">{city.region}</span>
-              </span>
-              <span className="text-xs text-muted-foreground">Change city</span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-            </button>
-          )}
-          <p className="text-[11px] text-muted-foreground">
-            Forecast from{" "}
-            <a href={OPEN_METEO} target="_blank" rel="noreferrer" className="underline underline-offset-2">
-              Open-Meteo
-            </a>
-            ; the sun's and moon's times worked out on this device.
-          </p>
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:gap-10">
+            {city && (
+              <button
+                type="button"
+                onClick={() => setChoosing(true)}
+                className="flex min-h-11 items-center gap-3 rounded-xl border border-border px-3 py-2 text-left outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring lg:w-[calc(50%-1.25rem)] lg:shrink-0"
+              >
+                <MapPin className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{city.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{city.region}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">Change city</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+              </button>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              Forecast from{" "}
+              <a href={OPEN_METEO} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                Open-Meteo
+              </a>
+              ; the sun's and moon's times worked out on this device.
+            </p>
+          </div>
         </>
       )}
     </BottomSheet>
@@ -238,7 +243,7 @@ function Hours({
       {ahead.length === 0 ? (
         <p className="text-sm text-muted-foreground">The hourly forecast shows once the weather is read again.</p>
       ) : (
-        <ol className="-mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none]">
+        <ol className="-mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto overscroll-x-contain px-4 pb-1 [scrollbar-width:none] lg:mx-0 lg:overflow-visible lg:px-0">
           {ahead.map((h, i) => {
             const Icon = h.sky === "clear" && !up(h.at) ? Moon : ICONS[h.sky];
             const name = i === 0 && h.at <= now ? "Now" : label(h.at);
@@ -248,7 +253,7 @@ function Hours({
                 key={h.at}
                 aria-label={`${name}: ${Math.round(h.temperature)}°, ${SKY_WORDS[h.sky]}${h.rain !== null ? `, ${h.rain}% chance of rain` : ""}`}
                 className={cn(
-                  "flex w-14 shrink-0 snap-start flex-col items-center gap-1.5 rounded-xl py-2",
+                  "flex w-14 shrink-0 snap-start flex-col items-center gap-1.5 rounded-xl py-2 lg:w-auto lg:min-w-0 lg:flex-1 lg:shrink",
                   name === "Now" && "bg-muted/60",
                 )}
               >
@@ -350,20 +355,26 @@ function SkyBodies({
   const dark = now < day.rise.getTime() || now >= day.set.getTime();
   const [body, setBody] = useState<"sun" | "moon">(dark ? "moon" : "sun");
 
+  // A phone shows one at a time behind the switch; a desktop has room for
+  // both side by side, each under its own heading, and no switch
+  // (coregateway#228).
   return (
-    <section aria-labelledby="sky-body">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <h3 id="sky-body" className="text-sm font-medium">
-          {body === "sun" ? "The sun" : "The moon"}
-        </h3>
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2 lg:hidden">
+        <h3 className="text-sm font-medium">{body === "sun" ? "The sun" : "The moon"}</h3>
         <Segmented options={["sun", "moon"] as const} value={body} onChange={setBody} label="Sun or moon" className="w-36" />
       </div>
-      {body === "sun" ? (
-        <SunRows sun={sun} light={light} tomorrow={tomorrow} yesterday={yesterday} now={now} timeZone={timeZone} />
-      ) : (
-        <MoonRows city={city} today={today} now={now} timeZone={timeZone} />
-      )}
-    </section>
+      <div className="lg:grid lg:grid-cols-2 lg:gap-10">
+        <section aria-label="The sun" className={cn(body !== "sun" && "max-lg:hidden")}>
+          <h3 className="mb-1 flex min-h-9 items-center text-sm font-medium max-lg:hidden">The sun</h3>
+          <SunRows sun={sun} light={light} tomorrow={tomorrow} yesterday={yesterday} now={now} timeZone={timeZone} />
+        </section>
+        <section aria-label="The moon" className={cn(body !== "moon" && "max-lg:hidden")}>
+          <h3 className="mb-1 flex min-h-9 items-center text-sm font-medium max-lg:hidden">The moon</h3>
+          <MoonRows city={city} today={today} now={now} timeZone={timeZone} />
+        </section>
+      </div>
+    </div>
   );
 }
 

@@ -342,9 +342,16 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   await expect(hours).toHaveCount(13);
   await expect(hours.first()).toHaveAccessibleName(/^Now: 26°, cloudy, 10% chance of rain$/);
   await expect(hours.nth(2)).toHaveAccessibleName(/, raining, 70% chance of rain$/);
-  // Sun or moon, switched at the top right of their section.
-  const bodies = sheet.getByRole("radiogroup", { name: "Sun or moon" });
-  await bodies.getByRole("radio", { name: "Moon" }).click();
+  // On a desktop it lays out across (coregateway#228): the hours fit with
+  // no scrolling, and the sun and the moon sit side by side with no switch
+  // (a phone switches between them; see "on a phone" below).
+  const row = sheet.getByRole("region", { name: "Next 12 hours" }).getByRole("list");
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(sheet.getByRole("radiogroup", { name: "Sun or moon" })).toBeHidden();
+  const sunBox = (await sheet.getByRole("region", { name: "The sun" }).boundingBox())!;
+  const moonBox = (await sheet.getByRole("region", { name: "The moon" }).boundingBox())!;
+  expect(Math.abs(sunBox.y - moonBox.y)).toBeLessThan(2);
+  expect(moonBox.x).toBeGreaterThan(sunBox.x + sunBox.width);
   const moonRows = sheet.getByRole("region", { name: "The moon" }).getByRole("listitem");
   // Today's rise and set (and, once both have passed, tomorrow's first).
   const todays = moonRows.filter({ hasNotText: "tomorrow" });
@@ -354,7 +361,6 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   await expect(moonRows.filter({ hasText: /\d+% lit$/ })).toHaveCount(1);
   await expect(moonRows.filter({ hasText: /^Full moon.*\d:\d\d [AP]M$/ })).toHaveCount(1);
   await expect(moonRows.filter({ hasText: /^New moon.*\d:\d\d [AP]M$/ })).toHaveCount(1);
-  await bodies.getByRole("radio", { name: "Sun" }).click();
   const sunRows = sheet.getByRole("region", { name: "The sun" }).getByRole("listitem");
   await expect(sunRows.filter({ hasNotText: "tomorrow" })).toHaveText([/^First light/, /^Sunrise/, /^Golden hour/, /^Golden hour/, /^Sunset/, /^Last light/]);
   await expect(sheet).toContainText(/\d+h \d+m of daylight/);

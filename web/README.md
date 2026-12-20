@@ -143,7 +143,9 @@ and moonset, its phase drawn and named with how much of it is lit, and the
 next full and new moons, worked out on the device too (`src/lib/moon.ts`,
 Meeus's low-precision series, within an hour of the almanac for the
 phases). Each row has its icon on the left, the next one in the reminder
-colour. The refresh button beside **Next 12 hours**
+colour. On a desktop the sheet lays out across instead (coregateway#228):
+all 12 hours in one row without scrolling, and the sun and the moon side by
+side, so there is no switch. The refresh button beside **Next 12 hours**
 reads the weather again at once (it says when it last did); a failed refresh
 keeps what is shown and says so. With no city chosen, the tap opens the city
 search. With none, or when the weather can't be read, the sky shows the hour

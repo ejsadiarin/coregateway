@@ -36,8 +36,10 @@ export function BottomSheet({
   footer?: ReactNode;
   children: ReactNode;
   className?: string;
-  // wide lays a desktop sheet out across, so it needs no scrolling.
-  wide?: boolean;
+  // wide lays a desktop sheet out across, so it needs no scrolling; a full
+  // form also keeps nearly the whole phone screen. "desktop" widens it only
+  // from lg up (Today's sky, coregateway#228), a phone sheet as it was.
+  wide?: boolean | "desktop";
 }) {
   const phone = useSheetIsPhone();
   // A dismissal from the sheet itself (drag, Escape, a tap outside) plays
@@ -81,7 +83,8 @@ export function BottomSheet({
             // A wide sheet is a full form: on a phone it keeps nearly the
             // whole screen, keyboard or not, so its chips are a tap away
             // rather than a scroll.
-            wide && "max-sm:h-[92dvh] md:w-[min(720px,calc(100vw-3rem))] lg:w-[min(960px,calc(100vw-4rem))]",
+            wide === true && "max-sm:h-[92dvh] md:w-[min(720px,calc(100vw-3rem))]",
+            wide && "lg:w-[min(960px,calc(100vw-4rem))]",
             className,
           )}
         >
