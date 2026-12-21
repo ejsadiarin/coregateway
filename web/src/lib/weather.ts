@@ -36,15 +36,38 @@ function read(): Cities {
     // Storage blocked: no city.
   }
   if (raw === cached.raw) return cached.value;
-  let value = NONE;
+  cached = { raw, value: parseCities(raw) };
+  return cached.value;
+}
+
+// parseCities reads the saved cities, keeping only whole ones.
+export function parseCities(raw: string | null): Cities {
   try {
     const got = JSON.parse(raw ?? "null") as Partial<Cities> | null;
-    if (got) value = { current: got.current ?? null, recent: Array.isArray(got.recent) ? got.recent : [] };
+    if (got && typeof got === "object") {
+      return {
+        current: isCity(got.current) ? got.current : null,
+        recent: Array.isArray(got.recent) ? got.recent.filter(isCity) : [],
+      };
+    }
   } catch {
     // Not ours, or damaged: start over.
   }
-  cached = { raw, value };
-  return value;
+  return NONE;
+}
+
+// isCity says a saved entry is a whole city: one that isn't (damaged, or
+// from an older Core) is left out rather than breaking what lists it.
+function isCity(c: unknown): c is City {
+  if (!c || typeof c !== "object") return false;
+  const x = c as Record<string, unknown>;
+  return (
+    typeof x.id === "number" &&
+    typeof x.name === "string" &&
+    typeof x.latitude === "number" &&
+    typeof x.longitude === "number" &&
+    (x.region === undefined || typeof x.region === "string")
+  );
 }
 
 // chosen is the cities once city is picked (null for none).

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, hoursOf, keepWeather, lastWeather, searchCities, skyNow } from "./weather";
+import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, hoursOf, keepWeather, lastWeather, parseCities, searchCities, skyNow } from "./weather";
 
 const city = (id: number, name = `City ${id}`): City => ({ id, name, region: "", latitude: 14.6, longitude: 121 });
 
@@ -13,6 +13,14 @@ describe("cities", () => {
     expect(now.recent.map((c) => c.id)).toEqual([6, 5, 4, 3, 2]);
     expect(chosen(now, city(4)).recent.map((c) => c.id)).toEqual([7, 6, 5, 3, 2]);
     expect(chosen(now, null)).toMatchObject({ current: null, recent: [{ id: 7 }, { id: 6 }, { id: 5 }, { id: 4 }, { id: 3 }] });
+  });
+
+  it("leave out a saved entry that isn't a whole city, rather than break what lists them", () => {
+    const raw = JSON.stringify({ current: { id: 1 }, recent: [null, city(2), { name: "x" }, 5, city(3)] });
+    expect(parseCities(raw)).toEqual({ current: null, recent: [city(2), city(3)] });
+    expect(parseCities("not json")).toEqual({ current: null, recent: [] });
+    expect(parseCities("42")).toEqual({ current: null, recent: [] });
+    expect(parseCities(JSON.stringify({ current: city(1), recent: "x" }))).toEqual({ current: city(1), recent: [] });
   });
 
   it("are kept to a tenth of a degree", () => {

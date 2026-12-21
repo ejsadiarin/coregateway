@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useDragControls } from "motion/react";
 import { LogOut, MoreHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
@@ -69,6 +69,7 @@ function MoreSheet({
   onNavigate: (path: string) => void;
   onLogout: () => void;
 }) {
+  const dragControls = useDragControls();
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -93,10 +94,15 @@ function MoreSheet({
             aria-label="More pages"
             className={cn(
               "fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 md:hidden",
-              "max-h-[70dvh] overflow-y-auto overscroll-contain",
+              "flex max-h-[70dvh] flex-col",
               "rounded-2xl border border-sidebar-border bg-sidebar shadow-2xl shadow-black/40",
             )}
+            // Only the handle strip drags it down: a drag on the whole
+            // sheet sets touch-action on it, and then its pages can't be
+            // scrolled (coregateway#233).
             drag="y"
+            dragControls={dragControls}
+            dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, info) => {
@@ -107,9 +113,15 @@ function MoreSheet({
             exit={{ opacity: 0, y: 24, scale: 0.97 }}
             transition={{ type: "spring", stiffness: 460, damping: 36 }}
           >
-            <div className="mx-auto mt-2 h-1 w-8 rounded-full bg-muted-foreground/25" />
+            <div
+              aria-hidden
+              onPointerDown={(e) => dragControls.start(e)}
+              className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center"
+            >
+              <div className="h-1 w-8 rounded-full bg-muted-foreground/25" />
+            </div>
 
-            <div className="space-y-4 px-3 pb-3 pt-2">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-3">
               {overflowGroups(isAdmin).map((group, gi) => (
                 <section key={group.section}>
                   <h2 className="px-1 pb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{group.label}</h2>

@@ -5,6 +5,7 @@ import { AuthProvider } from "@/contexts/auth-context";
 import { ToastProvider } from "@/components/ui/toast";
 import { fetchPage, fetchPagesLater } from "@/lib/lazy-page";
 import App from "./App";
+import { PageErrorBoundary } from "@/components/layout/page-error-boundary";
 import "./app.css";
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
@@ -33,7 +34,10 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <App />
+          {/* The last resort: a page's own boundary in the shell catches first. */}
+          <PageErrorBoundary>
+            <App />
+          </PageErrorBoundary>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

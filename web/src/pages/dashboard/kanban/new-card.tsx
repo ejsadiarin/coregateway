@@ -121,8 +121,12 @@ export function NewCardSheet({
     sheet.close();
   };
   return (
-    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="max-h-[92dvh] overflow-y-auto sm:max-h-[85dvh]">
-      {children(() => finish(onClose), finish)}
+    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="max-h-[92dvh] sm:max-h-[85dvh]">
+      {/* The composer scrolls inside the sheet, never the sheet itself:
+          vaul hangs a block twice the sheet's height below it (to fill the
+          gap when it's dragged up), which a scrolling sheet would scroll
+          into, leaving it blank. */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children(() => finish(onClose), finish)}</div>
     </CardSheet>
   );
 }

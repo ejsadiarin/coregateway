@@ -28,7 +28,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -51,6 +50,7 @@ import type {
   KanbanColumnEdit,
   KanbanLabel,
   KanbanLabelColor,
+  KanbanLabelEdit,
   KanbanStatus,
 } from "@/types/kanban";
 import { autoLabelColor, swatchColor, swatches } from "./board-logic";
@@ -371,64 +371,56 @@ export function ColumnDialog({
 
 // LabelColorMenu is a label's dot as a button that picks its colour: a
 // swatch, or Automatic (its suggested colour, red for urgent-like names).
-function LabelColorMenu({
-  label,
-  disabled,
-  onPick,
+// LabelColorPicker picks a label's colour while it is edited: Automatic,
+// or one of the swatches.
+function LabelColorPicker({
+  name,
+  value,
+  onChange,
 }: {
-  label: KanbanLabel;
-  disabled?: boolean;
-  onPick: (color: KanbanLabelColor | null) => void;
+  name: string;
+  value: KanbanLabelColor | null;
+  onChange: (color: KanbanLabelColor | null) => void;
 }) {
-  const current = label.color ?? null;
-  const swatch = (color: KanbanLabelColor | null, name: string, css: string) => (
-    <DropdownMenuItem
+  const swatch = (color: KanbanLabelColor | null, label: string, css: string) => (
+    <button
       key={color ?? "auto"}
-      aria-label={name}
-      title={name}
-      onSelect={() => color !== current && onPick(color)}
-      className="flex h-11 w-11 items-center justify-center p-0 md:h-8 md:w-8"
+      type="button"
+      role="radio"
+      aria-checked={color === value}
+      aria-label={label}
+      title={label}
+      onClick={() => onChange(color)}
+      className="flex h-11 w-11 items-center justify-center rounded-full focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-8 md:w-8"
     >
       <span
         aria-hidden
         className={cn(
           "flex h-6 w-6 items-center justify-center rounded-full md:h-5 md:w-5",
-          color === current && "ring-2 ring-foreground ring-offset-2 ring-offset-popover",
+          color === value && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
         )}
         style={{ backgroundColor: css }}
       >
         {color === null && <span className="text-[9px] font-semibold text-background">A</span>}
       </span>
-    </DropdownMenuItem>
+    </button>
   );
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          disabled={disabled}
-          aria-label={`Colour of ${label.name}`}
-          className="h-11 w-11 shrink-0 md:h-8 md:w-8"
-        >
-          <LabelDot label={label} className="h-3 w-3" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-auto">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Colour</DropdownMenuLabel>
-        <div className="grid grid-cols-5 gap-1 p-1">
-          {swatch(null, "Automatic", autoLabelColor(label.name))}
-          {swatches.map((s) => swatch(s.color, s.name, swatchColor[s.color]))}
-        </div>
-        <p className="max-w-52 px-2 pb-1.5 text-[11px] leading-snug text-muted-foreground">
-          A is automatic: red for urgent-like names, else picked from the name.
-        </p>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <div className="grid gap-1.5">
+      <span className="text-sm font-medium">Colour</span>
+      <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-0.5">
+        {swatch(null, "Automatic", autoLabelColor(name || "label"))}
+        {swatches.map((s) => swatch(s.color, s.name, swatchColor[s.color]))}
+      </div>
+      <p className="text-[11px] leading-snug text-muted-foreground">
+        A is automatic: red for urgent-like names, else picked from the name.
+      </p>
+    </div>
   );
 }
 
-// LabelsDialog adds, renames, recolours, and deletes the board's labels.
+// LabelsDialog adds, edits (name and colour, coregateway#231) and deletes
+// the board's labels.
 export function LabelsDialog({
   boardId,
   columns,
@@ -446,7 +438,8 @@ export function LabelsDialog({
 }) {
   const queue = useKanbanQueue(boardId, columns);
   const [newName, setNewName] = useState("");
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  // The label being edited: its name and colour as they stand in the form.
+  const [editing, setEditing] = useState<{ id: string; name: string; color: KanbanLabelColor | null } | null>(null);
   const [deleting, setDeleting] = useState<KanbanLabel | null>(null);
   const [error, setError] = useState("");
 
@@ -454,20 +447,17 @@ export function LabelsDialog({
     mutationFn: async (
       op:
         | { kind: "create"; name: string }
-        | { kind: "rename"; id: string; name: string }
-        | { kind: "color"; label: KanbanLabel; color: KanbanLabelColor | null }
+        | { kind: "edit"; label: KanbanLabel; edit: KanbanLabelEdit }
         | { kind: "delete"; id: string },
     ) => {
       if (op.kind === "create") await queue.createLabel(op.name);
-      else if (op.kind === "rename") {
-        await queue.editLabel(labels.find((l) => l.id === op.id) ?? { id: op.id, name: op.name }, { name: op.name });
-      } else if (op.kind === "color") await queue.editLabel(op.label, { color: op.color });
+      else if (op.kind === "edit") await queue.editLabel(op.label, op.edit);
       else await queue.deleteLabel(op.id);
     },
     onMutate: () => setError(""),
     onSuccess: (_, op) => {
       if (op.kind === "create") setNewName("");
-      if (op.kind === "rename") setRenaming(null);
+      if (op.kind === "edit") setEditing(null);
       onChanged();
     },
     onError: (err) => setError(errorText(err, "Couldn't change this board's labels")),
@@ -481,10 +471,20 @@ export function LabelsDialog({
     run.mutate({ kind: "create", name });
   };
 
-  const saveRename = () => {
-    const name = renaming?.name.trim();
-    if (!renaming || !name || run.isPending) return;
-    run.mutate({ kind: "rename", id: renaming.id, name });
+  // Save sends only what changed, in one edit.
+  const saveEdit = () => {
+    const label = labels.find((l) => l.id === editing?.id);
+    const name = editing?.name.trim();
+    if (!editing || !label || run.isPending) return;
+    if (!name) {
+      setError("Give the label a name.");
+      return;
+    }
+    const edit: KanbanLabelEdit = {};
+    if (name !== label.name) edit.name = name;
+    if (editing.color !== (label.color ?? null)) edit.color = editing.color;
+    if (Object.keys(edit).length === 0) setEditing(null);
+    else run.mutate({ kind: "edit", label, edit });
   };
 
   return (
@@ -507,53 +507,71 @@ export function LabelsDialog({
               Add
             </Button>
           </div>
-          {error && !renaming && <p className="text-sm text-destructive">{error}</p>}
+          {error && !editing && <p className="text-sm text-destructive">{error}</p>}
         </form>
         {labels.length > 0 && (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {labels.map((l) => (
-              <li key={l.id} className="flex items-center gap-2 py-1 pl-3 pr-1">
-                {renaming?.id === l.id ? (
-                  <div className="grid flex-1 gap-2 py-1">
-                    <Label htmlFor="kanban-rename-label">Rename {l.name}</Label>
-                    <div className="flex gap-2">
+              <li key={l.id} className="flex items-center gap-2.5 py-1 pl-3.5 pr-1">
+                {editing?.id === l.id ? (
+                  <div
+                    role="group"
+                    aria-label={`Edit label ${l.name}`}
+                    className="grid flex-1 gap-3 py-2 pr-2"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.stopPropagation();
+                        setEditing(null);
+                      }
+                    }}
+                  >
+                    <div className="grid gap-1.5">
+                      <Label htmlFor="kanban-edit-label-name">Name</Label>
                       <Input
-                        id="kanban-rename-label"
-                        value={renaming.name}
-                        onChange={(e) => setRenaming({ id: l.id, name: e.target.value })}
+                        id="kanban-edit-label-name"
+                        value={editing.name}
+                        onChange={(e) => setEditing({ ...editing, name: e.target.value })}
                         autoFocus
-                        className="min-h-11 flex-1"
+                        className="min-h-11"
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
                             e.preventDefault();
-                            saveRename();
+                            saveEdit();
                           }
-                          if (e.key === "Escape") setRenaming(null);
                         }}
                       />
-                      <Button variant="outline" className="min-h-11" onClick={saveRename} disabled={run.isPending}>
+                    </div>
+                    <LabelColorPicker
+                      name={editing.name.trim()}
+                      value={editing.color}
+                      onChange={(color) => setEditing({ ...editing, color })}
+                    />
+                    {error && <p className="text-sm text-destructive">{error}</p>}
+                    <div className="flex justify-end gap-2">
+                      <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={() => setEditing(null)}>
+                        Cancel
+                      </Button>
+                      <Button type="button" className="min-h-11 md:min-h-9" onClick={saveEdit} disabled={run.isPending}>
                         Save
                       </Button>
                     </div>
-                    {error && <p className="text-sm text-destructive">{error}</p>}
                   </div>
                 ) : (
                   <>
-                    <LabelColorMenu
-                      label={l}
-                      disabled={run.isPending}
-                      onPick={(color) => run.mutate({ kind: "color", label: l, color })}
-                    />
+                    <LabelDot label={l} className="h-3 w-3 shrink-0" />
                     <span className="flex-1 truncate text-sm">{l.name}</span>
                     <Button
                       variant="ghost"
-                      className="min-h-11 md:min-h-8"
+                      size="icon"
+                      className="h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
+                      aria-label={`Edit label ${l.name}`}
+                      title="Edit name and colour"
                       onClick={() => {
                         setError("");
-                        setRenaming({ id: l.id, name: l.name });
+                        setEditing({ id: l.id, name: l.name, color: l.color ?? null });
                       }}
                     >
-                      Rename
+                      <Pencil className="h-4 w-4" aria-hidden />
                     </Button>
                     <Button
                       variant="ghost"

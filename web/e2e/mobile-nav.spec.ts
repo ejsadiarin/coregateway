@@ -86,3 +86,30 @@ test("the bar stays put: dragging it up lifts nothing off, and an old orb settin
   expect((await bar.boundingBox())!.y).toBeCloseTo(box.y, 0);
   await expect(page.locator('[aria-label="Open navigation"]')).toHaveCount(0);
 });
+
+// coregateway#233: More scrolls by touch on a short screen, down to Log out;
+// only its handle strip drags it down to close.
+test("More scrolls to Log out on a short screen, and its handle drags it shut", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await login(page);
+  await page.getByRole("button", { name: "More" }).click();
+  const more = page.getByRole("dialog", { name: "More pages" });
+  const logOut = more.getByRole("button", { name: "Log out" });
+  await expect(more.getByRole("button", { name: "Status" })).toBeVisible();
+  await expect(logOut).not.toBeInViewport({ ratio: 1 });
+
+  const box = (await more.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const swipe = async (x: number, from: number, to: number) => {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from }] });
+    for (let i = 1; i <= 10; i++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from + ((to - from) * i) / 10 }] });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await swipe(box.x + box.width / 2, box.y + box.height - 40, box.y + 60);
+  await expect(logOut).toBeInViewport({ ratio: 1 });
+
+  await swipe(box.x + box.width / 2, box.y + 10, box.y + 250);
+  await expect(more).toBeHidden();
+});

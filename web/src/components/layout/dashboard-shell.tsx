@@ -12,6 +12,7 @@ import { MODE_ROW_ID } from "@/lib/vim-settings";
 import { useDrawFocus } from "@/lib/draw-focus";
 import { CommandPalette } from "./command-palette";
 import { MessagePopUp } from "@/components/messages/message-pop-up";
+import { PageErrorBoundary } from "./page-error-boundary";
 
 const tabs = primaryItems.map((i) => i.path);
 
@@ -63,7 +64,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               : "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0",
           )}
         >
-          {children}
+          <PageErrorBoundary>{children}</PageErrorBoundary>
         </main>
 
         {/* Vim's mode line, in a row of its own under the page; above the

@@ -192,6 +192,9 @@ default reminders above, and follow the date in the same way. A template can
 hold both kinds, so one Event template serves timed and all-day events. If
 its column is deleted, the template goes back to **Any column**.
 
+In **Labels** (the board's `⋯` menu), each label's pencil opens one editor for
+its name and colour (Automatic, or a swatch) (coregateway#231).
+
 ## Messages
 
 What Core tells you is kept for 90 days under the bell and on Status: the day's
