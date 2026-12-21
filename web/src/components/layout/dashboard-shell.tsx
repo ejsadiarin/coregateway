@@ -12,7 +12,7 @@ import { MODE_ROW_ID } from "@/lib/vim-settings";
 import { useDrawFocus } from "@/lib/draw-focus";
 import { CommandPalette } from "./command-palette";
 import { MessagePopUp } from "@/components/messages/message-pop-up";
-import { PageErrorBoundary } from "./page-error-boundary";
+import { PageErrorBoundary, PartErrorBoundary } from "./page-error-boundary";
 
 const tabs = primaryItems.map((i) => i.path);
 
@@ -36,17 +36,27 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-dvh overflow-hidden bg-background">
       {/* desktop sidebar */}
-      {!focus && <Sidebar />}
+      {!focus && (
+        <PartErrorBoundary name="The sidebar">
+          <Sidebar />
+        </PartErrorBoundary>
+      )}
 
       {/* main content area */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         <div className={cn(isDrawEditor && "hidden md:block", focus && "md:hidden")}>
-          <ContentHeader />
+          <PartErrorBoundary name="The header">
+            <ContentHeader />
+          </PartErrorBoundary>
         </div>
         {/* Ctrl+K / ⌘K from anywhere (coregateway#169). */}
-        <CommandPalette />
+        <PartErrorBoundary name="The command palette">
+          <CommandPalette />
+        </PartErrorBoundary>
         {/* A message that has just come, over any page (coregateway#212). */}
-        <MessagePopUp />
+        <PartErrorBoundary name="The message pop-up">
+          <MessagePopUp />
+        </PartErrorBoundary>
 
         {/* Keyed so each route starts at the top. The entrance is a CSS
             animation the compositor runs on its own: the new page's mount
@@ -79,7 +89,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* the phone's bottom bar, not under the full-screen editor */}
-      {!isDrawEditor && <MobileBottomNav />}
+      {!isDrawEditor && (
+        <PartErrorBoundary name="The bottom bar">
+          <MobileBottomNav />
+        </PartErrorBoundary>
+      )}
     </div>
   );
 }

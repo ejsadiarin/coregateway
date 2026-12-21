@@ -42,3 +42,23 @@ export class PageErrorBoundary extends Component<{ children: ReactNode }, { erro
     );
   }
 }
+
+// PartErrorBoundary is for a part of the shell around the page (the header,
+// the bars, the palette, the message pop-up): one that throws logs it and
+// drops out, so the page and the rest of the shell keep working
+// (coregateway#236).
+export class PartErrorBoundary extends Component<{ name: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error(`${this.props.name} stopped:`, error, info.componentStack);
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
