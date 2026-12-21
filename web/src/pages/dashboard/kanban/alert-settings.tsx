@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing } from "lucide-react";
-import { KanbanRequestError, fetchAlertSettings, saveAlertSettings, sendTestAlert } from "@/lib/kanban";
+import { KanbanRequestError, fetchAlertSettings, saveAlertSettings, sendTestAlert, withAlertDefaults } from "@/lib/kanban";
 import { coreAddress, quietText } from "@/lib/alerts";
 import { cn } from "@/lib/utils";
 import type { AlertLevel, AlertSettings as Alerts } from "@/types/kanban";
@@ -24,7 +24,9 @@ const levels: { id: AlertLevel; label: string; hint: string }[] = [
 // feel it. Each change saves as it is made.
 export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: alertsKey, queryFn: fetchAlertSettings });
+  // A copy kept on this device may be from an older Core: what it lacks
+  // takes the defaults until the fresh load comes (coregateway#235).
+  const query = useQuery({ queryKey: alertsKey, queryFn: fetchAlertSettings, select: withAlertDefaults });
 
   const save = useMutation({
     mutationFn: (next: Alerts) => saveAlertSettings({ ...next, core_url: coreAddress(window.location.origin) }),

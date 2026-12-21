@@ -8,7 +8,9 @@ import type { User } from "@/types/api";
 
 // Bump when a release changes the shape of any data kept here: every
 // device then drops what it saved and starts from fresh loads.
-export const LAST_SEEN_VERSION = "1";
+// "2": alert settings gained quests (coregateway#212) without a bump, and a
+// kept copy without them broke Settings (coregateway#235).
+export const LAST_SEEN_VERSION = "2";
 
 // How many of the Feed's pages are kept, newest first: the ones it opens on,
 // not every page ever scrolled back to.

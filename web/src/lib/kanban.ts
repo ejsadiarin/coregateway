@@ -422,7 +422,20 @@ const alertsUrl = `${apiBaseUrl}/api/coreban/alerts`;
 export async function fetchAlertSettings(): Promise<AlertSettings> {
   const res = await fetch(alertsUrl, { credentials: "include" });
   await throwIfError(res, "fetching alert settings");
-  return res.json();
+  return withAlertDefaults(await res.json());
+}
+
+// withAlertDefaults fills what a copy of the settings lacks with coreban's
+// defaults: one kept on a device from an older Core has no quests
+// (coregateway#235), and Settings read it before its fresh load came.
+export function withAlertDefaults(got: Partial<AlertSettings> | null | undefined): AlertSettings {
+  const g = got && typeof got === "object" ? got : {};
+  return {
+    reminders: g.reminders ?? "emergency",
+    quests: { level: "emergency", morning: "07:00", evening: "20:00", ...g.quests },
+    quiet_hours: { on: false, start: "23:00", end: "07:00", ...g.quiet_hours },
+    core_url: g.core_url ?? null,
+  };
 }
 
 // saveAlertSettings replaces them. A null core_url keeps the stored one.
