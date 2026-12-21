@@ -167,6 +167,36 @@ import { newId } from "@/lib/new-id";
 
 // A note's text as it reads: its markdown rendered, links opening in a
 // new tab, never fetched to preview them (#136).
+// useKeepInView scrolls a note's editor into view as it opens, and again
+// as the phone's keyboard comes up and shrinks the Feed under it
+// (coregateway#237): the page is laid out with interactive-widget=
+// resizes-content, so the keyboard is a resize. It stops once focus leaves
+// the editor, so a scroll of the owner's own isn't undone.
+function useKeepInView(ref: React.RefObject<HTMLElement | null>, active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const show = () => {
+      const el = ref.current;
+      if (!el || !(el.contains(document.activeElement) || document.activeElement === document.body)) return;
+      // Whole if it fits where the Feed scrolls; else its start at the top,
+      // where the text begins ("nearest" does nothing for a taller one).
+      let box: Element | null = el.parentElement;
+      while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+      const room = box ? box.getBoundingClientRect().height : window.innerHeight;
+      el.scrollIntoView({ block: el.getBoundingClientRect().height > room ? "start" : "nearest", behavior: "smooth" });
+    };
+    const frame = requestAnimationFrame(show);
+    const vv = window.visualViewport;
+    window.addEventListener("resize", show);
+    vv?.addEventListener("resize", show);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", show);
+      vv?.removeEventListener("resize", show);
+    };
+  }, [ref, active]);
+}
+
 function NoteText({ text, className }: { text: string; className?: string }) {
   return <NoteMarkdown text={text} className={className} />;
 }
@@ -617,10 +647,12 @@ function LiveNote({
     actions.saveText(draft, () => setDraft(null));
   };
   const keys = useEnterToSend(save, () => setDraft(null));
+  const editorRef = useRef<HTMLDivElement>(null);
+  useKeepInView(editorRef, draft !== null);
 
   if (draft !== null) {
     return (
-      <div className="ml-auto grid w-full max-w-[85%] gap-2">
+      <div ref={editorRef} className="ml-auto grid w-full max-w-[85%] scroll-mb-3 scroll-mt-3 gap-2">
         <MarkdownEditor
           value={draft}
           onChange={setDraft}

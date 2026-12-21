@@ -486,6 +486,9 @@ test.describe("jump to the quoted note", () => {
 // it and leaves the Feed where it was, and a swipe down closes it too
 // (coregateway#160, #161). A reminder's sheet does the same.
 test("on a phone a card or reminder opens on the Feed, and Back or a swipe closes it", async ({ page }) => {
+  // A long walk (a board, eight notes, three sheets at two sizes) that runs
+  // close to the default 30 s on its own.
+  test.setTimeout(60_000);
   const board = `Back ${Date.now().toString(36)}`;
   await page.goto("/dashboard/kanban");
   await expect(async () => {
@@ -584,4 +587,47 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
   await page.goto("/dashboard/kanban");
   await page.getByRole("button", { name: `Delete ${board}` }).click();
   await holdToConfirm(page, page.getByRole("alertdialog").getByRole("button", { name: "Hold to delete" }));
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
+
+  // coregateway#237: the note being edited comes into view as its editor
+  // opens, and stays there as the keyboard comes up and shrinks the Feed.
+  test("a note's editor stays in view as the keyboard comes up", async ({ page }) => {
+    const text = unique("long note");
+    const lines = Array.from({ length: 14 }, (_, i) => `line ${i + 1} of a note long enough to fill the screen`);
+    const box = page.getByRole("textbox", { name: "New note" });
+    await box.fill([text, ...lines].join("\n"));
+    await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
+    await expect(noteItem(page, text)).toBeVisible();
+
+    await noteAction(page, text, "Edit text");
+    const editor = page.getByRole("textbox", { name: "Note text" });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect(editor).toBeFocused();
+    // The keyboard: the layout shrinks under it (interactive-widget=resizes-content),
+    // leaving the Feed less room than the editor needs: its text starts in view.
+    await page.setViewportSize({ width: 412, height: 520 });
+    await expect(editor.getByText(text)).toBeInViewport({ ratio: 1 });
+
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.setViewportSize({ width: 412, height: 915 });
+
+    // A short note fits: its editor comes into view whole, Save and all.
+    const short = unique("short note");
+    await box.fill(short);
+    await page.getByRole("main").getByRole("button", { name: "Send", exact: true }).click();
+    await expect(noteItem(page, short)).toBeVisible();
+    await noteAction(page, text, "Permanently delete");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Permanently delete" }).click();
+    await noteAction(page, short, "Edit text");
+    await page.setViewportSize({ width: 412, height: 520 });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.setViewportSize({ width: 412, height: 915 });
+    await noteAction(page, short, "Permanently delete");
+    await page.getByRole("alertdialog").getByRole("button", { name: "Permanently delete" }).click();
+    await expect(noteItem(page, short)).toHaveCount(0);
+  });
 });

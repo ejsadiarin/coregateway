@@ -195,6 +195,10 @@ its column is deleted, the template goes back to **Any column**.
 In **Labels** (the board's `⋯` menu), each label's pencil opens one editor for
 its name and colour (Automatic, or a swatch) (coregateway#231).
 
+In the Feed, **Edit text** scrolls the note's editor into view, and keeps it
+there as the phone's keyboard comes up: the whole editor when it fits, else
+its first lines at the top (coregateway#237).
+
 ## Messages
 
 What Core tells you is kept for 90 days under the bell and on Status: the day's
