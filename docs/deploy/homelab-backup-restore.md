@@ -208,27 +208,82 @@ shows the server unreachable.
 | restic | `restic snapshots --host sirius --latest 1` is older than 26 hours |
 | restic data | Sundays only: `restic check --read-data-subset=5%` fails |
 
-It is not written yet. Put it at `core-infra/scripts/backup-check`, with its
-unit and timer beside it, and install it when the first platform backups run
-(build guide, order of work step 4). It posts to the topic `homelab-backups`
-with a token from its env file: at `https://ntfy.local.ejsadiarin.com` (the
-Compose ntfy) until ntfy moves into the cluster (build guide, section 16),
-then at `https://ntfy.lab.ejsadiarin.com`. Keep the address in the env file,
-so the move is a one-line change. Read the CloudNativePG times from the
-`Backup` objects, not from the `Cluster` status: with the Barman Cloud
-plugin, the `Cluster`'s `lastSuccessfulBackup` fields are deprecated and stop
-updating. Give the restic timer an `OnFailure=` unit that posts to the same
-topic, so a failed nightly is reported the same morning.
+It lives in `core-infra/scripts/backup-check`: the script, its unit and
+timer, and `env.example`. Installed on `sirius` on 2026-12-22 (build guide,
+order of work step 4):
+
+| What | Where |
+|---|---|
+| Script | `/usr/local/bin/backup-check`, run as root by `backup-check.service` |
+| Timer | `backup-check.timer`, daily at 06:00, `Persistent=true` (a missed run happens at boot) |
+| Settings | `/etc/backup-check/env`, `root:root`, mode `600`: it holds the token. Not in Git |
+| ntfy login | User `backup-check` on the Compose ntfy, **write-only** to `homelab-backups` and nothing else, with one token |
+
+Each layer that does not exist yet is skipped, not failed: CloudNativePG
+until its first `Cluster` appears, restic until `RESTIC_REPOSITORY` is set
+in the env file. Nothing has to be edited when they arrive, but each one's
+first run is its first test: read the journal that morning. The
+CloudNativePG times are read from the `Backup` objects, not from the
+`Cluster` status: with the Barman Cloud plugin, the `Cluster`'s
+`lastSuccessfulBackup` fields are deprecated and stop updating.
+
+The address is in the env file, so ntfy's move is a one-line change:
+`https://ntfy.local.ejsadiarin.com` (the Compose ntfy) until ntfy moves into
+the cluster (build guide, section 16), then `https://ntfy.lab.ejsadiarin.com`.
+While it is the Compose ntfy, `NTFY_RESOLVE` sends the request to
+`homelab`'s LAN address: the tailnet rules let `sirius` reach `homelab` on
+port 6443 only, so `ntfy.local`'s tailnet address times out from `sirius`.
+Delete that line at the move.
+
+Give the restic timer an `OnFailure=` unit that posts to the same topic, so
+a failed nightly is reported the same morning.
+
+**Install** (laptop, then `sirius`). The token goes from ntfy to `sirius`
+without being printed. The ntfy CLI writes to stderr, so the `2>&1` is what
+puts the token in the pipe; without it, the token prints on screen and must
+be revoked (`ntfy token remove`):
+
+```sh
+ssh homelab 'docker exec -e NTFY_PASSWORD="$(head -c 24 /dev/urandom | base64)" ntfy ntfy user add backup-check
+docker exec ntfy ntfy access backup-check homelab-backups write-only'
+ssh homelab 'docker exec ntfy ntfy token add backup-check 2>&1' | grep -o 'tk_[a-z0-9]*' \
+  | ssh sirius 'umask 077; cat > ~/backup-check.token; wc -c < ~/backup-check.token'   # 33
+scp -r core-infra/scripts/backup-check sirius:
+```
+
+```sh
+[ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
+cd ~/backup-check
+sudo install -m 755 backup-check /usr/local/bin/backup-check
+sudo install -m 644 backup-check.service backup-check.timer /etc/systemd/system/
+sudo install -d -m 700 /etc/backup-check
+awk -v f="$HOME/backup-check.token" 'BEGIN{getline t < f} /^NTFY_TOKEN=/{print "NTFY_TOKEN=" t; next} 1' env.example \
+  | sudo sh -c 'umask 077; cat > /etc/backup-check/env'
+sudo grep -c '^NTFY_TOKEN=tk_' /etc/backup-check/env       # 1
+rm ~/backup-check.token && cd && rm -r ~/backup-check
+sudo systemctl daemon-reload && sudo systemctl enable --now backup-check.timer
+```
+
+To change the script later, copy the new `backup-check` to
+`/usr/local/bin/` the same way; the env file stays.
 
 **Verify**
 
 ```sh
 ssh sirius 'systemctl list-timers backup-check.timer'        # next run 06:00
-ssh sirius 'sudo systemctl start backup-check; journalctl -u backup-check -n 20'   # "all backups fresh"
+ssh -t sirius 'sudo systemctl start backup-check; sudo journalctl -u backup-check -n 10'   # "all backups fresh"
 ```
 
-Then make it fail on purpose: stop the restic timer for a day and check
-that the notification arrives.
+Then make it fail on purpose, on `sirius`. Age limits of zero make every
+backup too old, and the alert must reach the phone:
+
+```sh
+sudo env MAX_H=0 ETCD_MAX_H=0 /usr/local/bin/backup-check; echo "rc=$?"
+#   three FAIL lines, rc=1, and "Backup check failed on sirius" in homelab-backups
+```
+
+Once restic runs on `sirius`, also stop its timer for a day and check that
+the morning's notification arrives.
 
 ---
 
