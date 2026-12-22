@@ -1424,6 +1424,7 @@ defaultSettings:
   storageMinimalAvailablePercentage: 25     # stop scheduling before the OS disk fills
   storageOverProvisioningPercentage: 100
   nodeDownPodDeletionPolicy: delete-both-statefulset-and-deployment-pod
+  allowRecurringJobWhileVolumeDetached: true # a stopped app's volume is still backed up nightly
 defaultBackupStore:
   backupTarget: s3://<B2_CLUSTER_BUCKET>@<B2_REGION>/longhorn
   backupTargetCredentialSecret: b2-longhorn
@@ -1564,6 +1565,12 @@ spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
 EOF
 kubectl get pvc probe             # Bound, 2 healthy replicas in the Longhorn UI
 ```
+
+Without `allowRecurringJobWhileVolumeDetached`, `nightly-b2` skips every
+volume no pod is using, such as a stopped app's, or this probe once its pod
+is gone (added 2026-12-22, after the probe went two nights without a
+backup). With it, Longhorn attaches the volume for the few seconds the backup
+takes; a pod that starts at that moment waits for it.
 
 Trigger one backup from the Longhorn UI and confirm objects appear under
 `longhorn/` in the bucket, then one system backup (**System Backup →
