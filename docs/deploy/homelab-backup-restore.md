@@ -45,6 +45,10 @@ that can destroy data starts with a hostname guard. **Agents: read
    Longhorn recurring jobs; no etcd snapshots to the `etcd/` folder; no
    change to the `k3s.lab` or `*.lab` records; no tailnet routes advertised
    (`tailscale set --advertise-routes`); no `cloudflared`; no Syncthing.
+   **And no deleting Longhorn `Backup`, `BackupVolume` or `SystemBackup`
+   objects on the drill:** its Longhorn mirrors production's B2 store, so
+   deleting one there deletes the real backup. Deleting the drill's own
+   volumes, claims and PVs is safe, and so is removing k3s (4.10).
 4. **The vault holds the owner's journal** (`AGENTS.md`, "Homelab vault").
    Restoring `~/vault` copies the journal, so ask the owner before stage 2
    **each run**, and run the restic restore only with their yes. Check the
@@ -325,7 +329,7 @@ back an empty or partial database.
 | API address | `k3s.lab.ejsadiarin.com`, in Cilium's `k8sServiceHost` and in `~/.kube/homelab.yaml` | `<DRILL_TS_IP>` (`100.75.182.39` for the drill laptop), never `k3s.lab`: that name is production's `sirius`. Cilium gets `k8sServiceHost: <DRILL_TS_IP>`, by `--set` in the manual install and as a `HelmRelease` patch in `clusters/drill`. The kubeconfig goes to its own file, `~/.kube/drill.yaml` (section 4's copy, with `sed "s/127.0.0.1/<DRILL_TS_IP>/"`), and every drill command runs with `KUBECONFIG=~/.kube/drill.yaml`. Check before each `flux` or `kubectl` write: `kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}'` prints `https://<DRILL_TS_IP>:6443`. `kubectl get nodes` cannot tell the two apart: the drill's node is also named `sirius` |
 | Network card | Each node's wired card, matched by Cilium's `devices: ["!enp1s0", "en+", tailscale0]` ([`homelab-k3s.md`](./homelab-k3s.md) section 5.2) | The drill laptop is on Wi-Fi, `wlp2s0`, which `en+` does not match (its wired port is `enp1s0`, the name production's list excludes). So `<DRILL_NIC>` is `wlp2s0`: Cilium gets `devices: [wlp2s0, tailscale0]`, by `--set` in the manual install and as a `HelmRelease` patch in `clusters/drill`, and section 3.1's `<NIC>` (`accept_local`, the LAN guard) is `wlp2s0`. Check it with `ip -br -4 addr` before each drill |
 | CloudNativePG | Recovers from B2, archives to the next lineage (2.2) | Recovers from B2; `plugins` removed, so nothing is archived. `coredb` with `instances: 1` |
-| Longhorn | Restores, then backs up as usual | Restores; `RecurringJob`s deleted from Git and from the restored set (4.7) |
+| Longhorn | Restores, then backs up as usual | Restores; `RecurringJob`s deleted from Git and from the restored set (4.7). The same B2 store as production, read and written by the same key: never delete a `Backup`, `BackupVolume` or `SystemBackup` there (rule 3 above) |
 | restic | Restore, then the timer resumes | Restore only. Never `backup`, `forget` or `prune` |
 | Library | All of it | A sample (4.4), or all of it on the quarterly full drill |
 | `cloudflared` | Runs | Removed: it would join the production tunnel and serve real visitors |
@@ -491,32 +495,53 @@ and check again.
 
 ### 4.7 Stage 5: Longhorn data
 
-The newest system backup restores every Longhorn volume from its latest
-backup, with the volume's PV and PVC. PVCs need their namespaces:
+A system restore brings back every Longhorn volume with its PV and PVC, each
+**from the volume backup that was newest when that system backup was
+made**, not from the newest in B2 (measured on 1.13.1, 2026-12-23: a system
+backup from before a volume's last backup restored the older one). Nightly
+that is the same thing, because `nightly-system` (03:15) runs after
+`nightly-b2` (02:30). To restore something newer, take a system backup
+after the volume backup first (`SystemBackup` with `volumeBackupPolicy:
+if-not-present`), or restore that volume alone from its backup in the
+Longhorn UI. Longhorn never restores over a volume that already exists.
+
+PVCs need their namespaces. The restore also brings back the
+`RecurringJob`s, which on a drill would back up into production's store as
+soon as their time comes (in the 2026-12-23 drill, within the hour). The
+loop deletes them while the restore runs, and once more at the end:
 
 ```sh
 kubectl -n longhorn-system get systembackup                   # newest Ready one: <SB>
 for ns in coregateway ntfy immich; do kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -; done
+R=restore-$(date +%Y%m%d)
 kubectl apply -f - <<EOF
 apiVersion: longhorn.io/v1beta2
 kind: SystemRestore
-metadata: {name: restore-$(date +%Y%m%d), namespace: longhorn-system}
+metadata: {name: $R, namespace: longhorn-system}
 spec: {systemBackup: <SB>}
 EOF
-kubectl -n longhorn-system get systemrestore -w               # Completed
+for i in $(seq 1 60); do
+  kubectl -n longhorn-system delete recurringjobs.longhorn.io --all --ignore-not-found   # drill only
+  st=$(kubectl -n longhorn-system get systemrestore "$R" -o jsonpath='{.status.state}')
+  echo "$(date +%T) $st"
+  if [ "$st" = Completed ] || [ "$st" = Error ]; then break; fi
+  sleep 10
+done
+kubectl -n longhorn-system delete recurringjobs.longhorn.io --all --ignore-not-found     # drill only
 ```
 
+In real mode leave out the two `delete` lines: production needs its jobs.
 Flux adopts the namespaces when `apps` resumes.
 
-- **drill:** the restore brings back the `RecurringJob`s too. Delete them
-  now, before their first run, or the drill backs up into production's
-  store: `kubectl -n longhorn-system delete recurringjobs.longhorn.io --all`.
+Check which backup each volume came from:
+`kubectl -n longhorn-system get volumes.longhorn.io -o custom-columns=NAME:.metadata.name,FROM:.spec.fromBackup`.
 
 **Verify**
 
 ```sh
 kubectl get pvc -A                 # ntfy-data, coregateway-backups, gitea-data, the ML cache: Bound
 kubectl -n longhorn-system get volumes.longhorn.io    # all present; detached until their pods start
+kubectl -n longhorn-system get recurringjobs.longhorn.io   # drill: No resources found
 ```
 
 ### 4.8 Stage 6: databases and apps
@@ -756,6 +781,8 @@ of work steps 4 and 8).
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | `SystemRestore` stuck or a volume missing | A volume with the same name already existed, or one was attached | 4.6's check: delete the early claim and volume, then restore again |
+| A restored volume holds older data than its newest backup | The system backup was made before that backup: the restore uses the backups that were newest then (4.7) | Delete the restored claim, PV and Longhorn volume (never a `Backup`), then restore a newer system backup, or that one volume from its backup in the UI |
+| A drill's Cilium cannot reach the API, or pods have no internet | Cilium was given `k3s.lab` or production's `devices` | 4.1, "API address" and "Network card": `clusters/drill` sets both; the manual install needs the same two `--set`s |
 | PVC restore fails: namespace not found | The namespace did not exist before `SystemRestore` | 4.7 creates them; restore again |
 | A HelmRelease fails with "exists and cannot be imported" on a PVC | A chart's own claim (Grafana, ML cache) came back without Helm's ownership | That data rebuilds itself: delete the claim and reconcile the release |
 | A database recovery fails: "Expected empty archive" | The write side's lineage already has files | 4.8: move the write side to the next lineage. In a drill, `plugins` was not removed |
@@ -771,4 +798,4 @@ of work steps 4 and 8).
 
 | Date | Mode | Path | Result | Time | Notes |
 |---|---|---|---|---|---|
-| | | | | | |
+| 2026-12-22/23 | drill (platform: section 8, first row) | A, stages 0, 1, 3–5 | **PASS** | Stage 0 19:25, stage 1 19:33, stage 3 01:20 (k3s, Cilium, CoreDNS, connectivity test: about 30 min of work; the rest was waiting), stage 4 about 01:30, stage 5 01:56; second restore 02:17 | Spare laptop `drill`, Ubuntu 26.04, dual-boot, on Wi-Fi (`wlp2s0`). Connectivity 80/80. Flux `clusters/drill`: 0 `RecurringJob`s, no `cloudflared`, staging certificate. First restore (system backup of 2026-12-22 03:15) gave the `probe` backup of 2026-12-20: a system restore uses the volume backups newest *when the system backup was made* (4.7 corrected). A fresh `test-b2` (02:06) and system backup (02:10) restored the marker written 2026-12-22T09:09:15Z intact. Found and fixed: Cilium's `devices` and API name do not fit a drill (4.1); `allow-recurring-job-while-volume-detached` was off, so idle volumes were never backed up (build guide 10.2); deleting a `Backup` on a drill deletes it in B2 (rule 3) |
