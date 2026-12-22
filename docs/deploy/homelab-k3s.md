@@ -4384,7 +4384,12 @@ Preparing it, once (owner):
 
 1. Install Ubuntu Server 26.04 LTS. Host name **`drill`**, the same user name
    as on the nodes, OpenSSH server on (the installer can import your SSH keys
-   from GitHub). Whole disk, no other OS.
+   from GitHub). Whole disk, no other OS, if you can. This homelab's drill
+   laptop keeps its other systems: Ubuntu has its own 103 GB partition, and
+   a drill ends by removing k3s rather than wiping
+   ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.10).
+   Its card is Wi-Fi, `wlp2s0`, which section 5.2's `devices` do not match:
+   the runbook's section 4.1 sets it for the drill.
 2. A laptop must keep running with the lid closed:
 
    ```sh
@@ -4416,8 +4421,9 @@ Preparing it, once (owner):
 
 Section 3.1 and the rest happen in the drill itself
 ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.3).
-Afterwards, wipe the machine and remove the `drill` device from Tailscale
-(the same runbook, section 4.10).
+Afterwards, wipe the machine, or on a shared one remove k3s and what the
+drill restored, and remove the `drill` device from Tailscale (the same
+runbook, section 4.10).
 
 How to know these backups still work (a daily check), how to restore from
 them, and the monthly drill on a separate cluster are in their own runbook:

@@ -267,6 +267,7 @@ back an empty or partial database.
 | Flux path | `clusters/homelab` | `clusters/drill`: `clusters/homelab` with the patches below |
 | etcd snapshots | As in [`homelab-k3s.md`](./homelab-k3s.md) section 4 | Local only: no `etcd-s3*` lines. S3 retention prunes the whole folder, so a drill uploading to `etcd/` would delete production's snapshots |
 | `tls-san` | As production | `<DRILL_TS_IP>` only. The `k3s.lab` record is not touched |
+| Network card | Each node's wired card, matched by Cilium's `devices: ["!enp1s0", "en+", tailscale0]` ([`homelab-k3s.md`](./homelab-k3s.md) section 5.2) | The drill laptop is on Wi-Fi, `wlp2s0`, which `en+` does not match (its wired port is `enp1s0`, the name production's list excludes). So `<DRILL_NIC>` is `wlp2s0`: Cilium gets `devices: [wlp2s0, tailscale0]`, by `--set` in the manual install and as a `HelmRelease` patch in `clusters/drill`, and section 3.1's `<NIC>` (`accept_local`, the LAN guard) is `wlp2s0`. Check it with `ip -br -4 addr` before each drill |
 | CloudNativePG | Recovers from B2, archives to the next lineage (2.2) | Recovers from B2; `plugins` removed, so nothing is archived. `coredb` with `instances: 1` |
 | Longhorn | Restores, then backs up as usual | Restores; `RecurringJob`s deleted from Git and from the restored set (4.7) |
 | restic | Restore, then the timer resumes | Restore only. Never `backup`, `forget` or `prune` |
@@ -498,9 +499,21 @@ Run the whole pass bar (section 3).
 **drill**, once it passes, or when it is abandoned:
 
 1. The run log, with each stage's time.
-2. Tear down: delete the VM or wipe the machine. Remove the `drill` device
-   in Tailscale, and the deploy key bootstrap added to
-   `core-infra` (GitHub → Settings → Deploy keys).
+2. Tear down: delete the VM or wipe the machine. The homelab's drill laptop
+   has other systems on its disk, so it is not wiped: remove k3s and what
+   the drill restored instead, and keep the machine for the next drill:
+
+   ```sh
+   [ "$(hostname)" = drill ] || echo "STOP: this is not drill"
+   sudo /usr/local/bin/k3s-uninstall.sh        # k3s, its containers, /var/lib/rancher, /etc/rancher
+   sudo rm -rf /var/lib/longhorn               # the restored volumes' replicas
+   sudo rm -rf /home/ejs/vault /home/ejs/services   # a full drill's restore, if any: the journal is in it
+   ls -d /var/lib/rancher /var/lib/longhorn /home/ejs/vault /home/ejs/services   # No such file, four times
+   ```
+
+   Then remove `~/.kube/drill.yaml` on the laptop, the deploy key bootstrap
+   added to `core-infra` (GitHub → Settings → Deploy keys), the GitHub
+   token, and the `drill` device in Tailscale.
 
 ---
 
