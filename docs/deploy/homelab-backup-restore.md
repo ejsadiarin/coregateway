@@ -595,13 +595,36 @@ Run the whole pass bar (section 3).
    has other systems on its disk, so it is not wiped: remove k3s and what
    the drill restored instead, and keep the machine for the next drill:
 
+   k3s's uninstaller quits early, printing `Additional k3s services
+   installed, skipping uninstall of k3s` and exiting `0`, when any other
+   `/etc/systemd/system/k3s*.service` exists. Section 3.1's
+   `k3s-lan-guard.service` is one, so move it aside first and put it back
+   afterwards (the next drill reuses it). Keep the uninstaller's output on
+   screen, and check by the paths, not by its exit code:
+
    ```sh
    [ "$(hostname)" = drill ] || echo "STOP: this is not drill"
-   sudo /usr/local/bin/k3s-uninstall.sh        # k3s, its containers, /var/lib/rancher, /etc/rancher
+   sudo systemctl disable --now k3s-lan-guard
+   sudo mv /etc/systemd/system/k3s-lan-guard.service /root/
+   sudo /usr/local/bin/k3s-uninstall.sh 2>&1 | tail -5   # no "skipping uninstall" line
+   sudo mv /root/k3s-lan-guard.service /etc/systemd/system/
+   sudo systemctl daemon-reload && sudo systemctl enable k3s-lan-guard
    sudo rm -rf /var/lib/longhorn               # the restored volumes' replicas
+   sudo rm -f /etc/cni/net.d/05-cilium.conflist /opt/cni/bin/cilium-cni   # Cilium's CNI files
    sudo rm -rf /home/ejs/vault /home/ejs/services   # a full drill's restore, if any: the journal is in it
-   ls -d /var/lib/rancher /var/lib/longhorn /home/ejs/vault /home/ejs/services   # No such file, four times
+   for d in /etc/rancher/k3s /var/lib/rancher/k3s /var/lib/kubelet /usr/local/bin/k3s \
+            /var/lib/longhorn /home/ejs/vault /home/ejs/services; do
+     [ -e "$d" ] && echo "STILL THERE: $d" || echo "gone: $d"
+   done                                        # seven "gone" lines
+   sudo reboot                                 # clears Cilium's interfaces and firewall rules
    ```
+
+   The uninstaller removes `/var/lib/rancher/k3s` and `/etc/rancher/k3s`,
+   not their parent folders, which may stay. If it skipped anyway, finish by
+   hand as on 2026-12-23: `sudo /usr/local/bin/k3s-killall.sh`, then
+   `rm -rf` the four k3s paths above and `/usr/local/bin/k3s-killall.sh`,
+   `/etc/systemd/system/k3s.service.env`, and the `kubectl` and `crictl`
+   links in `/usr/local/bin`.
 
    Then remove `~/.kube/drill.yaml` on the laptop, the deploy key bootstrap
    added to `core-infra` (GitHub → Settings → Deploy keys), the GitHub
@@ -782,6 +805,7 @@ of work steps 4 and 8).
 |---|---|---|
 | `SystemRestore` stuck or a volume missing | A volume with the same name already existed, or one was attached | 4.6's check: delete the early claim and volume, then restore again |
 | A restored volume holds older data than its newest backup | The system backup was made before that backup: the restore uses the backups that were newest then (4.7) | Delete the restored claim, PV and Longhorn volume (never a `Backup`), then restore a newer system backup, or that one volume from its backup in the UI |
+| `k3s-uninstall.sh` exits `0` but k3s's files stay | Another `k3s*.service` exists (the LAN guard), so it printed "skipping uninstall" and quit | 4.10: move the guard unit aside first, or finish by hand as 4.10 says |
 | A drill's Cilium cannot reach the API, or pods have no internet | Cilium was given `k3s.lab` or production's `devices` | 4.1, "API address" and "Network card": `clusters/drill` sets both; the manual install needs the same two `--set`s |
 | PVC restore fails: namespace not found | The namespace did not exist before `SystemRestore` | 4.7 creates them; restore again |
 | A HelmRelease fails with "exists and cannot be imported" on a PVC | A chart's own claim (Grafana, ML cache) came back without Helm's ownership | That data rebuilds itself: delete the claim and reconcile the release |
