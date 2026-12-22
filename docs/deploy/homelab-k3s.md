@@ -262,7 +262,7 @@ Install on the laptop: `kubectl`, `helm`, `flux`, `cilium` (cilium-cli),
 | B2 bucket `<B2_CLUSTER_BUCKET>` | Backblaze | Private, default encryption on, Object Lock off. Lifecycle Settings: "Keep only the last version of the file": k3s, Longhorn and CloudNativePG prune their own backups, and the default "Keep all versions" keeps every pruned file as a billed hidden version |
 | B2 application key `homelab-cluster` | Backblaze | Read and write, restricted to that bucket only. It must not reach the restic bucket |
 | R2 bucket `coreban-attachments` and its API token | Cloudflare → R2 | Private bucket; token with Object Read & Write on that bucket only. [`coreban-attachments.md`](./coreban-attachments.md) sections 2–4 |
-| GitHub fine-grained token for bootstrap | GitHub → Developer settings | `core-infra` only: Administration (read/write, to add the deploy key) and Contents (read/write). Delete it after bootstrap |
+| GitHub fine-grained token for bootstrap | GitHub → Developer settings | `core-infra` only: Administration (read/write, to add the deploy key) and Contents (read/write), expiring in 7 days. **A new one for each bootstrap**: section 8.2's, and each drill's or restore's ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.6). Delete it once bootstrap is done. It is not kept for reuse on purpose: Administration write can change the repository's settings and deploy keys, Flux never needs it again, and a new one takes a minute |
 
 ### Network reservations
 
@@ -1154,7 +1154,7 @@ core-infra/
 ### 8.2 Bootstrap
 
 ```sh
-export GITHUB_TOKEN=<fine-grained token from section 2>
+printf 'GitHub token: '; read -rs GITHUB_TOKEN; echo; export GITHUB_TOKEN   # section 2's; a prompt keeps it out of shell history
 flux check --pre
 flux bootstrap github \
   --owner=ejsadiarin --repository=core-infra --personal \
@@ -1162,7 +1162,9 @@ flux bootstrap github \
 ```
 
 Bootstrap commits the Flux components and adds a read-only deploy key to the
-repo. Delete the token afterwards; Flux uses the deploy key from then on.
+repo. Then `unset GITHUB_TOKEN` and delete the token on GitHub; Flux uses
+the deploy key from then on, and the next bootstrap gets a new token
+(section 2).
 
 ### 8.3 The three Kustomizations
 

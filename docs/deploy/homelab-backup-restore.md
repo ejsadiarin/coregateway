@@ -377,13 +377,20 @@ Needed in hand before anything else. From the off-site store:
 - real mode only: the k3s server token is **not** needed (path A makes a new
   cluster with a new token). Store the new one when stage 3 prints it.
 
-Access needed: GitHub (`core-infra`, a fine-grained token for bootstrap, as
-in [`homelab-k3s.md`](./homelab-k3s.md) section 2), the Cloudflare dashboard,
-the Tailscale admin console.
+Access needed: GitHub (`core-infra`, a **new** fine-grained token for this
+run's bootstrap, as in [`homelab-k3s.md`](./homelab-k3s.md) section 2,
+expiring in 7 days and deleted in stage 8), the Cloudflare dashboard, the
+Tailscale admin console.
+
+The age key never goes to disk: paste it into a hidden prompt, on any machine
+with `age` (the cluster key's recipient is the first one in `core-infra`'s
+`.sops.yaml`; the second is the personal key):
 
 ```sh
-age-keygen -y cluster.agekey                         # prints age1cluster…, the recipient in .sops.yaml
-grep -A3 creation_rules ~/services/.sops.yaml | grep -q "$(age-keygen -y cluster.agekey)" && echo "age key matches"
+printf 'Cluster age key (AGE-SECRET-KEY-1…): '; read -rs K; echo
+R=$(printf '%s\n' "$K" | age-keygen -y 2>&1); unset K
+[ "$R" = "$(grep -o 'age1[0-9a-z]*' core-infra/.sops.yaml | head -1)" ] && echo "age key matches" || echo "NO MATCH: $R"
+unset R
 RESTIC_REPOSITORY=… RESTIC_PASSWORD=… B2_ACCOUNT_ID=… B2_ACCOUNT_KEY=… \
   restic snapshots --latest 3                        # the newest snapshots, from sirius
 ```
@@ -459,11 +466,15 @@ Apps must not create volumes before Longhorn restores the old ones (4.7).
 straight after bootstrap:
 
 ```sh
+# drill: export KUBECONFIG=~/.kube/drill.yaml, and check it first (4.1, "API address")
 kubectl create namespace flux-system
-kubectl -n flux-system create secret generic sops-age --from-file=age.agekey=cluster.agekey
+printf 'Cluster age key: '; read -rs K; echo
+printf '%s\n' "$K" | kubectl -n flux-system create secret generic sops-age --from-file=age.agekey=/dev/stdin; unset K
+printf 'GitHub token: '; read -rs GITHUB_TOKEN; echo; export GITHUB_TOKEN
 flux bootstrap github --owner=ejsadiarin --repository=core-infra --personal \
   --branch=main --path=clusters/homelab                      # drill: clusters/drill
 flux suspend kustomization apps
+unset GITHUB_TOKEN                                           # delete it on GitHub too
 ```
 
 **Verify**
