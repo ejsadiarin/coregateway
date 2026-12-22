@@ -191,7 +191,7 @@ export default function BudgetDashboard() {
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2 mb-2">
-            <h1 className="text-primary">BUDGET TRACKER</h1>
+            <h1 className="text-primary">MONEY</h1>
             {isGuest && (
               <Badge variant="outline" className="bg-accent/10 text-accent border-accent/30">
                 Demo Mode

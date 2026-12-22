@@ -1,4 +1,5 @@
 import { useAuth } from "@/contexts/auth-context";
+import { PhoneTiles } from "@/components/home/phone-tiles";
 import { LatestNotesCard } from "@/components/home/latest-notes-card";
 import { BoardOrCalendar } from "@/components/home/board-or-calendar";
 import { QuickCaptureCard } from "@/components/home/quick-capture-card";
@@ -8,9 +9,11 @@ import { DailyQuote } from "@/components/home/daily-quote";
 import { HomeSky } from "@/components/home/home-sky";
 import { QuestList } from "@/components/quests/quest-list";
 import { ServiceHealthLine } from "@/components/home/service-health-line";
+import { useIsPhone } from "@/hooks/use-is-phone";
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { QUESTS } from "@/lib/messages";
+import { SheetsCloseOnBack } from "@/components/budget/ledger/use-sheet-close";
 
 // useScrollToQuests brings Daily quests into view when Home is opened from a
 // quest message, each time, Home open already or not (coregateway#221); the
@@ -32,7 +35,18 @@ function useScrollToQuests() {
 
 export default function DashboardPage() {
   const { isAdmin, isGuest } = useAuth();
+  const phone = useIsPhone();
   useScrollToQuests();
+
+  // A phone has tiles (coregateway#238); a wider screen the cards.
+  if (phone) {
+    return (
+      <SheetsCloseOnBack.Provider value>
+        <HomeSky demo={isGuest} />
+        <PhoneTiles />
+      </SheetsCloseOnBack.Provider>
+    );
+  }
 
   return (
     <>

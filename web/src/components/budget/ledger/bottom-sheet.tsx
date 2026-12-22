@@ -1,11 +1,12 @@
 import type { ButtonHTMLAttributes } from "react";
 import type { ReactNode } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { Drawer } from "vaul";
 import { X } from "lucide-react";
 import { motion } from "motion/react";
+import { useBackCloses } from "@/hooks/use-back-closes";
 import { cn } from "@/lib/utils";
-import { CLOSE_THRESHOLD, useSheetClose, useSheetIsPhone } from "./use-sheet-close";
+import { CLOSE_THRESHOLD, SheetsCloseOnBack, useSheetClose, useSheetIsPhone } from "./use-sheet-close";
 
 // BottomSheet slides up from the bottom on a phone, and on a wider screen is
 // a dialog near the top. Its parts: a header that stays, a body that
@@ -45,6 +46,7 @@ export function BottomSheet({
   // A dismissal from the sheet itself (drag, Escape, a tap outside) plays
   // the exit, then reports the close.
   const dismiss = useSheetClose(() => onOpenChange(false));
+  useBackCloses(useContext(SheetsCloseOnBack) && open && dismiss.open, dismiss.close);
   // A light tick when a drag crosses the point where letting go dismisses
   // (Android; other browsers have no vibrate and skip it).
   const past = useRef(false);

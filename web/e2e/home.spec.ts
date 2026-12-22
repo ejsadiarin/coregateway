@@ -150,7 +150,6 @@ test("home shows the latest note and a reminder due today", async ({ page }) => 
 });
 
 test("reminders of one name share a row in Coming up", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   const message = `Enlist ${Date.now().toString(36)}`;
   const day = today();
@@ -184,10 +183,10 @@ test("home fits a phone width", async ({ page }) => {
   await page.route("**/api/budget/period-budget*", (route) =>
     route.fulfill({
       contentType: "application/json",
-      body: JSON.stringify({ safe_to_spend_per_day: 123456.78, left: 123456.78 }),
+      body: JSON.stringify({ safe_to_spend_per_day: 123456.78, left: 123456.78, spent: 123456.78 }),
     }),
   );
-  // A long note is cut with an ellipsis in Latest notes; before, the notes
+  // A long note is cut to a few lines; before, the notes
   // grid's one column grew to the note's unwrapped width (coregateway#164).
   const longText = `Long note ${Date.now().toString(36)} ${"that keeps going without a break ".repeat(8)}`;
   const note = await page.request.post(`${api}/api/coreban/notes`, { data: { text: longText } });
@@ -204,9 +203,8 @@ test("home fits a phone width", async ({ page }) => {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/dashboard");
-      await expect(page.getByTestId("budget-glance-card")).toContainText("Money on hand");
+      await expect(page.getByTestId("money-tile")).toContainText("₱123,456 spent");
       await expect(page.getByText(longText.trim())).toBeVisible();
-      await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
       await expect(page.getByText(/a_long_link_without_spaces/)).toBeVisible();
       // main scrolls on its own, so the page can fit while main overflows.
       const overflow = await page.evaluate(() =>

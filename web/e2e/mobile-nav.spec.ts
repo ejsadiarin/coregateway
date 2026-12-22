@@ -1,7 +1,7 @@
 import { expect, login, test } from "./fixtures";
 
-// The phone's nav: the docked bar holds the main services as tabs, with
-// every other page under More. It is the phone's only nav (coregateway#222).
+// The phone's nav: the docked bar holds the main services as tabs, + in the
+// middle, with every other page under More. It is the phone's only nav (coregateway#222).
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -9,18 +9,19 @@ test("the bar's tabs are the main services, and More holds the rest", async ({ p
   await login(page);
 
   const bar = page.getByRole("navigation").filter({ has: page.getByRole("button", { name: "More" }) });
-  for (const name of ["Home", "Feed", "Draw", "Budget", "Kanban"]) {
+  for (const name of ["Home", "Calendar", "Kanban", "Money", "Feed"]) {
     await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   }
+  await expect(page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
 
-  // A page under a tab lights that tab: Expenses is under Budget.
+  // A page under a tab lights that tab: Expenses is under Money.
   await page.goto("/dashboard/budget/expenses");
-  await expect(bar.getByRole("button", { name: "Budget" })).toHaveAttribute("aria-current", "page");
+  await expect(bar.getByRole("button", { name: "Money" })).toHaveAttribute("aria-current", "page");
 
   await bar.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More pages" });
   await expect(more.getByRole("button", { name: "Expenses" })).toHaveAttribute("aria-current", "page");
-  for (const name of ["Reminders", "Incomes", "Exchange", "Settings"]) {
+  for (const name of ["Draw", "Reminders", "Incomes", "Exchange", "Settings"]) {
     await expect(more.getByRole("button", { name, exact: true })).toBeVisible();
   }
 
@@ -63,9 +64,9 @@ test("tapping the tab you're in shows the pages under it", async ({ page }) => {
   await expect(kanban).toBeHidden();
 
   // A tab with nothing under it opens no tray.
-  await bar.getByRole("button", { name: "Draw", exact: true }).click();
-  await page.waitForURL("**/dashboard/draw");
-  await bar.getByRole("button", { name: "Draw", exact: true }).click();
+  await bar.getByRole("button", { name: "Calendar", exact: true }).click();
+  await page.waitForURL("**/dashboard/kanban/calendar");
+  await bar.getByRole("button", { name: "Calendar", exact: true }).click();
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
@@ -88,8 +89,8 @@ test("the bar stays put: dragging it up lifts nothing off, and an old orb settin
 });
 
 // coregateway#233: More scrolls by touch on a short screen, down to Log out;
-// only its handle strip drags it down to close.
-test("More scrolls to Log out on a short screen, and its handle drags it shut", async ({ page }) => {
+// a swipe down closes it once its list is back at the top (coregateway#238).
+test("More scrolls to Log out on a short screen, and swiping down on its handle shuts it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await login(page);
   await page.getByRole("button", { name: "More" }).click();

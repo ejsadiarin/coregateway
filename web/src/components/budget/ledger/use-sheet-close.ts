@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 // The sheet's own breakpoint, Tailwind's sm: below it the sheet is a
 // drawer across the bottom; from it up, a card in the middle.
@@ -13,6 +13,11 @@ export const useSheetIsPhone = () =>
     () => phoneQuery?.matches ?? false,
     () => false,
   );
+
+// Inside this, a phone's Back closes a BottomSheet as a swipe down does
+// (coregateway#238). The Feed keeps one history entry for all it opens, so
+// it stays outside.
+export const SheetsCloseOnBack = createContext(false);
 
 // Past this share of its height, a released drag dismisses the sheet.
 export const CLOSE_THRESHOLD = 0.25;

@@ -117,7 +117,7 @@ export const navItems: NavItem[] = [
     parent: "/dashboard/kanban",
   },
   {
-    label: "Budget",
+    label: "Money",
     icon: Wallet,
     path: "/dashboard/budget",
     section: "finance",
@@ -141,6 +141,7 @@ export const navItems: NavItem[] = [
     icon: ArrowLeftRight,
     path: "/dashboard/exchange",
     section: "finance",
+    parent: "/dashboard/budget",
   },
   {
     label: "Services",

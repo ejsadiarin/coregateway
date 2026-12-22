@@ -114,7 +114,8 @@ test("Status draws the last 30 days, and each day can be read by tap or arrow ke
   }
   try {
     await page.goto("/dashboard");
-    await page.getByRole("region", { name: "Daily quests" }).getByRole("link", { name: "Status" }).click();
+    await page.getByRole("button", { name: /^Daily quests/ }).click();
+    await page.getByRole("dialog", { name: "All quests" }).getByRole("link", { name: "Status" }).click();
     const sky = page.getByRole("slider", { name: "Day" });
     await expect(sky).toHaveAttribute("aria-valuetext", /0 of 1 cleared/);
     await sky.focus();
@@ -154,6 +155,8 @@ test("See what's left scrolls Home to its quests, from anywhere on Home", async 
     return route.fulfill({ status: 204 });
   });
 
+  // Short enough that Home's tiles scroll its quests out of view.
+  await page.setViewportSize({ width: 390, height: 480 });
   await page.goto("/dashboard");
   const popUp = page.getByRole("dialog", { name: "Two quests left" });
   await expect(popUp).toBeVisible();

@@ -39,9 +39,42 @@ worker runs); only the share sheet listing the app needs the phone.
 
 ## Phone navigation
 
-A phone navigates with the bottom bar: the main services are its tabs (tap
-the tab you're in for the pages under it), and every other page is under
-**More**. The floating nav orb is gone (coregateway#222).
+A phone navigates with the bottom bar: Home, Calendar, Kanban, Money and Feed
+are its tabs (tap the tab you're in for the pages under it), and every other
+page, Draw included, is under **More**. Money is what was called Budget; its
+addresses are still `/dashboard/budget`, and the command palette finds it by
+either name. The floating nav orb is gone (coregateway#222).
+
+**+**, in the middle of the bar (coregateway#238), adds something from any
+page. **Expense** opens Money's own sheet and **Card** the New card composer
+(your default board, or pick another). **Note** is written in place and goes to
+the Feed through the Outbox, so it works offline; closed by accident, what you
+typed is still there.
+
+**Back** closes the last thing opened (a sheet, the tray, More, **+**, all the
+quests) and then, from any tab, goes to Home. **A swipe down** anywhere closes
+the tray, More, **+** and all the quests; a list there that is scrolled scrolls
+back first. For the code: `useBackCloses` gives whatever is open its own
+history entry, `SheetsCloseOnBack` does so for every `BottomSheet` inside it,
+and `useSwipeDown` follows the finger.
+
+## Home on a phone
+
+Under the sky, Home is tiles (coregateway#238, `src/components/home/phone-tiles.tsx`):
+
+- **Daily quests**, on 70% of the width, ticked right there. A tap on a quest
+  opens it; a tap on the heading opens all of them, to write and edit.
+- **Left today**: what is safe to spend today, the same figure a wider screen
+  shows, in whole pesos rounded down. The tile drains as the day's money is
+  spent, and turns to **Over** when it is.
+- **Next**: what comes next today, and how many more there are.
+- **Due today**: the cards due, how the default board stands, and from Friday
+  the cards that will slip when a weekly board's week ends.
+- **Last note**, then *Core reminds you* and, for an admin, the services.
+
+If every quest is already cleared when Home opens, what's coming up takes the
+wide place instead. Each tile grows into its page where the browser has view
+transitions (`src/lib/grow-page.ts`). From 768px up Home keeps its cards.
 
 ## Keyboard
 
@@ -66,7 +99,7 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 Home lists the quests due today. Five are there from the start: Move,
 Articulation practice, Reflect, Learn and Build, every day. They are saved with
 your first tap or edit, and **Write your own** under the list adds more. With
-every quest deleted the five come back; archive them to have none. Tap the circle to clear one (or add a step to
+every quest deleted the five come back; archive them to have none. (On a phone, **Write your own** and the list icon are under the tile's heading.) Tap the circle to clear one (or add a step to
 a counted one), tap it again to undo, and tap the row to open it. The list icon
 beside the heading holds every quest, their order, the archived ones and more
 ideas to add. Ticks and edits work offline and go through the Outbox queue.
@@ -165,7 +198,7 @@ Union"). It is a forecast model's estimate for the area, not a reading, so a
 local shower can be missed; a trace of rain too light to notice is left out. The city and the list behind **Core reminds you** are in
 Settings → Home and stay on that device.
 
-Under the quests, **Coming up** lists what is left of today: calendar events,
+Under the quests, on a wider screen, **Coming up** lists what is left of today: calendar events,
 reminders and due cards. Reminders of one name, and a due card of that name,
 share a row: the next time first, the others under it. From Friday it also warns of cards that will slip when
 a weekly board's week ends.

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { motion, AnimatePresence, useDragControls } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import { LogOut, MoreHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { useSignOut } from "@/contexts/outbox-context";
-import { bottomTabOf, overflowGroups, overflowItems, pageOf, primaryItems, subPagesOf, type BottomNavItem } from "./bottom-nav-items";
+import { useBackCloses } from "@/hooks/use-back-closes";
+import { TABS_BEFORE_ADD, bottomTabOf, overflowGroups, overflowItems, pageOf, primaryItems, subPagesOf, type BottomNavItem } from "./bottom-nav-items";
+import { PullToClose } from "./pull-to-close";
+import { QuickAdd } from "./quick-add";
 import { useQueryClient } from "@tanstack/react-query";
 
 // The active tab's tick, which glides to the next tab (one bottom nav is
@@ -53,7 +56,8 @@ function NavButton({
 }
 
 // MoreSheet is every page that is not a tab, grouped as in the sidebar,
-// rising out of the bar. Tap outside, press Escape or pull it down to close.
+// rising out of the bar. Tap outside, press Escape or Back, or swipe down
+// anywhere to close (its list scrolls first).
 function MoreSheet({
   isOpen,
   onClose,
@@ -69,7 +73,6 @@ function MoreSheet({
   onNavigate: (path: string) => void;
   onLogout: () => void;
 }) {
-  const dragControls = useDragControls();
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -82,6 +85,7 @@ function MoreSheet({
       {isOpen && (
         <>
           <motion.div
+            key="more-scrim"
             className="fixed inset-0 z-40 bg-black/50 md:hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -89,80 +93,63 @@ function MoreSheet({
             onClick={onClose}
           />
 
-          <motion.div
-            role="dialog"
-            aria-label="More pages"
-            className={cn(
-              "fixed inset-x-2 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 md:hidden",
-              "flex max-h-[70dvh] flex-col",
-              "rounded-2xl border border-sidebar-border bg-sidebar shadow-2xl shadow-black/40",
-            )}
-            // Only the handle strip drags it down: a drag on the whole
-            // sheet sets touch-action on it, and then its pages can't be
-            // scrolled (coregateway#233).
-            drag="y"
-            dragControls={dragControls}
-            dragListener={false}
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.6 }}
-            onDragEnd={(_, info) => {
-              if (info.offset.y > 80 || info.velocity.y > 500) onClose();
-            }}
-            initial={{ opacity: 0, y: 24, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 24, scale: 0.97 }}
-            transition={{ type: "spring", stiffness: 460, damping: 36 }}
-          >
-            <div
-              aria-hidden
-              onPointerDown={(e) => dragControls.start(e)}
-              className="flex h-6 shrink-0 cursor-grab touch-none items-center justify-center"
+          <PullToClose key="more" onClose={onClose} className="fixed inset-x-2 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 md:hidden">
+            <motion.div
+              role="dialog"
+              aria-label="More pages"
+              className="flex max-h-[80dvh] flex-col rounded-2xl border border-sidebar-border bg-sidebar shadow-2xl shadow-black/40 backdrop-blur-xl"
+              initial={{ opacity: 0, y: 24, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.97 }}
+              transition={{ type: "spring", stiffness: 460, damping: 36 }}
             >
-              <div className="h-1 w-8 rounded-full bg-muted-foreground/25" />
-            </div>
+              <div aria-hidden className="flex h-6 shrink-0 items-center justify-center">
+                <div className="h-1 w-8 rounded-full bg-muted-foreground/25" />
+              </div>
 
-            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-3">
-              {overflowGroups(isAdmin).map((group, gi) => (
-                <section key={group.section}>
-                  <h2 className="px-1 pb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{group.label}</h2>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {group.items.map((item, i) => {
-                      const isActive = item.path === activePath;
-                      return (
-                        <motion.button
-                          key={item.path}
-                          type="button"
-                          aria-current={isActive ? "page" : undefined}
-                          onClick={() => onNavigate(item.path)}
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: 0.03 + (gi * 3 + i) * 0.02, duration: 0.2 }}
-                          className={cn(
-                            "flex h-[4.25rem] flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[11px] transition-colors active:scale-95",
-                            isActive
-                              ? "border-primary/40 bg-primary/10 text-primary"
-                              : "border-transparent bg-sidebar-accent/50 text-sidebar-foreground active:bg-sidebar-accent",
-                          )}
-                        >
-                          <item.icon className="h-5 w-5 shrink-0" />
-                          <span className="max-w-full truncate">{item.label}</span>
-                        </motion.button>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pb-3">
+                {overflowGroups(isAdmin).map((group, gi) => (
+                  <section key={group.section}>
+                    <h2 className="px-1 pb-2 font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">{group.label}</h2>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {group.items.map((item, i) => {
+                        const isActive = item.path === activePath;
+                        return (
+                          <motion.button
+                            key={item.path}
+                            type="button"
+                            aria-current={isActive ? "page" : undefined}
+                            onClick={() => onNavigate(item.path)}
+                            initial={{ opacity: 0, y: 8 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ delay: 0.03 + (gi * 3 + i) * 0.02, duration: 0.2 }}
+                            className={cn(
+                              "flex h-[4.25rem] flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[11px] transition-colors active:scale-95",
+                              isActive
+                                ? "border-primary/40 bg-primary/10 text-primary"
+                                : "border-transparent bg-sidebar-accent/50 text-sidebar-foreground active:bg-sidebar-accent",
+                            )}
+                          >
+                            <item.icon className="h-5 w-5 shrink-0" />
+                            <span className="max-w-full truncate">{item.label}</span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
 
-              <button
-                type="button"
-                onClick={onLogout}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm text-destructive transition-colors active:bg-destructive/10"
-              >
-                <LogOut className="h-4 w-4 shrink-0" />
-                Log out
-              </button>
-            </div>
-          </motion.div>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm text-destructive transition-colors active:bg-destructive/10"
+                >
+                  <LogOut className="h-4 w-4 shrink-0" />
+                  Log out
+                </button>
+              </div>
+            </motion.div>
+          </PullToClose>
         </>
       )}
     </AnimatePresence>
@@ -171,7 +158,7 @@ function MoreSheet({
 
 // SubTray is the tab you're in, tapped again: its own page and the pages
 // under it, rising in a column out of the tab. Tap outside, press Escape,
-// tap the tab again or leave the page to close it.
+// Back, swipe down, tap the tab again or leave the page to close it.
 const TRAY_W = 168;
 
 function SubTray({
@@ -209,51 +196,57 @@ function SubTray({
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
-          <motion.div
+          <PullToClose
             key={`tray-${tray.tab}`}
-            role="menu"
-            aria-label={`${items[0].label} pages`}
-            className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 flex flex-col-reverse gap-1.5 md:hidden"
-            style={{ left, width: TRAY_W, transformOrigin: `${originX} 100%` }}
-            initial={{ opacity: 0, scale: 0.6, y: 16 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.6, y: 16, transition: { duration: 0.16 } }}
-            transition={{ type: "spring", stiffness: 520, damping: 34 }}
+            onClose={onClose}
+            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 md:hidden"
+            style={{ left, width: TRAY_W }}
           >
-            {items.map((item, i) => {
-              const isActive = item.path === activePath;
-              return (
-                <motion.button
-                  key={item.path}
-                  type="button"
-                  role="menuitem"
-                  aria-current={isActive ? "page" : undefined}
-                  onClick={() => onNavigate(item.path)}
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: "spring", stiffness: 520, damping: 30, delay: 0.03 + i * 0.04 }}
-                  whileTap={{ scale: 0.95 }}
-                  className={cn(
-                    "flex h-11 items-center gap-2.5 rounded-xl border px-3 text-sm shadow-lg shadow-black/30 transition-colors",
-                    isActive
-                      ? "border-primary/40 bg-sidebar text-primary"
-                      : "border-sidebar-border bg-sidebar text-sidebar-foreground active:bg-sidebar-accent",
-                  )}
-                >
-                  <item.icon className="h-4 w-4 shrink-0" strokeWidth={isActive ? 2.25 : 1.75} />
-                  <span className="truncate">{item.label}</span>
-                </motion.button>
-              );
-            })}
-          </motion.div>
+            <motion.div
+              role="menu"
+              aria-label={`${items[0].label} pages`}
+              className="flex flex-col-reverse gap-1.5"
+              style={{ transformOrigin: `${originX} 100%` }}
+              initial={{ opacity: 0, scale: 0.6, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.6, y: 16, transition: { duration: 0.16 } }}
+              transition={{ type: "spring", stiffness: 520, damping: 34 }}
+            >
+              {items.map((item, i) => {
+                const isActive = item.path === activePath;
+                return (
+                  <motion.button
+                    key={item.path}
+                    type="button"
+                    role="menuitem"
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => onNavigate(item.path)}
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "spring", stiffness: 520, damping: 30, delay: 0.03 + i * 0.04 }}
+                    whileTap={{ scale: 0.95 }}
+                    className={cn(
+                      "flex h-11 items-center gap-2.5 rounded-xl border px-3 text-sm shadow-lg shadow-black/30 transition-colors",
+                      isActive
+                        ? "border-primary/40 bg-sidebar text-primary"
+                        : "border-sidebar-border bg-sidebar text-sidebar-foreground active:bg-sidebar-accent",
+                    )}
+                  >
+                    <item.icon className="h-4 w-4 shrink-0" strokeWidth={isActive ? 2.25 : 1.75} />
+                    <span className="truncate">{item.label}</span>
+                  </motion.button>
+                );
+              })}
+            </motion.div>
+          </PullToClose>
         </>
       )}
     </AnimatePresence>
   );
 }
 
-// MobileBottomNav is the phone's navigation: the main services as tabs,
-// every other page under More.
+// MobileBottomNav is the phone's navigation: the main services as tabs, +
+// in the middle to add something, every other page under More.
 export function MobileBottomNav() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -279,8 +272,16 @@ export function MobileBottomNav() {
     if (tray) setTray(null);
   }
 
+  useBackCloses(isOverflowOpen, closeOverflow);
+  useBackCloses(tray !== null, closeTray);
+
+  // Home is under every tab: moving between the others takes the place of
+  // the page left, so Back from any of them goes Home. An open tray or More
+  // has an entry of its own, which the page picked takes instead.
   const handleNavigate = (path: string) => {
-    if (path !== pathname) navigate(path);
+    // Where the browser is, not the last render: two quick taps beat it.
+    const at = window.location.pathname;
+    if (path !== at) navigate(path, { replace: at !== "/dashboard" || isOverflowOpen || tray !== null });
     setOverflowOpen(false);
     setTray(null);
   };
@@ -304,6 +305,18 @@ export function MobileBottomNav() {
     navigate("/login");
   };
 
+  const tabs = primaryItems.map((item) => (
+    <NavButton
+      key={item.path}
+      label={item.label}
+      icon={item.icon}
+      isActive={item.path === tab}
+      ticked={item.path === tab && !isOverflowOpen}
+      aria-expanded={subPagesOf(item.path).length > 0 && item.path === tab ? tray?.tab === item.path : undefined}
+      onPress={(e) => handleTab(item.path, e)}
+    />
+  ));
+
   return (
     <>
       <SubTray tray={tray} activePath={page} onClose={closeTray} onNavigate={handleNavigate} />
@@ -319,6 +332,7 @@ export function MobileBottomNav() {
 
       {/* the docked bottom bar */}
       <motion.nav
+        data-bottom-bar
         className={cn(
           "fixed bottom-0 left-0 right-0 z-50 md:hidden",
           "border-t border-sidebar-border/80",
@@ -331,18 +345,11 @@ export function MobileBottomNav() {
         {/* subtle top glow line */}
         <div className="absolute top-0 left-0 right-0 h-[1px] bg-gradient-to-r from-transparent via-primary/30 to-transparent opacity-50" />
 
-        <div className="flex h-14 items-stretch px-1">
-          {primaryItems.map((item) => (
-            <NavButton
-              key={item.path}
-              label={item.label}
-              icon={item.icon}
-              isActive={item.path === tab}
-              ticked={item.path === tab && !isOverflowOpen}
-              aria-expanded={subPagesOf(item.path).length > 0 && item.path === tab ? tray?.tab === item.path : undefined}
-              onPress={(e) => handleTab(item.path, e)}
-            />
-          ))}
+        <div className="flex h-16 items-stretch px-1">
+          {tabs.slice(0, TABS_BEFORE_ADD)}
+          {/* where + sits */}
+          <span className="w-15 shrink-0" />
+          {tabs.slice(TABS_BEFORE_ADD)}
           <NavButton
             label="More"
             icon={MoreHorizontal}
@@ -360,6 +367,13 @@ export function MobileBottomNav() {
         {/* safe area padding for devices with home indicator */}
         <div className="pb-[env(safe-area-inset-bottom)]" />
       </motion.nav>
+
+      <QuickAdd
+        onOpen={() => {
+          setOverflowOpen(false);
+          setTray(null);
+        }}
+      />
     </>
   );
 }

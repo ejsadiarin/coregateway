@@ -5,7 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useLatestNotes } from '@/hooks/use-home';
 import type { Note } from '@/types/feed';
 
-function noteLabel(note: Note): string {
+// noteLabel is a note in a line: its text, or what it holds.
+export function noteLabel(note: Note): string {
   const text = note.text.trim();
   if (text) return text;
   switch (note.link?.kind) {

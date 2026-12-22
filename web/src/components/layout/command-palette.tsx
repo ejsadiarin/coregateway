@@ -51,6 +51,8 @@ interface Entry {
   hint?: string;
   // Typing the hint's words doesn't find the row.
   hintUnmatched?: boolean;
+  // Another name it is found by, not shown.
+  also?: string;
   icon: LucideIcon;
   run: () => void;
 }
@@ -111,6 +113,8 @@ export function CommandPalette() {
         group: "Go to",
         label: item.path === "/dashboard" ? "Home" : item.label,
         icon: item.icon,
+        // What Money was called (coregateway#238), and its address still is.
+        also: item.path === "/dashboard/budget" ? "Budget" : undefined,
         // The board list, not the default board Settings may open.
         run: go(item.path, item.path === "/dashboard/kanban" ? { allBoards: true } : undefined),
       });
@@ -322,7 +326,7 @@ function Row({ value, entry, onPick }: { value: string; entry: Entry; onPick: (e
   return (
     <Command.Item
       value={value}
-      keywords={entry.hint && !entry.hintUnmatched ? [entry.label, entry.hint] : [entry.label]}
+      keywords={[entry.label, !entry.hintUnmatched && entry.hint, entry.also].filter((k) => typeof k === "string")}
       onSelect={() => onPick(entry)}
       className={rowClass}
     >

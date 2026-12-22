@@ -23,6 +23,14 @@ async function add(page: Page, more: object): Promise<string> {
 }
 
 const quests = (page: Page) => page.getByRole("region", { name: "Daily quests" });
+// On a phone Home has them as a tile, whose heading opens them all, where
+// they are written and edited (coregateway#238).
+const openAll = async (page: Page) => {
+  await quests(page).getByRole("button", { name: /^Daily quests/ }).click();
+  const all = page.getByRole("dialog", { name: "All quests" });
+  await expect(all.getByRole("button", { name: "Write your own" })).toBeVisible();
+  return all;
+};
 const progressOf = async (page: Page, title: string) => (await all(page)).find((q) => q.title === title)?.recent.at(-1)?.progress;
 
 // Clearing a day's last quest opens the pop-up, once a date
@@ -58,7 +66,7 @@ test("the five quests are there from the start, and kept with the first change t
   await expect.poll(() => progressOf(page, "Move")).toBe(1);
   // Once: another visit and another change add nothing more.
   await page.reload();
-  await quests(page).getByRole("button", { name: "Write your own" }).click();
+  await (await openAll(page)).getByRole("button", { name: "Write your own" }).click();
   const editor = page.getByRole("dialog", { name: "New quest" });
   await editor.getByLabel("Name").fill("Call home");
   await editor.getByRole("button", { name: "Add quest" }).click();
@@ -162,7 +170,7 @@ test("a quest ticked offline shows at once and is kept once back online", async 
 test("quests are written, reordered, archived, brought back and deleted", async ({ page }) => {
   await add(page, {});
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: "Edit quests" }).click();
+  await (await openAll(page)).getByRole("button", { name: "Edit quests" }).click();
   await page.getByRole("button", { name: "New quest" }).click();
   const editor = page.getByRole("dialog", { name: "New quest" });
   await editor.getByRole("button", { name: "Add quest" }).click();

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ListChecks, Plus } from "lucide-react";
+import { AlertTriangle, ChevronRight, ListChecks, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EnterItem } from "@/components/ui/enter-item";
+import { useBackCloses } from "@/hooks/use-back-closes";
 import { useQuests, useQuestSummary } from "@/hooks/use-quests";
 import {
   BLANK, afterTap, changesOf, dayOf, daysText, hasParts, isCleared, isTick, noteText, partsLeft, progressText, questsOn, streakText,
@@ -33,7 +34,11 @@ function lineOf(q: Quest, date: string): string {
 }
 
 // QuestList is today's quests on Home, and everything a tap on one opens.
-export function QuestList({ className }: { className?: string }) {
+// Given onAll it is Home's tile on a phone (coregateway#238): closer rows,
+// and a heading that opens the whole list, where they are edited.
+export function QuestList({ className, onAll }: { className?: string; onAll?: () => void }) {
+  const tile = onAll !== undefined;
+  const title = useId();
   const { quests, today, isLoading, failed, retry, setProgress, setParts, add, edit, remove, discard } = useQuests();
   const { summary } = useQuestSummary();
   const [open, setOpen] = useState<Open | null>(null);
@@ -41,54 +46,71 @@ export function QuestList({ className }: { className?: string }) {
   const todays = questsOn(quests ?? [], today);
   const cleared = todays.filter((q) => isCleared(q, today)).length;
   const picked = open && "id" in open ? quests?.find((q) => q.id === open.id) : undefined;
+  // Reflect fills the screen rather than opening a sheet, which closes on
+  // Back by itself.
+  useBackCloses(open?.what === "quest" && picked?.kind === "reflect", close);
 
   return (
-    <section id={QUESTS} className={cn("scroll-mt-4", className)} aria-labelledby="quests-title">
-      <div className="flex min-h-11 items-center gap-3">
-        <h2 id="quests-title" className="flex-1 text-xl font-semibold tracking-tight">
-          Daily quests
+    <section id={QUESTS} className={cn("scroll-mt-4", className)} aria-labelledby={title}>
+      {tile ? (
+        <h2 id={title}>
+          <button type="button" onClick={onAll} aria-label="Daily quests" className="flex min-h-11 w-full items-center gap-2 px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <span className="flex-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Daily quests</span>
+            {todays.length > 0 && (
+              <span role="img" className="font-mono text-xs font-semibold tabular-nums" aria-label={`${cleared} of ${todays.length} cleared`}>
+                {cleared}/{todays.length}
+              </span>
+            )}
+            <ChevronRight className="-mr-1 size-3.5 text-muted-foreground" aria-hidden />
+          </button>
         </h2>
-        {todays.length > 0 && (
-          <span className="font-mono text-xs tabular-nums text-muted-foreground" aria-label={`${cleared} of ${todays.length} cleared`}>
-            {cleared}/{todays.length}
-          </span>
-        )}
-        {quests && (
-          <>
-            <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="Edit quests" onClick={() => setOpen({ what: "manage" })}>
-              <ListChecks className="h-4 w-4" aria-hidden />
-            </Button>
-            <Link to="/dashboard/status" className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary">
-              Status
-            </Link>
-          </>
-        )}
-      </div>
+      ) : (
+        <div className="flex min-h-11 items-center gap-3">
+          <h2 id={title} className="flex-1 text-xl font-semibold tracking-tight">
+            Daily quests
+          </h2>
+          {todays.length > 0 && (
+            <span className="font-mono text-xs tabular-nums text-muted-foreground" aria-label={`${cleared} of ${todays.length} cleared`}>
+              {cleared}/{todays.length}
+            </span>
+          )}
+          {quests && (
+            <>
+              <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="Edit quests" onClick={() => setOpen({ what: "manage" })}>
+                <ListChecks className="h-4 w-4" aria-hidden />
+              </Button>
+              <Link to="/dashboard/status" className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary">
+                Status
+              </Link>
+            </>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
-        <div className="space-y-3 pt-2" role="status" aria-label="Loading quests">
+        <div className={cn("space-y-3 pt-2", tile && "px-3.5 pb-3.5")} role="status" aria-label="Loading quests">
           {[0, 1, 2].map((i) => (
             <div key={i} className="h-12 animate-pulse rounded bg-muted" />
           ))}
         </div>
       ) : failed ? (
-        <div className="flex items-center gap-3 py-2 text-sm text-muted-foreground">
+        <div className={cn("flex items-center gap-3 py-2 text-sm text-muted-foreground", tile && "flex-wrap px-3.5")}>
           <p className="flex-1">Couldn't load your quests.</p>
           <Button variant="outline" className="min-h-11" onClick={retry}>
             Retry
           </Button>
         </div>
       ) : todays.length === 0 ? (
-        <p className="py-3 text-muted-foreground">Nothing set for today. Rest counts too.</p>
+        <p className={cn("py-3 text-muted-foreground", tile && "px-3.5")}>Nothing set for today. Rest counts too.</p>
       ) : (
-        <ul className="divide-y divide-border border-y border-border">
+        <ul className={cn("divide-y divide-border border-border", tile ? "border-t" : "border-y")}>
           {todays.map((q, i) => {
             const done = isCleared(q, today);
             const { progress, goal } = dayOf(q, today);
             const streak = summary?.streaks.find((s) => s.id === q.id)?.days ?? 0;
             return (
               <EnterItem key={q.id} index={i}>
-                <div className="flex items-center gap-2">
+                <div className={cn("flex items-center", tile ? "gap-0.5 pl-3" : "gap-2")}>
                   <QuestCheck
                     share={Math.min(1, progress / goal)}
                     cleared={done}
@@ -104,12 +126,12 @@ export function QuestList({ className }: { className?: string }) {
                     // A quest with parts can't say which part a tap meant.
                     onClick={() => (hasParts(q) ? setOpen({ what: "quest", id: q.id }) : void setProgress(q, afterTap(q, today)))}
                   />
-                  <button type="button" className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-2 text-left" onClick={() => setOpen({ what: "quest", id: q.id })}>
+                  <button type="button" className={cn("flex min-w-0 flex-1 items-center text-left", tile ? "min-h-14 gap-2 py-1.5 pr-3" : "min-h-16 gap-3 py-2")} onClick={() => setOpen({ what: "quest", id: q.id })}>
                     <span className="min-w-0 flex-1">
-                      <span className={cn("block font-medium transition-colors wrap-anywhere", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
+                      <span className={cn("block font-medium transition-colors wrap-anywhere", tile && "line-clamp-2 text-[0.9375rem] leading-tight", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
                         {q.title}
                       </span>
-                      <span className="block text-sm leading-snug text-muted-foreground wrap-anywhere">{lineOf(q, today)}</span>
+                      <span className={cn("leading-snug text-muted-foreground wrap-anywhere", tile ? "mt-0.5 line-clamp-2 text-xs" : "block text-sm")}>{lineOf(q, today)}</span>
                     </span>
                     {(!isTick(q) || streak > 1) && (
                       <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -119,7 +141,7 @@ export function QuestList({ className }: { className?: string }) {
                   </button>
                 </div>
                 {q.queued?.state === "refused" && (
-                  <p role="alert" className="flex items-center gap-2 pb-2 text-xs text-destructive">
+                  <p role="alert" className={cn("flex items-center gap-2 pb-2 text-xs text-destructive", tile && "pl-3")}>
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
                     <span className="flex-1">Couldn't save: {q.queued.reason}</span>
                     <Button variant="ghost" className="min-h-11" onClick={() => void discard(q)}>
@@ -133,7 +155,7 @@ export function QuestList({ className }: { className?: string }) {
         </ul>
       )}
 
-      {quests && (
+      {quests && !tile && (
         <Button variant="ghost" className="-ml-3 mt-1 min-h-11 text-muted-foreground" onClick={() => setOpen({ what: "new", start: BLANK })}>
           <Plus className="h-4 w-4" aria-hidden /> Write your own
         </Button>

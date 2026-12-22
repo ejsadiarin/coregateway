@@ -498,6 +498,28 @@
   animation: none;
   mix-blend-mode: normal;
 }
+/* A page opening out of its Home tile (lib/grow-page.ts): the tile's box
+   grows to the page's while one fades into the other. The header and the
+   bar are lifted out, so the page grows between them, not over them. */
+.growing-page .route-enter { animation: none; }
+.growing-page [data-bottom-bar] { view-transition-name: bottom-bar; }
+.growing-page [data-add-panel] { view-transition-name: add-panel; }
+.growing-page::view-transition-group(grown-page) {
+  overflow: clip;
+  border-radius: 0.75rem;
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+.growing-page::view-transition-old(grown-page),
+.growing-page::view-transition-new(grown-page) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.growing-page::view-transition-old(grown-page) { animation-duration: 160ms; }
+.growing-page::view-transition-new(grown-page) { animation-duration: 260ms; }
+
 .theme-fading,
 .theme-fading *,
 .theme-fading *::before,

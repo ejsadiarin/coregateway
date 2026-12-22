@@ -23,11 +23,11 @@ async function go(page: Page, typed: string, option: string | RegExp) {
 
 test("Ctrl+K goes to a screen, and remembers it first next time", async ({ page }) => {
   await login(page);
-  await go(page, "budg", "Budget");
+  await go(page, "budg", "Money");
   await expect(page).toHaveURL(/\/dashboard\/budget$/);
 
   await openPalette(page);
-  await expect(palette(page).getByRole("option").first()).toHaveText("Budget");
+  await expect(palette(page).getByRole("option").first()).toHaveText("Money");
   // Esc closes it, as Ctrl+K again would.
   await page.keyboard.press("Escape");
   await expect(palette(page)).toHaveCount(0);
