@@ -32,4 +32,6 @@ Explain a thing fully in one of them and link to it from the others. Run `make c
 
 ### Redeploy after every push
 
+**Only on the homelab server.** Check `hostname` first: on the laptop (`orion`), don't run `make stack-up` or start `compose.local.yml` unless the user asks. Say instead that the redeploy still has to be run on the homelab.
+
 After each commit and push to `main` here, run `make stack-up` from the repo root. It rebuilds and restarts the compose stack, which serves as the homelab's production, so it runs the latest commit. Report whether it came up. If a pushed commit adds a goose migration, say so and give the user the `make migrate-up` step; don't run migrations against that database yourself.
