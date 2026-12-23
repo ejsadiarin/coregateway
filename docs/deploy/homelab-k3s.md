@@ -3235,29 +3235,53 @@ What does not go through it, and why (15.2 has the URLs):
 The Compose stack keeps connecting directly until it is retired; it gets no
 PgBouncer.
 
-**4. The runtime roles.** Roles are not in a dump. Make four new passwords,
-put them in the services' Secrets (15.2), and create the roles with them.
-From the laptop, with the four passwords in the environment (never on the
-command line or in a file):
+**4. The runtime roles.** Roles are not in a dump. Make four new passwords
+(letters and digits only, 32 or more: they go into URLs), keep them for the
+services' Secrets (15.2), and create the roles with them. From the laptop.
+The block asks for each password without showing it and sends them to `psql`
+on stdin, so they appear in no history, file or process list. Then it logs in
+as each role through PgBouncer:
 
 ```sh
-P=$(kubectl -n coregateway get cluster coredb -o jsonpath='{.status.currentPrimary}')
-kubectl -n coregateway exec -i "$P" -c postgres -- psql -d coredb -v ON_ERROR_STOP=1 \
-  -v gw="$GW_PW" -v cf="$CF_PW" -v cd="$CD_PW" -v cb="$CB_PW" <<'SQL'
+(
+  export KUBECONFIG=~/.kube/homelab.yaml
+  [ "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = https://k3s.lab.ejsadiarin.com:6443 ] || { echo "STOP: wrong cluster"; exit 1; }
+  ask() {
+    printf '%s password (hidden): ' "$1"; read -rs v; echo
+    printf '%s' "$v" | grep -qE '^[A-Za-z0-9]{32,}$' || { echo "STOP: letters and digits only, 32 or more"; exit 1; }
+  }
+  ask coregateway_role; gw=$v
+  ask corefinance_role; cf=$v
+  ask coredraw_role; cd=$v
+  ask coreban_role; cb=$v
+  P=$(kubectl -n coregateway get cluster coredb -o jsonpath='{.status.currentPrimary}')
+  {
+    printf "\\\\set gw '%s'\n\\\\set cf '%s'\n\\\\set cd '%s'\n\\\\set cb '%s'\n" "$gw" "$cf" "$cd" "$cb"
+    cat <<'SQL'
+SET log_min_error_statement = panic;
+BEGIN;
 CREATE ROLE coregateway_role LOGIN PASSWORD :'gw';
 CREATE ROLE corefinance_role LOGIN PASSWORD :'cf';
-CREATE ROLE coredraw_role   LOGIN PASSWORD :'cd';
-CREATE ROLE coreban_role    LOGIN PASSWORD :'cb';
+CREATE ROLE coredraw_role LOGIN PASSWORD :'cd';
+CREATE ROLE coreban_role LOGIN PASSWORD :'cb';
 ALTER ROLE coregateway_role SET search_path = coregateway;
 ALTER ROLE corefinance_role SET search_path = corefinance;
-ALTER ROLE coredraw_role   SET search_path = coredraw;
-ALTER ROLE coreban_role    SET search_path = coreban;
+ALTER ROLE coredraw_role SET search_path = coredraw;
+ALTER ROLE coreban_role SET search_path = coreban;
+COMMIT;
 SQL
-unset GW_PW CF_PW CD_PW CB_PW
+  } | kubectl -n coregateway exec -i "$P" -c postgres -- psql -X -q -d coredb -v ON_ERROR_STOP=1 || { echo "STOP: creating the roles failed"; exit 1; }
+  check() {
+    printf '%s: ' "$1"
+    printf '%s\n' "$2" | kubectl -n coregateway exec -i "$P" -c postgres -- sh -c 'read -r PGPASSWORD; export PGPASSWORD; psql -X -h coredb-pooler-rw -U "$1" -d coredb -Atc "show search_path"' sh "$1"
+  }
+  check coregateway_role "$gw"
+  check corefinance_role "$cf"
+  check coredraw_role "$cd"
+  check coreban_role "$cb"
+)
+# coregateway_role: coregateway, and so on: each role's own schema
 ```
-
-The passwords come from the environment, so they stay out of the shell's
-history.
 
 **5. A drill restore, while CORE still runs.** The restore script
 (`scripts/coredb-restore.sh`) runs on `homelab`, where the dumps are, and
