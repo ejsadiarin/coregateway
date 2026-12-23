@@ -11,7 +11,7 @@ The coregateway application itself — the only component that validates client 
 _Avoid_: edge, backend, API, coregateway-api
 
 **Edge proxy**:
-The reverse proxy in front of the gateway that terminates public traffic.
+The reverse proxy in front of the gateway that terminates TLS for clients.
 _Avoid_: edge, gateway, ingress
 
 **Client**:

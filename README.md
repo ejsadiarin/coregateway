@@ -132,8 +132,8 @@ role and migrations in the shared database
     --header "Authorization: Bearer $CORE_MCP_KEY"
   ```
 
-  Codex, OpenCode, Gemini CLI, Cursor, Copilot, Claude Desktop, claude.ai and
-  your own agents: [Connect an agent](docs/coremcp.md#connect-an-agent).
+  Codex, OpenCode, Gemini CLI, Cursor, Copilot, Claude Desktop and your own
+  agents, on the tailnet: [Connect an agent](docs/coremcp.md#connect-an-agent).
 
 On k3s, every service is deployed by
 [`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md) section 15; coremcp's
@@ -153,7 +153,7 @@ the stack starts without them.
 | 3 | A `.env` (or a Secret) per repo | Everything | [The `.env` files](#the-env-files) below |
 | 4 | Cloudflare R2 bucket, API token and CORS rule | Images and videos in the Feed (optional) | [`docs/deploy/coreban-attachments.md`](docs/deploy/coreban-attachments.md) |
 | 5 | An ntfy server and a token for coreban | Sending reminders (optional) | [`services/coreban/README.md`](services/coreban/README.md#ntfy-server) |
-| 6 | A domain, Cloudflare Tunnel and Tailscale | Reaching the dashboard | [`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md), sections 13 and 14 |
+| 6 | A domain and Tailscale | Reaching the dashboard, which is tailnet-only | [`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md), section 13 |
 | 7 | Images and a cluster to run them | Running it | [`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md), section 15 |
 
 Tools on the machine you deploy from: Go 1.26+, `psql`, `openssl`, and

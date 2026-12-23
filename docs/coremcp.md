@@ -48,7 +48,7 @@ Three steps: run coremcp, create a key, [connect the agent](#connect-an-agent).
 | Where | How | Address |
 |---|---|---|
 | **Compose** (today) | `make stack-up` starts it with the rest of the stack (`S=coremcp` for it alone) | `https://core.local.ejsadiarin.com/mcp` on the tailnet, `http://localhost:8090/mcp` on the homelab itself |
-| **k3s** | [k3s](#k3s) below | `https://core.ejsadiarin.com/mcp`, public |
+| **k3s** | [k3s](#k3s) below | `https://core.lab.ejsadiarin.com/mcp` on the tailnet |
 | **Local stack** (`make local-up`, which doesn't include it) | `GATEWAY_URL=http://localhost:28080 PORT=18090 go run ./cmd/coremcp` | `http://localhost:18090/mcp` |
 
 It needs no `.env`, database or secret, only a gateway at `GATEWAY_URL`.
@@ -93,17 +93,18 @@ Any MCP client works if it can do these three things:
 | Header | `Authorization: Bearer cgw_live_...`. There is no OAuth, so turn it off if the client tries it |
 
 **Where the agent runs decides which address it can use.** An agent on a
-tailnet machine can use the Compose address today. One that connects from its
-vendor's cloud (claude.ai, Claude Desktop's connectors, the Claude and OpenAI
-APIs) needs the public k3s address.
+tailnet machine can use the Compose address today, and the k3s one after the
+move. One that connects from its vendor's cloud (claude.ai, Claude Desktop's
+connectors, the Claude and OpenAI APIs) needs a public address, and coremcp has
+none: CORE is tailnet-only, on k3s too (decided 2026-12-23).
 
-| Agent | Connects from | Works on Compose today |
+| Agent | Connects from | Works |
 |---|---|---|
 | [Claude Code](#claude-code), [Codex](#codex), [OpenCode](#opencode), [Gemini CLI](#gemini-cli), [Cursor](#cursor), [VS Code and Copilot CLI](#vs-code-and-copilot-cli) | Your machine | Yes, on the tailnet |
 | [Claude Desktop, over a bridge](#claude-desktop-and-other-stdio-only-clients) | Your machine | Yes, on the tailnet |
 | [Your own agent](#your-own-agent) with an MCP SDK | Wherever it runs | Yes, on the tailnet |
-| [claude.ai](#claudeai) connector (web, desktop, mobile) | Anthropic's cloud | No, needs k3s |
-| [Claude API and OpenAI API](#hosted-apis) | The vendor's cloud | No, needs k3s |
+| [claude.ai](#claudeai) connector (web, desktop, mobile) | Anthropic's cloud | No, needs a public address |
+| [Claude API and OpenAI API](#hosted-apis) | The vendor's cloud | No, needs a public address |
 | ChatGPT apps | OpenAI's cloud | No: their sign-in is OAuth, which coremcp doesn't have |
 
 Formats below follow each client's documentation as of 2026-12-16. When one
@@ -239,26 +240,29 @@ the client's own equivalent:
 
 ### claude.ai
 
-Needs the [k3s](#k3s) deployment: Anthropic's cloud makes the connection, for
-the web, desktop and mobile apps alike, and only to a public server on port 443.
+**Doesn't work today:** Anthropic's cloud makes the connection, for the web,
+desktop and mobile apps alike, and only to a public server on port 443. CORE is
+tailnet-only. If it is ever published
+([homelab-k3s.md](./deploy/homelab-k3s.md) section 14.8), with `<public host>`
+its name:
 
 1. [Customize → Connectors](https://claude.ai/customize/connectors) → **Add** →
    **Add custom connector**. (On a Team or Enterprise plan an owner adds it, and
    every member who uses it would read with your key.)
-2. URL: `https://core.ejsadiarin.com/mcp`.
+2. URL: `https://<public host>/mcp`.
 3. Sign-in method: **API key**, sent as **Authorization: Bearer**. Paste the key
    without `Bearer`.
 4. Add it, press **Connect**, and turn it on in a chat under **+ → Connectors**.
 
 ### Hosted APIs
 
-Both need the public address too.
+Both need a public address too, so neither works today.
 
 **Claude API** (Messages API, beta header `mcp-client-2025-11-20`):
 
 ```json
 {
-  "mcp_servers": [{"type": "url", "name": "core", "url": "https://core.ejsadiarin.com/mcp",
+  "mcp_servers": [{"type": "url", "name": "core", "url": "https://<public host>/mcp",
                    "authorization_token": "cgw_live_..."}],
   "tools": [{"type": "mcp_toolset", "mcp_server_name": "core"}]
 }
@@ -268,7 +272,7 @@ Both need the public address too.
 
 ```json
 {
-  "tools": [{"type": "mcp", "server_label": "core", "server_url": "https://core.ejsadiarin.com/mcp",
+  "tools": [{"type": "mcp", "server_label": "core", "server_url": "https://<public host>/mcp",
              "authorization": "cgw_live_...", "require_approval": "never"}]
 }
 ```
@@ -520,8 +524,8 @@ no secret, volume or migration. Section numbers below are
 [homelab-k3s.md](./deploy/homelab-k3s.md)'s.
 
 **Before:** the gateway runs in the cluster as the Service `coregateway-api`
-(15.3), and `https://core.ejsadiarin.com` answers through the public Gateway
-and the Cloudflare Tunnel (12, 14, 15.5). The manifests go in `core-infra`,
+(15.3), and `https://core.lab.ejsadiarin.com` answers on the tailnet through
+the internal Gateway (12, 13, 15.5). The manifests go in `core-infra`,
 under `apps/coregateway/`, where Flux applies what is pushed (section 8).
 
 **1. Image** (section 15.1): the gateway repo's workflow matrix needs this line.
@@ -605,8 +609,8 @@ spec:
 flux reconcile kustomization apps --with-source
 kubectl -n coregateway rollout status deploy/coremcp
 kubectl -n coregateway get pods -l app=coremcp        # 2 Running
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://core.ejsadiarin.com/mcp   # 401: no key
-# then "Check it" above with URL=https://core.ejsadiarin.com/mcp, from off the tailnet
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://core.lab.ejsadiarin.com/mcp   # 401: no key
+# then "Check it" above with URL=https://core.lab.ejsadiarin.com/mcp, from a tailnet device
 ```
 
 **5. Network policy** (section 15.7), once step 4's checks pass; then run them
@@ -640,21 +644,19 @@ spec:
         - ports: [{port: "53", protocol: ANY}]
 ```
 
-**6. Let agents through Cloudflare.** Section 14.5 turns **Bot Fight Mode** on.
-It [may challenge API traffic](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/),
-which is what an agent's calls look like, and a WAF rule can't exempt `/mcp`
-from it. If a call that works with `curl` fails from an agent, look in
-Cloudflare's Security Analytics for a challenge on `/mcp`. The choices are to
-turn Bot Fight Mode off for the zone, or a paid plan's Super Bot Fight Mode
-with a Skip rule for `/mcp`.
-
-**7. Move the agents over.** `core.local.ejsadiarin.com` is Compose's address
+**6. Move the agents over.** `core.local.ejsadiarin.com` is Compose's address
 and goes away with it, so change each agent's URL to
-`https://core.ejsadiarin.com/mcp`. Their keys keep working: they live in
+`https://core.lab.ejsadiarin.com/mcp`. Their keys keep working: they live in
 `coredb`, which moves with its data (section 15.8).
 
-Cloudflare's rate-limit rule (section 14.6) can cover `/mcp` too; keys are
-256-bit, so it is about load, not guessing.
+**If `/mcp` is ever published:** section 14.5 has **Bot Fight Mode** on, which
+[may challenge API traffic](https://developers.cloudflare.com/bots/get-started/bot-fight-mode/)
+such as an agent's calls, and a WAF rule can't exempt a path from it. If a call
+that works with `curl` fails from an agent, look for a challenge on `/mcp` in
+Cloudflare's Security Analytics. The choices are to turn Bot Fight Mode off for
+the zone, or a paid plan's Super Bot Fight Mode with a Skip rule. Section
+14.6's rate limit can cover `/mcp` too; keys are 256-bit, so it is about load,
+not guessing.
 
 ## Adding a tool
 

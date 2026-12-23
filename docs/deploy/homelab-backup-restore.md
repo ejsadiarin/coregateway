@@ -295,8 +295,9 @@ the morning's notification arrives.
 
 A restore is done when every line passes. Each one is a command with a
 yes-or-no answer, so a script can run them all (section 7). In a drill,
-replace public URLs with requests to the drill cluster's `public` Gateway
-(`curl --resolve core.ejsadiarin.com:80:<ADDRESS>` from a pod).
+replace `*.lab` URLs with requests to the drill cluster's `internal` Gateway
+(`curl -k --resolve core.lab.ejsadiarin.com:443:<ADDRESS>` from a pod; `-k`
+because a drill has the staging certificate).
 
 | # | Check | Passes when |
 |---|---|---|
@@ -307,7 +308,7 @@ replace public URLs with requests to the drill cluster's `public` Gateway
 | 5 | Immich's library | Every original matches its stored SHA-1 ([`immich-k3s-backup-restore.md`](./immich-k3s-backup-restore.md) section 8.2). In a sample drill, every restored original does |
 | 6 | The vault | The file count under the restored `~/vault` equals the count in the restic snapshot it came from (`restic ls <id> /home/ejs/vault \| wc -l`, file lines only) |
 | 7 | Longhorn volumes | Every restored volume attached and `Healthy` (or `Degraded` on a one-node drill) |
-| 8 | Services answer | `core.ejsadiarin.com` returns 200, and logging in through `/api/auth/` with the admin account works; Immich `/api/server/ping` answers `pong`; ntfy `/v1/health` is healthy; Gitea `/api/healthz` reports `pass`; coreban's Settings → Vault reports the worker running |
+| 8 | Services answer | `core.lab.ejsadiarin.com` returns 200, and logging in through `/api/auth/` with the admin account works; Immich `/api/server/ping` answers `pong`; ntfy `/v1/health` is healthy; Gitea `/api/healthz` reports `pass`; coreban's Settings → Vault reports the worker running |
 | 9 | Backups resume (real only) | The section 2.3 check passes the next morning |
 
 Two independent copies of each database must agree (checks 2 and 4). That

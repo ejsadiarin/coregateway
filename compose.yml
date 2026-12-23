@@ -137,8 +137,7 @@ services:
   # The MCP server over the owner's Core data (coregateway#201,
   # docs/coremcp.md). A client of the gateway: it passes each caller's API key
   # through and holds no secret. Served at https://core.local.ejsadiarin.com/mcp
-  # on the tailnet; claude.ai reaches it only once it is public (k3s, the
-  # Cloudflare Tunnel: docs/deploy/homelab-k3s.md section 15).
+  # on the tailnet; a vendor's cloud (claude.ai) can't reach it, on k3s either.
   coremcp:
     build:
       context: .

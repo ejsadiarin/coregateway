@@ -6,8 +6,9 @@ The main guide calls this runbook from section 15.2; it can also be run on
 its own against a cluster that already serves coreban.
 
 Prerequisites: sections 7 (sops + age) and 8 (Flux) of the main guide, and a
-Cloudflare account with R2 enabled. The dashboard's public origin is
-`https://core.ejsadiarin.com`.
+Cloudflare account with R2 enabled. The dashboard's address is
+`https://core.lab.ejsadiarin.com`, on the tailnet only. R2 never calls it, so
+it need not be public: the browser talks to both.
 
 - [1. How it fits together](#1-how-it-fits-together)
 - [2. Bucket](#2-bucket)
@@ -76,7 +77,7 @@ Bucket → **Settings** → **CORS policy** → **Add CORS policy**:
 ```json
 [
   {
-    "AllowedOrigins": ["https://core.ejsadiarin.com"],
+    "AllowedOrigins": ["https://core.lab.ejsadiarin.com"],
     "AllowedMethods": ["GET", "PUT", "HEAD"],
     "AllowedHeaders": ["content-type"],
     "MaxAgeSeconds": 3600
@@ -210,14 +211,14 @@ curl -s -o /dev/null -w '%{http_code}\n' \
 
 # CORS answers the dashboard's preflight:
 curl -s -o /dev/null -D - -X OPTIONS \
-  -H 'Origin: https://core.ejsadiarin.com' \
+  -H 'Origin: https://core.lab.ejsadiarin.com' \
   -H 'Access-Control-Request-Method: PUT' \
   -H 'Access-Control-Request-Headers: content-type' \
   https://<account-id>.r2.cloudflarestorage.com/coreban-attachments/probe \
   | grep -i access-control-allow-origin                                      # the origin
 ```
 
-On the phone, over `https://core.ejsadiarin.com`:
+On the phone, over `https://core.lab.ejsadiarin.com`:
 
 1. Feed → paperclip → pick a photo and a short video, type a caption,
    **Send**. Each file shows a progress bar, then the note posts.
@@ -243,7 +244,7 @@ On the phone, over `https://core.ejsadiarin.com`:
 | Images load, then break after an hour | A read link expired on a page left open | Reload; links are re-signed on each Feed load |
 | "storage quota reached: … of 5.0 GB used" | Quota, counting files still queued for deletion | Section 10, usage query |
 | Deleted notes' files stay in R2 | The cleaner is retrying a refused delete | Logs: `attachments: delete refused; will retry`; section 10, queue query |
-| Sharing from Gallery does not list CORE | App not installed over HTTPS, or installed before the share update | Reinstall from `https://core.ejsadiarin.com` and open it once |
+| Sharing from Gallery does not list CORE | App not installed over HTTPS, or installed before the share update | Reinstall from `https://core.lab.ejsadiarin.com` and open it once |
 
 ## 10. Operations
 
@@ -294,7 +295,7 @@ token. Sections 5 to 7 don't apply to it.
 1. Add its origin to the CORS policy (section 3):
 
    ```json
-   "AllowedOrigins": ["https://core.ejsadiarin.com", "https://core.local.ejsadiarin.com"],
+   "AllowedOrigins": ["https://core.lab.ejsadiarin.com", "https://core.local.ejsadiarin.com"],
    ```
 
 2. Put the `S3_*` values from section 5 in `services/coreban/.env`, as plain

@@ -133,10 +133,13 @@ section assumes something else, this table wins.
    │        cloudflared (2 pods)                  tailscale0 on either node      │
    │               │ http                                         │ https        │
    │      Gateway "public"                             Gateway "internal"        │
-   │        core.ejsadiarin.com                        *.lab.ejsadiarin.com      │
-   │          /api → coregateway-api                   LE wildcard (DNS-01)      │
-   │          /    → web                               immich, ntfy, hubble, …   │
-   │               │                                                             │
+   │        no app today: 404                          *.lab.ejsadiarin.com      │
+   │        (section 14.8 publishes one)               LE wildcard (DNS-01)      │
+   │                                                   immich, ntfy, hubble, …   │
+   │                                                   core.lab.ejsadiarin.com   │
+   │                                                     /api → coregateway-api  │
+   │                                                     /    → web              │
+   │                                                                             │
    │   coregateway-api ──internal token──► corefinance / coredraw / coreban      │
    │               └────────────── CNPG `coredb` (or Neon, external) ────────────│
    └─────────────────────────────────────────────────────────────────────────────┘
@@ -159,7 +162,7 @@ pod, no operator.
 | GitOps | Flux, tree in `core-infra` under `clusters/homelab` |
 | Secrets | sops + age, two recipients (cluster key, personal key) |
 | Internal traffic | Gateway `internal`, `*.lab.ejsadiarin.com`, Let's Encrypt wildcard. **Tailnet-only**: its fixed in-cluster address `172.31.255.1` is a subnet route that both nodes advertise to the tailnet, and nothing announces it on the LAN (section 13) |
-| Public traffic | Gateway `public` for `*.ejsadiarin.com` behind one wildcard DNS record and one Cloudflare Tunnel. Cloudflare's edge certificate covers every name; no router port-forward |
+| Public traffic | Gateway `public` for `*.ejsadiarin.com` behind one wildcard DNS record and one Cloudflare Tunnel. Cloudflare's edge certificate covers every name; no router port-forward. **No app uses it today**: CORE is tailnet-only, at `https://core.lab.ejsadiarin.com` (decided 2026-12-23) |
 | Remote access | Same as local access: be on the tailnet. The nodes are the subnet routers, for the Gateway's address and Gitea SSH's only; k3s's own ports answer only the other nodes on the LAN (section 3.1) |
 | Storage | `longhorn` (default, 2 replicas, Retain), `local-path-retain` (node-pinned), static local PVs for existing directories |
 | Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback. The services reach `coredb` through PgBouncer in transaction mode (CloudNativePG's `Pooler`, section 15.8 step 3); migrations, backups and the vault worker connect directly |
@@ -2033,6 +2036,11 @@ Last, a phone with Wi-Fi off (mobile data) and Tailscale on: open
 One tunnel carries every public hostname to the `public` Gateway. Routing
 between apps happens in `HTTPRoute`s, in Git, not in the Cloudflare dashboard.
 
+**Nothing is published today.** CORE was going to be, and is on the internal
+Gateway instead (decided 2026-12-23, section 15.5), so every name behind the
+tunnel answers 404. The tunnel stays up for an app that should be public
+later (14.8).
+
 ```
 browser → Cloudflare edge (TLS) → tunnel → cloudflared pod → Gateway "public" → HTTPRoute → Service
 ```
@@ -2221,8 +2229,10 @@ Automatic and fix the origin first.
 
 ### 14.6 Rate-limit the credential endpoints
 
-Free plans allow one rate-limiting rule. Login, register, demo login and key
-creation all sit under `/api/auth/` (`internal/server/routes.go`):
+Needed once an app with a login is public; today none is, and CORE is
+reachable only from the tailnet. Free plans allow one rate-limiting rule. As an
+example, this is CORE's, if it is ever published: its login, register, demo
+login and key creation all sit under `/api/auth/` (`internal/server/routes.go`):
 
 Security → WAF → Rate limiting rules, one rule named `login-endpoints`, with
 these fields in the form's own words (2026-12):
@@ -2242,12 +2252,11 @@ with `or`. Apps the rule cannot cover should sit behind Cloudflare Access
 
 ### 14.7 Limits to know
 
-- The free plan rejects request bodies over **100 MB**. Fine for this app; the
+- The free plan rejects request bodies over **100 MB**. That is the
   reason Immich is not published through the tunnel.
-- WebSockets work with no extra setting (corefinance uses one).
-- Requests arrive at the gateway from the `cloudflared` pod. The real client
-  address is in the `CF-Connecting-IP` header; the gateway does not read it
-  today, so its logs show pod addresses.
+- WebSockets work with no extra setting.
+- Requests arrive at an app from the `cloudflared` pod. The real client
+  address is in the `CF-Connecting-IP` header; coregateway does not read it.
 
 ### 14.8 Publishing another app
 
@@ -2285,7 +2294,7 @@ An app can be on both Gateways at once: one route to `public` with
 Before publishing anything, ask what protects it. Everything behind this
 Gateway is on the open internet:
 
-- An app with solid built-in login (coregateway) can stand on its own, with
+- An app with solid built-in login can stand on its own, with
   the rate-limit rule.
 - An app with weak or no login should get **Cloudflare Access** in front:
   Zero Trust → Access → Applications → Self-hosted, hostname
@@ -2296,19 +2305,18 @@ Gateway is on the open internet:
   only.
 
 One hostname can also serve several services by path, which is what
-`core.ejsadiarin.com` does with `/api` and `/`. Use that for parts of one
+`core.lab.ejsadiarin.com` does on the internal Gateway with `/api` and `/`. Use that for parts of one
 application. Separate applications get separate hostnames, so their cookies
 and browser storage stay isolated from each other.
 
-**Verify** (after section 15 has attached a route)
+**Verify**
 
 ```sh
 kubectl -n cloudflared get pods -o wide          # 2 Running, one per node
 kubectl -n cloudflared logs deploy/cloudflared | grep -c 'Registered tunnel connection'   # ≥ 4
 cloudflared tunnel info homelab                  # connectors listed
 dig +short anything-at-all.ejsadiarin.com        # Cloudflare addresses: wildcard is live
-curl -sI https://core.ejsadiarin.com | head -1   # 200 from anywhere, including mobile data
-curl -sI https://not-a-real-app.ejsadiarin.com | head -1   # 404 from the Gateway
+curl -sI https://not-a-real-app.ejsadiarin.com | head -1   # 404 from the Gateway; a published app: 200, also on mobile data
 ```
 
 Then confirm nothing is exposed directly: the router has no port-forward, and
@@ -2335,7 +2343,7 @@ points at one or the other.
 | `coreban-vault-worker` | Deployment (`vault`, one replica, pinned to a node) | `ghcr.io/ejsadiarin/coreban-api` | none |
 | `coremcp` | Deployment (two replicas, stateless) | `ghcr.io/ejsadiarin/coremcp` | 8090 |
 
-`coremcp` is the MCP server for the claude.ai connector (coregateway#201).
+`coremcp` is the MCP server for agents on the tailnet (coregateway#201).
 Its Deployment, Service, route rule and network policy are in
 [`coremcp.md`](../coremcp.md) section "k3s"; it holds no secret.
 
@@ -2425,9 +2433,7 @@ step 1 creates it from this manifest.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: coregateway
-  labels:
-    lab.ejsadiarin.com/public: "true"      # may attach routes to the public Gateway
+  name: coregateway                        # no public label: it can't attach to the public Gateway (section 12)
 ```
 
 One encrypted Secret per workload, holding only what that workload needs.
@@ -2554,7 +2560,7 @@ spec:
           env:
             - {name: PORT, value: "8080"}
             - {name: ENV, value: production}          # exact string: makes the session cookie Secure
-            - {name: ALLOWED_ORIGINS, value: "https://core.ejsadiarin.com"}
+            - {name: ALLOWED_ORIGINS, value: "https://core.lab.ejsadiarin.com"}
             - {name: COREFINANCE_URL, value: "http://corefinance-api:6969"}
             - {name: COREDRAW_URL, value: "http://coredraw-api:6971"}
             - {name: COREBAN_URL, value: "http://coreban-api:6972"}
@@ -2895,14 +2901,14 @@ metadata:
   name: core
   namespace: coregateway
 spec:
-  parentRefs: [{name: public, namespace: gateway}]
-  hostnames: [core.ejsadiarin.com]
+  parentRefs: [{name: internal, namespace: gateway, sectionName: https}]
+  hostnames: [core.lab.ejsadiarin.com]
   rules:
     - matches:
         - path: {type: PathPrefix, value: /api}
       backendRefs: [{name: coregateway-api, port: 8080}]
       timeouts: {request: 60s}
-    - matches:                                  # the claude.ai connector (docs/coremcp.md)
+    - matches:                                  # agents, over MCP (docs/coremcp.md)
         - path: {type: PathPrefix, value: /mcp}
       backendRefs: [{name: coremcp, port: 8090}]
       timeouts: {request: 90s}
@@ -2910,6 +2916,14 @@ spec:
         - path: {type: PathPrefix, value: /}
       backendRefs: [{name: web, port: 80}]
 ```
+
+CORE is **tailnet-only** (decided 2026-12-23): a device reaches it with
+Tailscale on, at home or away. The name needs no DNS or certificate work: the
+`*.lab` record (13.3) and the wildcard certificate (section 11) cover it.
+Services in a vendor's cloud, such as the claude.ai connector, cannot reach
+`/mcp` ([`coremcp.md`](../coremcp.md)). Images and videos need the address in
+the bucket's CORS policy ([`coreban-attachments.md`](./coreban-attachments.md)
+section 3). To publish CORE later: section 14.8, with 14.6's rule first.
 
 API calls go straight from the Gateway to `coregateway-api`. The `/api` block
 in `web/nginx.conf.template` is no longer on the request path; it can stay in
@@ -3058,10 +3072,11 @@ Apply policies last, one at a time, and watch for drops with
 ```sh
 kubectl -n coregateway get pods                    # all Running, 0 restarts after settling
 kubectl -n coregateway get httproute core          # Accepted and ResolvedRefs True
-curl -sI https://core.ejsadiarin.com | head -1     # 200
+curl -sI https://core.lab.ejsadiarin.com | head -1     # 200, on the tailnet
+curl -s -o /dev/null -w '%{http_code}\n' https://core.ejsadiarin.com   # 404: not public
 # Only /api reaches the gateway. /.well-known/jwks.json and /health
-# fall through to the web pod, so they are not published:
-curl -s https://core.ejsadiarin.com/.well-known/jwks.json | head -c 15   # HTML, not JSON
+# fall through to the web pod:
+curl -s https://core.lab.ejsadiarin.com/.well-known/jwks.json | head -c 15   # HTML, not JSON
 # Browser: log in, open the budget page, check the cookie is Secure and HttpOnly
 # Deny test from deploy/README.md section 3: a debug pod curling corefinance directly must time out
 # Attachments: coreban-attachments.md section 8 (log line, private bucket, CORS, phone check)
@@ -5030,9 +5045,9 @@ one record per `HTTPRoute`.
 | `kubectl` or a join cannot reach `k3s.lab.ejsadiarin.com` | The record is missing or stale, or Tailscale is down on either end | `dig +short k3s.lab.ejsadiarin.com`; `tailscale ping sirius`; section 2 |
 | Slow or stalling transfers between pods, cloudflared's QUIC failing | Cilium sized pods for `tailscale0`'s MTU | `cilium config view \| grep -E 'devices\|mtu'`: `MTU: 1500` must be in section 5.2's values |
 | Certificate stuck `Issuing` | Token scope, or the self-check is resolving through a local resolver | `kubectl -n gateway describe challenge`; the `dns01RecursiveNameservers` values in section 9 |
-| Public site returns Cloudflare 1033 or 502 | No healthy connector, or the Gateway has no matching route | `kubectl -n cloudflared logs deploy/cloudflared`; `kubectl -n coregateway describe httproute core` |
-| Public site returns 404 from the Gateway | Namespace lacks the `public` label, or hostname mismatch | `kubectl get ns coregateway --show-labels` |
-| Login works but the session does not stick | `ENV` is not exactly `production`, or `ALLOWED_ORIGINS` does not match the public origin | Pod env; browser cookie flags |
+| Public site returns Cloudflare 1033 or 502 | No healthy connector, or the Gateway has no matching route | `kubectl -n cloudflared logs deploy/cloudflared`; `kubectl -n <namespace> describe httproute` |
+| Public site returns 404 from the Gateway | Namespace lacks the `public` label, or hostname mismatch | `kubectl get ns <namespace> --show-labels`. For CORE it is right: it is not public |
+| Login works but the session does not stick | `ENV` is not exactly `production`, or `ALLOWED_ORIGINS` does not match the address in the browser | Pod env; browser cookie flags |
 | Downstream pods crash-loop at boot | JWKS URL unreachable (gateway not ready, or a policy blocks it) | Pod logs; `hubble observe --verdict DROPPED -n coregateway` |
 | Everything breaks after applying a policy | Gateway-delivered traffic needs `fromEntities: [ingress]` | Section 15.7 |
 | Flux says `decryption failed` | File encrypted without the cluster recipient | `sops -d` works locally but not in cluster: re-encrypt with `sops updatekeys <file>` |
