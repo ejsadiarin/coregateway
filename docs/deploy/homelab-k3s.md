@@ -3283,22 +3283,36 @@ SQL
 # coregateway_role: coregateway, and so on: each role's own schema
 ```
 
-**5. A drill restore, while CORE still runs.** The restore script
-(`scripts/coredb-restore.sh`) runs on `homelab`, where the dumps are, and
-connects to `127.0.0.1:5433`. That port belongs to the Compose `postgres`
-until step 6, so the drill uses `5434` and a copy of the script pointed at it:
+**5. A drill restore, while CORE still runs.** "Drill" is a practice run into
+a throwaway database, `coredb_drill`; it has nothing to do with the `drill`
+machine. The restore script (`scripts/coredb-restore.sh`) runs on `homelab`,
+where the dumps are, and connects to the Compose database. A copy of it is
+pointed at the cluster instead: `homelab` is a node, so it reaches
+`coredb-rw`'s cluster address directly. Do not use `kubectl port-forward`
+here: one reset connection closes the whole tunnel ("lost connection to
+pod"), and the script opens several.
 
 ```sh
-# laptop: the cluster's primary, on the laptop's port 5434, carried to homelab's 5434
-kubectl -n coregateway port-forward svc/coredb-rw 5434:5432 &
-ssh -R 5434:127.0.0.1:5434 homelab
-# homelab, in that ssh session
-cd ~/personal/coregateway
-sed 's/-p 5433/-p 5434/' scripts/coredb-restore.sh > /tmp/coredb-restore-5434.sh
-read -rs PGPASSWORD && export PGPASSWORD     # the new owner password from step 1
-bash /tmp/coredb-restore-5434.sh "$(ls -t ~/services/coregateway/backups/coredb-*.dump | head -1)" coredb_drill
-psql -h 127.0.0.1 -p 5434 -U neondb_owner -d postgres -c 'drop database coredb_drill'
-rm /tmp/coredb-restore-5434.sh
+(
+  [ "$(hostname)" = orion ] || { echo "STOP: this is not orion"; exit 1; }
+  export KUBECONFIG=~/.kube/homelab.yaml
+  [ "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = https://k3s.lab.ejsadiarin.com:6443 ] || { echo "STOP: wrong cluster"; exit 1; }
+  ip=$(kubectl -n coregateway get svc coredb-rw -o jsonpath='{.spec.clusterIP}')
+  [ -n "$ip" ] || { echo "STOP: no address for coredb-rw"; exit 1; }
+  printf 'neondb_owner password (hidden): '; read -rs pw; echo
+  printf '%s\n' "$pw" | ssh homelab "ip=$ip; "'
+    [ "$(hostname)" = homelab ] || { echo "STOP: this is not homelab"; exit 1; }
+    read -r PGPASSWORD; export PGPASSWORD
+    cd ~/personal/coregateway || exit 1
+    s=$(mktemp) && sed "s/-h 127.0.0.1 -p 5433/-h $ip -p 5432/" scripts/coredb-restore.sh > "$s"
+    [ "$(grep -c -- "-h $ip -p 5432" "$s")" = 2 ] && ! grep -q -- "-p 5433" "$s" || { echo "STOP: the script copy is not on the cluster"; rm -f "$s"; exit 1; }
+    dump=$(ls -t ~/services/coregateway/backups/coredb-*.dump | head -1)
+    bash "$s" "$dump" coredb_drill </dev/null; rc=$?
+    rm -f "$s"
+    [ "$rc" = 0 ] || { echo "FAILED (exit $rc)"; exit 1; }
+    psql -X -h "$ip" -p 5432 -U neondb_owner -d postgres -c "drop database coredb_drill"
+  '
+)
 ```
 
 The script compares every table's row count with the dump and fails loudly
@@ -3314,16 +3328,35 @@ docker compose stop corefinance-api coredraw-api coreban-api coreban-journal cor
 ```
 
 Then **Back up now** on the backup page (`web` and the gateway still run, and
-nothing else writes). Then stop the rest and restore that backup into the
-cluster, as in step 5 but on the real database and port `5433`, which is
-free now:
+nothing else writes). Then stop the rest, on `homelab`:
 
 ```sh
 docker compose stop web coregateway-api postgres
-# laptop: kubectl -n coregateway port-forward svc/coredb-rw 5433:5432 &  and  ssh -R 5433:127.0.0.1:5433 homelab
-cd ~/personal/coregateway
-read -rs PGPASSWORD && export PGPASSWORD
-scripts/coredb-restore.sh "$(ls -t ~/services/coregateway/backups/coredb-*.dump | head -1)" coredb --replace
+```
+
+And restore that backup into the cluster, as in step 5 but on the real
+database, from the laptop. It refuses a dump older than 15 minutes:
+
+```sh
+(
+  [ "$(hostname)" = orion ] || { echo "STOP: this is not orion"; exit 1; }
+  export KUBECONFIG=~/.kube/homelab.yaml
+  [ "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = https://k3s.lab.ejsadiarin.com:6443 ] || { echo "STOP: wrong cluster"; exit 1; }
+  ip=$(kubectl -n coregateway get svc coredb-rw -o jsonpath='{.spec.clusterIP}')
+  [ -n "$ip" ] || { echo "STOP: no address for coredb-rw"; exit 1; }
+  printf 'neondb_owner password (hidden): '; read -rs pw; echo
+  printf '%s\n' "$pw" | ssh homelab "ip=$ip; "'
+    [ "$(hostname)" = homelab ] || { echo "STOP: this is not homelab"; exit 1; }
+    read -r PGPASSWORD; export PGPASSWORD
+    cd ~/personal/coregateway || exit 1
+    s=$(mktemp) && sed "s/-h 127.0.0.1 -p 5433/-h $ip -p 5432/" scripts/coredb-restore.sh > "$s"
+    [ "$(grep -c -- "-h $ip -p 5432" "$s")" = 2 ] && ! grep -q -- "-p 5433" "$s" || { echo "STOP: the script copy is not on the cluster"; rm -f "$s"; exit 1; }
+    dump=$(ls -t ~/services/coregateway/backups/coredb-*.dump | head -1)
+    [ -n "$(find "$dump" -mmin -15)" ] || { echo "STOP: the newest dump is over 15 minutes old: Back up now first"; rm -f "$s"; exit 1; }
+    bash "$s" "$dump" coredb --replace </dev/null; rc=$?
+    rm -f "$s"; exit "$rc"
+  '
+)
 ```
 
 From here the Compose stack must stay down: `make stack-up` would start it
@@ -3359,8 +3392,7 @@ kubectl -n coregateway get pooler coredb-pooler-rw -o jsonpath='{.status.image}{
 #   pgbouncer 1.21 or newer (max_prepared_statements needs it)
 kubectl -n coregateway get pods -l cnpg.io/poolerName=coredb-pooler-rw -o wide
 #   two Running, one on each node
-# Through the pooler, as a service role. laptop, with psql
-# (or carry the port to homelab with ssh -R, as in step 5):
+# Through the pooler, as a service role (one connection, so a port-forward is fine):
 kubectl -n coregateway port-forward svc/coredb-pooler-rw 5435:5432 &
 read -rs PGPASSWORD && export PGPASSWORD     # coreban_role's password from step 4
 psql -h 127.0.0.1 -p 5435 -U coreban_role -d coredb -Atc 'show search_path'
