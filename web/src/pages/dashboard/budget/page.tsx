@@ -2,7 +2,7 @@ import { useWeekStart } from '@/lib/week-start';
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
 import { SectionReveal } from "@/components/budget/section-reveal";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useId, useMemo, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { IncomeForm } from "@/components/budget/income-form";
 import { EntrySheet } from "@/components/budget/ledger/entry-sheet";
@@ -41,8 +41,11 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Link } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
-import { safeFormat } from "@/lib/utils";
+import { cn, safeFormat } from "@/lib/utils";
 import { formatPeso, formatSigned } from "@/lib/format";
+import { MoneyPlan } from "@/components/budget/money-plan";
+import { NudgeBanner } from "@/components/budget/nudge-banner";
+import { SheetsCloseOnBack } from "@/components/budget/ledger/use-sheet-close";
 import { PhoneMoney } from "@/components/budget/phone-money";
 import { useIsPhone } from "@/hooks/use-is-phone";
 import { useAuth } from "@/contexts/auth-context";
@@ -52,11 +55,42 @@ import type { BudgetPeriod, Expense, Income, UpdateIncomeRequest, CreateExpenseR
 
 // A phone has one figure, a chart and the list (coregateway#241); a wider
 // screen the cards.
+// Either has the Plan beside it (coregateway#242).
 export default function BudgetPage() {
-  return useIsPhone() ? <PhoneMoney /> : <BudgetDashboard />;
+  const phone = useIsPhone();
+  const [params, setParams] = useSearchParams();
+  const plan = params.get("view") === "plan";
+  const { isGuest } = useAuth();
+  const tabs = <ViewTabs plan={plan} onChange={(p) => setParams(p ? { view: "plan" } : {}, { replace: true })} />;
+  if (!phone && !plan) return <BudgetDashboard tabs={tabs} />;
+  return (
+    <SheetsCloseOnBack.Provider value={phone}>
+      <div className={phone ? "px-4 pb-8" : "px-4 py-6 md:px-6"}>
+        <h1 className={phone ? "sr-only" : "mb-2 text-primary"}>{phone ? "Money" : "MONEY"}</h1>
+        {tabs}
+        {isGuest && <p className="mb-3 text-sm text-muted-foreground">Sample data. Register to keep your own.</p>}
+        <NudgeBanner className="mb-3" />
+        {plan ? <MoneyPlan /> : <PhoneMoney />}
+      </div>
+    </SheetsCloseOnBack.Provider>
+  );
 }
 
-function BudgetDashboard() {
+function ViewTabs({ plan, onChange }: { plan: boolean; onChange: (plan: boolean) => void }) {
+  const group = useId();
+  return (
+    <div role="group" aria-label="Money view" className="mb-3 flex gap-6 border-b border-border">
+      {[false, true].map((p) => (
+        <button key={String(p)} type="button" aria-pressed={p === plan} onClick={() => onChange(p)} className={cn("relative min-h-12 font-medium transition-colors", p === plan ? "text-foreground" : "text-muted-foreground")}>
+          {p ? "Plan" : "Spending"}
+          {p === plan && <motion.span layoutId={group} aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-primary" transition={{ type: "spring", bounce: 0.18, duration: 0.4 }} />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The selected period lives in the URL so it survives a reload and shared
@@ -232,6 +266,8 @@ function BudgetDashboard() {
         </div>
       </motion.div>
 
+      {tabs}
+      <NudgeBanner className="mb-4" />
       <SectionReveal className="mb-4">
         <MoneyOnHandCard />
       </SectionReveal>

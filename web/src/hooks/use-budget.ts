@@ -100,6 +100,8 @@ export const budgetKeys = {
   periodBudget: (period: BudgetPeriod, date: string, weekStart: WeekStart) =>
     [...budgetKeys.periodBudgetRoot(), { period, date, weekStart }] as const,
 
+  outlookRoot: () => [...budgetKeys.all, 'outlook'] as const,
+
   cashFlowRoot: () => [...budgetKeys.all, 'cashFlow'] as const,
   cashFlow: (period: BudgetPeriod, count: number, weekStart: WeekStart) =>
     [...budgetKeys.cashFlowRoot(), { period, count, weekStart }] as const
@@ -110,6 +112,7 @@ export const budgetKeys = {
 export function invalidateMoneyReads(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: budgetKeys.currentTotalMoney() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.periodBudgetRoot() });
+  queryClient.invalidateQueries({ queryKey: budgetKeys.outlookRoot() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.cashFlowRoot() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.budgetRemainingRoot() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.stats() });

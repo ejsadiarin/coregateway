@@ -2,13 +2,14 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import { ArrowRight, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Clock, Repeat } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Odometer } from "@/components/ui/odometer";
 import { SelectionPill } from "@/components/ui/selection-pill";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/contexts/auth-context";
-import { saveFailureMessage, useCashFlow, useCurrentTotalMoney, usePeriodBudget, useTags } from "@/hooks/use-budget";
-import { entryInput, tagsOf, useEntries, useEntryTags, useKindCategories, useRules, useSaveEntry } from "@/hooks/use-ledger";
+import { saveFailureMessage, useCashFlow, useCurrentTotalMoney, usePeriodBudget } from "@/hooks/use-budget";
+import { entryInput, useEntries, useKindCategories, useSaveEntry } from "@/hooks/use-ledger";
+import { useOutlook } from "@/hooks/use-outlook";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import {
   BUDGET_PERIODS,
@@ -23,14 +24,15 @@ import {
 import { PICK_ANOTHER_CATEGORY } from "@/lib/category-error";
 import { wholePeso } from "@/lib/day-money";
 import { clockLabel, formatPeso } from "@/lib/format";
-import { clockOf, signed, type Entry } from "@/lib/ledger";
+import { clockOf, signed, type Entry, type LedgerKind } from "@/lib/ledger";
+import type { Outlook } from "@/lib/outlook";
 import { BARS, barTick, bucketsFor, daysOf, periodName, periodsBack } from "@/lib/phone-money";
 import { cn } from "@/lib/utils";
 import { useWeekStart } from "@/lib/week-start";
 import type { BudgetPeriod, Category, PeriodBudgetResponse } from "@/types/api";
 import { ComingUpCard } from "./coming-up-card";
-import { EntryDetails } from "./ledger/entry-details";
-import { EntrySheet, type SheetTarget } from "./ledger/entry-sheet";
+import { EntryViewer } from "./entry-viewer";
+import { EntrySheet } from "./ledger/entry-sheet";
 import { SheetsCloseOnBack } from "./ledger/use-sheet-close";
 import { SpendingCalendarCard } from "./spending-calendar-card";
 import { WaitingLine } from "./waiting-line";
@@ -46,7 +48,6 @@ const SHOWN = 12;
 // spending behind it, and what it went on. The other figures fold away.
 export function PhoneMoney() {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const { isGuest } = useAuth();
   const weekStart = useWeekStart();
   const today = todayISODate();
@@ -56,8 +57,9 @@ export function PhoneMoney() {
   const back = periodsBack(period, date, today, weekStart);
   const name = periodName(period, back, bounds);
   const budget = usePeriodBudget(period, date);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<SheetTarget | null>(null);
+  const outlook = useOutlook();
+  const [open, setOpen] = useState<{ kind: LedgerKind; id: string } | null>(null);
+  const [adding, setAdding] = useState(false);
 
   // Not a step in history: Back goes Home, not through every period seen.
   const show = (p: BudgetPeriod, d: string) => setParams({ period: p, date: d }, { replace: true });
@@ -67,20 +69,17 @@ export function PhoneMoney() {
   const wantsNew = params.get("openExpense") === "true";
   useEffect(() => {
     if (!wantsNew) return;
-    if (!isGuest) setSheet({ mode: "new" });
+    if (!isGuest) setAdding(true);
     setParams({ period, date }, { replace: true });
   }, [wantsNew, isGuest, setParams, period, date]);
 
   const expenses = useEntries("expense");
   const incomes = useEntries("income");
   const entries = useMemo(() => [...(expenses.data ?? []), ...(incomes.data ?? [])], [expenses.data, incomes.data]);
-  const open = openId ? entries.find((e) => e.id === openId) : undefined;
 
   return (
     <SheetsCloseOnBack.Provider value>
-      <div className="px-4 pt-3 pb-8">
-        <h1 className="sr-only">Money</h1>
-        {isGuest && <p className="mb-3 text-sm text-muted-foreground">Sample data. Register to keep your own.</p>}
+      <div>
         <PeriodTabs period={period} onChange={(p) => show(p, date)} />
         <div className="mt-2 -mr-2 flex min-h-11 items-center">
           <span className={cn("flex-1", CAPS)} aria-live="polite">
@@ -98,7 +97,8 @@ export function PhoneMoney() {
             <ChevronRight className="size-5" aria-hidden />
           </button>
         </div>
-        <Left budget={budget.data} loading={budget.isLoading} name={name} current={back === 0} />
+        <Figure period={period} name={name} outlook={back === 0 ? outlook : null} budget={budget} />
+        <WaitingLine from={bounds.start_date} to={bounds.end_date} className="mt-1" />
         <Bars period={period} back={back} onPick={(d) => show(period, d)} />
         <EntryList
           key={`${period}-${bounds.start_date}`}
@@ -107,23 +107,13 @@ export function PhoneMoney() {
           failed={expenses.isError || incomes.isError}
           name={name}
           grouped={period !== "day"}
-          onOpen={setOpenId}
+          onOpen={(e) => setOpen({ kind: e.kind, id: e.id })}
         />
         <Rest budget={budget.data} period={period} date={date} back={back} onDay={(d) => show("day", d)} />
       </div>
 
-      {open && (
-        <Details
-          entry={open}
-          onClose={() => setOpenId(null)}
-          onEdit={() => {
-            setOpenId(null);
-            setSheet({ mode: "edit", entry: open });
-          }}
-          onRule={(id) => navigate(`/dashboard/budget/${open.kind}s`, { state: { rule: id } })}
-        />
-      )}
-      <EntrySheet kind={sheet?.mode === "edit" ? sheet.entry.kind : "expense"} target={sheet} onClose={() => setSheet(null)} />
+      {open && <EntryViewer kind={open.kind} id={open.id} onClose={() => setOpen(null)} />}
+      <EntrySheet kind="expense" target={adding ? { mode: "new" } : null} onClose={() => setAdding(false)} />
     </SheetsCloseOnBack.Provider>
   );
 }
@@ -148,32 +138,69 @@ function PeriodTabs({ period, onChange }: { period: BudgetPeriod; onChange: (p: 
   );
 }
 
-// Left is the one figure: what the period still has, or how far over it is.
-function Left({ budget, loading, name, current }: { budget?: PeriodBudgetResponse; loading: boolean; name: string; current: boolean }) {
-  if (!budget) {
-    return loading ? (
-      <div className="mt-1 h-22 animate-pulse rounded-lg bg-muted" role="status" aria-label="Loading your money" />
+type Read<T> = { data?: T; isLoading: boolean };
+
+// Figure is the one that matters for the period: what is left of today's or
+// this week's budget, going by the owner's usual week; where this month is
+// heading; or, for any other period, what it cost.
+function Figure({ period, name, outlook, budget }: { period: BudgetPeriod; name: string; outlook: Read<Outlook> | null; budget: Read<PeriodBudgetResponse> }) {
+  const { data: o, isLoading } = outlook ?? { data: undefined, isLoading: false };
+  if (outlook ? isLoading && !o : budget.isLoading) return <div className="mt-1 h-22 animate-pulse rounded-lg bg-muted" role="status" aria-label="Loading your money" />;
+  if (outlook ? !o : !budget.data) return <p className="mt-1 text-muted-foreground">Couldn't load your money.</p>;
+  if (!o) return <Big amount={Number(budget.data!.spent)}>spent {name}</Big>;
+  const { today: t, forecast: f } = o;
+  if (period === "month") {
+    return f.month ? (
+      <Big amount={f.month.mid}>
+        likely this month, {wholePeso(f.month_spent)} spent so far
+        <br />
+        Between {wholePeso(f.month.low)} and {wholePeso(f.month.high)} by {format(parseISO(f.month_ends), "d MMM")}
+      </Big>
     ) : (
-      <p className="mt-1 text-muted-foreground">Couldn't load your money.</p>
+      <Big amount={f.month_spent}>spent this month</Big>
     );
   }
-  const left = Number(budget.left);
-  const over = left < 0;
+  const [left, spent, all] = period === "day" ? [t.left, t.spent, t.budget] : [t.week_left, t.week_spent, t.week_budget];
+  return (
+    <>
+      <Big amount={Math.abs(left)} over={left < 0}>
+        {left < 0 ? "over" : "left"} {name}, {wholePeso(spent)} of {wholePeso(all)} spent
+      </Big>
+      <Why o={o} />
+    </>
+  );
+}
+
+function Big({ amount, over, children }: { amount: number; over?: boolean; children: ReactNode }) {
   // Up when over, down when not: never better than it is.
-  const amount = over ? Math.ceil(-left) : Math.floor(left);
-  const funded = Number(budget.funded);
-  const perDay = Number(budget.safe_to_spend_per_day);
+  const n = over ? Math.ceil(amount) : Math.floor(amount);
   return (
     <div data-testid="money-left">
-      <p className={cn("font-semibold leading-none tracking-tighter tabular-nums", over && "text-destructive")} style={{ fontSize: `min(3.75rem, ${Math.floor(150 / wholePeso(amount).length)}vw)` }}>
-        <Odometer value={amount} format={wholePeso} />
+      <p className={cn("font-semibold leading-none tracking-tighter tabular-nums", over && "text-destructive")} style={{ fontSize: `min(3.75rem, ${Math.floor(150 / wholePeso(n).length)}vw)` }}>
+        <Odometer value={n} format={wholePeso} />
       </p>
-      <p className="mt-2 text-muted-foreground">
-        {over ? "over" : "left"} {name}, {wholePeso(Number(budget.spent))}
-        {funded > 0 && ` of ${wholePeso(funded)}`} spent
-      </p>
-      {current && budget.period !== "day" && perDay > 0 && <p className="text-muted-foreground">{wholePeso(perDay)} a day is safe to spend</p>}
-      <WaitingLine from={budget.start_date} to={budget.end_date} className="mt-1" />
+      <p className="mt-2 text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
+// Why says where the budget comes from.
+function Why({ o }: { o: Outlook }) {
+  const [open, setOpen] = useState(false);
+  const { basis, usual_day, week_budget, week_ends } = o.today;
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 text-sm font-medium text-primary">
+        Where this comes from
+      </button>
+      {open && (
+        <p className="pb-2 text-sm text-muted-foreground">
+          {basis === "usual" && `You usually spend ${wholePeso(week_budget)} in a week, going by the middle one of the last 26. What is left of that is shared over the days to ${format(parseISO(week_ends), "EEEE")}, so a quiet day leaves more for the next.`}
+          {basis === "money" && `You usually spend about ${wholePeso(usual_day ?? 0)} a day, but what you have to spend can't carry that for 30 days. This is what it can.`}
+          {basis === "new" && "There is too little history to know your usual week yet, so this shares what you have over the next 30 days."}{" "}
+          Recurring bills and trips are kept out of it.
+        </p>
+      )}
     </div>
   );
 }
@@ -238,7 +265,7 @@ function EntryList({
   failed: boolean;
   name: string;
   grouped: boolean;
-  onOpen: (id: string) => void;
+  onOpen: (e: Entry) => void;
 }) {
   const { data: spent = [] } = useKindCategories("expense");
   const { data: earned = [] } = useKindCategories("income");
@@ -261,7 +288,7 @@ function EntryList({
           {grouped && <h2 className={cn("pb-1", CAPS)}>{dayLabel(d.date, today)}</h2>}
           <ul className="divide-y divide-border border-y border-border">
             {d.entries.map((e) => (
-              <Row key={`${e.kind}-${e.id}`} entry={e} category={e.categoryId ? categories.get(e.categoryId) : undefined} choices={spent} onOpen={() => onOpen(e.id)} />
+              <Row key={`${e.kind}-${e.id}`} entry={e} category={e.categoryId ? categories.get(e.categoryId) : undefined} choices={spent} onOpen={() => onOpen(e)} />
             ))}
           </ul>
         </div>
@@ -342,24 +369,6 @@ function Row({ entry: e, category, choices, onOpen }: { entry: Entry; category?:
         )}
       </AnimatePresence>
     </li>
-  );
-}
-
-function Details({ entry, onClose, onEdit, onRule }: { entry: Entry; onClose: () => void; onEdit: () => void; onRule: (id: string) => void }) {
-  const { data: categories = [] } = useKindCategories(entry.kind);
-  const { data: rules = [] } = useRules(entry.kind);
-  const { data: tags = [] } = useTags();
-  const tagIds = useEntryTags(entry.kind);
-  return (
-    <EntryDetails
-      entry={entry}
-      category={categories.find((c) => c.id === entry.categoryId)}
-      tags={tagsOf(tagIds.get(entry.id), tags)}
-      rule={rules.find((r) => r.id === entry.ruleId)}
-      onClose={onClose}
-      onEdit={onEdit}
-      onOpenRule={(r) => onRule(r.id)}
-    />
   );
 }
 

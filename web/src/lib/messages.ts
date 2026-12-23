@@ -4,7 +4,7 @@ import { apiBaseUrl } from "@/lib/api";
 // bell, the pop-up and the Status page show the same ones, and reading one
 // anywhere reads it everywhere.
 
-export type MessageKind = "quests_morning" | "quests_evening" | "quests_cleared" | "reminder";
+export type MessageKind = "quests_morning" | "quests_evening" | "quests_cleared" | "reminder" | "money";
 
 export interface CoreMessage {
   id: string;
@@ -62,12 +62,13 @@ export const POP_UP_FOR_MS = 10 * 60 * 1000;
 // device, and the earliest of several, so they open in the order they came.
 export function popUpOf(messages: CoreMessage[], closed: ReadonlySet<string>, now: number): CoreMessage | undefined {
   return messages
-    .filter((m) => !m.read_at && !closed.has(m.id) && now - Date.parse(m.created_at) < POP_UP_FOR_MS)
+    // One about money is a banner on Home and Money already.
+    .filter((m) => m.kind !== "money" && !m.read_at && !closed.has(m.id) && now - Date.parse(m.created_at) < POP_UP_FOR_MS)
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
 }
 
 // kindLabel names what a message is about.
-export const kindLabel = (kind: MessageKind) => (kind === "reminder" ? "Reminder" : "Daily quests");
+export const kindLabel = (kind: MessageKind) => (kind === "reminder" ? "Reminder" : kind === "money" ? "Money" : "Daily quests");
 
 // QUESTS is the place on Home a quest message opens at: Home's Daily quests,
 // brought into view whether Home is open already or scrolled
@@ -83,6 +84,7 @@ export function openOf(m: CoreMessage): [string, { state?: { scrollTo: string } 
 // pathOf is the page a message opens.
 export function pathOf(m: CoreMessage): string {
   if (m.kind === "quests_cleared") return "/dashboard/status";
+  if (m.kind === "money") return "/dashboard/budget?view=plan";
   if (m.kind !== "reminder") return "/dashboard";
   return m.card ? `/dashboard/kanban/${m.card.board_id}?card=${m.card.id}` : "/dashboard/kanban/reminders";
 }

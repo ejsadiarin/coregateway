@@ -7,7 +7,7 @@ It is one of four repos that run together ([setup for each service](#setup-by-se
 | Repo | Path | What it is |
 |---|---|---|
 | coregateway | `.` | The gateway (`cmd/coregateway`), the dashboard web app (`web/`), and coremcp (`cmd/coremcp`), an MCP server for AI agents |
-| corefinance | `services/corefinance` (submodule) | Budget: expenses, incomes, recurring rules |
+| corefinance | `services/corefinance` (submodule) | Budget: expenses, incomes, recurring rules, and what they say about the days ahead (daily budget, forecast, trips) |
 | coreban | `services/coreban` (submodule) | Kanban boards, reminders, the Feed, daily quests and messages |
 | coredraw | `services/coredraw` (submodule) | Whiteboards |
 

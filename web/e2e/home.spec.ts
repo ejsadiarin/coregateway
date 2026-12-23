@@ -1,5 +1,5 @@
 import { allGreetings } from "../src/lib/sky";
-import { API_URL as api, addCard, deleteBoard, expect, login, newBoard, test } from "./fixtures";
+import { API_URL as api, addCard, deleteBoard, expect, login, outlookToday, newBoard, test } from "./fixtures";
 
 const today = () => {
   const now = new Date();
@@ -17,13 +17,13 @@ const peso = (value: number) =>
 async function budgetValues(page: import("@playwright/test").Page) {
   const date = today();
   const money = await page.request.get(`${api}/api/budget/current-total-money`);
-  const budget = await page.request.get(`${api}/api/budget/period-budget?period=day&date=${date}`);
+  const budget = await page.request.get(`${api}/api/budget/outlook?week_start=sunday`);
   expect(money.ok()).toBe(true);
   expect(budget.ok()).toBe(true);
   return {
     date,
     money: (await money.json()) as { total_money: number },
-    budget: (await budget.json()) as { safe_to_spend_per_day: number | null; left: number },
+    budget: ((await budget.json()) as { today: { left: number } }).today,
   };
 }
 
@@ -56,7 +56,7 @@ test("guest home is the personal summary and never calls the admin service endpo
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
   const budgetCard = page.getByTestId("budget-glance-card");
   await expect(budgetCard).toContainText(peso(Number(values.money.total_money)));
-  const safe = values.budget.safe_to_spend_per_day ?? values.budget.left;
+  const safe = Math.abs(values.budget.left);
   await expect(budgetCard).toContainText(peso(Number(safe)));
   await expect(page.getByText(/services up/)).toHaveCount(0);
   expect(serviceCalls).toEqual([]);
@@ -69,7 +69,7 @@ test("budget today matches corefinance and opens the budget page", async ({ page
 
   const card = page.getByTestId("budget-glance-card");
   await expect(card).toContainText(peso(Number(values.money.total_money)));
-  const safe = values.budget.safe_to_spend_per_day ?? values.budget.left;
+  const safe = Math.abs(values.budget.left);
   await expect(card).toContainText(peso(Number(safe)));
 
   await card.click();
@@ -97,7 +97,7 @@ test("negative left is flagged on the home budget card", async ({ page }) => {
   try {
     await page.goto("/dashboard");
     const card = page.getByTestId("budget-glance-card");
-    await expect(card).toContainText("Over budget");
+    await expect(card).toContainText("Over today");
     await expect(card.locator(".text-destructive").first()).toBeVisible();
   } finally {
     await page.request.delete(`${api}/api/budget/expenses/${expenseId}`);
@@ -106,10 +106,7 @@ test("negative left is flagged on the home budget card", async ({ page }) => {
 
 test("a corefinance outage only breaks the budget section", async ({ page }) => {
   await login(page);
-  await page.route("**/api/budget/current-total-money", (route) =>
-    route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
-  );
-  await page.route("**/api/budget/period-budget*", (route) =>
+  await page.route("**/api/budget/outlook*", (route) =>
     route.fulfill({ status: 500, contentType: "application/json", body: "{}" }),
   );
   await page.goto("/dashboard");
@@ -177,15 +174,7 @@ test("home fits a phone width", async ({ page }) => {
   await login(page);
   // Real balances run to six digits; a fresh e2e account's are small. Large
   // amounts in fixed halves spilled past the budget card (coregateway#163).
-  await page.route("**/api/budget/current-total-money", (route) =>
-    route.fulfill({ contentType: "application/json", body: JSON.stringify({ total_money: 123456.78 }) }),
-  );
-  await page.route("**/api/budget/period-budget*", (route) =>
-    route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({ safe_to_spend_per_day: 123456.78, left: 123456.78, spent: 123456.78 }),
-    }),
-  );
+  await outlookToday(page, { budget: 246913.56, left: 123456.78, spent: 123456.78 });
   // A long note is cut to a few lines; before, the notes
   // grid's one column grew to the note's unwrapped width (coregateway#164).
   const longText = `Long note ${Date.now().toString(36)} ${"that keeps going without a break ".repeat(8)}`;

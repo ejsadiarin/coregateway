@@ -18,6 +18,9 @@ export const test = base.extend<{ consoleErrors: string[] }>({
         if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) errors.push(m.text());
       });
       page.on("pageerror", (e) => errors.push(e.message));
+      // Money nudges become messages and pushes: what one test spends must
+      // not reach another's bell. money-plan.spec.ts lets them through.
+      await page.route("**/api/coreban/messages/money", (route) => route.fulfill({ status: 204 }));
       await use(errors);
       expect(errors, "console errors").toEqual([]);
     },
@@ -151,4 +154,13 @@ export async function switchToWeekly(page: Page) {
   await boardOption(page, "Weekly");
   await page.getByRole("dialog", { name: "Add weekly reminders?" }).getByRole("button", { name: "Not now" }).click();
   await expect(page.getByRole("main").getByRole("navigation", { name: "Weeks" })).toBeVisible();
+}
+
+// outlookToday answers the outlook as it is, but for today's figures.
+export async function outlookToday(page: Page, today: Record<string, number>) {
+  await page.route("**/api/budget/outlook*", async (route) => {
+    const res = await route.fetch();
+    const o = (await res.json()) as { today: object };
+    await route.fulfill({ response: res, json: { ...o, today: { ...o.today, ...today } } });
+  });
 }

@@ -5,6 +5,7 @@ import { Sidebar } from "./sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
 import { ContentHeader } from "./content-header";
 import { PageTitleProvider } from "./page-title";
+import { useTellNudges } from "@/hooks/use-outlook";
 import { cn } from "@/lib/utils";
 import { tabEnterFrom } from "@/lib/motion";
 import { bottomTabOf, primaryItems } from "./bottom-nav-items";
@@ -13,6 +14,13 @@ import { useDrawFocus } from "@/lib/draw-focus";
 import { CommandPalette } from "./command-palette";
 import { MessagePopUp } from "@/components/messages/message-pop-up";
 import { PageErrorBoundary, PartErrorBoundary } from "./page-error-boundary";
+
+// TellNudges passes money nudges on to the phone, whatever page is open
+// (coregateway#242). It shows nothing itself.
+function TellNudges() {
+  useTellNudges();
+  return null;
+}
 
 const tabs = primaryItems.map((i) => i.path);
 
@@ -56,6 +64,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         {/* A message that has just come, over any page (coregateway#212). */}
         <PartErrorBoundary name="The message pop-up">
           <MessagePopUp />
+        </PartErrorBoundary>
+        <PartErrorBoundary name="Money nudges">
+          <TellNudges />
         </PartErrorBoundary>
 
         {/* Keyed so each route starts at the top. The entrance is a CSS

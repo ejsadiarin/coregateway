@@ -2,20 +2,15 @@ import { Link } from 'react-router-dom';
 import { Wallet } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Odometer } from '@/components/ui/odometer';
-import { useCurrentTotalMoney, usePeriodBudget } from '@/hooks/use-budget';
+import { useOutlook } from '@/hooks/use-outlook';
 import { todayISODate } from '@/lib/budget-period';
 import { formatPeso } from '@/lib/format';
 import { WaitingLine } from '@/components/budget/waiting-line';
 
 export function BudgetGlanceCard({ className }: { className?: string }) {
   const today = todayISODate();
-  const money = useCurrentTotalMoney();
-  const budget = usePeriodBudget('day', today);
-
-  const isLoading = money.isLoading || budget.isLoading;
-  const error = money.error || budget.error || !money.data || !budget.data;
-  const safe = budget.data?.safe_to_spend_per_day ?? budget.data?.left ?? null;
-  const overBudget = Number(budget.data?.left ?? 0) < 0;
+  const { data, isLoading } = useOutlook();
+  const left = data?.today.left ?? 0;
 
   return (
     <Link to={`/dashboard/budget?period=day&date=${today}`} className="block">
@@ -41,7 +36,7 @@ export function BudgetGlanceCard({ className }: { className?: string }) {
                 <div className="h-7 w-32 rounded bg-muted" />
               </div>
             </div>
-          ) : error ? (
+          ) : !data ? (
             <p className="text-sm text-muted-foreground">Budget unavailable · open Budget</p>
           ) : (
             // Side by side when both amounts fit, stacked when they don't: a
@@ -50,18 +45,18 @@ export function BudgetGlanceCard({ className }: { className?: string }) {
             <div className="flex flex-wrap gap-4">
               <div className="flex-1">
                 <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">Money on hand</p>
-                <p className={`text-2xl font-bold font-mono tabular-nums ${Number(money.data.total_money) < 0 ? 'text-destructive' : ''}`}>
-                  <Odometer value={Number(money.data.total_money)} format={formatPeso} />
+                <p className={`text-2xl font-bold font-mono tabular-nums ${data.money.on_hand < 0 ? 'text-destructive' : ''}`}>
+                  <Odometer value={data.money.on_hand} format={formatPeso} />
                 </p>
               </div>
               <div className="flex-1">
                 <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">
-                  Safe to spend today
+                  {left < 0 ? 'Over today' : 'Left to spend today'}
                 </p>
-                <p className={`text-2xl font-bold font-mono tabular-nums ${overBudget ? 'text-destructive' : ''}`}>
-                  {safe === null ? '—' : <Odometer value={Number(safe)} format={formatPeso} />}
+                <p className={`text-2xl font-bold font-mono tabular-nums ${left < 0 ? 'text-destructive' : ''}`}>
+                  <Odometer value={Math.abs(left)} format={formatPeso} />
                 </p>
-                {overBudget && <p className="text-xs font-medium text-destructive">Over budget</p>}
+                <p className="text-xs text-muted-foreground">{formatPeso(data.today.spent)} of {formatPeso(data.today.budget)} spent</p>
               </div>
             </div>
           )}

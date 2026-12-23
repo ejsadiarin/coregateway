@@ -1,4 +1,5 @@
 import { useAuth } from "@/contexts/auth-context";
+import { NudgeBanner } from "@/components/budget/nudge-banner";
 import { PhoneTiles } from "@/components/home/phone-tiles";
 import { LatestNotesCard } from "@/components/home/latest-notes-card";
 import { BoardOrCalendar } from "@/components/home/board-or-calendar";
@@ -52,6 +53,7 @@ export default function DashboardPage() {
     <>
       <HomeSky demo={isGuest} />
       <div className="space-y-4 px-4 py-6 md:px-6">
+        <NudgeBanner />
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-8 pb-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <QuestList />
           <div className="min-w-0 space-y-8">

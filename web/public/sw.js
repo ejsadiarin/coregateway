@@ -345,8 +345,9 @@ self.addEventListener("push", (event) => {
       requireInteraction: p.level === "emergency",
       // Snooze, and Done for a reminder on a card (coreban#57). Android
       // shows up to two; iOS shows none, so a tap there just opens it.
-      // A test alert or a quest message has no reminder to act on.
-      actions: p.test || p.quests
+      // A test alert, a quest message or one about money has no reminder
+      // to act on.
+      actions: p.test || p.quests || p.money
         ? []
         : [
             { action: "snooze", title: "Snooze 10m" },

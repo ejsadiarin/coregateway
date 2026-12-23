@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { API_URL as api, expect, login, test } from "./fixtures";
+import { API_URL as api, expect, login, outlookToday, test } from "./fixtures";
 
 // Money on a phone (coregateway#241): one figure, bars to move by, the
 // period's entries, and the rest folded away.
@@ -31,13 +31,13 @@ test("one figure, its entries, and bars that move by day", async ({ page }) => {
   const [lunch, pay, before] = [unique("Lunch"), unique("Pay"), unique("Groceries")];
   const made = [await add(page, "expenses", lunch, 250), await add(page, "incomes", pay, 1000), await add(page, "expenses", before, 400, ymd(1))];
   try {
-    const budget = (await (await page.request.get(`${api}/api/budget/period-budget?period=day&date=${ymd()}`)).json()) as { left: number; spent: number; funded: number };
+    const { today } = (await (await page.request.get(`${api}/api/budget/outlook?week_start=sunday`)).json()) as { today: { left: number; spent: number; budget: number } };
     await page.goto(`/dashboard`);
     await page.goto(`/dashboard/budget?period=day&date=${ymd()}`);
     const left = page.getByTestId("money-left");
-    const amount = Number(budget.left) < 0 ? Math.ceil(-Number(budget.left)) : Math.floor(Number(budget.left));
+    const amount = today.left < 0 ? Math.ceil(-today.left) : Math.floor(today.left);
     await expect(left).toContainText(whole(amount));
-    await expect(left).toContainText(`today, ${whole(Math.floor(Number(budget.spent)))} of ${whole(Math.floor(Number(budget.funded)))} spent`);
+    await expect(left).toContainText(`today, ${whole(Math.floor(today.spent))} of ${whole(Math.floor(today.budget))} spent`);
     await expect(list(page)).toContainText(lunch);
     await expect(list(page)).toContainText(pay);
     await expect(list(page)).not.toContainText(before);
@@ -125,9 +125,7 @@ test("the rest of the figures fold away, and stay as they were left", async ({ p
 
 test("large amounts fit any phone, and a budget that can't be read says so", async ({ page }) => {
   await login(page);
-  await page.route("**/api/budget/period-budget*", (route) =>
-    route.fulfill({ json: { period: "week", start_date: ymd(), end_date: ymd(), funded: 1234567.89, projected_income: 1000, spent: 2234567.89, bills_still_due: 0, left: -1000000.4, safe_to_spend_per_day: 0, previous_spent_to_point: 1, previous_spent_total: 1 } }),
-  );
+  await outlookToday(page, { week_budget: 1234567.49, week_spent: 2234567.89, week_left: -1000000.4 });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/dashboard/budget");
@@ -136,7 +134,7 @@ test("large amounts fit any phone, and a budget that can't be read says so", asy
     const over = await page.evaluate(() => [document.documentElement, document.querySelector("main")!].map((e) => e.scrollWidth - e.clientWidth));
     expect(over, `overflow at ${width}px`).toEqual([0, 0]);
   }
-  await page.route("**/api/budget/period-budget*", (route) => route.fulfill({ status: 500, body: "{}" }));
+  await page.route("**/api/budget/outlook*", (route) => route.fulfill({ status: 500, body: "{}" }));
   await page.reload();
   await expect(page.getByText("Couldn't load your money.")).toBeVisible();
 });

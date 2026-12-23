@@ -3,14 +3,15 @@ import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { motion } from "motion/react";
 import { Link, useNavigate } from "react-router-dom";
+import { NudgeBanner } from "@/components/budget/nudge-banner";
 import { WaitingLine } from "@/components/budget/waiting-line";
 import { QuestList } from "@/components/quests/quest-list";
 import { Odometer } from "@/components/ui/odometer";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
-import { usePeriodBudget } from "@/hooks/use-budget";
 import { useComingUp, useNextAhead } from "@/hooks/use-coming-up";
 import { useDueToday, useLatestNotes } from "@/hooks/use-home";
+import { useOutlook } from "@/hooks/use-outlook";
 import { useQuests } from "@/hooks/use-quests";
 import { useToday } from "@/hooks/use-today";
 import { todayISODate } from "@/lib/budget-period";
@@ -78,6 +79,7 @@ export function PhoneTiles() {
 
   return (
     <div className="space-y-2 px-3 pt-3 pb-6">
+      <NudgeBanner />
       <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,3fr)] gap-2">
         {calm && <NextTile wide />}
         <div ref={questsTile} className={cn(calm ? "min-h-32" : "row-span-2", allQuests && "invisible")}>
@@ -112,8 +114,8 @@ export function PhoneTiles() {
 
 function MoneyTile() {
   const today = todayISODate();
-  const budget = usePeriodBudget("day", today);
-  const money = budget.data && dayMoney(budget.data);
+  const { data, isLoading } = useOutlook();
+  const money = data && dayMoney(data.today);
   const figure = money ? wholePeso(money.amount) : "";
   return (
     <Tile to={`/dashboard/budget?period=day&date=${today}`} label="Money today" className="min-h-32">
@@ -139,9 +141,9 @@ function MoneyTile() {
                 <Odometer value={Math.floor(money.amount)} format={wholePeso} />
               </span>
               <span className="mt-auto text-xs">{wholePeso(money.spent)} spent</span>
-              <WaitingLine to={today} className="text-[10px]" />
+              <WaitingLine from={today} to={today} className="text-[10px]" />
             </>
-          ) : budget.isLoading ? (
+          ) : isLoading ? (
             <Waiting />
           ) : (
             <span className="mt-1 text-xs text-muted-foreground">Couldn't load your money.</span>

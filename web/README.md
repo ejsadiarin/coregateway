@@ -65,9 +65,10 @@ Under the sky, Home is tiles (coregateway#238, `src/components/home/phone-tiles.
 
 - **Daily quests**, on 70% of the width, ticked right there. A tap on a quest
   opens it; a tap on the heading opens all of them, to write and edit.
-- **Left today**: what is safe to spend today, the same figure a wider screen
-  shows, in whole pesos rounded down. The tile drains as the day's money is
-  spent, and turns to **Over** when it is.
+- **Left today**: what is left of today's budget, the same figure a wider screen
+  shows, in whole pesos rounded down. It goes by your usual week, not by the
+  day's income (see Money's Plan). The tile drains as it is spent, and turns to
+  **Over** when it is.
 - **Next event**: what comes next, with its date and time: an event, a reminder
   or a due card. With nothing left today it is the first thing on the days
   after (calendars are read 30 days ahead).
@@ -89,8 +90,10 @@ transitions (`src/lib/grow-page.ts`). From 768px up Home keeps its cards.
 Below 768px, Money (coregateway#241, `src/components/budget/phone-money.tsx`)
 is one figure and what is behind it; a wider screen has a card for each figure.
 
-- **Day, Week, Month**, then what is **left** in that period, or how far
-  **over** it is, in whole pesos that never look better than they are.
+- **Day, Week, Month**, then the figure for it: what is **left** of today's or
+  this week's budget, or how far **over** it is; what this month will likely
+  cost; and for any other period, what it cost. *Where this comes from* says
+  how the budget was worked out.
 - **Seven bars** of spending. A tap on one shows that day, week or month; the
   arrows go on, a year back at most for the chart. None of this is a step for
   Back, which goes Home.
@@ -100,6 +103,34 @@ is one figure and what is behind it; a wider screen has a card for each figure.
 - **The rest of the figures**: on hand, how long it lasts, money in and out,
   bills still due, where it went, coming up and the spending calendar. It is
   read only when opened, and stays open or shut on that device.
+
+## Money's Plan
+
+**Plan**, beside Spending, looks ahead (coregateway#242,
+`src/components/budget/money-plan.tsx`). corefinance works everything out from
+your history; its README, "Outlook", says how.
+
+- **What's ahead**: what the month will likely cost, as a range from how such
+  stretches went before, the next 7 days, and how long the money lasts.
+- **Set aside**: your savings and investments. Type them in once; they are part
+  of the money on hand and are taken off what you can spend. The bar is how
+  many typical months the savings cover.
+- **A salary** brings a card with how to share it out. Move the money in your
+  bank app, then **I moved it** adds it to the balances. **Change** sets your
+  own split; the recommended one saves first, and invests more once the savings
+  cover a month.
+- **Trips** have dates and a budget. Expenses on those days count toward the
+  trip and not against your usual week; untick what wasn't for it, or add
+  something paid on another day.
+- **Owed to you**: unpaid shares by person. **Remind** opens the phone's share
+  sheet with the message written. **×** hides them until they owe something new.
+- **Your habits**: spending by weekday, and what is above or below its usual.
+
+**Nudges** show as a banner on Home and Money: spending fast, a trip near or
+over its budget, money running low, a salary to share out, people who owe you.
+Each is also one message and one phone notification. They are worked out when
+Core is open or something is saved, not in the background: the web passes them
+to coreban (`useTellNudges`), which keeps each once.
 
 ## Keyboard
 

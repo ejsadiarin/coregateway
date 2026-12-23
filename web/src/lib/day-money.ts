@@ -1,25 +1,20 @@
-import type { PeriodBudgetResponse } from "@/types/api";
+import type { Outlook } from "@/lib/outlook";
 
 // Home's money tile (coregateway#238): the day's money as one figure and
 // how much of it is left.
 
 export interface DayMoney {
   over: boolean;
-  // What is left to spend today, or how far over it is; never negative.
+  // What is left of today's budget, or how far over it is; never negative.
   amount: number;
   spent: number;
   // 0 (all spent) to 1 (none spent).
   share: number;
 }
 
-export function dayMoney(budget: Pick<PeriodBudgetResponse, "left" | "spent" | "safe_to_spend_per_day">): DayMoney {
-  const left = Number(budget.left);
-  const spent = Number(budget.spent);
+export function dayMoney({ budget, left, spent }: Pick<Outlook["today"], "budget" | "left" | "spent">): DayMoney {
   if (left < 0) return { over: true, amount: Math.ceil(-left), spent, share: 0 };
-  // As the desktop's card has it: what is safe to spend today, when known.
-  const amount = Math.max(0, Number(budget.safe_to_spend_per_day ?? left));
-  const all = amount + Math.max(0, spent);
-  return { over: false, amount, spent, share: all > 0 ? amount / all : 0 };
+  return { over: false, amount: left, spent, share: budget > 0 ? Math.min(1, left / budget) : 0 };
 }
 
 const WHOLE = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP", maximumFractionDigits: 0 });

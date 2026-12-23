@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { API_URL as api, expect, login, test } from "./fixtures";
+import { API_URL as api, expect, login, outlookToday, test } from "./fixtures";
 
 // Home on a phone (coregateway#238): tiles, the + in the bar, and what Back
 // and a swipe down close.
@@ -29,9 +29,7 @@ async function swipe(page: Page, from: [number, number], to: [number, number]) {
 
 test("quests take 70% beside the day's money and what's next, and fit any phone", async ({ page }) => {
   await login(page);
-  await page.route("**/api/budget/period-budget*", (route) =>
-    route.fulfill({ json: { safe_to_spend_per_day: 123456.78, left: 123456.78, spent: 98765.43 } }),
-  );
+  await outlookToday(page, { budget: 222222.21, left: 123456.78, spent: 98765.43 });
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/dashboard");
@@ -50,11 +48,11 @@ test("quests take 70% beside the day's money and what's next, and fit any phone"
 
 test("over budget, and a budget that can't be read, say so on the tile", async ({ page }) => {
   await login(page);
-  await page.route("**/api/budget/period-budget*", (route) => route.fulfill({ json: { safe_to_spend_per_day: 0, left: -250, spent: 1050 } }));
+  await outlookToday(page, { budget: 800, left: -250, spent: 1050 });
   await page.goto("/dashboard");
   await expect(page.getByTestId("money-tile")).toContainText("Over");
   await expect(page.getByTestId("money-tile").locator(".text-destructive")).toBeVisible();
-  await page.route("**/api/budget/period-budget*", (route) => route.fulfill({ status: 500, body: "{}" }));
+  await page.route("**/api/budget/outlook*", (route) => route.fulfill({ status: 500, body: "{}" }));
   await page.reload();
   await expect(page.getByTestId("money-tile")).toContainText("Couldn't load your money.");
 });
