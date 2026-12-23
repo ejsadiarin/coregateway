@@ -183,7 +183,7 @@ test("the headline works at the narrowest width with cards", async ({ page }) =>
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(`/dashboard/budget?period=day&date=${today()}`);
   await expect(page.getByText("Money on hand", { exact: true })).toBeVisible();
-  await expect(page.getByText("Period budget", { exact: true })).toBeVisible();
+  await expect(periodCard(page)).toContainText("Money in");
   await expect(page.getByRole("button", { name: "Month", exact: true })).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -207,6 +207,6 @@ test("guest mode reads the budget without write actions", async ({ page }) => {
   await page.waitForURL("**/dashboard");
   await page.goto(`/dashboard/budget?period=day&date=${today()}`);
   await expect(page.getByText("Money on hand", { exact: true })).toBeVisible();
-  await expect(page.getByText("Period budget", { exact: true })).toBeVisible();
+  await expect(periodCard(page)).toContainText("Money in");
   await expect(page.getByRole("button", { name: "Add Expense" })).toBeDisabled();
 });

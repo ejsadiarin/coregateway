@@ -1,8 +1,11 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
-import { ArrowRight, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Clock, Repeat } from "lucide-react";
+import {
+  AlertTriangle, ArrowDownLeft, ArrowUpRight, Banknote, CalendarClock, ChartPie, ChevronDown, ChevronLeft, ChevronRight, Clock, History, Hourglass, Info,
+  Receipt, ReceiptText, Repeat, Wallet,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { Odometer } from "@/components/ui/odometer";
 import { SelectionPill } from "@/components/ui/selection-pill";
 import { useToast } from "@/components/ui/toast";
@@ -34,6 +37,7 @@ import { ComingUpCard } from "./coming-up-card";
 import { EntryViewer } from "./entry-viewer";
 import { EntrySheet } from "./ledger/entry-sheet";
 import { SheetsCloseOnBack } from "./ledger/use-sheet-close";
+import { Actions, Tile, Tiles } from "./money-tiles";
 import { SpendingCalendarCard } from "./spending-calendar-card";
 import { WaitingLine } from "./waiting-line";
 import { WhereItWentCard } from "./where-it-went-card";
@@ -59,7 +63,7 @@ export function PhoneMoney() {
   const budget = usePeriodBudget(period, date);
   const outlook = useOutlook();
   const [open, setOpen] = useState<{ kind: LedgerKind; id: string } | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<LedgerKind | null>(null);
 
   // Not a step in history: Back goes Home, not through every period seen.
   const show = (p: BudgetPeriod, d: string) => setParams({ period: p, date: d }, { replace: true });
@@ -69,7 +73,7 @@ export function PhoneMoney() {
   const wantsNew = params.get("openExpense") === "true";
   useEffect(() => {
     if (!wantsNew) return;
-    if (!isGuest) setAdding(true);
+    if (!isGuest) setAdding("expense");
     setParams({ period, date }, { replace: true });
   }, [wantsNew, isGuest, setParams, period, date]);
 
@@ -99,7 +103,17 @@ export function PhoneMoney() {
         </div>
         <Figure period={period} name={name} outlook={back === 0 ? outlook : null} budget={budget} />
         <WaitingLine from={bounds.start_date} to={bounds.end_date} className="mt-1" />
+        <Actions
+          className="mt-5"
+          items={[
+            { icon: ArrowUpRight, label: "Add expense", onClick: () => setAdding("expense"), disabled: isGuest },
+            { icon: ArrowDownLeft, label: "Add income", onClick: () => setAdding("income"), disabled: isGuest },
+            { icon: ReceiptText, label: "All expenses", to: "/dashboard/budget/expenses" },
+            { icon: Banknote, label: "All incomes", to: "/dashboard/budget/incomes" },
+          ]}
+        />
         <Bars period={period} back={back} onPick={(d) => show(period, d)} />
+        <Glance budget={budget.data} period={period} back={back} />
         <EntryList
           key={`${period}-${bounds.start_date}`}
           days={daysOf(entries, bounds, today)}
@@ -113,7 +127,7 @@ export function PhoneMoney() {
       </div>
 
       {open && <EntryViewer kind={open.kind} id={open.id} onClose={() => setOpen(null)} />}
-      <EntrySheet kind="expense" target={adding ? { mode: "new" } : null} onClose={() => setAdding(false)} />
+      <EntrySheet kind={adding ?? "expense"} target={adding ? { mode: "new" } : null} onClose={() => setAdding(null)} />
     </SheetsCloseOnBack.Provider>
   );
 }
@@ -190,15 +204,15 @@ function Why({ o }: { o: Outlook }) {
   const { basis, usual_day, week_budget, week_ends } = o.today;
   return (
     <div>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 text-sm font-medium text-primary">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-11 items-center gap-1.5 text-sm font-medium text-primary">
+        <Info className="size-4" aria-hidden />
         Where this comes from
       </button>
       {open && (
         <p className="pb-2 text-sm text-muted-foreground">
-          {basis === "usual" && `You usually spend ${wholePeso(week_budget)} in a week, going by the middle one of the last 26. What is left of that is shared over the days to ${format(parseISO(week_ends), "EEEE")}, so a quiet day leaves more for the next.`}
-          {basis === "money" && `You usually spend about ${wholePeso(usual_day ?? 0)} a day, but what you have to spend can't carry that for 30 days. This is what it can.`}
-          {basis === "new" && "There is too little history to know your usual week yet, so this shares what you have over the next 30 days."}{" "}
-          Recurring bills and trips are kept out of it.
+          {basis === "usual" && `What is left of your usual ${wholePeso(week_budget)} week, shared over the days to ${format(parseISO(week_ends), "EEEE")}, bills and trips aside.`}
+          {basis === "money" && `What your money can carry for 30 days, as your usual ${wholePeso(usual_day ?? 0)} a day is more than it can.`}
+          {basis === "new" && "Your money shared over the next 30 days, until there is a usual week to go by."}
         </p>
       )}
     </div>
@@ -298,13 +312,6 @@ function EntryList({
           Show all {total}
         </button>
       )}
-      <div className="mt-1 flex gap-6">
-        {(["expense", "income"] as const).map((k) => (
-          <Link key={k} to={`/dashboard/budget/${k}s`} className="flex min-h-11 items-center gap-1 text-sm font-medium text-primary">
-            All {k}s <ArrowRight className="size-3.5" aria-hidden />
-          </Link>
-        ))}
-      </div>
     </section>
   );
 }
@@ -397,7 +404,10 @@ function Rest(props: { budget?: PeriodBudgetResponse; period: BudgetPeriod; date
     <section className="mt-4 border-t border-border">
       <h2>
         <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-14 w-full items-center justify-between font-semibold">
-          The rest of the figures
+          <span className="flex items-center gap-2">
+            <ChartPie className="size-4 text-primary" aria-hidden />
+            Categories and calendar
+          </span>
           <ChevronDown className={cn("size-5 text-muted-foreground transition-transform duration-200", open && "rotate-180")} aria-hidden />
         </button>
       </h2>
@@ -412,44 +422,38 @@ function Rest(props: { budget?: PeriodBudgetResponse; period: BudgetPeriod; date
   );
 }
 
-const Line = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex min-h-12 items-center justify-between gap-4 border-b border-border py-2">
-    <dt className="text-muted-foreground">{label}</dt>
-    <dd className="text-right font-mono text-sm tabular-nums">{children}</dd>
-  </div>
-);
+const NONE = "...";
+
+// Glance is the four figures behind the big one.
+function Glance({ budget, period, back }: { budget?: PeriodBudgetResponse; period: BudgetPeriod; back: number }) {
+  const { data: hand } = useCurrentTotalMoney();
+  const total = Number(hand?.total_money ?? 0);
+  return (
+    <Tiles className="mt-6">
+      <Tile icon={Wallet} label="On hand" value={hand ? wholePeso(total) : NONE} bad={total < 0} />
+      {back > 0 ? (
+        <Tile icon={History} label={`The ${period} before`} value={budget ? wholePeso(Number(budget.previous_spent_total)) : NONE} />
+      ) : (
+        <Tile icon={Receipt} label="Bills due" value={budget ? wholePeso(Number(budget.bills_still_due)) : NONE} />
+      )}
+      <Tile icon={ArrowDownLeft} colour="var(--chart-2)" label="Money in" value={budget ? wholePeso(Number(budget.funded)) : NONE} />
+      <Tile icon={ArrowUpRight} colour="var(--destructive)" label="Money out" value={budget ? wholePeso(Number(budget.spent)) : NONE} />
+    </Tiles>
+  );
+}
 
 function Figures({ budget, period, date, back, onDay }: { budget?: PeriodBudgetResponse; period: BudgetPeriod; date: string; back: number; onDay: (date: string) => void }) {
-  const money = useCurrentTotalMoney();
-  const hand = money.data;
+  const { data: hand } = useCurrentTotalMoney();
   const card = "rounded-xl shadow-none";
   return (
-    <div className="space-y-3 pb-2">
-      <dl className="mb-6">
-        {money.isError && !hand && <p className="py-3 text-sm text-muted-foreground">Couldn't load money on hand.</p>}
-        {hand && (
-          <>
-            <Line label="On hand">
-              <span className={cn(Number(hand.total_money) < 0 && "text-destructive")}>{formatPeso(hand.total_money)}</span>
-            </Line>
-            <Line label="Planned after today">{formatPeso(hand.committed)}</Line>
-            <Line label="Lasts, at your usual pace">{hand.runway_days === null ? "n/a" : `${hand.runway_days} ${hand.runway_days === 1 ? "day" : "days"}`}</Line>
-          </>
+    <div className="space-y-2 pb-2">
+      <Tiles>
+        {hand && <Tile icon={CalendarClock} label="Planned" value={wholePeso(Number(hand.committed))} note="Dated after today." />}
+        {hand && hand.runway_days !== null && <Tile icon={Hourglass} label="Lasts" value={`${hand.runway_days} ${hand.runway_days === 1 ? "day" : "days"}`} note="At your usual pace." />}
+        {budget && back === 0 && (
+          <Tile icon={History} label={period === "day" ? "This time yesterday" : `Same point last ${period}`} value={wholePeso(Number(budget.previous_spent_to_point))} note="Spent by then." />
         )}
-        {budget && (
-          <>
-            <Line label="Money in">
-              {formatPeso(budget.funded)}
-              {Number(budget.projected_income) > 0 && <span className="block text-xs text-muted-foreground">{formatPeso(budget.projected_income)} still to come</span>}
-            </Line>
-            <Line label="Money out">{formatPeso(budget.spent)}</Line>
-            {back <= 0 && <Line label="Bills still due">{formatPeso(budget.bills_still_due)}</Line>}
-            {back >= 0 && <Line label={back > 0 ? `Out the ${period} before` : period === "day" ? "Out by this time yesterday" : `Out by this point last ${period}`}>
-              {formatPeso(back > 0 ? budget.previous_spent_total : budget.previous_spent_to_point)}
-            </Line>}
-          </>
-        )}
-      </dl>
+      </Tiles>
       <WhereItWentCard period={period} date={date} className={card} />
       <ComingUpCard className={card} />
       <SpendingCalendarCard

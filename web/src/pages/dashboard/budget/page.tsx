@@ -35,7 +35,7 @@ import {
 } from "@/lib/budget-period";
 import { GuestBlockedError } from "@/hooks/use-budget";
 import { Button } from "@/components/ui/button";
-import { Plus, ArrowRight } from "lucide-react";
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, ChartNoAxesColumn, Plus, ReceiptText, Target } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -44,6 +44,7 @@ import { formatDistanceToNow } from "date-fns";
 import { cn, safeFormat } from "@/lib/utils";
 import { formatPeso, formatSigned } from "@/lib/format";
 import { MoneyPlan } from "@/components/budget/money-plan";
+import { Actions } from "@/components/budget/money-tiles";
 import { NudgeBanner } from "@/components/budget/nudge-banner";
 import { SheetsCloseOnBack } from "@/components/budget/ledger/use-sheet-close";
 import { PhoneMoney } from "@/components/budget/phone-money";
@@ -52,6 +53,10 @@ import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/components/ui/toast";
 import { ExpenseDetailDialog } from "@/components/budget/expense-detail-dialog";
 import type { BudgetPeriod, Expense, Income, UpdateIncomeRequest, CreateExpenseRequest, UpdateExpenseRequest } from "@/types/api";
+
+const READ_ONLY = "Guest user is read-only. Create an account to save changes";
+// A card that shares its row with another.
+const CARD = "min-w-0 rounded-xl shadow-none";
 
 // A phone has one figure, a chart and the list (coregateway#241); a wider
 // screen the cards.
@@ -81,7 +86,8 @@ function ViewTabs({ plan, onChange }: { plan: boolean; onChange: (plan: boolean)
   return (
     <div role="group" aria-label="Money view" className="mb-3 flex gap-6 border-b border-border">
       {[false, true].map((p) => (
-        <button key={String(p)} type="button" aria-pressed={p === plan} onClick={() => onChange(p)} className={cn("relative min-h-12 font-medium transition-colors", p === plan ? "text-foreground" : "text-muted-foreground")}>
+        <button key={String(p)} type="button" aria-pressed={p === plan} onClick={() => onChange(p)} className={cn("relative flex min-h-12 items-center gap-2 font-medium transition-colors", p === plan ? "text-foreground" : "text-muted-foreground")}>
+          {p ? <Target className="size-4" aria-hidden /> : <ChartNoAxesColumn className="size-4" aria-hidden />}
           {p ? "Plan" : "Spending"}
           {p === plan && <motion.span layoutId={group} aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-primary" transition={{ type: "spring", bounce: 0.18, duration: 0.4 }} />}
         </button>
@@ -226,13 +232,13 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
     <div className="px-4 md:px-6 py-6">
       {/* Header */}
       <motion.div
-        className="mb-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between"
+        className="mb-2"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
       >
         <div className="min-w-0">
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex items-center gap-2">
             <h1 className="text-primary">MONEY</h1>
             {isGuest && (
               <Badge variant="outline" className="bg-accent/10 text-accent border-accent/30">
@@ -240,80 +246,59 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
               </Badge>
             )}
           </div>
-          <p className="text-sm text-muted-foreground">
-            {isGuest
-              ? "Viewing sample data. Register to create your own budget."
-              : "Track and manage your expenses and income"}
-          </p>
-        </div>
-        <div className="flex gap-2 shrink-0">
-          <Button
-            onClick={() => { handleActionClick(); if (!isGuest) setNewEntry("income"); }}
-            disabled={isGuest}
-            title={isGuest ? "Guest user is read-only. Create an account to save changes" : undefined}
-          >
-            <Plus className="h-4 w-4" />
-            Add Income
-          </Button>
-          <Button
-            onClick={() => { handleActionClick(); if (!isGuest) setNewEntry("expense"); }}
-            disabled={isGuest}
-            title={isGuest ? "Guest user is read-only. Create an account to save changes" : undefined}
-          >
-            <Plus className="h-4 w-4" />
-            Add Expense
-          </Button>
+          {isGuest && <p className="text-sm text-muted-foreground">Sample data. Register to keep your own.</p>}
         </div>
       </motion.div>
 
       {tabs}
+      <Actions
+        className="mb-4"
+        items={[
+          { icon: ArrowUpRight, label: "Add expense", onClick: () => setNewEntry("expense"), disabled: isGuest, title: isGuest ? READ_ONLY : undefined },
+          { icon: ArrowDownLeft, label: "Add income", onClick: () => setNewEntry("income"), disabled: isGuest, title: isGuest ? READ_ONLY : undefined },
+          { icon: ReceiptText, label: "All expenses", to: "/dashboard/budget/expenses" },
+          { icon: Banknote, label: "All incomes", to: "/dashboard/budget/incomes" },
+        ]}
+      />
       <NudgeBanner className="mb-4" />
       <SectionReveal className="mb-4">
-        <MoneyOnHandCard />
-      </SectionReveal>
-
-      <SectionReveal className="mb-4" delay={0.06}>
         <BudgetPeriodSelector period={period} date={anchor} onChange={selectPeriod} />
       </SectionReveal>
 
-      <SectionReveal className="mb-8" delay={0.12}>
+      <SectionReveal className="mb-3 grid gap-3 xl:grid-cols-12" delay={0.06}>
         <PeriodBudgetCard
+          className="xl:col-span-8"
           data={periodBudget}
           isLoading={periodBudgetLoading}
           isPast={(periodBudget?.end_date ?? bounds.end_date) < today}
         />
+        <MoneyOnHandCard className="xl:col-span-4" />
       </SectionReveal>
 
-      <SectionReveal className="mb-8" delay={0.18}>
-        <WhereItWentCard period={period} date={anchor} />
+      <SectionReveal className="mb-3 grid gap-3 md:grid-cols-12" delay={0.12}>
+        <CashFlowCard period={period} className={cn(CARD, "md:col-span-6 lg:col-span-7")} />
+        <ComingUpCard className={cn(CARD, "md:col-span-6 lg:col-span-5")} />
       </SectionReveal>
 
-      <SectionReveal className="mb-8" delay={0.24}>
-        <ComingUpCard />
-      </SectionReveal>
-
-      <SectionReveal className="mb-8" delay={0.3}>
-        <CashFlowCard period={period} />
-      </SectionReveal>
-
-      <SectionReveal className="mb-8" delay={0.3}>
-        <SpendingCalendarCard date={anchor} onSelectDay={(date) => selectPeriod("day", date)} />
+      <SectionReveal className="mb-3 grid gap-3 lg:grid-cols-12" delay={0.18}>
+        <WhereItWentCard period={period} date={anchor} className={cn(CARD, "lg:col-span-7")} />
+        <SpendingCalendarCard date={anchor} onSelectDay={(date) => selectPeriod("day", date)} className={cn(CARD, "lg:col-span-5")} />
       </SectionReveal>
 
       {/* Recent Transactions */}
       <motion.div
-        className="grid grid-cols-1 gap-6 lg:grid-cols-3"
+        className="grid grid-cols-1 gap-3 lg:grid-cols-3"
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.25 }}
       >
         {/* Recent Incomes */}
-        <Card>
+        <Card className="min-w-0 rounded-xl shadow-none">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle>Recent Incomes</CardTitle>
-                <CardDescription>Selected period (including recurring)</CardDescription>
+                <CardDescription>This period</CardDescription>
               </div>
               <Link to="/dashboard/budget/incomes">
                 <Button variant="ghost" size="sm">
@@ -394,12 +379,12 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
         </Card>
 
         {/* Recent Expenses */}
-        <Card className="lg:col-span-2">
+        <Card className="min-w-0 rounded-xl shadow-none lg:col-span-2">
           <CardHeader>
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle>Recent Expenses</CardTitle>
-                <CardDescription>Selected period</CardDescription>
+                <CardDescription>This period</CardDescription>
               </div>
               <Link to="/dashboard/budget/expenses">
                 <Button variant="ghost" size="sm">

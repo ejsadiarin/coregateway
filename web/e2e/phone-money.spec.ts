@@ -108,10 +108,10 @@ test("an expense with no category takes one in place, then opens its sheet, whic
   }
 });
 
-test("the rest of the figures fold away, and stay as they were left", async ({ page }) => {
+test("the charts fold away, and stay as they were left", async ({ page }) => {
   await login(page);
   await page.goto("/dashboard/budget");
-  const rest = page.getByRole("button", { name: "The rest of the figures" });
+  const rest = page.getByRole("button", { name: "Categories and calendar" });
   await expect(rest).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByTestId("where-it-went-card")).toHaveCount(0);
   await rest.tap();

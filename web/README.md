@@ -88,7 +88,14 @@ transitions (`src/lib/grow-page.ts`). From 768px up Home keeps its cards.
 ## Money on a phone
 
 Below 768px, Money (coregateway#241, `src/components/budget/phone-money.tsx`)
-is one figure and what is behind it; a wider screen has a card for each figure.
+is one figure and what is behind it; a wider screen lays the same out as tiles
+that share their rows (coregateway#244).
+
+Both of Money's views start with **a row of what you can do**, an icon and a
+verb each: add an expense or income and open either list here; set balances,
+add a trip, split a salary and get paid back in Plan. Under it a tile is one
+figure and at most one short line, and only a tile that can be tapped has a
+glyph in its corner (`src/components/budget/money-tiles.tsx`).
 
 - **Day, Week, Month**, then the figure for it: what is **left** of today's or
   this week's budget, or how far **over** it is; what this month will likely
@@ -100,9 +107,10 @@ is one figure and what is behind it; a wider screen has a card for each figure.
 - **The entries**, expenses and incomes together, by day, with the ones still
   waiting to send. A tap opens one to edit, skip or delete. An expense without
   a category asks *What was it for?* and takes one in place.
-- **The rest of the figures**: on hand, how long it lasts, money in and out,
-  bills still due, where it went, coming up and the spending calendar. It is
-  read only when opened, and stays open or shut on that device.
+- **Four tiles**: on hand, bills due, money in and money out.
+- **Categories and calendar**: where it went, coming up, the spending calendar,
+  what is planned and how long the money lasts. It is read only when opened,
+  and stays open or shut on that device.
 
 ## Money's Plan
 
@@ -110,15 +118,16 @@ is one figure and what is behind it; a wider screen has a card for each figure.
 `src/components/budget/money-plan.tsx`). corefinance works everything out from
 your history; its README, "Outlook", says how.
 
-- **What's ahead**: what the month will likely cost, as a range from how such
-  stretches went before, the next 7 days, and how long the money lasts.
-- **Set aside**: your savings and investments. Type them in once; they are part
-  of the money on hand and are taken off what you can spend. The bar is how
-  many typical months the savings cover.
+- **Balances**: what is left to spend, and your savings and investments. Tap
+  either to type in what it holds; both are part of the money on hand and are
+  taken off what you can spend. The bar is how far the savings are toward
+  covering a typical month, then three, then six.
 - **A salary** brings a card with how to share it out. Move the money in your
-  bank app, then **I moved it** adds it to the balances. **Change** sets your
-  own split; the recommended one saves first, and invests more once the savings
-  cover a month.
+  bank app, then **I moved it** adds it to the balances.
+- **This month**: what it will likely cost, as a range from how such stretches
+  went before, the next 7 days, bills, and what is left at its end.
+- **Salary split**: tap it to set your own. The recommended one saves first,
+  and invests more once the savings cover a month.
 - **Trips** have dates and a budget. Expenses on those days count toward the
   trip and not against your usual week; untick what wasn't for it, or add
   something paid on another day.

@@ -36,10 +36,12 @@ test("a trip over its budget says so on Home and in the messages, and is dismiss
   await page.unroute("**/api/coreban/messages/money");
   const name = unique("Elyu");
   const [lunch, tickets] = [unique("Lunch"), unique("Tickets")];
+  // Money enough that being short of it is not the first thing to say.
+  const income = await post(page, "incomes", { amount: 100000, currency: "PHP", description: unique("Gift"), date: ymd(), priority: "need", status: "posted" });
   const made = [await spend(page, lunch, 3100), await spend(page, tickets, 1040)];
   try {
     await page.goto("/dashboard/budget?view=plan");
-    await part(page, "Trips").getByRole("button", { name: "Trip", exact: true }).tap();
+    await part(page, "Trips").getByRole("button", { name: /^New trip/ }).tap();
     const sheet = page.getByRole("dialog", { name: "New trip" });
     await sheet.getByLabel("Where to?").fill(name);
     await sheet.getByLabel("Budget, in pesos").fill("3000");
@@ -82,6 +84,7 @@ test("a trip over its budget says so on Home and in the messages, and is dismiss
     const { trips } = (await outlook(page)) as unknown as { trips: { id: string; name: string }[] };
     for (const t of trips.filter((t) => t.name === name)) await page.request.delete(`${api}/api/budget/trips/${t.id}`);
     for (const id of made) await page.request.delete(`${api}/api/budget/expenses/${id}`);
+    await page.request.delete(`${api}/api/budget/incomes/${income}`);
   }
 });
 
@@ -90,17 +93,17 @@ test("a salary is shared out into the balances, which the split decides", async 
   const id = await post(page, "incomes", { amount: 15000, currency: "PHP", description: unique("Pay"), date: ymd(), priority: "need", status: "posted", category_id: categories.find((c) => c.name === "salary")!.id });
   try {
     await page.goto("/dashboard/budget?view=plan");
-    const plan = part(page, "Set aside");
-    await expect(plan).toContainText("Tell Core what is in your savings");
-    await plan.getByRole("button", { name: "Balances" }).tap();
-    const sheet = page.getByRole("dialog", { name: "Balances set aside" });
+    const plan = part(page, "Balances");
+    await expect(plan).toContainText("Add yours");
+    await plan.getByRole("button", { name: /^Savings/ }).tap();
+    const sheet = page.getByRole("dialog", { name: "Set balances" });
     await sheet.getByLabel("Savings account").fill("6,781.05");
     await sheet.getByRole("button", { name: "Save" }).tap();
     await expect(sheet).toBeHidden();
     await expect(plan).toContainText("₱6,781");
 
     // A split of their own, which has to add up.
-    await plan.getByRole("button", { name: "Change" }).tap();
+    await part(page, "Salary split").getByRole("button", { name: "Change the salary split" }).tap();
     const split = page.getByRole("dialog", { name: "How a salary is shared out" });
     for (const [label, pct] of [["Everyday, %", "40"], ["Savings, %", "30"], ["Investing, %", "20"], ["Fun, %", "15"]]) await split.getByLabel(label).fill(pct);
     await expect(split.getByRole("status")).toContainText("Adds up to 105%");
@@ -151,11 +154,33 @@ test("who owes what can be reminded, opened and hidden", async ({ page }) => {
   }
 });
 
+test("each view's actions are in one row at the top, and do what they say", async ({ page }) => {
+  const can = page.getByRole("group", { name: "What you can do" });
+  await page.goto("/dashboard/budget?view=plan");
+  for (const [action, sheet] of [["Set balances", "Set balances"], ["Add trip", "New trip"], ["Split salary", "How a salary is shared out"]]) {
+    await can.getByRole("button", { name: action }).tap();
+    await expect(page.getByRole("dialog", { name: sheet })).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await page.goto("/dashboard/budget");
+  for (const [action, sheet] of [["Add expense", "New expense"], ["Add income", "New income"]]) {
+    await can.getByRole("button", { name: action }).tap();
+    await expect(page.getByRole("dialog", { name: sheet })).toBeVisible();
+    await page.waitForTimeout(600);
+    await page.goBack();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  await can.getByRole("link", { name: "All incomes" }).tap();
+  await expect(page).toHaveURL(/budget\/incomes/);
+});
+
 test("the plan fits any phone, and a wide screen has it too", async ({ page }) => {
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/dashboard/budget?view=plan");
-    await expect(part(page, "What's ahead")).toBeVisible();
+    await expect(part(page, "This month")).toBeVisible();
     const over = await page.evaluate(() => [document.documentElement, document.querySelector("main")!].map((e) => e.scrollWidth - e.clientWidth));
     expect(over, `overflow at ${width}px`).toEqual([0, 0]);
   }
@@ -170,8 +195,8 @@ test("a demo guest sees the plan and is told it is read-only", async ({ page }) 
   await page.getByRole("button", { name: "Try Demo Mode (Guest Access)" }).click();
   await page.waitForURL("**/dashboard");
   await page.goto("/dashboard/budget?view=plan");
-  await part(page, "Set aside").getByRole("button", { name: "Balances" }).tap();
-  const sheet = page.getByRole("dialog", { name: "Balances set aside" });
+  await page.getByRole("group", { name: "What you can do" }).getByRole("button", { name: "Set balances" }).tap();
+  const sheet = page.getByRole("dialog", { name: "Set balances" });
   await sheet.getByLabel("Savings account").fill("100");
   await sheet.getByRole("button", { name: "Save" }).tap();
   await expect(page.getByText(/read-only/).first()).toBeVisible();

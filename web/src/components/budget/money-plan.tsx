@@ -1,6 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
-import { Check, ChevronRight, Pencil, Plus, Share, X } from "lucide-react";
+import {
+  CalendarClock, CalendarDays, CalendarRange, ChartPie, Check, ChevronRight, Flag, HandCoins, Luggage, Pencil, PiggyBank, Plus, Receipt, Share, Sprout,
+  Target, TrendingDown, TrendingUp, Wallet, X,
+} from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useSearchParams } from "react-router-dom";
 import { FillBar } from "@/components/ui/fill-bar";
@@ -16,8 +19,8 @@ import { cn } from "@/lib/utils";
 import { EntryViewer } from "./entry-viewer";
 import { BottomSheet, Field } from "./ledger/bottom-sheet";
 import { useSheetClose } from "./ledger/use-sheet-close";
+import { Actions, Group, Tile, TILE_LABEL, Tiles } from "./money-tiles";
 
-const CAPS = "font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground";
 const INPUT = "h-12 w-full rounded-lg border border-input bg-input-background px-3 text-base tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring dark:[color-scheme:dark]";
 const MAIN = "flex min-h-12 items-center justify-center gap-2 rounded-xl bg-primary px-4 font-semibold text-primary-foreground transition-[opacity,scale] active:scale-[0.98] disabled:opacity-40";
 const QUIET = "flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border px-4 font-medium active:bg-muted disabled:opacity-40";
@@ -27,32 +30,16 @@ const day = (d: string) => format(parseISO(d), "d MMM");
 const amountOf = (s: string) => (s.trim() === "" ? NaN : Number(s.replace(/,/g, "")));
 const valid = (n: number) => Number.isFinite(n) && n >= 0;
 
-function Card({ id, title, action, children }: { id: string; title: string; action?: ReactNode; children: ReactNode }) {
-  return (
-    <section id={`money-${id}`} aria-label={title} className="scroll-mt-4 rounded-xl border border-border bg-card px-4 pt-1.5 pb-4">
-      <div className="flex min-h-11 items-center justify-between gap-2">
-        <h2 className={CAPS}>{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-const Small = ({ children, onClick, icon: Icon }: { children: ReactNode; onClick: () => void; icon: typeof Plus }) => (
-  <button type="button" onClick={onClick} className="-mr-2 flex min-h-11 items-center gap-1.5 px-2 text-sm font-medium text-primary">
-    <Icon className="size-3.5" aria-hidden /> {children}
-  </button>
-);
-
 // MoneyPlan is Money's Plan view (coregateway#242): what the days ahead will
 // likely cost, what is set aside and for what, trips, who owes what, and the
-// habits it is all worked out from.
+// habits it is all worked out from. What can be done is a row at the top,
+// and every tile holds one figure (coregateway#244).
 export function MoneyPlan() {
   const { data, isLoading } = useOutlook();
   const [params] = useSearchParams();
   const at = params.get("at");
   const ready = !!data;
+  const [sheet, setSheet] = useState<Sheet>(null);
   // A nudge names the part it is about.
   useEffect(() => {
     if (at && ready) document.getElementById(`money-${at}`)?.scrollIntoView({ block: "start" });
@@ -68,57 +55,124 @@ export function MoneyPlan() {
       <p className="py-6 text-muted-foreground">Couldn't load your plan.</p>
     );
   }
+  const trip = data.trips.find((t) => t.id === sheet);
+  const close = () => setSheet(null);
+  const toOwed = () => document.getElementById("money-owed")?.scrollIntoView({ block: "start", behavior: "smooth" });
   return (
-    <div className="grid gap-3 lg:grid-cols-2 lg:items-start">
-      <div className="grid min-w-0 gap-3">
-        <Ahead o={data} />
-        <Aside o={data} />
+    <>
+      <Actions
+        className="mb-6"
+        items={[
+          { icon: PiggyBank, label: "Set balances", onClick: () => setSheet("balances") },
+          { icon: Luggage, label: "Add trip", onClick: () => setSheet("new-trip") },
+          { icon: ChartPie, label: "Split salary", onClick: () => setSheet("split") },
+          ...(data.owed.length > 0 ? [{ icon: HandCoins, label: "Get paid back", onClick: toOwed }] : []),
+        ]}
+      />
+      <div className="grid gap-7 lg:grid-cols-2 lg:items-start lg:gap-x-6">
+        <div className="grid min-w-0 gap-7">
+          <Balances o={data} onOpen={setSheet} />
+          <Ahead o={data} />
+          <SalarySplit plan={data.plan} onOpen={setSheet} />
+        </div>
+        <div className="grid min-w-0 gap-7">
+          <Trips trips={data.trips} onOpen={setSheet} />
+          <OwedToYou people={data.owed} />
+          <Habits o={data} />
+        </div>
       </div>
-      <div className="grid min-w-0 gap-3">
-        <Trips trips={data.trips} />
-        <OwedToYou people={data.owed} />
-        <Habits o={data} />
-      </div>
-    </div>
+      {sheet === "balances" && <BalancesSheet plan={data.plan} onClose={close} />}
+      {sheet === "split" && <SplitSheet plan={data.plan} onClose={close} />}
+      {(sheet === "new-trip" || trip) && <TripSheet key={sheet} trip={trip} onClose={close} />}
+    </>
+  );
+}
+
+// The sheet open over the plan: a trip's is its id.
+type Sheet = "balances" | "split" | "new-trip" | (string & {}) | null;
+
+function Balances({ o, onOpen }: { o: Outlook; onOpen: (s: Sheet) => void }) {
+  const { plan, money, habits } = o;
+  const cushion = plan.cushion_months;
+  const goal = cushion === null ? null : cushion < 1 ? 1 : cushion < 3 ? 3 : 6;
+  const edit = () => onOpen("balances");
+  return (
+    <Group id="plan" title="Balances" icon={Wallet}>
+      <AnimatePresence initial={false}>
+        {plan.salary && (
+          <motion.div key={plan.salary.key} className="overflow-hidden" exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }}>
+            <SalaryCard salary={plan.salary} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <Tile
+        icon={Wallet}
+        label="To spend"
+        value={whole(money.spendable)}
+        big
+        bad={money.spendable < 0}
+        note={money.lasts_days !== null && `Lasts about ${money.lasts_days} ${money.lasts_days === 1 ? "day" : "days"} at your usual pace.`}
+      />
+      <Tiles className="mt-2">
+        <Tile
+          icon={PiggyBank}
+          colour="var(--chart-2)"
+          label="Savings"
+          name={`Savings, ${whole(plan.savings)}. Change`}
+          value={plan.savings > 0 ? whole(plan.savings) : <span className="text-primary">Add yours</span>}
+          onClick={edit}
+          corner={plan.savings > 0 ? Pencil : Plus}
+          note={
+            plan.savings > 0 && goal !== null && habits.typical_month !== null
+              ? cushion! < 6
+                ? `Add ${whole(goal * habits.typical_month - plan.savings)} to cover ${goal === 1 ? "a month" : `${goal} months`}.`
+                : "Covers six months."
+              : "Keeps it out of your daily budget."
+          }
+        >
+          {plan.savings > 0 && goal !== null && (
+            <span className="mt-2.5 block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <FillBar share={cushion! / goal} className="rounded-full bg-[var(--chart-2)]" />
+            </span>
+          )}
+        </Tile>
+        <Tile
+          icon={Sprout}
+          colour="var(--chart-5)"
+          label="Invested"
+          name={`Investments, ${whole(plan.investments)}. Change`}
+          value={plan.investments > 0 ? whole(plan.investments) : <span className="text-primary">Add yours</span>}
+          onClick={edit}
+          corner={plan.investments > 0 ? Pencil : Plus}
+          note="Keeps it out of your daily budget."
+        />
+      </Tiles>
+    </Group>
   );
 }
 
 function Ahead({ o }: { o: Outlook }) {
   const { month, month_spent, month_ends, month_end_money, next_7_days, allowance_week } = o.forecast;
   return (
-    <Card id="ahead" title="What's ahead">
-      {month ? (
-        <>
-          <p className="text-3xl font-semibold tracking-tight tabular-nums">{whole(month.mid)}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            likely spent this month, {whole(month_spent)} of it already
-          </p>
-          <RangeBar range={month} from={month_spent} />
-        </>
-      ) : (
-        <p className="text-muted-foreground">A forecast needs about five weeks of spending to go by. {whole(month_spent)} spent this month so far.</p>
-      )}
-      <dl className="mt-3 divide-y divide-border border-t border-border text-sm">
-        {next_7_days && (
-          <Line label="Next 7 days">
-            {whole(next_7_days.low)} to {whole(next_7_days.high)}
-          </Line>
+    <Group id="ahead" title="This month" icon={CalendarRange}>
+      <Tiles>
+        {month ? (
+          <Tile icon={Target} label={`Likely spent by ${day(month_ends)}`} value={whole(month.mid)} big className="col-span-2">
+            <RangeBar range={month} from={month_spent} />
+          </Tile>
+        ) : (
+          <Tile icon={Target} label="Spent this month" value={whole(month_spent)} big className="col-span-2" note="A forecast shows after five weeks of spending." />
         )}
-        {month_end_money && <Line label={`Left on ${day(month_ends)}, with no new money`}>{whole(month_end_money.mid)}</Line>}
-        {allowance_week > 0 && <Line label="Allowance in a usual week">+{whole(allowance_week)}</Line>}
-        {o.money.bills > 0 && <Line label="Bills in the next 30 days">{whole(o.money.bills)}</Line>}
-        {o.money.lasts_days !== null && <Line label="Your money lasts about">{o.money.lasts_days} {o.money.lasts_days === 1 ? "day" : "days"}</Line>}
-      </dl>
-    </Card>
+      </Tiles>
+      <Tiles className="mt-2">
+        {next_7_days && <Tile icon={CalendarDays} label="Next 7 days" value={whole(next_7_days.mid)} note={`${whole(next_7_days.low)} to ${whole(next_7_days.high)}`} />}
+        {o.money.bills > 0 && <Tile icon={Receipt} label="Bills" value={whole(o.money.bills)} note="In the next 30 days." />}
+        {month_end_money && <Tile icon={Flag} label={`Left ${day(month_ends)}`} value={whole(month_end_money.mid)} bad={month_end_money.mid < 0} note="If no new money comes in." />}
+        {allowance_week > 0 && <Tile icon={HandCoins} label="Allowance" value={`+${whole(allowance_week)}`} note="In a usual week." />}
+      </Tiles>
+    </Group>
   );
 }
-
-const Line = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex min-h-11 items-center justify-between gap-4 py-2">
-    <dt className="text-muted-foreground">{label}</dt>
-    <dd className="text-right font-mono tabular-nums">{children}</dd>
-  </div>
-);
 
 // RangeBar is what is spent, then the stretch the month will likely end in.
 function RangeBar({ range, from }: { range: Range; from: number }) {
@@ -131,8 +185,11 @@ function RangeBar({ range, from }: { range: Range; from: number }) {
         <span className="absolute inset-y-0 left-0 bg-primary" style={{ width: pct(from) }} />
         <span className="absolute inset-y-0 w-0.5 bg-foreground" style={{ left: pct(range.mid) }} />
       </div>
-      <p className="mt-1.5 text-right font-mono text-[11px] tabular-nums text-muted-foreground">
-        between {whole(range.low)} and {whole(range.high)}
+      <p className="mt-1.5 flex flex-wrap justify-between gap-x-3 font-mono text-[11px] tabular-nums text-muted-foreground">
+        <span className="text-primary">{whole(from)} so far</span>
+        <span>
+          {whole(range.low)} to {whole(range.high)}
+        </span>
       </p>
     </div>
   );
@@ -145,84 +202,41 @@ const PARTS: { key: keyof Split; label: string; colour: string }[] = [
   { key: "fun", label: "Fun", colour: "var(--primary)" },
 ];
 
-function Aside({ o }: { o: Outlook }) {
-  const { plan, habits } = o;
-  const [open, setOpen] = useState<"balances" | "split" | null>(null);
-  const cushion = plan.cushion_months;
-  const goal = cushion === null ? null : cushion < 1 ? 1 : cushion < 3 ? 3 : 6;
+function SalarySplit({ plan, onOpen }: { plan: Outlook["plan"]; onOpen: (s: Sheet) => void }) {
+  const covered = plan.cushion_months !== null && plan.cushion_months >= 1;
   return (
-    <Card id="plan" title="Set aside" action={<Small icon={Pencil} onClick={() => setOpen("balances")}>Balances</Small>}>
-      {o.needs_plan ? (
-        <p className="text-sm text-muted-foreground">
-          Tell Core what is in your savings and investments. It is part of the {whole(o.money.on_hand)} on hand, and your daily budget will leave it alone.
-        </p>
-      ) : (
-        <div className="grid grid-cols-3 gap-3">
-          {[
-            ["Savings", plan.savings],
-            ["Investments", plan.investments],
-            ["To spend", o.money.spendable],
-          ].map(([label, n]) => (
-            <div key={label} className="min-w-0">
-              <p className="truncate text-xs text-muted-foreground">{label}</p>
-              <p className={cn("truncate font-semibold tabular-nums", (n as number) < 0 && "text-destructive")}>{whole(n as number)}</p>
-            </div>
-          ))}
-        </div>
-      )}
-      {goal !== null && habits.typical_month !== null && (
-        <div className="mt-4">
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-            <FillBar share={cushion! / goal} className="rounded-full bg-[var(--chart-2)]" />
-          </div>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Your savings cover {cushion!.toFixed(1)} of a typical month ({whole(habits.typical_month)}).{" "}
-            {cushion! < 6 ? `Next goal: ${goal} ${goal === 1 ? "month" : "months"}, ${whole(goal * habits.typical_month - plan.savings)} to go.` : "That is a full cushion."}
-          </p>
-        </div>
-      )}
-      <AnimatePresence initial={false}>
-        {plan.salary && (
-          <motion.div key={plan.salary.key} className="overflow-hidden" exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25 }}>
-            <SalaryCard salary={plan.salary} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="mt-4 border-t border-border pt-2">
-        <div className="flex min-h-11 items-center justify-between">
-          <h3 className="text-sm font-medium">How a salary is shared out</h3>
-          <Small icon={Pencil} onClick={() => setOpen("split")}>Change</Small>
-        </div>
-        <SplitBar split={plan.split} />
-        <p className="mt-2 text-sm text-muted-foreground">
-          {plan.custom
-            ? "Your own split."
-            : cushion !== null && cushion >= 1
-              ? "Recommended: your savings cover a month, so saving and investing now go half and half."
-              : "Recommended: fill the emergency savings first, and invest a little to keep the habit. Once they cover a month, it moves to half and half."}
-        </p>
-      </div>
-      {open === "balances" && <BalancesSheet plan={plan} onClose={() => setOpen(null)} />}
-      {open === "split" && <SplitSheet plan={plan} onClose={() => setOpen(null)} />}
-    </Card>
+    <Group id="split" title="Salary split" icon={ChartPie}>
+      <Tile
+        label={plan.custom ? "Your own" : "Recommended"}
+        onClick={() => onOpen("split")}
+        corner={Pencil}
+        name="Change the salary split"
+        className="w-full"
+        note={plan.custom ? undefined : covered ? "Save and invest the same amount now." : "Fill your savings to a month first, then invest more."}
+      >
+        <span className="mt-3 block w-full">
+          <SplitBar split={plan.split} />
+        </span>
+      </Tile>
+    </Group>
   );
 }
 
 function SplitBar({ split, amounts }: { split: Split; amounts?: Split }) {
   return (
     <>
-      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+      <span className="flex h-2.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
         {PARTS.map((p) => split[p.key] > 0 && <span key={p.key} style={{ flexGrow: split[p.key], background: p.colour }} />)}
-      </div>
-      <ul className="mt-2.5 grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
+      </span>
+      <span className="mt-3 mb-1 grid grid-cols-2 max-[360px]:grid-cols-1 gap-x-4 gap-y-2 text-sm">
         {PARTS.map((p) => (
-          <li key={p.key} className="flex items-center gap-2">
-            <span className="size-2 rounded-full" style={{ background: p.colour }} aria-hidden />
+          <span key={p.key} className="flex items-center gap-2">
+            <span className="size-2 shrink-0 rounded-full" style={{ background: p.colour }} aria-hidden />
             <span className="flex-1 text-muted-foreground">{p.label}</span>
             <span className="font-mono tabular-nums">{amounts ? whole(amounts[p.key]) : `${split[p.key]}%`}</span>
-          </li>
+          </span>
         ))}
-      </ul>
+      </span>
     </>
   );
 }
@@ -239,14 +253,15 @@ function SalaryCard({ salary }: { salary: NonNullable<Outlook["plan"]["salary"]>
     if (await save(() => moveSalary({ income_id: salary.income_id, savings: s, investments: i }))) showToast("Added to your balances", "success");
   };
   return (
-    <div className="mt-4 rounded-lg border border-primary/40 p-3.5" role="group" aria-label="Salary to share out">
-      <p className="font-medium">
+    <div className="mb-2 rounded-xl border border-primary/50 bg-card p-3.5" role="group" aria-label="Salary to share out">
+      <p className="flex items-center gap-2 font-medium">
+        <Wallet className="size-4 text-primary" aria-hidden />
         {whole(salary.amount)} salary, {day(salary.date)}
       </p>
       <div className="mt-3">
         <SplitBar split={salary} amounts={salary} />
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">Move these in your bank app, then mark it here. Everyday and fun stay as money to spend.</p>
+      <p className="mt-3 text-sm text-muted-foreground">Move these in your bank app, then mark it here.</p>
       <div className="mt-3 grid grid-cols-2 gap-3">
         <Field label="To savings" htmlFor="salary-savings">
           <input id="salary-savings" inputMode="decimal" value={savings} onChange={(e) => setSavings(e.target.value)} className={INPUT} />
@@ -280,8 +295,8 @@ function BalancesSheet({ plan, onClose }: { plan: Outlook["plan"]; onClose: () =
     <BottomSheet
       open={sheet.open}
       onOpenChange={(o) => !o && onClose()}
-      title="Balances set aside"
-      header={<h2 className="text-lg font-semibold tracking-tight">Balances set aside</h2>}
+      title="Set balances"
+      header={<h2 className="text-lg font-semibold tracking-tight">Set balances</h2>}
       footer={
         <button type="button" disabled={!valid(s) || !valid(i) || saving} onClick={() => void submit()} className={cn(MAIN, "w-full")}>
           Save
@@ -289,7 +304,7 @@ function BalancesSheet({ plan, onClose }: { plan: Outlook["plan"]; onClose: () =
       }
     >
       <p className="text-sm text-muted-foreground">
-        Only money Core already counts as on hand: it is taken off what you can spend. Update them when you move money in or out.
+        Type what each account holds, and Core keeps it out of what you can spend.
       </p>
       <Field label="Savings account" htmlFor="plan-savings">
         <input id="plan-savings" inputMode="decimal" placeholder="0" value={savings} onChange={(e) => setSavings(e.target.value)} className={INPUT} />
@@ -344,39 +359,39 @@ function SplitSheet({ plan, onClose }: { plan: Outlook["plan"]; onClose: () => v
   );
 }
 
-function Trips({ trips }: { trips: Trip[] }) {
-  const [open, setOpen] = useState<string | "new" | null>(null);
-  const trip = trips.find((t) => t.id === open);
+// Trips shown before the rest wait for a tap.
+const TRIPS = 3;
+
+function Trips({ trips, onOpen }: { trips: Trip[]; onOpen: (s: Sheet) => void }) {
+  const [all, setAll] = useState(false);
   return (
-    <Card id="trips" title="Trips" action={<Small icon={Plus} onClick={() => setOpen("new")}>Trip</Small>}>
-      {trips.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Give a trip its own dates and budget. What you spend on it counts there, not against your usual week.</p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {trips.map((t) => (
-            <li key={t.id}>
-              <button type="button" onClick={() => setOpen(t.id)} className="flex w-full items-center gap-3 py-3 text-left">
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate font-medium">{t.name}</span>
-                    <span className={cn("shrink-0 font-mono text-sm tabular-nums", t.left < 0 && "text-destructive")}>{t.left < 0 ? `${whole(-t.left)} over` : `${whole(t.left)} left`}</span>
-                  </span>
-                  <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                    <FillBar share={t.spent / t.budget} className={cn("rounded-full", t.left < 0 ? "bg-destructive" : "bg-primary")} />
-                  </span>
-                  <span className="mt-1.5 block text-sm text-muted-foreground">
-                    {day(t.start_date)} to {day(t.end_date)}, {whole(t.spent)} of {whole(t.budget)}
-                    {t.state === "over" ? `, ${whole(t.per_day)} a day` : t.left > 0 ? `, ${whole(t.left_day)} a day to use` : ""}
-                  </span>
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
+    <Group id="trips" title="Trips" icon={Luggage}>
+      <Tiles>
+        {(all ? trips : trips.slice(0, TRIPS)).map((t) => (
+          <Tile key={t.id} label={`${day(t.start_date)} to ${day(t.end_date)}`} onClick={() => onOpen(t.id)} note={t.state !== "over" && t.left > 0 ? `${whole(t.left_day)} a day to use.` : `${whole(t.spent)} of ${whole(t.budget)}`}>
+            <span className="mt-2 block truncate font-semibold">{t.name}</span>
+            <span className={cn("block truncate font-mono text-sm tabular-nums", t.left < 0 ? "text-destructive" : "text-[var(--chart-2)]")}>{t.left < 0 ? `${whole(-t.left)} over` : `${whole(t.left)} left`}</span>
+            <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <FillBar share={t.spent / t.budget} className={cn("rounded-full", t.left < 0 ? "bg-destructive" : "bg-primary")} />
+            </span>
+          </Tile>
+        ))}
+        <button
+          type="button"
+          onClick={() => onOpen("new-trip")}
+          className="flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-primary/60 px-3 text-sm font-medium text-primary outline-none transition-[scale] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Plus className="size-5" aria-hidden />
+          New trip
+          {trips.length === 0 && <span className="text-xs font-normal text-muted-foreground">Give a trip its own dates and budget.</span>}
+        </button>
+      </Tiles>
+      {trips.length > TRIPS && !all && (
+        <button type="button" onClick={() => setAll(true)} className="min-h-11 w-full text-sm font-medium text-primary">
+          Show all {trips.length}
+        </button>
       )}
-      {(open === "new" || trip) && <TripSheet key={open} trip={trip} onClose={() => setOpen(null)} />}
-    </Card>
+    </Group>
   );
 }
 
@@ -462,7 +477,7 @@ function TripSheet({ trip, onClose }: { trip?: Trip; onClose: () => void }) {
           </HoldToConfirm>
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">Expenses on these days count toward it by themselves, bills aside. You can leave some out after.</p>
+        <p className="text-sm text-muted-foreground">Expenses on these days count toward it by themselves, bills aside.</p>
       )}
     </BottomSheet>
   );
@@ -487,18 +502,18 @@ function OwedToYou({ people }: { people: Person[] }) {
   const [viewing, setViewing] = useState<string | null>(null);
   const total = people.reduce((n, p) => n + p.total, 0);
   return (
-    <Card id="owed" title="Owed to you" action={people.length > 0 && <span className="font-mono text-sm tabular-nums">{whole(total)}</span>}>
+    <Group id="owed" title="Owed to you" icon={HandCoins} end={people.length > 0 && <span className="font-mono text-sm tabular-nums">{whole(total)}</span>}>
       {people.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nobody owes you anything. Split a bill in an expense and it shows here until it is paid back.</p>
+        <p className="rounded-xl border border-border bg-card p-3.5 text-sm text-muted-foreground">Split a bill in an expense to track it here.</p>
       ) : (
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-border rounded-xl border border-border bg-card pl-3.5 pr-1.5">
           {people.map((p) => (
             <Owes key={p.key} person={p} onView={setViewing} />
           ))}
         </ul>
       )}
       {viewing && <EntryViewer kind="expense" id={viewing} onClose={() => setViewing(null)} />}
-    </Card>
+    </Group>
   );
 }
 
@@ -519,13 +534,18 @@ function Owes({ person: p, onView }: { person: Person; onView: (expense: string)
   return (
     <li className="py-1.5">
       <div className="flex items-center gap-1">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-12 min-w-0 flex-1 text-left">
-          <span className="block truncate font-medium">{p.name}</span>
-          <span className="block text-sm text-muted-foreground">
-            {whole(p.total)}, since {day(p.since)}
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-12 min-w-0 flex-1 items-center gap-3 text-left">
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-muted font-semibold uppercase max-[340px]:hidden">
+            {[...p.name][0]}
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{p.name}</span>
+            <span className="block truncate text-sm text-muted-foreground">
+              {whole(p.total)}, since {day(p.since)}
+            </span>
           </span>
         </button>
-        <button type="button" onClick={() => void remind()} aria-label={`Remind ${p.name}`} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium active:bg-muted">
+        <button type="button" onClick={() => void remind()} aria-label={`Remind ${p.name}`} className="flex min-h-11 items-center gap-1.5 rounded-lg border border-primary/60 px-3 text-sm font-medium text-primary active:bg-muted">
           <Share className="size-3.5" aria-hidden /> Remind
         </button>
         <button type="button" onClick={() => dismiss(p.key)} aria-label={`Hide ${p.name}`} className="grid size-11 place-items-center rounded-lg text-muted-foreground active:bg-muted">
@@ -533,7 +553,7 @@ function Owes({ person: p, onView }: { person: Person; onView: (expense: string)
         </button>
       </div>
       {open && (
-        <ul className="pb-2">
+        <ul className="pr-2 pb-2">
           {p.items.map((i, n) => (
             <li key={`${i.expense_id}-${n}`}>
               <button type="button" onClick={() => onView(i.expense_id)} className="flex min-h-11 w-full items-center gap-3 text-left text-sm text-muted-foreground">
@@ -561,18 +581,18 @@ function Habits({ o }: { o: Outlook }) {
   const changes = movers(categories);
   if (weekdays.length === 0) {
     return (
-      <Card id="habits" title="Your habits">
-        <p className="text-sm text-muted-foreground">Your habits show here after about a month of spending.</p>
-      </Card>
+      <Group id="habits" title="Your habits" icon={TrendingUp}>
+        <p className="rounded-xl border border-border bg-card p-3.5 text-sm text-muted-foreground">Record a month of spending to see your habits.</p>
+      </Group>
     );
   }
   return (
-    <Card id="habits" title="Your habits">
-      <p className="text-sm">
-        You usually spend the most on <b className="font-semibold">{LONG[top]}</b>, about {whole(weekdays[top])}.
-        {typical_month !== null && <> A typical month comes to {whole(typical_month)}.</>}
-      </p>
-      <div className="mt-4 flex h-24 gap-1.5" role="img" aria-label={WEEKDAYS.map((d, i) => `${d} ${whole(weekdays[i])}`).join(", ")}>
+    <Group id="habits" title="Your habits" icon={TrendingUp}>
+      <Tiles>
+        <Tile icon={CalendarClock} label="You spend most on" value={LONG[top]} note={`About ${whole(weekdays[top])} each.`} />
+        {typical_month !== null && <Tile icon={CalendarRange} label="A typical month" value={whole(typical_month)} />}
+      </Tiles>
+      <div className="mt-2 flex h-32 gap-1.5 rounded-xl border border-border bg-card p-3.5 pb-2" role="img" aria-label={WEEKDAYS.map((d, i) => `${d} ${whole(weekdays[i])}`).join(", ")}>
         {weekdays.map((v, i) => (
           <span key={i} className="flex flex-1 flex-col justify-end">
             <span className="flex flex-1 items-end">
@@ -584,25 +604,21 @@ function Habits({ o }: { o: Outlook }) {
       </div>
       {changes.length > 0 && (
         <>
-          <h3 className="mt-5 text-sm font-medium">Last 30 days beside your usual</h3>
-          <ul className="mt-1 divide-y divide-border">
+          <h3 className={cn("mt-4 mb-2", TILE_LABEL)}>Last 30 days against usual</h3>
+          <Tiles>
             {changes.map((c) => (
-              <li key={c.name} className="flex min-h-12 items-center justify-between gap-4 py-2 text-sm">
-                <span className="min-w-0">
-                  <span className="inline-block first-letter:uppercase">{c.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {whole(c.last_30_days)}, usually {whole(c.usual_30_days)}
-                  </span>
-                </span>
-                <span className={cn("shrink-0 font-mono tabular-nums", c.change > 0 ? "text-[var(--chart-4)]" : "text-[var(--chart-2)]")}>
-                  {c.change > 0 ? "+" : "-"}
-                  {whole(Math.abs(c.change))}
-                </span>
-              </li>
+              <Tile
+                key={c.name}
+                icon={c.change > 0 ? TrendingUp : TrendingDown}
+                colour={c.change > 0 ? "var(--chart-4)" : "var(--chart-2)"}
+                label={c.name}
+                value={`${c.change > 0 ? "+" : "-"}${whole(Math.abs(c.change))}`}
+                note={`${whole(c.last_30_days)}, usually ${whole(c.usual_30_days)}`}
+              />
             ))}
-          </ul>
+          </Tiles>
         </>
       )}
-    </Card>
+    </Group>
   );
 }
