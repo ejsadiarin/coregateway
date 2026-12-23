@@ -3192,6 +3192,9 @@ spec:
   cluster: {name: coredb}            # immutable once created
   instances: 2
   type: rw                           # to the primary, wherever it is
+  deploymentStrategy:                # replace in place: with one pod per node there is
+    type: RollingUpdate              # no third node for the default's extra pod
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
   pgbouncer:
     poolMode: transaction
     parameters:
