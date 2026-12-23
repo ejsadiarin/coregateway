@@ -14,10 +14,16 @@ restore from one by hand. **The app never restores.**
 - [6. Restore one service's schema](#6-restore-one-services-schema)
 - [7. Verify](#7-verify)
 
-Since 2026-11-30 the database is the compose stack's own Postgres 18 on the
-homelab, at `127.0.0.1:5433` ([`coredb-local-postgres.md`](./coredb-local-postgres.md)).
-The commands below target it. For a whole restore with a built-in check,
-use `scripts/coredb-restore.sh` (that runbook's sections 4 and 5).
+Since 2026-12-23 production's database is `coredb` in the k3s cluster, run by
+CloudNativePG. **For a whole restore there, use CloudNativePG's own backups
+first**: they reach any minute, and the steps are in
+[`homelab-backup-restore.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-backup-restore.md).
+The dumps on this page are the second way back, and the way to copy one
+service's schema. `scripts/coredb-restore.sh` restores a whole dump and checks
+it; how it ran against the cluster is in the
+[build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.8. The Compose
+Postgres it was written for is stopped
+([its page](https://github.com/ejsadiarin/core-infra/blob/main/docs/archive/coredb-local-postgres.md)).
 
 The restores below were also tested against the dev compose stack
 (`scripts/local.sh up coregateway-api`) on 2026-11-26. There use port `25432`
@@ -38,8 +44,8 @@ and password `owner`.
 
 | Where the gateway runs | Folder |
 |---|---|
-| Compose (`compose.yml`) | Host `~/services/coregateway/backups`, owned by UID 10001 |
-| k3s ([`homelab-k3s.md`](./homelab-k3s.md) 15.3) | PVC `coregateway-backups` (Longhorn, ReadWriteMany) at `/backups` in both gateway pods |
+| Compose (stopped 2026-12-23) | Host `~/services/coregateway/backups`, owned by UID 10001 |
+| k3s ([`homelab-k3s.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) 15.3) | PVC `coregateway-backups` (Longhorn, ReadWriteMany) at `/backups` in both gateway pods |
 
 The folder also holds `.lock` while a backup runs and `last-failure.json`
 after a failed one. Neither is a backup.
@@ -52,16 +58,7 @@ taken. The files themselves are written by the gateway image's `pg_dump` 18
 
 Pick the newest file from the **Backups** page or the folder listing.
 
-Compose, on the homelab (the files are owner-only for UID 10001):
-
-```sh
-ls -l ~/services/coregateway/backups
-sudo cp ~/services/coregateway/backups/coredb-nightly-20261126T180000Z-pg17.dump .
-sudo chown "$USER" coredb-nightly-20261126T180000Z-pg17.dump
-```
-
-Compose, from the container instead of the host path (works for the local
-stack too, where the folder is a named volume):
+The local stack, from the container (its folder is a named volume):
 
 ```sh
 docker cp <gateway container>:/backups/coredb-manual-20261126T154220Z-pg17.dump .
@@ -104,30 +101,38 @@ holding the command is not split into words.
    same cluster, such as `coredb_drill`. Roles are cluster-wide, so the
    runtime roles a backup grants to already exist. In a new cluster, create
    them first (roles are not in a backup;
-   [`coredb-local-postgres.md`](./coredb-local-postgres.md) section 5), or
+   [`coredb-local-postgres.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/archive/coredb-local-postgres.md) section 5), or
    add `--no-owner --no-privileges`.
 2. **Restoring over the live database:** stop everything that writes to it,
    or a restore races live writes.
-   - Compose: `docker compose stop coregateway-api corefinance-api coredraw-api coreban-api corefinance-cron-worker`
-   - k3s:
+   - The local stack: `docker compose stop` the APIs and the worker.
+   - k3s, from `orion`. Suspend Flux first, or it starts them again within
+     minutes:
 
      ```sh
+     flux suspend kustomization apps
      kubectl -n coregateway scale deploy --all --replicas=0
      kubectl -n coregateway patch cronjob corefinance-worker -p '{"spec":{"suspend":true}}'
      ```
 
-     Afterwards, scale each Deployment back to its count in section 15 and set
-     `suspend` back to `false`.
+     Afterwards, `flux resume kustomization apps`: Flux puts the replica
+     counts back. Check them with `,core-status`, and set the CronJob's
+     `suspend` back to `false` yourself.
 3. Connect as the owner over the **direct** host, the same connection as
    `MIGRATION_URL` (the pooler drops session settings `pg_restore` relies on).
    Pass the password through `PGPASSWORD`, never on the command line:
 
    ```sh
    export PGPASSWORD='<owner password>'
-   export PGPORT=5433         # the compose Postgres; 25432 for the dev stack
+   export PGPORT=25432        # the dev stack
    OWNER_HOST=127.0.0.1
-   # Neon instead: PGSSLMODE=require, PGPORT=5432, OWNER_HOST=<direct host>
+   # The cluster: PGPORT=5432, and OWNER_HOST is the address printed by
+   #   kubectl -n coregateway get svc coredb-rw -o jsonpath='{.spec.clusterIP}'
    ```
+
+   For the cluster, run `pg_restore` on `homelab`, which reaches that address.
+   Don't go through `kubectl port-forward`: one reset closes the tunnel in the
+   middle of a restore.
 
 ## 5. Restore everything
 
@@ -194,7 +199,7 @@ Swap `corefinance` for `coregateway`, `coredraw` or `coreban` as needed.
 Stop only the services that write to that schema. Each schema is
 self-contained: corefinance's `uuid_generate_v7()` lives in `corefinance`
 since its migration 00022. Backups from before that carry the `pg_uuidv7`
-extension instead; see [`coredb-local-postgres.md`](./coredb-local-postgres.md)
+extension instead; see [`coredb-local-postgres.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/archive/coredb-local-postgres.md)
 section 4 for restoring one.
 
 Restoring `coregateway` alone also rolls back users, sessions and API keys:

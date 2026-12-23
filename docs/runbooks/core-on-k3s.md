@@ -4,7 +4,7 @@ CORE runs on the homelab k3s cluster since 2026-12-23, at
 `https://core.lab.ejsadiarin.com` (tailnet only). Flux deploys it from the
 `core-infra` repository, `apps/coregateway/`. This page is for daily work on
 CORE; the platform itself is in
-[`homelab-k3s.md`](../deploy/homelab-k3s.md).
+[`homelab-k3s.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md).
 
 Two machines are set up for it, each with `core-infra` in
 `~/personal/core-infra`:
@@ -133,7 +133,7 @@ flux reconcile kustomization apps --with-source      # orion only
 This does not undo a migration, which is why they stay backward compatible.
 `kubectl rollout undo` works for a minute at most: Flux puts Git's version back.
 To restore data: [`coredb-backup-restore.md`](../deploy/coredb-backup-restore.md)
-for a dump, [`homelab-backup-restore.md`](../deploy/homelab-backup-restore.md)
+for a dump, [`homelab-backup-restore.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-backup-restore.md)
 for the database at a given time.
 
 ## 6. Watch it

@@ -5,8 +5,9 @@ mechanics are identical in every environment; only delivery differs
 (a key file on the compose host, or a sops-encrypted Secret in k3s).
 
 Related: `docs/auth-flow.md` (claims, JWKS, why a PEM key),
-`docs/deploy/homelab-k3s.md` (the cluster), `deploy/README.md` (apply
-order), `deploy/sops-rotation-cronjob.yaml` (automated executor).
+and in core-infra the [build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) (the cluster) and
+[`docs/templates/`](https://github.com/ejsadiarin/core-infra/blob/main/docs/templates/README.md) (the automated executor,
+`sops-rotation-cronjob.yaml`, not applied yet, and its steps).
 
 ## What rotates
 
@@ -23,7 +24,7 @@ order), `deploy/sops-rotation-cronjob.yaml` (automated executor).
 
 - **Scheduled:** every 90 days. 30 days if more than one person can read the
   key material. The automated executor opens a rotation every quarter
-  (`deploy/sops-rotation-cronjob.yaml`).
+  (core-infra's `docs/templates/sops-rotation-cronjob.yaml`) once it is applied.
 - **Immediately, off-cycle:** suspected or proven exposure (backup, synced
   folder, shell history, committed `.pem`, `docker inspect`, crash dump),
   a machine that held the key is lost/sold, offboarding someone with access,
@@ -93,9 +94,9 @@ the material. Rotation therefore stays a Git change, automated up to (not
 including) the merge.
 
 The cluster setup (two age recipients, `.sops.yaml`, the Flux
-Kustomizations) is `docs/deploy/homelab-k3s.md` sections 7 and 8. The
-templates are `deploy/examples/sops-*` and `deploy/sops-rotation-cronjob.yaml`;
-`deploy/README.md` has the apply order.
+Kustomizations) is the [build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md)'s sections 7 and 8. The
+templates, with their steps, are in core-infra's
+[`docs/templates/`](https://github.com/ejsadiarin/core-infra/blob/main/docs/templates/README.md).
 
 ### Prerequisites
 
@@ -168,7 +169,7 @@ kubectl -n coregateway run jwks --rm -it --image=curlimages/curl --restart=Never
 
 ### Automated rotation with pull requests
 
-`deploy/sops-rotation-cronjob.yaml` runs the two phases as **PRs you merge**;
+core-infra's `docs/templates/sops-rotation-cronjob.yaml` runs the two phases as **PRs you merge**;
 it never writes to the cluster and needs no RBAC.
 
 | CronJob | Schedule | Does |

@@ -14,7 +14,7 @@ nobody else should. How that happens depends on where the gateway runs.
 
 ## Compose: once per machine
 
-Compose keeps the host file's owner and mode, so give the gateway's group read
+Only for `make stack-up` on a dev machine; production is k3s. Compose keeps the host file's owner and mode, so give the gateway's group read
 access:
 
 ```sh
@@ -32,8 +32,8 @@ Nothing to run on the nodes. The pod spec does the work:
 
 1. **Generate a new key for the cluster.** Never reuse the dev
    `jwt_ed25519.pem`. Put it in `apps/coregateway/gateway-jwt-keys.sops.yaml`
-   from `deploy/examples/sops-gateway-jwt-keys-secret.yaml` and encrypt it
-   ([`homelab-k3s.md`](homelab-k3s.md) §15.2).
+   from core-infra's `docs/templates/examples/sops-gateway-jwt-keys-secret.yaml` and encrypt it
+   ([`homelab-k3s.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) §15.2).
 2. **Mount it read-only with `defaultMode: 0440`** (owner and group read, no
    one else).
 3. **Set the pod `securityContext`** to the image's IDs:
@@ -52,9 +52,8 @@ Nothing to run on the nodes. The pod spec does the work:
 5. **Keep the Reloader annotation** (`reloader.stakater.com/auto: "true"`). The
    gateway reads the key only at boot, so a rotation needs a rollout.
 
-The full Deployment with all of this is in [`homelab-k3s.md`](homelab-k3s.md)
-§15.3. If you build it from `deploy/gateway-deployment-patch.yaml`, that patch
-now carries the same pod `securityContext`.
+The Deployment with all of this is core-infra's
+[`apps/coregateway/coregateway-api.yaml`](https://github.com/ejsadiarin/core-infra/blob/main/apps/coregateway/coregateway-api.yaml).
 
 ### Check it
 
@@ -67,7 +66,7 @@ kubectl -n coregateway exec deploy/coregateway-api -- id
 
 Then check that the gateway serves its key:
 `curl -s http://coregateway-api:8080/.well-known/jwks.json` from inside the
-cluster lists your `kid` (`deploy/README.md` step 1).
+cluster lists your `kid`.
 
 ## If you change the image's user
 

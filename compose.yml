@@ -21,7 +21,7 @@ services:
   # postgresql://...@coredb:5433/coredb URLs in the .env files work from the
   # containers and from `make migrate-*` on the host.
   #
-  # The cluster is created once (docs/deploy/coredb-local-postgres.md), so no
+  # The cluster is created once (core-infra docs/archive/coredb-local-postgres.md), so no
   # password lives here: with data already in the folder, the image skips
   # initdb and ignores POSTGRES_*. Postgres 18 keeps it in 18/docker under the
   # mount, so a later major can sit beside it (19/docker) for pg_upgrade.
@@ -246,7 +246,7 @@ services:
   # The journal service (coreban#71, coregateway#177): an admin's Obsidian
   # journal and the vault's assets folder, read and written in place, never
   # copied. The only container that touches them; coreban-api forwards the
-  # journal's requests here, as on k3s (docs/deploy/homelab-k3s.md 15.4).
+  # journal's requests here, as on k3s (core-infra docs/homelab-k3s.md 15.4).
   # Same image, run with `journal`; no host port, only coreban-api calls it.
   # It runs as the folders' owner, so what it writes stays theirs for
   # Obsidian and Syncthing, and fails to start rather than create either

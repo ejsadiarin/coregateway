@@ -83,7 +83,7 @@ downstream (corefinance :6969 · coredraw :6971 · coreban :6972)
       (plus `X-Request-ID`).
 
 5. corefinance's verifier (`services/corefinance/internal/auth/verifier.go`) - or any downstream service
-    - checks the token (see ["What the downstream service checks"](what-the-downstream-service-checks)-), 
+    - checks the token (see ["What the downstream service checks"](#what-the-downstream-service-checks)), 
     - puts the user ID and scopes into the request context, 
     - and the handler authorizes locally (e.g. `HasScope("admin")` on admin
       maintenance endpoints, user-scoped SQL queries elsewhere).
@@ -224,8 +224,8 @@ pair locally publishes both kids in JWKS — local rotation parity.
 
 ### k3s deployment
 
-Target state (the cluster is `docs/deploy/homelab-k3s.md`; templates in
-`deploy/`; procedure in `docs/runbooks/jwt-key-rotation.md`):
+The cluster is built by core-infra's
+[build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) (procedure in `docs/runbooks/jwt-key-rotation.md`):
 
 - PEM material lives in `core-infra` as a sops + age encrypted Secret
   (`apps/coregateway/gateway-jwt-keys.sops.yaml`). Flux decrypts it into

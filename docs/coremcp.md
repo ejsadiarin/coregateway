@@ -47,8 +47,7 @@ Three steps: run coremcp, create a key, [connect the agent](#connect-an-agent).
 
 | Where | How | Address |
 |---|---|---|
-| **Compose** (today) | `make stack-up` starts it with the rest of the stack (`S=coremcp` for it alone) | `https://core.local.ejsadiarin.com/mcp` on the tailnet, `http://localhost:8090/mcp` on the homelab itself |
-| **k3s** | [k3s](#k3s) below | `https://core.lab.ejsadiarin.com/mcp` on the tailnet |
+| **Production** (k3s) | Runs already; its manifests are under [k3s](#k3s) | `https://core.lab.ejsadiarin.com/mcp` on the tailnet |
 | **Local stack** (`make local-up`, which doesn't include it) | `GATEWAY_URL=http://localhost:28080 PORT=18090 go run ./cmd/coremcp` | `http://localhost:18090/mcp` |
 
 It needs no `.env`, database or secret, only a gateway at `GATEWAY_URL`.
@@ -71,7 +70,7 @@ from a desktop menu may not see what your shell exports.
 ### 3. Check it
 
 ```sh
-URL=https://core.local.ejsadiarin.com/mcp
+URL=https://core.lab.ejsadiarin.com/mcp
 curl -s "$URL" -H "Authorization: Bearer $CORE_MCP_KEY" \
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_boards","arguments":{}}}'
@@ -113,7 +112,7 @@ stops working, check its docs for how it spells the three settings above.
 ### Claude Code
 
 ```sh
-claude mcp add --scope user --transport http core https://core.local.ejsadiarin.com/mcp \
+claude mcp add --scope user --transport http core https://core.lab.ejsadiarin.com/mcp \
   --header "Authorization: Bearer $CORE_MCP_KEY"
 ```
 
@@ -125,7 +124,7 @@ project's `.mcp.json`, refer to the variable instead:
   "mcpServers": {
     "core": {
       "type": "http",
-      "url": "https://core.local.ejsadiarin.com/mcp",
+      "url": "https://core.lab.ejsadiarin.com/mcp",
       "headers": {"Authorization": "Bearer ${CORE_MCP_KEY}"}
     }
   }
@@ -143,7 +142,7 @@ entry in its MCP servers option, plus `mcp__core__*` in the allowed tools.
 
 ```toml
 [mcp_servers.core]
-url = "https://core.local.ejsadiarin.com/mcp"
+url = "https://core.lab.ejsadiarin.com/mcp"
 bearer_token_env_var = "CORE_MCP_KEY"
 ```
 
@@ -159,7 +158,7 @@ the V2 format; V1 has no `servers` level):
     "servers": {
       "core": {
         "type": "remote",
-        "url": "https://core.local.ejsadiarin.com/mcp",
+        "url": "https://core.lab.ejsadiarin.com/mcp",
         "oauth": false,
         "headers": {"Authorization": "Bearer {env:CORE_MCP_KEY}"}
       }
@@ -172,7 +171,7 @@ the V2 format; V1 has no `servers` level):
 
 ```sh
 gemini mcp add --scope user --transport http \
-  --header "Authorization: Bearer $CORE_MCP_KEY" core https://core.local.ejsadiarin.com/mcp
+  --header "Authorization: Bearer $CORE_MCP_KEY" core https://core.lab.ejsadiarin.com/mcp
 ```
 
 By hand, in `~/.gemini/settings.json`, the address goes in `httpUrl`; `url`
@@ -186,7 +185,7 @@ there means SSE, which coremcp doesn't serve. The key is stored in the file.
 {
   "mcpServers": {
     "core": {
-      "url": "https://core.local.ejsadiarin.com/mcp",
+      "url": "https://core.lab.ejsadiarin.com/mcp",
       "headers": {"Authorization": "Bearer ${env:CORE_MCP_KEY}"}
     }
   }
@@ -204,7 +203,7 @@ Cursor's cloud agents don't read this file, and can't reach the tailnet.
   "mcpServers": {
     "core": {
       "type": "http",
-      "url": "https://core.local.ejsadiarin.com/mcp",
+      "url": "https://core.lab.ejsadiarin.com/mcp",
       "headers": {"Authorization": "Bearer ${CORE_MCP_KEY}"},
       "tools": ["*"]
     }
@@ -231,7 +230,7 @@ the client's own equivalent:
   "mcpServers": {
     "core": {
       "command": "npx",
-      "args": ["-y", "mcp-remote", "https://core.local.ejsadiarin.com/mcp",
+      "args": ["-y", "mcp-remote", "https://core.lab.ejsadiarin.com/mcp",
                "--header-file", "/absolute/path/to/core-mcp-headers.txt"]
     }
   }
@@ -243,7 +242,7 @@ the client's own equivalent:
 **Doesn't work today:** Anthropic's cloud makes the connection, for the web,
 desktop and mobile apps alike, and only to a public server on port 443. CORE is
 tailnet-only. If it is ever published
-([homelab-k3s.md](./deploy/homelab-k3s.md) section 14.8), with `<public host>`
+([homelab-k3s.md](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 14.8), with `<public host>`
 its name:
 
 1. [Customize → Connectors](https://claude.ai/customize/connectors) → **Add** →
@@ -298,7 +297,7 @@ async def main() -> None:
         headers={"Authorization": f"Bearer {os.environ['CORE_MCP_KEY']}"},
         timeout=httpx2.Timeout(30, read=90),
     ) as http:
-        transport = streamable_http_client("https://core.local.ejsadiarin.com/mcp", http_client=http)
+        transport = streamable_http_client("https://core.lab.ejsadiarin.com/mcp", http_client=http)
         async with Client(transport) as client:
             print(await client.call_tool("this_week", {}))
 
@@ -521,7 +520,7 @@ coreban:read"), an unknown board (with the list of board names), a bad date.
 
 coremcp joins the coregateway namespace as one more stateless workload. It has
 no secret, volume or migration. Section numbers below are
-[homelab-k3s.md](./deploy/homelab-k3s.md)'s.
+[homelab-k3s.md](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md)'s.
 
 **Before:** the gateway runs in the cluster as the Service `coregateway-api`
 (15.3), and `https://core.lab.ejsadiarin.com` answers on the tailnet through
@@ -644,8 +643,8 @@ spec:
         - ports: [{port: "53", protocol: ANY}]
 ```
 
-**6. Move the agents over.** `core.local.ejsadiarin.com` is Compose's address
-and goes away with it, so change each agent's URL to
+**6. Move the agents over.** `core.local.ejsadiarin.com` was Compose's address
+and stopped with it on 2026-12-23, so change each agent's URL to
 `https://core.lab.ejsadiarin.com/mcp`. Their keys keep working: they live in
 `coredb`, which moves with its data (section 15.8).
 

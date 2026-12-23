@@ -18,7 +18,7 @@ hand-off). Everywhere else it is a **string value with real newlines**:
   parses. Prefer export.
 - **sops-encrypted Secret (k3s target):** a YAML block scalar under
   `stringData` (`private_pem: |`), as in
-  `deploy/examples/sops-gateway-jwt-keys-secret.yaml`. sops and Flux
+  core-infra's `docs/templates/examples/sops-gateway-jwt-keys-secret.yaml`. sops and Flux
   preserve it byte for byte, and the gateway reads it as a mounted file
   (K8s base64 is just transport encoding).
 - **Never:** single-line with literal `\n` text (Go sees backslash-n,

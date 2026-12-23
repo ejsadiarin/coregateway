@@ -1,11 +1,11 @@
 # Runbook: the coreban page vault and its worker
 
 The page vault keeps one admin's Feed pages as plain Markdown files on the
-disk of the machine holding `~/vault` (`homelab` today, `sirius` after
-[`homelab-k3s.md`](./homelab-k3s.md) section 3.2), both ways, so they open in Obsidian or any editor and
+disk of `sirius`, the node holding `~/vault`
+([build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 3.2), both ways, so they open in Obsidian or any editor and
 Syncthing carries them to other devices (coreban#60, coreban ADR-0009). The
 `coreban-vault-worker` keeps it. This runbook covers how it works, when it
-syncs, how it runs on compose today, and how to move it to k3s.
+syncs, and how it runs on k3s.
 
 > **Rule for agents:** read and write only inside `~/vault/core`
 > (`/home/ejs/vault/core`). The journal's folders (section 9) allow
@@ -58,7 +58,7 @@ A page's text is read only when its file must be written, and a file is
 read only when its size or time changed. Memory is a map of the files'
 sizes, times and hashes. At a few hundred pages that is well under a
 millisecond of database time per pass, about 100,000 tiny queries a day.
-That's nothing for the compose Postgres. On a database billed by compute
+That's nothing for `coredb`. On a database billed by compute
 time that never idles (Neon, which this repo used before), a 5 s poll would
 keep it awake: raise `Every` there.
 
@@ -207,85 +207,43 @@ Day one…
 - Everything from `<!-- core:attachments -->` down is Core's own section.
   Edits there are not read back.
 
-## 5. Today: compose
+## 5. On Compose (stopped 2026-12-23)
 
-The service in `compose.yml`:
+`compose.yml` still has the service, for going back. It must not run on
+`homelab`: that copy of the vault is out of use, and a second worker takes over
+whenever the cluster's loses its lock (section 6.2).
 
-```yaml
-coreban-vault-worker:
-  build: {context: ./services/coreban, dockerfile: Dockerfile.coreban-api, target: api}
-  command: ["./coreban-api", "vault"]
-  user: "1000:1000"
-  env_file: [./services/coreban/.env]
-  environment: [GODEBUG=netdns=go, VAULT_DIR=/vault]
-  volumes:
-    - {type: bind, source: ~/vault/core, target: /vault, bind: {create_host_path: false}}
-```
+## 6. On k3s
 
-- It runs as the folder's owner, so files stay `ejs`'s and Syncthing,
-  which runs as `ejs`, can write them.
-- `create_host_path: false`: if the folder is missing, the container fails
-  to start. It never gets an empty folder created for it.
-- `make stack-up` rebuilds it with the rest of the stack.
+It has run on the cluster since 2026-12-23. The manifest, with the reasons for
+its shape, is core-infra's
+[`apps/coregateway/coreban-vault-worker.yaml`](https://github.com/ejsadiarin/core-infra/blob/main/apps/coregateway/coreban-vault-worker.yaml).
+The folder lives on one node's disk, so the worker is pinned there: `sirius`,
+with Syncthing on the host. `homelab` only holds a second copy, so the worker
+must never run there.
 
-Checks:
+### 6.1 What it needs
 
-```sh
-docker compose -f compose.yml logs --tail 20 coreban-vault-worker   # "vault: keeping the vault dir=/vault", no repeating errors
-docker compose -f compose.yml exec -T coreban-vault-worker id       # uid=1000 gid=1000
-```
+- Migrations up to `00041_vault_file_mtime`. Without them the worker logs
+  `relation "vault" does not exist` or `column "file_mtime" … does not exist`
+  every 5 s.
+- coreban's Secret, `coreban-api`: `S3_*`, and `DATABASE_DIRECT_URL`, the direct
+  connection ([build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.2). It needs no JWT settings.
+- `/home/ejs/vault/core` on the node, owned by `1000:1000`
+  (`stat -c '%u:%g' /home/ejs/vault/core`), and **Up to Date** in Syncthing.
 
-## 6. Moving it to k3s
+### 6.2 One worker at a time
 
-The template is [`deploy/coreban-vault-worker.yaml`](../../deploy/coreban-vault-worker.yaml).
-The folder lives on one node's disk, so the worker is pinned there. In the
-homelab cluster that node is `sirius`, which keeps `~/vault` on its own disk
-with Syncthing on the host ([`homelab-k3s.md`](./homelab-k3s.md) section 3.2).
-`homelab` keeps a receive-only copy, so the worker must never run there.
+Stop any other worker before one starts somewhere else.
 
-### 6.1 Before
+- Two can't sync at once: the second waits on the Postgres advisory lock and
+  logs "another worker keeps the vault; waiting".
+- But a worker left running takes over whenever the first loses the lock (a
+  restart, a network blip), and on another machine it keeps the wrong folder.
+  Since coreban#66 it no longer reverts pages from it, but each page it finds
+  older becomes a conflict copy to clean up.
 
-- [ ] Migrations up to `00041_vault_file_mtime` are applied to the database the cluster
-      uses (`make migrate-up` in `services/coreban`, run by the user). Without them the worker logs
-      `relation "vault" does not exist` or `column "file_mtime" … does not exist` every 5 s.
-- [ ] `coreban-api` already runs on k3s with its `coreban-api` Secret, which
-      the worker reuses (`S3_*`, and `DATABASE_DIRECT_URL`, the direct
-      connection: [`homelab-k3s.md`](./homelab-k3s.md) section 15.2). It
-      needs no JWT settings.
-- [ ] `sirius` holds `/home/ejs/vault/core`, Syncthing runs on its host,
-      outside the cluster, and the folder shows **Up to Date** there.
-- [ ] That node's folder is owned by uid:gid `1000:1000`
-      (`stat -c '%u:%g' /home/ejs/vault/core`).
-
-### 6.2 Apply
-
-1. Copy the template to `core-infra` as
-   `apps/coregateway/coreban-vault-worker.yaml`. Set:
-   - `nodeSelector.kubernetes.io/hostname` to the node holding the folder;
-   - `image` to the same `coreban-api` tag the API runs;
-   - `hostPath.path` if the folder is not `/home/ejs/vault/core` on that node.
-2. What the template already does, and why:
-   - `hostPath` of `type: Directory`: the pod waits rather than create an
-     empty folder.
-   - `runAsUser`/`runAsGroup: 1000`: `fsGroup` doesn't re-own a `hostPath`.
-   - `replicas: 1` and `strategy: Recreate`: two never write at once during
-     a rollout.
-   - `readOnlyRootFilesystem: true` works, because the worker writes only
-     under `/vault`, temporary files included.
-3. **Stop the compose worker before the cluster's starts.** This is a
-   step, not advice:
-   `docker compose -f compose.yml stop coreban-vault-worker`, then check
-   `docker compose ps coreban-vault-worker` shows nothing running. Then
-   remove its service from `compose.yml`, or leave the compose stack behind
-   entirely.
-   - Two workers can't both sync at once: the second waits on the Postgres
-     advisory lock and logs "another worker keeps the vault; waiting".
-   - But a compose worker left running takes over whenever the cluster's
-     worker loses the lock (a restart, a network blip), and once
-     `homelab`'s copy is receive-only it is the wrong folder. Since
-     coreban#66 it no longer reverts pages from it, but each page it finds
-     older becomes a conflict copy to clean up.
-4. Commit and let Flux apply it.
+Its image tag is always the same as `coreban-api`'s.
 
 ### 6.3 Check
 
@@ -317,10 +275,10 @@ of the files missing at once is written back, not archived. With 3 pages or
 fewer, an empty folder **archives them**. Restore them from Settings, or
 from the Feed's Archived view.
 
-### 6.5 Rolling back
+### 6.5 Stopping it
 
-Scale the Deployment to 0, and start the compose service again on the
-node with the folder. Nothing in the vault depends on where the worker runs.
+Set `replicas: 0` in core-infra and push (Flux undoes a `kubectl scale`).
+Nothing in the vault depends on where the worker runs.
 
 ## 7. Turning it off, or handing it to another admin
 
@@ -360,7 +318,7 @@ The journal (coregateway#177, coreban ADR-0011) is different from the page
 vault: it is an admin's Obsidian journal, and nothing syncs it. The journal
 service, `coreban-journal` (coreban#71), reads and writes its files directly,
 on every request, and `coreban-api` forwards the journal's routes to it. The
-same split runs on Compose and on k3s.
+same split runs on k3s, in `compose.yml` and in the browser tests.
 
 | What | Where |
 |---|---|
@@ -369,7 +327,7 @@ same split runs on Compose and on k3s.
 | Who holds it | the `journal` table (migration `00039_journal`): one admin, switched on in Settings → Journal |
 
 - `coreban-journal` runs as `1000:1000`, so what it writes stays the
-  owner's. On Compose both binds use `create_host_path: false`: a missing
+  owner's. In `compose.yml` both binds use `create_host_path: false`: a missing
   folder stops the container (and `coreban-api`, which waits for it)
   rather than getting an empty one.
 - Without migration `00039`, the journal answers 503 "needs its database

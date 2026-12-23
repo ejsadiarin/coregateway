@@ -6,7 +6,7 @@
 #
 # <database> must not exist (it is created), unless --replace, which drops and
 # recreates it first. Stop every service that writes to it before --replace
-# (docs/deploy/coredb-local-postgres.md).
+# (core-infra docs/archive/coredb-local-postgres.md).
 #
 # Restore drill, safe while the stack runs:
 #   scripts/coredb-restore.sh coredb-nightly-...-pg17.dump coredb_drill

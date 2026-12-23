@@ -133,11 +133,11 @@ role and migrations in the shared database
   migrations in one go.
 - **coremcp:** no `.env`, database or secret. Create an API key with `coreban`
   and `corefinance` **Read** (**Admin → API keys**), then give your agent the
-  URL `https://core.local.ejsadiarin.com/mcp` and the header
+  URL `https://core.lab.ejsadiarin.com/mcp` and the header
   `Authorization: Bearer <key>`. For Claude Code:
 
   ```sh
-  claude mcp add --scope user --transport http core https://core.local.ejsadiarin.com/mcp \
+  claude mcp add --scope user --transport http core https://core.lab.ejsadiarin.com/mcp \
     --header "Authorization: Bearer $CORE_MCP_KEY"
   ```
 
@@ -145,7 +145,7 @@ role and migrations in the shared database
   agents, on the tailnet: [Connect an agent](docs/coremcp.md#connect-an-agent).
 
 On k3s, every service is deployed by
-[`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md) section 15; coremcp's
+the [build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md), section 15; coremcp's
 manifests are in [its own doc](docs/coremcp.md#k3s).
 
 To add a service: [`docs/adding-a-service.md`](docs/adding-a-service.md).
@@ -162,8 +162,8 @@ the stack starts without them.
 | 3 | A `.env` (or a Secret) per repo | Everything | [The `.env` files](#the-env-files) below |
 | 4 | Cloudflare R2 bucket, API token and CORS rule | Images and videos in the Feed (optional) | [`docs/deploy/coreban-attachments.md`](docs/deploy/coreban-attachments.md) |
 | 5 | An ntfy server and a token for coreban | Sending reminders (optional) | [`services/coreban/README.md`](services/coreban/README.md#ntfy-server) |
-| 6 | A domain and Tailscale | Reaching the dashboard, which is tailnet-only | [`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md), section 13 |
-| 7 | Images and a cluster to run them | Running it | [`docs/deploy/homelab-k3s.md`](docs/deploy/homelab-k3s.md), section 15 |
+| 6 | A domain and Tailscale | Reaching the dashboard, which is tailnet-only | The [build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md), section 13 |
+| 7 | Images and a cluster to run them | Running it | The [build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md), section 15 |
 
 Tools on the machine you deploy from: Go 1.26+, `psql`, `openssl`, and
 `goose` (`go install github.com/pressly/goose/v3/cmd/goose@latest`).
@@ -172,15 +172,16 @@ Tools on the machine you deploy from: Go 1.26+, `psql`, `openssl`, and
 
 ### Setting up the database
 
-The database runs in the stack itself: the `postgres` service in
-`compose.yml`, stock Postgres 18 on port 5433, until 2026-11-30 on Neon
+Production's database is `coredb` in the cluster ([build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section
+15.8). `make stack-up` runs its own: the `postgres` service in `compose.yml`,
+stock Postgres 18 on port 5433
 ([ADR-0010](docs/adr/0010-shared-database-runs-on-the-homelab.md)). To bring
-it back from a backup, follow
-[`docs/deploy/coredb-local-postgres.md`](docs/deploy/coredb-local-postgres.md)
+that one back from a backup, follow
+[the Compose database's page](https://github.com/ejsadiarin/core-infra/blob/main/docs/archive/coredb-local-postgres.md)
 section 5 instead of the steps below. These are for a brand-new, empty
 database. Do this once per environment. Nothing migrates when a service starts.
 
-1. **Create the cluster** (`docs/deploy/coredb-local-postgres.md` section 5, step 1).
+1. **Create the cluster** (that page's section 5, step 1).
    The owner role is `neondb_owner`, a name kept from Neon, and the database
    is `coredb`. Add `127.0.0.1 coredb` to `/etc/hosts` so the URLs below
    also work from the host (section 2 there).
@@ -220,7 +221,7 @@ database. Do this once per environment. Nothing migrates when a service starts.
    applied.
 
 Later releases need only `make migrate-up` in the repo being released, before
-its new image goes out ([`homelab-k3s.md` section 15.6](docs/deploy/homelab-k3s.md#156-database-migrations)).
+its new image goes out ([build guide section 15.6](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md#156-database-migrations)).
 
 ### The `.env` files
 

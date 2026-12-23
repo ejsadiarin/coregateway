@@ -1,7 +1,7 @@
 # coreban attachments: Cloudflare R2
 
 Sets up the object storage behind images and videos in the Feed (coreban
-ADR-0004) for the cluster built in [`homelab-k3s.md`](./homelab-k3s.md).
+ADR-0004) for the cluster built in [`homelab-k3s.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md).
 The main guide calls this runbook from section 15.2; it can also be run on
 its own against a cluster that already serves coreban.
 
@@ -20,7 +20,7 @@ it need not be public: the browser talks to both.
 - [8. Verify](#8-verify)
 - [9. Troubleshooting](#9-troubleshooting)
 - [10. Operations](#10-operations)
-- [11. The temporary compose stack](#11-the-temporary-compose-stack)
+- [11. The old Compose address](#11-the-old-compose-address)
 
 ---
 
@@ -47,7 +47,7 @@ it need not be public: the browser talks to both.
   staging stack, a restore drill) would queue production's objects for
   deletion through its own cleaner. Any other environment gets its own
   bucket, or a read-only token as the restore drill does
-  ([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 4.1).
+  ([`homelab-backup-restore.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-backup-restore.md) section 4.1).
 - Each user has a 5 GB quota (`ATTACHMENT_QUOTA`); admins have none. Files
   waiting to be deleted still count.
 - The cleaner runs inside `coreban-api`. When a note is permanently deleted,
@@ -276,7 +276,7 @@ A row with many `attempts` and a `last_error` means R2 keeps refusing that
 delete. The cleaner backs off up to an hour between tries and never gives
 up.
 
-**Backups**: attachments have no copy outside R2. A note's text survives
+**Backups**: attachments still have no copy outside R2. A note's text survives
 with `coredb`; its files do not. To do, after the k3s migration (decided
 2026-12-23): a nightly copy to B2 with rclone. Use `rclone copy`, or `sync`
 with `--backup-dir`: a plain `sync` repeats a deletion in the copy, so it
@@ -288,33 +288,9 @@ their text, but their attachments come without links, so they stop
 showing. The cleaner stops too, so nothing in
 the bucket is deleted.
 
-## 11. The temporary compose stack
+## 11. The old Compose address
 
-Until the cluster serves coreban, the compose stack behind the homelab
-Traefik (`https://core.local.ejsadiarin.com`) can use the same bucket and
-token. Sections 5 to 7 don't apply to it.
-
-1. Add its origin to the CORS policy (section 3):
-
-   ```json
-   "AllowedOrigins": ["https://core.lab.ejsadiarin.com", "https://core.local.ejsadiarin.com"],
-   ```
-
-2. Put the `S3_*` values from section 5 in `services/coreban/.env`, as plain
-   `KEY=value` lines. `S3_PUBLIC_ENDPOINT` stays empty.
-
-3. Recreate coreban (`restart` would keep the old environment) and look for
-   the warning:
-
-   ```sh
-   cd ~/personal/coregateway
-   docker compose up -d --no-deps --force-recreate coreban-api
-   docker compose logs coreban-api | grep -c 'S3_ENDPOINT is not set'   # 0
-   ```
-
-Then run section 8's `curl` checks and phone steps with `core.local` in
-place of `core`. The PUTs still go from the phone straight to R2, so the
-phone needs the internet as well as the tailnet.
-
-When this stack is retired, remove its origin from the CORS policy. Notes
-and files carry over: both stacks share the database and the bucket.
+The Compose stack, stopped on 2026-12-23, used the same bucket from
+`https://core.local.ejsadiarin.com`. That origin leaves the CORS policy
+(section 3) when Compose is emptied
+([build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 16.5).
