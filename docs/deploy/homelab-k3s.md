@@ -165,7 +165,7 @@ pod, no operator.
 | Databases | CloudNativePG in-cluster, one cluster each for `coredb` and Immich. `coredb` was on Neon until 2026-11-30 and runs in the Compose stack's `postgres` until the move ([ADR-0010](../adr/0010-shared-database-runs-on-the-homelab.md), section 15.8); Neon stays the fallback. The services reach `coredb` through PgBouncer in transaction mode (CloudNativePG's `Pooler`, section 15.8 step 3); migrations, backups and the vault worker connect directly |
 | Observability | victoria-metrics-k8s-stack: VictoriaMetrics and VictoriaLogs on `local-path` on `sirius`, Grafana, alerts to ntfy, a Healthchecks.io dead-man check by email (section 17) |
 | Backups | Backblaze B2: one bucket for the cluster (etcd, Longhorn, CNPG), the existing restic repo for Immich media and `~/vault`. No Velero |
-| Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer, `~/.password-store`. No AdGuard: internal names are public DNS records to addresses only the tailnet can reach (section 13.3) |
+| Outside the cluster | On `sirius`'s host: Syncthing (`~/vault`), the restic timer. No AdGuard: internal names are public DNS records to addresses only the tailnet can reach (section 13.3) |
 
 ### Where things run
 
@@ -557,7 +557,7 @@ findmnt /mnt/Storage1                      # only if drives are attached: mounte
 |---|---|---|
 | `~/vault` (pages in `~/vault/core`, the journal in `~/vault/Personal/Journal` and `~/vault/assets`) | Local disk, owned `1000:1000` | Syncthing; `coreban-vault-worker` (`~/vault/core`) and `coreban-journal` (the journal) through `hostPath` volumes (section 15.4) |
 | The restic job (`,backup-homelab`, its env file, the timer): backs up the Immich library and `~/vault` | Same paths as on `homelab` today. The script lives under `~/vault`, so Syncthing brings it | The host's systemd timer, not the cluster |
-| `~/.password-store` | Home directory | You, on the host |
+| `~/.password-store` | **Not copied** (2026-12-23): it is out of date and no longer used. It stays on `homelab`, inside the restic backup | Nobody |
 | The Immich library | `/home/ejs/services/immich/library` | Immich, through a static volume ([`immich-migration.md`](./immich-migration.md)) |
 
 Syncthing and restic run as host services, not in the cluster. They move a
@@ -565,7 +565,7 @@ host folder to other machines, so a pod would add a `hostPath` and a node pin
 and gain nothing. They also keep working while k3s is down, which is when
 you need them most.
 
-Nothing in the cluster mounts `~/.password-store` or the restic files. Only
+Nothing in the cluster mounts the restic files. Only
 the vault and the library are mounted, and only by pods pinned to `sirius`.
 
 **1. Syncthing on `sirius`.** From Syncthing's own repository, channel
@@ -621,9 +621,20 @@ right after the Immich cutover ([`immich-migration.md`](./immich-migration.md)
 section 6), once the library is there. `homelab` has no timer: run the job there by hand,
 as today, until that guide's decommission step retires it. The first run from
 `sirius` reads the whole library once, because restic finds its previous
-snapshot by host name; nothing is uploaded twice. Copy `~/.password-store` and
-the GPG key that opens it the same way, and keep a copy of both in the
-off-site store.
+snapshot by host name; nothing is uploaded twice.
+
+`~/.password-store` is not copied to `sirius`: it is out of date and no
+longer used (decided 2026-12-23). `,backup-homelab` keeps backing it up from
+`homelab` (it is one of the job's targets, in snapshot `c6105444` of
+2026-12-23). When the job moves to `sirius`, that target does not exist
+there: drop it from the list `sirius` runs, or the run reports the missing
+path. The snapshots from `homelab` keep the old store.
+
+Done 2026-12-23 (order of work step 5): Syncthing `2.2.0` on `sirius`, the
+vault **Up to Date** there as Send & Receive; `~/services/restic/` on
+`sirius` typed from the password manager (the repository opens with it);
+the `.stversions` exclude in `,backup-homelab`, then a manual run on
+`homelab` and `,verify-backup`: 29 checks passed.
 
 **3. The vault worker and the journal service** (`coreban-journal`) move to
 the cluster with coreban (section 15.4): pinned to `sirius`, reading
@@ -4364,13 +4375,14 @@ yet. Neither blocks the migration:
 - the B2 application key
 - the tunnel credentials JSON
 - the restic repository password, its B2 key and the repository address
-- the GPG key that opens `~/.password-store`
+- the GPG key that opens `~/.password-store`: only to read the old store from its backups, since it is no longer used
 
-"Off-site" means off every node, `sirius` included. Today the restic values
-exist only in `~/services/restic` and `~/.password-store` on `homelab`, both
-inside the backup they unlock. Copying them to `sirius` (section 3.2) moves
-that problem rather than solving it. Until they are in the off-site store,
-the machine holding them cannot be restored from its own backup.
+"Off-site" means off every node, `sirius` included. The restic values live
+in `~/services/restic` on `homelab` and `sirius`, both inside the backup they
+unlock, so a copy on a node never counts. On 2026-12-22 every item above was
+confirmed in the password manager, and on 2026-12-23 `sirius`'s restic files
+were typed from it and opened the repository. The paper copy (section 2) is
+not confirmed yet.
 [`immich-restore-drill.md`](./immich-restore-drill.md) section 3 tests
 exactly this.
 
