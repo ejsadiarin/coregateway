@@ -41,7 +41,7 @@ After each commit and push to `main` that changes what an image contains (docs-o
 3. Set the new tag on every image of that repo in `core-infra/apps/coregateway/`, commit, push.
 4. Check that Flux applied the commit and every rollout finished (`,core-status` in `core-infra/scripts`), and report it. If a rollout fails, revert the tag commit and say so.
 
-This needs the laptop (`orion`): check `hostname`. On any other machine, stop after step 1 and say the deploy still has to be run on `orion`.
+This works on `homelab` and on the laptop (`orion`): check `hostname`. `homelab` has read-only access to the cluster, enough to check a deploy, not to run `flux reconcile`: Flux picks a push up within about a minute. Migrations run on `orion` only, by the user. On any other machine, stop after step 1 and say so.
 
 **Never run `make stack-up`, or `docker compose up` for this stack, on `homelab`:** it would start a second CORE on the old database. On `orion`, don't run `make stack-up` or start `compose.local.yml` unless the user asks.
 

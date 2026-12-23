@@ -6,8 +6,18 @@ CORE runs on the homelab k3s cluster since 2026-12-23, at
 CORE; the platform itself is in
 [`homelab-k3s.md`](../deploy/homelab-k3s.md).
 
-Run everything here on the laptop (`orion`): it has the kubeconfig, `flux`,
-`sops` and the `core-infra` checkout. `homelab` is not set up for it.
+Two machines are set up for it, each with `core-infra` in
+`~/personal/core-infra`:
+
+| | `homelab` (daily development) | `orion` (the laptop) |
+|---|---|---|
+| Access | `core-dev`: reads CORE's pods, logs and database status, and Flux's status. No Secrets, no changes | Admin, and the key for the secrets |
+| Deploy, check, go back (3, 5, 6) | Yes, without `flux reconcile`: wait a minute instead | Yes |
+| Migrations, secrets, SQL, restarts, `,backup-now` (4, 8, part of 6) | No | Yes |
+
+On `homelab`, never use `~/services` for this: it is an old clone of the same
+repository, and the live Compose folder. Its token for `core-dev` expires on
+2027-12-23; the account is `core-infra/apps/coregateway/core-dev.yaml`.
 
 ```sh
 export KUBECONFIG=~/.kube/homelab.yaml
@@ -66,14 +76,17 @@ sed -i -E "s#(ghcr\.io/ejsadiarin/($images)):sha-[0-9a-f]+#\1:sha-$sha#" apps/co
 git diff
 ```
 
-**5. Push it.** Flux looks every minute; `reconcile` only saves the wait:
+**5. Push it.** Flux looks every minute; `reconcile` only saves the wait, and
+works on `orion` only:
 
 ```sh
 git commit -am "deploy($repo): sha-$sha" && git push
-flux reconcile kustomization apps --with-source
+flux reconcile kustomization apps --with-source      # orion only
 ```
 
-**6. Watch it land, then check the feature in the browser:**
+**6. Watch it land, then check the feature in the browser.** First see your
+commit under "Flux" in `,core-status`: before that, `rollout status` reports the
+old pods as fine.
 
 ```sh
 for d in $(kc get deploy -o name | grep -v pooler); do kc rollout status "$d" --timeout=3m; done
@@ -114,7 +127,7 @@ before anything else.
 ```sh
 cd ~/personal/core-infra && git log --oneline -5 -- apps/coregateway
 git revert --no-edit <the deploy commit> && git push
-flux reconcile kustomization apps --with-source
+flux reconcile kustomization apps --with-source      # orion only
 ```
 
 This does not undo a migration, which is why they stay backward compatible.
