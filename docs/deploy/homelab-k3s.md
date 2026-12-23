@@ -3382,9 +3382,10 @@ database, from the laptop. It refuses a dump older than 15 minutes:
 ```
 
 From here the Compose stack must stay down: `make stack-up` would start it
-again on the old database, with a second copy of CORE taking writes. Before
-the move, the owner removes the "Redeploy after every push" rule from this
-repository's `AGENTS.md` (or points it at the cluster).
+again on the old database, with a second copy of CORE taking writes. This
+repository's `AGENTS.md` forbids it since 2026-12-23. An agent session that
+started before that still has the old "Redeploy after every push" rule in
+memory: end it, or tell it, and run `git pull` on `homelab`.
 
 **Rolling back**, until the cluster's services have taken writes:
 `docker compose up -d` on `homelab`. The old database is untouched. After

@@ -30,8 +30,8 @@ A change to what a service does, or to how it is set up, configured, deployed or
 
 Explain a thing fully in one of them and link to it from the others. Run `make check-refs` after editing `README.md`.
 
-### Redeploy after every push
+### CORE runs on k3s: never run `make stack-up` on `homelab`
 
-**Only on the homelab server.** Check `hostname` first: on the laptop (`orion`), don't run `make stack-up` or start `compose.local.yml` unless the user asks. Say instead that the redeploy still has to be run on the homelab.
+CORE is moving from Compose on `homelab` to the k3s cluster (from 2026-12-23, `docs/deploy/homelab-k3s.md` sections 15 and 15.8). **Never run `make stack-up`, or `docker compose up` for this stack, on `homelab`**, during the move or after it: it would start a second CORE that writes to the old database. The one exception is the rollback in section 15.8 step 6, which is the owner's to run. On the laptop (`orion`), don't run `make stack-up` or start `compose.local.yml` unless the user asks.
 
-After each commit and push to `main` here, run `make stack-up` from the repo root. It rebuilds and restarts the compose stack, which serves as the homelab's production, so it runs the latest commit. Report whether it came up. If a pushed commit adds a goose migration, say so and give the user the `make migrate-up` step; don't run migrations against that database yourself.
+A push to `main` deploys nothing by itself: it builds images tagged `sha-<commit>` on ghcr.io (section 15.1). The cluster runs a new image once its tag is changed in `core-infra` under `apps/coregateway/`, which the owner approves. If a pushed commit adds a goose migration, say so and give the user the `make migrate-up` step, which comes before the tag change (section 15.6); don't run migrations against that database yourself.
