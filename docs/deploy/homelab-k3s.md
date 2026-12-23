@@ -252,7 +252,11 @@ Before raising k3s to a new minor, check
 ### Workstation tools
 
 Install on the laptop: `kubectl`, `helm`, `flux`, `cilium` (cilium-cli),
-`sops`, `age`, `cloudflared`, `gh`, `pluto` (section 19). Only `kubectl` is present today.
+`sops`, `age`, `cloudflared`, `gh`, `pluto` (section 19), and the `kubectl cnpg`
+plugin (section 15.8), in the operator's version: `kubectl-cnpg_<version>_linux_x86_64.tar.gz`
+from the [CloudNativePG releases](https://github.com/cloudnative-pg/cloudnative-pg/releases),
+its `kubectl-cnpg` file put on the `PATH`. The operator's version is in
+`kubectl -n cnpg-system get deploy cnpg-cloudnative-pg -o jsonpath='{..image}'`.
 
 ### Accounts and credentials to create
 
@@ -2408,6 +2412,9 @@ packages need nothing.
 
 ### 15.2 Namespace and secrets
 
+The namespace already exists if you did 15.8 first, as you should: its
+step 1 creates it from this manifest.
+
 ```yaml
 # apps/coregateway/namespace.yaml
 apiVersion: v1
@@ -3068,7 +3075,9 @@ The version: Postgres 18 or newer (corefinance's ids come from the built-in
 up a newer server: raise the two together. No extension is needed, so the
 stock image works. On 2026-11-15 the database was 14 MB.
 
-**1. Secrets**, as `apps/coregateway/coredb.sops.yaml`. The owner keeps the
+**1. Namespace and secrets.** Create the namespace first, as
+`apps/coregateway/namespace.yaml` (the manifest is in 15.2): everything here
+lives in it. Then the secrets, as `apps/coregateway/coredb.sops.yaml`. The owner keeps the
 name `neondb_owner`, so the dumps and every repo's `bootstrap.sql` work
 unchanged. Give it a new password:
 
