@@ -59,6 +59,15 @@ but not sent, since there is no ntfy server. Every port binds to
 | `make local-check` | Only check submodules, Dockerfiles and the compose file |
 | `make local-smoke` | Smoke-test the corefinance worker end to end (stack must be up) |
 
+## Production
+
+CORE runs on a k3s cluster, deployed by Flux from
+[`core-infra`](https://github.com/ejsadiarin/core-infra). How to deploy a
+change, watch it, read logs and go back:
+[`docs/runbooks/core-on-k3s.md`](docs/runbooks/core-on-k3s.md). Never run
+`make stack-up` on `homelab`: it would start a second CORE on the old
+database.
+
 ## Running against your own databases
 
 `compose.yml` runs the same services on the databases in your `.env` files,

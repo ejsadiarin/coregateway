@@ -30,8 +30,19 @@ A change to what a service does, or to how it is set up, configured, deployed or
 
 Explain a thing fully in one of them and link to it from the others. Run `make check-refs` after editing `README.md`.
 
-### CORE runs on k3s: never run `make stack-up` on `homelab`
+### Redeploy after every push: Flux, not Compose
 
-CORE is moving from Compose on `homelab` to the k3s cluster (from 2026-12-23, `docs/deploy/homelab-k3s.md` sections 15 and 15.8). **Never run `make stack-up`, or `docker compose up` for this stack, on `homelab`**, during the move or after it: it would start a second CORE that writes to the old database. The one exception is the rollback in section 15.8 step 6, which is the owner's to run. On the laptop (`orion`), don't run `make stack-up` or start `compose.local.yml` unless the user asks.
+CORE's production is the k3s cluster (`https://core.lab.ejsadiarin.com`), deployed by Flux from the `core-infra` repository (`~/personal/core-infra`, `apps/coregateway/`). To "redeploy" means to run new images there. A push to `main` only builds images tagged `sha-<commit>`; nothing in production changes until the tag does.
 
-A push to `main` deploys nothing by itself: it builds images tagged `sha-<commit>` on ghcr.io (section 15.1). The cluster runs a new image once its tag is changed in `core-infra` under `apps/coregateway/`, which the owner approves. If a pushed commit adds a goose migration, say so and give the user the `make migrate-up` step, which comes before the tag change (section 15.6); don't run migrations against that database yourself.
+After each commit and push to `main` that changes what an image contains (docs-only pushes need no deploy), follow `docs/runbooks/core-on-k3s.md` section 3:
+
+1. Wait for the repo's `image` workflow to pass.
+2. **If the push adds a goose migration, stop:** give the user the runbook's section 4 block and wait until they have run it. Never run migrations against that database yourself.
+3. Set the new tag on every image of that repo in `core-infra/apps/coregateway/`, commit, push.
+4. Check that Flux applied the commit and every rollout finished (`,core-status` in `core-infra/scripts`), and report it. If a rollout fails, revert the tag commit and say so.
+
+This needs the laptop (`orion`): check `hostname`. On any other machine, stop after step 1 and say the deploy still has to be run on `orion`.
+
+**Never run `make stack-up`, or `docker compose up` for this stack, on `homelab`:** it would start a second CORE on the old database. On `orion`, don't run `make stack-up` or start `compose.local.yml` unless the user asks.
+
+To look at logs, events or pods: the runbook's section 6. Never print `coreban-journal`'s log, or lines about the journal from other logs: they can contain journal file names.
