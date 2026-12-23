@@ -70,9 +70,11 @@ export function PhoneTiles() {
   const cleared = todays.filter((q) => isCleared(q, today)).length;
   const done = todays.length > 0 && cleared === todays.length;
   // With every quest cleared as Home opens, what's coming up takes the wide
-  // place. Decided once, so nothing moves under a finger ticking the last.
+  // place. Ticking the last one later never does it, so nothing moves under
+  // the finger. A quest still open always brings them back: the list Home
+  // opens on is the last one seen, which may be part of it (coregateway#245).
   const [calm, setCalm] = useState<boolean | null>(null);
-  if (calm === null && quests) setCalm(done);
+  if (quests && (calm === null || (calm && !done))) setCalm(done);
   const [allQuests, setAllQuests] = useState(false);
   const questsTile = useRef<HTMLDivElement>(null);
   const openQuests = () => setAllQuests(true);

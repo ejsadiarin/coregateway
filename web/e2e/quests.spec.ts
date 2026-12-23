@@ -293,3 +293,25 @@ test.describe("on a desktop", () => {
     await across(games.nth(0), games.nth(1), true);
   });
 });
+
+test("Home gives cleared quests a small tile, and the wide one back once one is open", async ({ page }) => {
+  const id = await add(page, { title: "Stretch" });
+  const today = (await (await page.request.get(`${api}/api/coreban/quests/summary?days=1`)).json()).to;
+  await page.request.put(`${api}/api/coreban/quests/${id}/days/${today}`, { data: { progress: 1 } });
+  await page.goto("/dashboard/feed");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Daily quests, 1 of 1 cleared" }).click();
+  const all = page.getByRole("dialog", { name: "All quests" });
+  await all.getByRole("button", { name: "Write your own" }).click();
+  const editor = page.getByRole("dialog", { name: "New quest" });
+  await editor.getByLabel("Name").fill("Call home");
+  await editor.getByRole("button", { name: "Add quest" }).click();
+  await expect(editor).toBeHidden();
+  await page.waitForTimeout(600);
+  await page.goBack(); // Back closes them all
+  await expect(all).toBeHidden();
+  await expect(quests(page).getByLabel("1 of 2 cleared")).toBeVisible();
+  // Ticking the last one moves nothing.
+  await quests(page).getByRole("button", { name: "Complete Call home" }).click();
+  await expect(quests(page).getByLabel("2 of 2 cleared")).toBeVisible();
+});
