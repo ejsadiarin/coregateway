@@ -568,12 +568,29 @@ you need them most.
 Nothing in the cluster mounts `~/.password-store` or the restic files. Only
 the vault and the library are mounted, and only by pods pinned to `sirius`.
 
-**1. Syncthing on `sirius`.** As `ejs`:
+**1. Syncthing on `sirius`.** From Syncthing's own repository, channel
+`stable-v2`: Ubuntu 26.04's archive has `1.29.5`, a major version behind
+the other devices (`homelab` runs `2.1.7`). Installed 2026-12-23: `2.2.0`.
+`homelab` follows the `candidate` channel, which gets release candidates;
+keep new devices on `stable-v2`.
 
 ```sh
-sudo apt install -y syncthing
+[ "$(hostname)" = sirius ] || echo "STOP: this is not sirius"
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/syncthing-archive-keyring.gpg https://syncthing.net/release-key.gpg
+echo "deb [signed-by=/etc/apt/keyrings/syncthing-archive-keyring.gpg] https://apt.syncthing.net/ syncthing stable-v2" \
+  | sudo tee /etc/apt/sources.list.d/syncthing.list
+printf 'Package: *\nPin: origin apt.syncthing.net\nPin-Priority: 990\n' | sudo tee /etc/apt/preferences.d/syncthing.pref
+sudo apt update -qq && sudo apt install -y syncthing
+syncthing --version                               # v2.x
 sudo systemctl enable --now syncthing@ejs
+ss -ltn | grep -E ':8384|:22000'                  # 127.0.0.1:8384 (the UI), *:22000
 ```
+
+`ufw` is installed but off on `sirius` (`ENABLED=no` in `/etc/ufw/ufw.conf`),
+so nothing blocks port 22000. Between `sirius` and `homelab` the tailnet
+rules open port 6443 only (section 2), so those two find each other on the
+LAN, by local discovery.
 
 In its web UI (`ssh -L 8384:localhost:8384 sirius`, then
 <http://localhost:8384>), add the laptop, the phone and `homelab` as devices.
@@ -631,15 +648,14 @@ vault: Compose's `coreban-journal` and `coreban-vault-worker` are stopped. In
   a new version. The 90-day history is one way back; restic to B2 (step 2)
   is the backup, and the only copy that survives losing every device.
 
-**Verify**
+**Verify.** This section is done in three stages, at three steps of the
+order of work, and each has its own check:
 
-```sh
-ssh sirius 'systemctl is-active syncthing@ejs; stat -c "%u:%g" ~/vault ~/vault/core'   # active; 1000:1000 twice
-ssh sirius 'systemctl list-timers backup-homelab.timer'                              # next run tonight
-```
-
-In every device's Syncthing UI, the vault folder is **Up to Date**. On
-`homelab` it is **Receive Only**, with versioning on.
+| Order of work | 3.2 steps | Passes when |
+|---|---|---|
+| Step 5 | 1 and 2 | `ssh sirius 'systemctl is-active syncthing@ejs; stat -c "%u:%g" ~/vault ~/vault/core'` prints `active` and `1000:1000` twice; the vault folder is **Up to Date** in every device's Syncthing UI; `sirius`'s restic env files exist, `0600`; `,verify-backup` passes on `homelab` after the run with the new exclude |
+| Step 6 (15.8 step 6) | 3 and 4 | The vault worker and `coreban-journal` run on `sirius`; on `homelab` the folder is **Receive Only**, with versioning on |
+| Step 7 (the Immich cutover) | 2's timer | `ssh sirius 'systemctl list-timers backup-homelab.timer'` shows the next run tonight |
 
 ---
 
