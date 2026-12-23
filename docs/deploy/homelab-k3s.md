@@ -2349,11 +2349,13 @@ that name resolves. nginx's resolver ignores resolv.conf search domains, so if
 
 ### 15.1 Build and push images
 
-None of the four repos builds an image today. Add one workflow per repo;
-this is the gateway's (`.github/workflows/image.yml`):
+Each of the four repos builds its own images with one workflow,
+`.github/workflows/image.yml`, on every push to `main`. This is the gateway's:
 
 ```yaml
 name: image
+# Builds and pushes to ghcr.io. The cluster runs the sha- tags
+# (coregateway docs/deploy/homelab-k3s.md section 15.1).
 on:
   push:
     branches: [main]
@@ -2364,46 +2366,49 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {name: coregateway-api, context: ., file: Dockerfile.coregateway-api}
           - {name: coregateway-web, context: ./web, file: web/Dockerfile}
           - {name: coremcp, context: ., file: Dockerfile.coremcp}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
           tags: |
             type=sha,format=short,prefix=sha-
             type=semver,pattern={{version}}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
 ```
 
-The gateway repo does not need submodules checked out: its Dockerfile builds
-only `./cmd/coregateway`. Verify that once with a clean clone, because
-`go.work` references the submodule paths.
+The gateway repo does not need submodules checked out: its Dockerfiles build
+only `./cmd/coregateway` and `./cmd/coremcp`, and `.dockerignore` keeps
+`go.work`, which names the submodule paths, out of the build.
 
-For the downstream repos, set `target` to the stage each Compose service uses
-(`api`, `worker`).
+The downstream repos' workflows also set `target`, the stage each Compose
+service uses (`api`, `worker`).
 
-While you are in the Dockerfiles: replace `FROM alpine:latest` with a pinned
-tag. A floating base makes two builds of the same commit differ.
+Keep the Dockerfiles' `alpine` base on a pinned tag, never `latest`: a
+floating base makes two builds of the same commit differ.
 
 Private packages need a pull secret in the namespace
 (`apps/coregateway/ghcr.sops.yaml`, type `kubernetes.io/dockerconfigjson`,
