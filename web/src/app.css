@@ -263,6 +263,7 @@
 [data-theme="paper"] [class*="text-amber-200"], [data-theme="paper"] [class*="text-amber-300"], [data-theme="paper"] [class*="text-amber-400"] { color: #b45309; }
 [data-theme="paper"] [class*="text-blue-200"], [data-theme="paper"] [class*="text-blue-300"], [data-theme="paper"] [class*="text-blue-400"] { color: #1d4ed8; }
 [data-theme="paper"] [class*="text-cyan-200"], [data-theme="paper"] [class*="text-cyan-300"], [data-theme="paper"] [class*="text-cyan-400"] { color: #0e7490; }
+[data-theme="paper"] [class*="text-fuchsia-200"], [data-theme="paper"] [class*="text-fuchsia-300"], [data-theme="paper"] [class*="text-fuchsia-400"] { color: #a21caf; }
 [data-theme="paper"] [class*="text-lime-200"], [data-theme="paper"] [class*="text-lime-300"], [data-theme="paper"] [class*="text-lime-400"] { color: #4d7c0f; }
 [data-theme="paper"] [class*="text-orange-200"], [data-theme="paper"] [class*="text-orange-300"], [data-theme="paper"] [class*="text-orange-400"] { color: #c2410c; }
 [data-theme="paper"] [class*="text-pink-200"], [data-theme="paper"] [class*="text-pink-300"], [data-theme="paper"] [class*="text-pink-400"] { color: #be185d; }
@@ -292,6 +293,9 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* Money out: the theme's red, softened by its ink, so a list of expenses
+     doesn't read as a list of errors. */
+  --color-expense: color-mix(in srgb, var(--destructive) 65%, var(--foreground));
   --color-border: var(--border);
   --color-input: var(--input);
   --color-input-background: var(--input-background);

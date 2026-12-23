@@ -457,7 +457,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
                       </p>
                     </div>
                     <div className="text-right ml-4">
-                      <p className="font-semibold font-mono tabular-nums shrink-0 text-red-600">
+                      <p className="font-semibold font-mono tabular-nums shrink-0 text-expense">
                         {formatSigned(expense.amount, "expense", expense.currency)}
                       </p>
                     </div>

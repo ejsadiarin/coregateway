@@ -35,6 +35,7 @@ import { useWeekStart } from "@/lib/week-start";
 import type { BudgetPeriod, Category, PeriodBudgetResponse } from "@/types/api";
 import { ComingUpCard } from "./coming-up-card";
 import { EntryViewer } from "./entry-viewer";
+import { CategoryChip } from "./ledger/chips";
 import { EntrySheet } from "./ledger/entry-sheet";
 import { SheetsCloseOnBack } from "./ledger/use-sheet-close";
 import { Actions, Tile, Tiles } from "./money-tiles";
@@ -326,7 +327,7 @@ function Row({ entry: e, category, choices, onOpen }: { entry: Entry; category?:
   const skipped = e.status === "skipped";
   const asks = e.kind === "expense" && !e.categoryId && !skipped && e.queued?.state !== "refused";
   const at = clockOf(e.occurredAt, zone);
-  const about = asks ? "What was it for?" : skipped ? "Skipped" : (category?.name ?? (e.kind === "income" ? "Income" : "No category"));
+  const about = asks ? "What was it for?" : skipped ? "Skipped" : e.kind === "income" ? "Income" : "No category";
 
   const pick = async (categoryId: string) => {
     try {
@@ -350,14 +351,23 @@ function Row({ entry: e, category, choices, onOpen }: { entry: Entry; category?:
             <span className="truncate font-medium">{e.description || "(no description)"}</span>
             {e.ruleId && <Repeat role="img" aria-label="From a rule" className="size-3.5 shrink-0 text-muted-foreground" />}
           </span>
-          <span className={cn("block truncate text-sm first-letter:uppercase", asks ? "text-[var(--chart-4)]" : "text-muted-foreground")}>{at ? `${clockLabel(at)}, ${asks ? "what was it for?" : about}` : about}</span>
+          {category && !skipped ? (
+            <span className="mt-1 flex items-center gap-2 text-sm text-muted-foreground">
+              <span className="flex min-w-0 overflow-hidden rounded-full">
+                <CategoryChip category={category} icon />
+              </span>
+              {at && <span className="shrink-0">{clockLabel(at)}</span>}
+            </span>
+          ) : (
+            <span className={cn("block truncate text-sm first-letter:uppercase", asks ? "text-[var(--chart-4)]" : "text-muted-foreground")}>{at ? `${clockLabel(at)}, ${asks ? "what was it for?" : about}` : about}</span>
+          )}
         </span>
         {e.queued?.state === "refused" ? (
           <AlertTriangle role="img" aria-label="Couldn't send" className="size-4 shrink-0 text-destructive" />
         ) : (
           e.queued && <Clock role="img" aria-label="Waiting to send" className="size-3.5 shrink-0 text-muted-foreground" />
         )}
-        <span className={cn("shrink-0 font-mono text-[15px] tabular-nums", e.kind === "income" && "text-[var(--chart-2)]", skipped && "line-through")}>{signed(e.kind, e.amount, e.currency)}</span>
+        <span className={cn("shrink-0 font-mono text-[15px] tabular-nums", e.kind === "income" ? "text-[var(--chart-2)]" : "text-expense", skipped && "line-through")}>{signed(e.kind, e.amount, e.currency)}</span>
       </button>
       <AnimatePresence initial={false}>
         {asks && asking && (

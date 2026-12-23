@@ -105,8 +105,10 @@ glyph in its corner (`src/components/budget/money-tiles.tsx`).
   arrows go on, a year back at most for the chart. None of this is a step for
   Back, which goes Home.
 - **The entries**, expenses and incomes together, by day, with the ones still
-  waiting to send. A tap opens one to edit, skip or delete. An expense without
-  a category asks *What was it for?* and takes one in place.
+  waiting to send. Money out is a soft red (`text-expense`) and money in is
+  green; the category is a chip in its own colour, the same one as everywhere
+  else. A tap opens one to edit, skip or delete. An expense without a category
+  asks *What was it for?* and takes one in place.
 - **Four tiles**: on hand, bills due, money in and money out.
 - **Categories and calendar**: where it went, coming up, the spending calendar,
   what is planned and how long the money lasts. It is read only when opened,
