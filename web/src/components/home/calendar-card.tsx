@@ -30,3 +30,22 @@ export function CalendarCard({ className }: { className?: string }) {
     </Card>
   );
 }
+
+// CalendarTile is the same calendar on a phone's Home (coregateway#240),
+// with the reminders too, as on the Calendar page: a day's tap lists what
+// is on it, and a sideways swipe turns the month or week.
+export function CalendarTile() {
+  const { cards, loading, failed } = useAllDueCards();
+  return (
+    <section aria-label="Calendar" className="rounded-xl border border-border bg-card px-2.5 pt-1 pb-3">
+      <div className="flex items-center justify-between px-1">
+        <h2 className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Calendar</h2>
+        <Link to="/dashboard/kanban/calendar" className="-mr-1 flex min-h-11 items-center gap-1 px-1 text-xs text-primary">
+          Open <ArrowRight className="size-3" aria-hidden />
+        </Link>
+      </div>
+      {failed && <p className="mb-2 px-1 text-sm text-destructive">{kanbanErrorText(failed, "Couldn't load every board's cards")}</p>}
+      <DueCalendar cards={cards} loading={loading} showBoard showFeeds reminders={() => true} />
+    </section>
+  );
+}

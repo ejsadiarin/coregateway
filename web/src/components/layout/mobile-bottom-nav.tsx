@@ -336,7 +336,8 @@ export function MobileBottomNav() {
         className={cn(
           "fixed bottom-0 left-0 right-0 z-50 md:hidden",
           "border-t border-sidebar-border/80",
-          "bg-sidebar",
+          // --sidebar lets a little through; what scrolls under must not.
+          "bg-background bg-[linear-gradient(var(--sidebar),var(--sidebar))]",
         )}
         initial={{ y: 60 }}
         animate={{ y: 0 }}
@@ -348,7 +349,7 @@ export function MobileBottomNav() {
         <div className="flex h-16 items-stretch px-1">
           {tabs.slice(0, TABS_BEFORE_ADD)}
           {/* where + sits */}
-          <span className="w-15 shrink-0" />
+          <span className="w-17 shrink-0" />
           {tabs.slice(TABS_BEFORE_ADD)}
           <NavButton
             label="More"

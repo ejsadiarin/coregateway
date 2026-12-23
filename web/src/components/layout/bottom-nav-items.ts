@@ -5,12 +5,14 @@ import { matchNavPath, navItems, sectionLabels, type NavItem, type NavSection } 
 // every other page sits under More.
 export type BottomNavItem = NavItem;
 
-// The tabs, in bar order, with the shorter names a tab has room for.
+// The tabs, in bar order, with the shorter names a tab has room for. Kanban
+// and Feed, opened most, are on the right, under the owner's thumb
+// (coregateway#240).
 const TABS: { path: string; label?: string }[] = [
   { path: "/dashboard", label: "Home" },
-  { path: "/dashboard/kanban/calendar" },
-  { path: "/dashboard/kanban" },
+  { path: "/dashboard/draw" },
   { path: "/dashboard/budget" },
+  { path: "/dashboard/kanban" },
   { path: "/dashboard/feed" },
 ];
 
@@ -59,7 +61,7 @@ export function bottomTabOf(pathname: string): string | null {
 
 // subPagesOf is a tab's tray: the tab's own page, then the pages nested
 // under it in the sidebar (Feed, Pages). Empty for a tab with none, like
-// Calendar, which then has no tray.
+// Draw, which then has no tray.
 export function subPagesOf(tab: string): BottomNavItem[] {
   const children = navItems.filter((i) => i.parent === tab && !i.disabled);
   if (children.length === 0) return [];

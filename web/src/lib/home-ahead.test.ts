@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { CalendarEvent } from "./calendar-feeds";
 import type { KanbanThisWeek } from "./kanban-weeks";
 import type { DueToday } from "@/hooks/use-home";
-import { comingUp, timesOf } from "./home-ahead";
+import { comingUp, nextAhead, timesOf } from "./home-ahead";
+import type { DueCard as DatedCard } from "./due-calendar";
+import type { KanbanReminder } from "@/types/kanban";
 
 const clock = (at: Date) => at.toISOString().slice(11, 16);
 const now = new Date("2026-12-17T10:00:00Z");
@@ -70,5 +72,28 @@ describe("comingUp", () => {
     expect(comingUp({ date: "2026-12-18", now, clock, week })).toMatchObject([
       { when: "Sun", title: "2 cards slip when the week ends", detail: "Core", warn: true },
     ]);
+  });
+});
+
+describe("nextAhead", () => {
+  const dated = (title: string, day: string, time: string | null, status = "todo") =>
+    ({ card: { id: title, title, status }, board: { id: "b", name: "B" }, day, time, start: day }) as DatedCard;
+  const ring = (message: string, next_fire_at: string | null) => ({ message, next_fire_at }) as KanbanReminder;
+  const today = "2026-12-23";
+
+  it("is the first thing after today, with its day and time", () => {
+    expect(
+      nextAhead({
+        today,
+        events: [event("Party", "2026-12-26T18:00:00+08:00", "2026-12-26T21:00:00+08:00"), event("Trip", "2026-12-22", "2026-12-27", true)],
+        cards: [dated("Finished", "2026-12-24", null, "done"), dated("Rent", "2026-12-25", null), dated("Late", "2026-12-20", null)],
+        reminders: [ring("Call home", "2026-12-25T00:30:00+08:00"), ring("Sent", null), ring("Tonight", "2026-12-23T21:00:00+08:00")],
+      }),
+    ).toEqual({ title: "Call home", day: "2026-12-25", time: "00:30" });
+  });
+
+  it("gives a whole-day thing no time, and is nothing when nothing is ahead", () => {
+    expect(nextAhead({ today, events: [event("Holiday", "2026-12-25", "2026-12-26", true)] })).toEqual({ title: "Holiday", day: "2026-12-25", time: null });
+    expect(nextAhead({ today })).toBeUndefined();
   });
 });

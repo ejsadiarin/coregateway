@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { expect, login, test } from "./fixtures";
+import { API_URL, expect, login, test } from "./fixtures";
 
 // A note made a page (#134) is read and edited on its own screen; the Feed
 // shows what it says, up to a note's length, and the way to open it.
@@ -233,9 +233,19 @@ test("Jump to Feed opens the Feed at the page's note", async ({ page }) => {
   await post(page, `${title}\nbody`);
   await noteAction(page, title, "Make a page");
   await page.getByRole("button", { name: "Back to the Feed" }).click();
-  // Enough notes after it that the Feed opens away from it.
-  for (let i = 0; i < 12; i++) await post(page, unique(`after ${i}`) + "\n" + "line\n".repeat(4));
   await noteItem(page, title).getByRole("link", { name: `Open page: ${title}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  // More notes after it than the Feed first loads (50), so it has to load
+  // back to the page. Through the API: typed one by one they take longer
+  // than the test has (coregateway#239).
+  const after = await Promise.all(
+    Array.from({ length: 55 }, async (_, i) => {
+      const res = await page.request.post(`${API_URL}/api/coreban/notes`, { data: { text: unique(`after ${i}`) } });
+      expect(res.ok()).toBe(true);
+      return ((await res.json()) as { id: string }).id;
+    }),
+  );
+  await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 
   await pageAction(page, "Jump to Feed");
@@ -243,4 +253,5 @@ test("Jump to Feed opens the Feed at the page's note", async ({ page }) => {
   const item = noteItem(page, title);
   await expect(item).toHaveClass(/feed-landed/);
   await expect(item).toBeInViewport();
+  for (const id of after) await page.request.delete(`${API_URL}/api/coreban/notes/${id}`);
 });

@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Suspense, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
 import { motion } from "motion/react";
@@ -9,13 +9,17 @@ import { Odometer } from "@/components/ui/odometer";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePeriodBudget } from "@/hooks/use-budget";
-import { useComingUp } from "@/hooks/use-coming-up";
+import { useComingUp, useNextAhead } from "@/hooks/use-coming-up";
 import { useDueToday, useLatestNotes } from "@/hooks/use-home";
 import { useQuests } from "@/hooks/use-quests";
+import { useToday } from "@/hooks/use-today";
 import { todayISODate } from "@/lib/budget-period";
 import { dayMoney, figureSize, wholePeso } from "@/lib/day-money";
+import { clockLabel } from "@/lib/format";
 import { growPage } from "@/lib/grow-page";
 import { fetchKanbanBoard, fetchKanbanBoards } from "@/lib/kanban";
+import { formatDay } from "@/lib/kanban-schedule";
+import { lazyPart } from "@/lib/lazy-page";
 import { isCleared, questsOn } from "@/lib/quests";
 import { cn } from "@/lib/utils";
 import { defaultBoardOf } from "@/pages/dashboard/kanban/board-logic";
@@ -26,12 +30,15 @@ import { noteLabel } from "./latest-notes-card";
 import { QuestsPanel } from "./quests-panel";
 import { ServiceHealthLine } from "./service-health-line";
 
+// Below the fold, and big: Home shows first, then this.
+const CalendarTile = lazyPart(() => import("./calendar-card").then((m) => ({ default: m.CalendarTile })));
+
 const TILE = "relative block overflow-hidden rounded-xl border border-border bg-card text-left outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const CAPS = "font-mono text-[10px] uppercase text-muted-foreground";
 
 const Label = ({ children, end, narrow }: { children: ReactNode; end?: ReactNode; narrow?: boolean }) => (
   <span className={cn("flex items-baseline justify-between gap-2 leading-5", CAPS, narrow ? "tracking-[0.06em]" : "tracking-[0.12em]")}>
-    <span className="truncate">{children}</span>
+    <span className={cn(narrow ? "leading-4" : "truncate")}>{children}</span>
     {end}
   </span>
 );
@@ -53,8 +60,8 @@ function Tile({ to, label, className, children }: { to: string; label: string; c
 }
 
 // PhoneTiles is Home under the sky on a phone (coregateway#238): the day's
-// quests, ticked on the tile, beside the day's money and what is next; then
-// the cards due, and the last note.
+// quests, ticked on the tile, beside the day's money and the next event; then
+// Core's reminder, the cards due, the last note and the calendar.
 export function PhoneTiles() {
   const { isAdmin } = useAuth();
   const { quests, today } = useQuests();
@@ -91,9 +98,12 @@ export function PhoneTiles() {
         <MoneyTile />
         {!calm && <NextTile />}
       </div>
+      <DailyQuote className="px-1.5 py-3" />
       <BoardTile />
       <NoteTile />
-      <DailyQuote className="px-1.5 pt-5" />
+      <Suspense fallback={<div className="h-120 animate-pulse rounded-xl border border-border bg-card" />}>
+        <CalendarTile />
+      </Suspense>
       {isAdmin && <ServiceHealthLine className="min-h-11 px-1.5" />}
       {allQuests && <QuestsPanel from={() => questsTile.current?.getBoundingClientRect() ?? null} onClose={() => setAllQuests(false)} />}
     </div>
@@ -142,34 +152,45 @@ function MoneyTile() {
   );
 }
 
+// NextTile is the next event: the first thing still ahead today or, with
+// nothing left today, on the days after it (coregateway#240).
 function NextTile({ wide }: { wide?: boolean }) {
+  const today = useToday();
   const { rows, loading, missing } = useComingUp();
-  const ahead = rows.filter((r) => !r.warn);
-  const next = ahead[0];
-  const nothing = missing.length > 0 ? "Couldn't load your day." : "Nothing else today.";
+  const left = rows.filter((r) => !r.warn);
+  const next = left[0];
+  const ahead = useNextAhead(!loading && !next);
+  const year = Number(today.slice(0, 4));
+  const waiting = !next && (loading || (ahead.loading && !ahead.next));
+  const shown = next
+    ? { title: next.title, day: `Today, ${formatDay(today, year).split(" ").slice(1).join(" ")}`, time: next.when === "Today" ? null : next.when }
+    : ahead.next && { title: ahead.next.title, day: formatDay(ahead.next.day, year), time: ahead.next.time && clockLabel(ahead.next.time) };
   return (
-    <Tile to="/dashboard/kanban/calendar" label="Coming up" className={cn("flex flex-col", wide ? "row-span-2 min-h-68 px-3.5 py-3" : "min-h-32 px-3 py-3")}>
-      <Label narrow={!wide}>{wide ? "Coming up" : "Next"}</Label>
-      {loading && !next ? (
+    <Tile to="/dashboard/kanban/calendar" label="Next event" className={cn("flex flex-col", wide ? "row-span-2 min-h-68 px-3.5 py-3" : "min-h-32 px-3 py-3")}>
+      <Label narrow={!wide}>{wide && left.length > 1 ? "Coming up today" : "Next event"}</Label>
+      {waiting ? (
         <Waiting className={wide ? "h-28" : "h-12"} />
-      ) : !next ? (
-        <span className={cn("mt-1 leading-snug text-muted-foreground", !wide && "text-xs")}>{nothing}</span>
-      ) : wide ? (
+      ) : !shown ? (
+        <span className={cn("mt-1 leading-snug text-muted-foreground", !wide && "text-xs")}>
+          {missing.length > 0 || ahead.failed ? "Couldn't load your events." : "Nothing coming up."}
+        </span>
+      ) : wide && left.length > 1 ? (
         <span className="mt-2.5 flex flex-col gap-3">
-          {ahead.slice(0, 4).map((r) => (
+          {left.slice(0, 4).map((r) => (
             <span key={r.key}>
               <span className="block font-mono text-[11px] tabular-nums text-muted-foreground">{r.when}</span>
               <span className="line-clamp-2 font-medium leading-snug wrap-anywhere">{r.title}</span>
             </span>
           ))}
-          {ahead.length > 4 && <span className="text-sm text-muted-foreground">And {ahead.length - 4} more</span>}
+          {left.length > 4 && <span className="text-sm text-muted-foreground">And {left.length - 4} more</span>}
         </span>
       ) : (
         <>
-          <span className="mt-1 line-clamp-4 text-[0.9375rem] font-medium leading-tight wrap-anywhere">{next.title}</span>
-          <span className="mt-auto pt-2 font-mono text-[11px] tabular-nums text-muted-foreground">
-            {next.when}
-            {ahead.length > 1 && <span className="block">+{ahead.length - 1} more</span>}
+          <span className={cn("mt-1 line-clamp-4 font-medium wrap-anywhere", wide ? "text-lg leading-snug" : "text-[0.9375rem] leading-tight")}>{shown.title}</span>
+          <span className="mt-auto pt-2 font-mono text-[11px] leading-4 tabular-nums text-muted-foreground">
+            <span className="block text-foreground">{shown.day}</span>
+            {shown.time && <span className="block">{shown.time}</span>}
+            {left.length > 1 && <span className="block">+{left.length - 1} more</span>}
           </span>
         </>
       )}
@@ -234,7 +255,7 @@ function NoteTile() {
   return (
     <Tile to="/dashboard/feed" label="Last note" className="flex min-h-20 flex-col px-3.5 py-3">
       <Label end={note && <span className="shrink-0">{formatDistanceToNowStrict(parseISO(note.posted_at), { addSuffix: true })}</span>}>Last note</Label>
-      {isLoading ? <Waiting /> : <span className={cn("mt-1 line-clamp-3 leading-snug wrap-anywhere", !note && "text-muted-foreground")}>{error ? "Couldn't load your notes." : note ? noteLabel(note) : "No notes yet."}</span>}
+      {isLoading ? <Waiting /> : <span className={cn("mt-1 line-clamp-3 whitespace-pre-line leading-snug wrap-anywhere", !note && "text-muted-foreground")}>{error ? "Couldn't load your notes." : note ? noteLabel(note) : "No notes yet."}</span>}
     </Tile>
   );
 }

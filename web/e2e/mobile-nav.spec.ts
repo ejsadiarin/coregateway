@@ -9,9 +9,11 @@ test("the bar's tabs are the main services, and More holds the rest", async ({ p
   await login(page);
 
   const bar = page.getByRole("navigation").filter({ has: page.getByRole("button", { name: "More" }) });
-  for (const name of ["Home", "Calendar", "Kanban", "Money", "Feed"]) {
+  for (const name of ["Home", "Draw", "Money", "Kanban", "Feed"]) {
     await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
   }
+  // Kanban and Feed are on the right, under the thumb (coregateway#240).
+  await expect(bar.getByRole("button")).toHaveText(["Home", "Draw", "Money", "Kanban", "Feed", "More"]);
   await expect(page.getByRole("button", { name: "Add", exact: true })).toBeVisible();
 
   // A page under a tab lights that tab: Expenses is under Money.
@@ -21,7 +23,7 @@ test("the bar's tabs are the main services, and More holds the rest", async ({ p
   await bar.getByRole("button", { name: "More" }).click();
   const more = page.getByRole("dialog", { name: "More pages" });
   await expect(more.getByRole("button", { name: "Expenses" })).toHaveAttribute("aria-current", "page");
-  for (const name of ["Draw", "Reminders", "Incomes", "Exchange", "Settings"]) {
+  for (const name of ["Calendar", "Reminders", "Incomes", "Exchange", "Settings"]) {
     await expect(more.getByRole("button", { name, exact: true })).toBeVisible();
   }
 
@@ -53,20 +55,20 @@ test("tapping the tab you're in shows the pages under it", async ({ page }) => {
   await page.waitForURL("**/dashboard/feed/pages");
   await expect(tray).toBeHidden();
 
-  // Kanban's tray holds This week and Reminders; Escape closes it.
+  // Kanban's tray holds This week, Calendar and Reminders; Escape closes it.
   await page.goto("/dashboard/kanban");
   await bar.getByRole("button", { name: "Kanban", exact: true }).click();
   const kanban = page.getByRole("menu", { name: "Kanban pages" });
-  for (const name of ["Kanban", "This week", "Reminders"]) {
+  for (const name of ["Kanban", "This week", "Calendar", "Reminders"]) {
     await expect(kanban.getByRole("menuitem", { name, exact: true })).toBeVisible();
   }
   await page.keyboard.press("Escape");
   await expect(kanban).toBeHidden();
 
   // A tab with nothing under it opens no tray.
-  await bar.getByRole("button", { name: "Calendar", exact: true }).click();
-  await page.waitForURL("**/dashboard/kanban/calendar");
-  await bar.getByRole("button", { name: "Calendar", exact: true }).click();
+  await bar.getByRole("button", { name: "Draw", exact: true }).click();
+  await page.waitForURL("**/dashboard/draw");
+  await bar.getByRole("button", { name: "Draw", exact: true }).click();
   await expect(page.getByRole("menu")).toBeHidden();
 });
 

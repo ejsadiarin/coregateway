@@ -39,13 +39,14 @@ worker runs); only the share sheet listing the app needs the phone.
 
 ## Phone navigation
 
-A phone navigates with the bottom bar: Home, Calendar, Kanban, Money and Feed
+A phone navigates with the bottom bar: Home, Draw, Money, Kanban and Feed
 are its tabs (tap the tab you're in for the pages under it), and every other
-page, Draw included, is under **More**. Money is what was called Budget; its
+page is under **More**. Kanban and Feed sit on the right, under a right thumb
+(coregateway#240); Calendar is in Kanban's pages and under More. Money is what was called Budget; its
 addresses are still `/dashboard/budget`, and the command palette finds it by
 either name. The floating nav orb is gone (coregateway#222).
 
-**+**, in the middle of the bar (coregateway#238), adds something from any
+**+**, the circle standing over the middle of the bar (coregateway#238), adds something from any
 page. **Expense** opens Money's own sheet and **Card** the New card composer
 (your default board, or pick another). **Note** is written in place and goes to
 the Feed through the Outbox, so it works offline; closed by accident, what you
@@ -67,10 +68,17 @@ Under the sky, Home is tiles (coregateway#238, `src/components/home/phone-tiles.
 - **Left today**: what is safe to spend today, the same figure a wider screen
   shows, in whole pesos rounded down. The tile drains as the day's money is
   spent, and turns to **Over** when it is.
-- **Next**: what comes next today, and how many more there are.
+- **Next event**: what comes next, with its date and time: an event, a reminder
+  or a due card. With nothing left today it is the first thing on the days
+  after (calendars are read 30 days ahead).
+- *Core reminds you*.
 - **Due today**: the cards due, how the default board stands, and from Friday
   the cards that will slip when a weekly board's week ends.
-- **Last note**, then *Core reminds you* and, for an admin, the services.
+- **Last note**: the last plain note or page. Notes standing for an expense,
+  income, card or reminder are passed over, here and in a wider screen's
+  Latest notes.
+- **Calendar**: the month or week, as on the Calendar page; tap a day for what
+  is on it. Then, for an admin, the services.
 
 If every quest is already cleared when Home opens, what's coming up takes the
 wide place instead. Each tile grows into its page where the browser has view

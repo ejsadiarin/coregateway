@@ -71,7 +71,8 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             isDrawEditor ? "route-fade" : route.from && `route-from-${route.from}`,
             isDrawEditor
               ? "min-h-0 max-md:overflow-hidden max-md:pb-0"
-              : "pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0",
+              : // The bar, and the + standing over its edge (coregateway#240).
+                "pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-0",
           )}
         >
           <PageErrorBoundary>{children}</PageErrorBoundary>
@@ -83,7 +84,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           id={MODE_ROW_ID}
           className={cn(
             "shrink-0 bg-background [--mode-row-x:1rem] md:[--mode-row-x:2rem] lg:[--mode-row-x:4rem]",
-            "not-empty:pb-[calc(4rem+env(safe-area-inset-bottom))] md:not-empty:pb-0",
+            "not-empty:pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:not-empty:pb-0",
           )}
         />
       </div>

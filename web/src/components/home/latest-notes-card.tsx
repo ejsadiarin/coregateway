@@ -3,24 +3,19 @@ import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useLatestNotes } from '@/hooks/use-home';
+import { pagePreview, pageTitle } from '@/lib/note-page';
 import type { Note } from '@/types/feed';
 
-// noteLabel is a note in a line: its text, or what it holds.
+// noteLabel is a note's words without their markdown marks, or what it
+// holds when it has none.
 export function noteLabel(note: Note): string {
-  const text = note.text.trim();
-  if (text) return text;
-  switch (note.link?.kind) {
-    case 'reminder':
-      return note.link.reminder?.message ?? 'Reminder';
-    case 'card':
-      return note.link.card?.title ?? 'Card';
-    case 'expense':
-      return 'Expense';
-    case 'income':
-      return 'Income';
-    default:
-      return 'Note';
-  }
+  if (note.text.trim()) return [pageTitle(note.text), pagePreview(note.text)].filter(Boolean).join('\n');
+  const files = note.attachments ?? [];
+  const one = files[0];
+  if (!one) return 'Note';
+  if (files.every((f) => f.kind === 'image')) return files.length > 1 ? `${files.length} photos` : 'Photo';
+  if (files.length > 1) return `${files.length} files`;
+  return one.kind === 'video' ? 'Video' : one.filename;
 }
 
 export function LatestNotesCard({ className }: { className?: string }) {

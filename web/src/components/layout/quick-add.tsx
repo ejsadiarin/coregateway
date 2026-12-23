@@ -24,7 +24,8 @@ const CHOICES: { id: "expense" | "card" | "note"; label: string; hint: string; i
   { id: "note", label: "Note", hint: "Something to remember", icon: NotebookPen, hue: "var(--muted-foreground)" },
 ];
 
-const SMALL = 48;
+// A circle standing over the bar's top edge (coregateway#240).
+const SMALL = 60;
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 // QuickAdd is the + in the middle of the phone's bar (coregateway#238): it
@@ -88,13 +89,13 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
       </AnimatePresence>
       <motion.div
         data-add-panel
-        className={cn("fixed bottom-[calc(0.5rem+env(safe-area-inset-bottom))] left-1/2 z-50 overflow-hidden shadow-lg shadow-black/30", open && "ring-1 ring-inset ring-border")}
+        className={cn("fixed bottom-[calc(1.125rem+env(safe-area-inset-bottom))] left-1/2 z-50 overflow-hidden", open ? "shadow-lg shadow-black/30 ring-1 ring-inset ring-border" : "ring-4 ring-background")}
         style={{ x: "-50%", y }}
         initial={false}
         animate={{
           width: open ? size.w : SMALL,
           height: open ? size.h : SMALL,
-          borderRadius: open ? 16 : 12,
+          borderRadius: open ? 16 : SMALL / 2,
           backgroundColor: open ? "var(--popover)" : "var(--primary)",
         }}
         transition={open ? { type: "spring", duration: 0.45, bounce: 0.14 } : { duration: 0.28, ease: EASE }}
@@ -114,7 +115,7 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
             open && "pointer-events-none rotate-45 opacity-0",
           )}
         >
-          <Plus className="size-6" aria-hidden />
+          <Plus className="size-7" aria-hidden />
         </button>
         <AnimatePresence>
           {open && (

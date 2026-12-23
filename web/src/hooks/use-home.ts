@@ -25,13 +25,25 @@ function dueOn(card: KanbanCard, today: Date): boolean {
   return isSameDay(date, today);
 }
 
-// useLatestNotes reads the newest unarchived notes for Home's summary.
+const LATEST = 3;
+
+// useLatestNotes reads the newest things the owner wrote, for Home: plain
+// notes and pages. A note standing for an expense, income, card or reminder
+// says nothing on its own, so it is passed over (coregateway#240), however
+// many of them come first.
 export function useLatestNotes() {
   return useQuery<Note[]>({
     queryKey: homeKeys.latestNotes(),
     queryFn: async () => {
-      const page = await fetchFeed(undefined, "all");
-      return page.notes.filter((note) => !note.archived_at).slice(-3).reverse();
+      const written: Note[] = [];
+      let before: string | undefined;
+      do {
+        // "notes" leaves out the budget's; a page is oldest first.
+        const page = await fetchFeed(before, "notes");
+        written.push(...page.notes.filter((note) => !note.link && !note.archived_at).reverse());
+        before = page.older ?? undefined;
+      } while (before && written.length < LATEST);
+      return written.slice(0, LATEST);
     },
     staleTime: 60000,
     retry: false,

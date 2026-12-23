@@ -1,7 +1,9 @@
-import type { CalendarEvent } from "@/lib/calendar-feeds";
+import { eventDays, eventTime, type CalendarEvent } from "@/lib/calendar-feeds";
 import { weekdayOf } from "@/lib/daily";
+import type { DueCard as DatedCard } from "@/lib/due-calendar";
 import type { KanbanThisWeek } from "@/lib/kanban-weeks";
 import type { DueCard, DueToday } from "@/hooks/use-home";
+import type { KanbanReminder } from "@/types/kanban";
 
 // Coming up (coregateway#210): what is still ahead today, in order, and the
 // cards that will slip when the week ends.
@@ -114,4 +116,43 @@ export function comingUp({
         }))
       : [];
   return [...timed.map(({ at: _, ...row }) => row), ...allDay, ...slips];
+}
+
+// Ahead is the first thing on a day after today: its day (YYYY-MM-DD) and
+// its time (HH:MM), null when it takes the whole day.
+export interface Ahead {
+  title: string;
+  day: string;
+  time: string | null;
+}
+
+// nextAhead is what comes first after today, for a day with nothing left in
+// it. Every service writes its times in the owner's timezone, so they are
+// read as written. A day's timed things come before its whole-day ones, as
+// in comingUp.
+export function nextAhead({
+  today,
+  events = [],
+  cards = [],
+  reminders = [],
+}: {
+  today: string;
+  events?: CalendarEvent[];
+  cards?: DatedCard[];
+  reminders?: KanbanReminder[];
+}): Ahead | undefined {
+  const all: Ahead[] = [
+    ...events.map((e) => {
+      const day = eventDays(e)[0];
+      return { title: e.title || "Busy", day, time: eventTime(e, day) };
+    }),
+    ...cards.filter((c) => c.card.status !== "done").map((c) => ({ title: c.card.title, day: c.day, time: c.time })),
+    ...reminders.flatMap((r) =>
+      r.next_fire_at
+        ? [{ title: r.message.trim() || r.card?.title || "Reminder", day: r.next_fire_at.slice(0, 10), time: r.next_fire_at.slice(11, 16) }]
+        : [],
+    ),
+  ].filter((a) => a.day > today);
+  const at = (a: Ahead) => `${a.day}T${a.time ?? "99:99"}`;
+  return all.sort((a, b) => at(a).localeCompare(at(b)))[0];
 }
