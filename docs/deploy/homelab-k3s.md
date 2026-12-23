@@ -4441,8 +4441,11 @@ worth bringing back: they watch the cluster from outside it.
 | Gitea | Repositories: Longhorn `nightly-b2` (`gitea-data`). Database: CloudNativePG + Barman Cloud plugin (section 16.4) | `…/longhorn`; `…/cnpg/gitea` | Nightly; continuous WAL, daily base |
 | Keys that unlock everything | The off-site store (section 2) | Off every node | On change |
 
-**Known gaps (2026-12-13).** Two things about the restic job are not done
-yet. Neither blocks the migration:
+To start all of it by hand, before a risky change: `,backup-now`
+([`homelab-backup-restore.md`](./homelab-backup-restore.md) section 2.4).
+
+**Known gaps.** The first two are about the restic job (2026-12-13), the third
+about the Feed (2026-12-23). None blocks the migration:
 
 1. **It does not run by itself.** `homelab` has no timer; `,backup-homelab`
    runs only when you run it. The timer goes on `sirius` right after the
@@ -4458,6 +4461,9 @@ yet. Neither blocks the migration:
    target list (for example one from 2024 with only `~/wizardry`) are
    pruned by the same rule, so look at `restic snapshots` once before the
    first run.
+3. **The Feed's images and videos have no backup.** R2 holds the only copy. A
+   nightly copy to B2 closes it, after the migration:
+   [`coreban-attachments.md`](./coreban-attachments.md) section 10.
 
 **In the off-site store (section 2), or nothing above can be restored:**
 

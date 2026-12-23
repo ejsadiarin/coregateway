@@ -74,6 +74,7 @@ that can destroy data starts with a hostname guard. **Agents: read
 | Databases, second copy | Logical dumps | The gateway's `pg_dump`; Immich's nightly dump | Longhorn volume `coregateway-backups`; `library/backups` | Nightly | 3; 14 | A day |
 | Volumes | Every Longhorn volume (ntfy, gateway dumps, Gitea, Grafana, ML cache) | Longhorn backups | `…/longhorn` | 02:30 | 14 | A day |
 | Volume records | Longhorn's PVs, PVCs, volumes, recurring jobs | Longhorn system backup | `…/longhorn` | 03:15 | 7 | A day |
+| Feed attachments | Images and videos in coreban's Feed | **None yet**: R2 holds the only copy ([`coreban-attachments.md`](./coreban-attachments.md) section 10) | – | – | – | Everything in the bucket |
 | Host files on `sirius` | Immich library, `~/vault` | restic (`,backup-homelab`) | The restic bucket | 03:00 | Until pruned | A day (the phone keeps new photos) |
 | Cluster state | Every Kubernetes object | k3s etcd snapshots | `…/etcd` | Every 6 h | 7 days | 6 hours; used by path B only |
 
@@ -146,6 +147,7 @@ so every drill tests the procedure a real loss would use.
 | Every database's recovery form | Section 2.2 below |
 | restic on `sirius` | [`homelab-k3s.md`](./homelab-k3s.md) section 3.2 step 2 |
 | The daily check | Section 2.3 below |
+| All of it at once, by hand | Section 2.4 below |
 
 ### 2.2 Databases are kept in their recovery form
 
@@ -167,6 +169,9 @@ spec:
   bootstrap:
     recovery:
       source: origin
+      database: coredb                # or the default name, `app`, is assumed
+      owner: neondb_owner
+      secret: {name: coredb-owner}
   externalClusters:
     - name: origin
       plugin:
@@ -288,6 +293,31 @@ sudo env MAX_H=0 ETCD_MAX_H=0 /usr/local/bin/backup-check; echo "rc=$?"
 
 Once restic runs on `sirius`, also stop its timer for a day and check that
 the morning's notification arrives.
+
+### 2.4 Every backup now: `,backup-now`
+
+The nightly jobs each run by themselves, so one that fails does not stop the
+others, and 2.3 checks them all in one place. `,backup-now`
+(`core-infra/scripts/,backup-now`) starts the same backups by hand, waits, and
+prints one pass/fail list. Run it on the laptop before anything risky:
+
+```sh
+,backup-now               # everything
+,backup-now --no-restic   # the cluster only, a few minutes
+,backup-now --check       # starts nothing: the age of every cluster backup
+```
+
+| Part | What it does |
+|---|---|
+| Databases | A CloudNativePG base backup of every `Cluster` |
+| Volumes | Longhorn's `nightly-b2`, a check that every volume has a new backup, then `nightly-system` |
+| Host files | `,backup-homelab` and `,verify-backup` over SSH, on `homelab`. Once the Immich library is on `sirius`, change the script's default `RESTIC_ON` |
+| etcd | Only its age: k3s snapshots it every 6 hours |
+
+Each run counts towards what Longhorn keeps (14 volume and 7 system backups),
+so every extra run shortens that history by a night. It is not a restore
+script: that is section 7's `homelab-restore`, written after the first full
+drill.
 
 ---
 
