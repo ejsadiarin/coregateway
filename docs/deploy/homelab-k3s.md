@@ -2926,8 +2926,10 @@ running version, because old pods serve traffic until the new ones are ready.
 `MIGRATION_URL` names `coredb-rw` directly, never the pooler: goose holds
 a session lock while it migrates (coreban's since coreban#70), so two runs
 at once wait for each other instead of both applying a version. To reach
-`coredb-rw` from the laptop, port-forward it as in 15.8 step 5 and put
-`127.0.0.1` in the URL.
+`coredb-rw` from the laptop, run
+`kubectl -n coregateway port-forward svc/coredb-rw 5434:5432` and put
+`127.0.0.1:5434` in the URL. If it stops with "lost connection to pod",
+check `make migrate-status` before running anything again.
 
 The cluster's copy of `MIGRATION_URL` (15.2) is for backups only; nothing in
 the cluster runs migrations
