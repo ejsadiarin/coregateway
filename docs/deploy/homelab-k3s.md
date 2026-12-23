@@ -33,7 +33,7 @@ of it: it grows the cluster once a third machine, `zolt`, exists.
 | 2 | Join the N100 as `homelab` | Section 6 | Adds k3s beside Docker; Compose keeps running |
 | 3 | Secrets, Flux, controllers, storage, certificates, Gateways, tailnet, tunnel | Sections 7–14 | No |
 | 4 | Platform backups work, and the platform drill passes | **Done 2026-12-23**: backups run by themselves (detached volumes too, build guide 10.2), the daily check is on `sirius`, and the platform drill on the spare laptop `drill` passed ([`homelab-backup-restore.md`](./homelab-backup-restore.md), its run log) | No: the drill runs on a separate machine |
-| 5 | Syncthing and restic on `sirius` | Section 3.2 | No: `sirius` joins the vault as one more device |
+| 5 | Syncthing and restic on `sirius` | **Done 2026-12-23**: section 3.2 steps 1 and 2 (its Verify table, first row). Steps 3 and 4 come with step 6, the timer with step 7 | No: `sirius` joins the vault as one more device |
 | 6 | `coredb` into CloudNativePG, then the coregateway stack (vault worker and journal on `sirius`), then ntfy | Section 15.8, then 15.1–15.7, then 16.1 and 3.2 step 4 | Moves those services and their database: a short CORE outage at the database move; `homelab`'s vault becomes a receive-only copy |
 | 7 | Immich, library copied to `sirius` | [`immich-migration.md`](./immich-migration.md) | An hour of Immich downtime |
 | 8 | Glance, BentoPDF, then Gitea | Sections 16.2–16.4 | Each is down for minutes, Gitea for its copy; their `*.local` names stop. Gitea waits for room on `homelab` (Immich's decommission frees it) |
