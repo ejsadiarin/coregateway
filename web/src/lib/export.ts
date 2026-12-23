@@ -6,7 +6,7 @@ import type { FilePart, ImportResponse } from "@/types/export";
 // The parts this gateway offers, in its export order. Adding a service's
 // part is one entry here and one in the gateway's export.Parts.
 export const EXPORT_PARTS = [
-  { name: "budget", format: "coregateway.budget", label: "Budget", blurb: "Expenses, incomes, recurring rules and tags" },
+  { name: "budget", format: "coregateway.budget", label: "Budget", blurb: "Expenses, incomes, recurring rules, tags, your money plan and trips" },
   { name: "kanban", format: "coregateway.kanban", label: "Kanban and Feed", blurb: "Boards, cards, reminders, quests and notes" },
   { name: "draw", format: "coregateway.draw", label: "Draw", blurb: "Whiteboards with their side docs" },
   { name: "account", format: "coregateway.account", label: "Account", blurb: "Your email, role and timezone, for reference", exportOnly: true },

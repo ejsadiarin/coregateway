@@ -426,7 +426,7 @@ function ImportResults({ result }: { result: ImportResponse }) {
                   <dt className="sr-only">Kind</dt>
                   {counts.map(([entity, c]) => (
                     <div key={entity} className="contents">
-                      <dt className="capitalize text-muted-foreground">{entity}</dt>
+                      <dt className="capitalize text-muted-foreground">{entity.replace(/_/g, " ")}</dt>
                       <dd className="tabular-nums">{c.created} new</dd>
                       <dd className="tabular-nums text-muted-foreground">{c.skipped} already here</dd>
                     </div>

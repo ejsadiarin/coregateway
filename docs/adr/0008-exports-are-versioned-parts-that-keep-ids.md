@@ -41,3 +41,7 @@ Two things the first version left out now travel, each under its own rule:
 **Consequences**: credentials still stay out of every plain export. An encrypted file is only as strong as its passphrase (at least 8 characters), and a lost passphrase loses the file: nothing on the server can open it. The web learns an encrypted file's parts by opening it with a dry run, which uploads it whole. Preferences stay per device: importing on a phone sets the phone's, and nothing follows the account.
 
 **Considered options**: encrypting in the browser (rejected: a zip with media is streamed to disk by the browser and never held by the page, so the page can't encrypt it); keeping preferences on the account (rejected: it would need a table and would make per-device choices such as the theme follow every device); carrying calendar addresses in plain exports (rejected: a plain export is meant to be safe to keep anywhere).
+
+## Amendment (2026-12-23): the budget part carries the money plan and trips
+
+The budget part gained three optional fields (#243): `plan` (savings and investments balances, and the salary split), `trips` (with only the expenses put in or left out by hand) and `dismissed_nudges`. The version stays 1, since a file without them is still valid. An older corefinance ignores them. A plan has no id: the owner's own plan stays as it is, and a file's plan is only added where there is none. A dismissed nudge's key can hold an id (a salary's income, a trip), so a copy derives the ids inside keys too.
