@@ -43,12 +43,20 @@ import { Link } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { safeFormat } from "@/lib/utils";
 import { formatPeso, formatSigned } from "@/lib/format";
+import { PhoneMoney } from "@/components/budget/phone-money";
+import { useIsPhone } from "@/hooks/use-is-phone";
 import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/components/ui/toast";
 import { ExpenseDetailDialog } from "@/components/budget/expense-detail-dialog";
 import type { BudgetPeriod, Expense, Income, UpdateIncomeRequest, CreateExpenseRequest, UpdateExpenseRequest } from "@/types/api";
 
-export default function BudgetDashboard() {
+// A phone has one figure, a chart and the list (coregateway#241); a wider
+// screen the cards.
+export default function BudgetPage() {
+  return useIsPhone() ? <PhoneMoney /> : <BudgetDashboard />;
+}
+
+function BudgetDashboard() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   // The selected period lives in the URL so it survives a reload and shared

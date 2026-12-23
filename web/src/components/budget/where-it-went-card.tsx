@@ -47,7 +47,9 @@ export function WhereItWentCard({ period, date, className }: WhereItWentCardProp
         ) : error ? (
           <p className="text-sm text-muted-foreground">Failed to load spending by category</p>
         ) : changes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No spending in this period.</p>
+          <p className="text-sm text-muted-foreground">
+            {priorities.total > 0 ? "None of this period's spending has a category yet." : 'No spending in this period.'}
+          </p>
         ) : (
           <>
             <div className="divide-y divide-border/60">

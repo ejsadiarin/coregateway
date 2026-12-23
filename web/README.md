@@ -84,6 +84,23 @@ If every quest is already cleared when Home opens, what's coming up takes the
 wide place instead. Each tile grows into its page where the browser has view
 transitions (`src/lib/grow-page.ts`). From 768px up Home keeps its cards.
 
+## Money on a phone
+
+Below 768px, Money (coregateway#241, `src/components/budget/phone-money.tsx`)
+is one figure and what is behind it; a wider screen has a card for each figure.
+
+- **Day, Week, Month**, then what is **left** in that period, or how far
+  **over** it is, in whole pesos that never look better than they are.
+- **Seven bars** of spending. A tap on one shows that day, week or month; the
+  arrows go on, a year back at most for the chart. None of this is a step for
+  Back, which goes Home.
+- **The entries**, expenses and incomes together, by day, with the ones still
+  waiting to send. A tap opens one to edit, skip or delete. An expense without
+  a category asks *What was it for?* and takes one in place.
+- **The rest of the figures**: on hand, how long it lasts, money in and out,
+  bills still due, where it went, coming up and the spending calendar. It is
+  read only when opened, and stays open or shut on that device.
+
 ## Keyboard
 
 **Command palette.** Ctrl+K (⌘K on a Mac) opens it from anywhere; on a

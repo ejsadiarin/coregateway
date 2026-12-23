@@ -179,8 +179,8 @@ test("a past period has no safe-to-spend estimate", async ({ page }) => {
   await expect(card).toContainText("past period");
 });
 
-test("the headline works at phone width", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("the headline works at the narrowest width with cards", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(`/dashboard/budget?period=day&date=${today()}`);
   await expect(page.getByText("Money on hand", { exact: true })).toBeVisible();
   await expect(page.getByText("Period budget", { exact: true })).toBeVisible();

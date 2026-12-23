@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { clockLabel, formatPeso } from "@/lib/format";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { format, parseISO } from "date-fns";
 import { AlertTriangle, ChevronDown, Clock, ListFilter, Plus, Repeat, X } from "lucide-react";
 import { useOutbox } from "@/contexts/outbox-context";
@@ -77,7 +77,9 @@ export function LedgerPage({ kind }: { kind: LedgerKind }) {
   const sourceGroup = useId();
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
   const [openEntry, setOpenEntry] = useState<string | null>(null);
-  const [openRule, setOpenRule] = useState<string | null>(null);
+  // Money on a phone links to an entry's rule here (coregateway#241).
+  const linked = (useLocation().state as { rule?: string } | null)?.rule;
+  const [openRule, setOpenRule] = useState<string | null>(linked ?? null);
   // stale is what the last rule save's schedule change did to its entries.
   const [stale, setStale] = useState<{ rule: Rule; report: StaleReport } | null>(null);
   const [pickCategory, setPickCategory] = useState(false);

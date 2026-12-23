@@ -94,9 +94,9 @@ test("cash flow follows the period kind and shows the current bucket", async ({ 
     await expect(card).toContainText(`${peso(Number(todayBucket.spent))} spent`);
     await expect(card).toContainText(`${peso(Number(todayBucket.net))} net`);
 
-    // On a phone the current bucket is scrolled into view, not hidden at the
-    // right edge of the strip.
-    await page.setViewportSize({ width: 390, height: 844 });
+    // Where the strip is narrower than its bars the current bucket is
+    // scrolled into view, not hidden at its right edge.
+    await page.setViewportSize({ width: 768, height: 844 });
     const atEnd = await page.getByTestId("cash-flow-strip").evaluate(
       (element) => element.scrollLeft + element.clientWidth >= element.scrollWidth - 1,
     );
@@ -125,8 +125,8 @@ test("cash flow follows the period kind and shows the current bucket", async ({ 
   }
 });
 
-test("cash flow fits a phone width", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("cash flow fits the narrowest width with cards", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(`/dashboard/budget?period=day&date=${today()}`);
   const card = page.getByTestId("cash-flow-card");
   await expect(card).toBeVisible();

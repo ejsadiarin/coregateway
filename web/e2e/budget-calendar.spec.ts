@@ -97,6 +97,7 @@ test("an unavailable month shows no no-spend count", async ({ page }) => {
 test("calendar fits a phone width", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/dashboard/budget?period=day&date=${ymd(today())}`);
+  await page.getByRole("button", { name: "The rest of the figures" }).click();
   const card = page.getByTestId("spending-calendar-card");
   await expect(card).toBeVisible();
   const overflow = await page.evaluate(

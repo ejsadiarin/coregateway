@@ -1,0 +1,456 @@
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { format, parseISO } from "date-fns";
+import { ArrowRight, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Clock, Repeat } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Odometer } from "@/components/ui/odometer";
+import { SelectionPill } from "@/components/ui/selection-pill";
+import { useToast } from "@/components/ui/toast";
+import { useAuth } from "@/contexts/auth-context";
+import { saveFailureMessage, useCashFlow, useCurrentTotalMoney, usePeriodBudget, useTags } from "@/hooks/use-budget";
+import { entryInput, tagsOf, useEntries, useEntryTags, useKindCategories, useRules, useSaveEntry } from "@/hooks/use-ledger";
+import { useUserTimezone } from "@/hooks/use-user-timezone";
+import {
+  BUDGET_PERIODS,
+  BUDGET_PERIOD_LABELS,
+  budgetDateFrom,
+  budgetPeriodBounds,
+  budgetPeriodFrom,
+  budgetPeriodTitle,
+  stepBudgetDate,
+  todayISODate,
+} from "@/lib/budget-period";
+import { PICK_ANOTHER_CATEGORY } from "@/lib/category-error";
+import { wholePeso } from "@/lib/day-money";
+import { clockLabel, formatPeso } from "@/lib/format";
+import { clockOf, signed, type Entry } from "@/lib/ledger";
+import { BARS, barTick, bucketsFor, daysOf, periodName, periodsBack } from "@/lib/phone-money";
+import { cn } from "@/lib/utils";
+import { useWeekStart } from "@/lib/week-start";
+import type { BudgetPeriod, Category, PeriodBudgetResponse } from "@/types/api";
+import { ComingUpCard } from "./coming-up-card";
+import { EntryDetails } from "./ledger/entry-details";
+import { EntrySheet, type SheetTarget } from "./ledger/entry-sheet";
+import { SheetsCloseOnBack } from "./ledger/use-sheet-close";
+import { SpendingCalendarCard } from "./spending-calendar-card";
+import { WaitingLine } from "./waiting-line";
+import { WhereItWentCard } from "./where-it-went-card";
+
+const CAPS = "font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground";
+const EASE = [0.22, 1, 0.36, 1] as const;
+const ICON_BUTTON = "grid size-11 place-items-center rounded-lg text-muted-foreground active:bg-muted";
+// Rows listed before the rest wait for a tap.
+const SHOWN = 12;
+
+// PhoneMoney is Money on a phone (coregateway#241): what is left, the
+// spending behind it, and what it went on. The other figures fold away.
+export function PhoneMoney() {
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { isGuest } = useAuth();
+  const weekStart = useWeekStart();
+  const today = todayISODate();
+  const period = budgetPeriodFrom(params.get("period"));
+  const date = budgetDateFrom(params.get("date"));
+  const bounds = budgetPeriodBounds(period, date, weekStart);
+  const back = periodsBack(period, date, today, weekStart);
+  const name = periodName(period, back, bounds);
+  const budget = usePeriodBudget(period, date);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetTarget | null>(null);
+
+  // Not a step in history: Back goes Home, not through every period seen.
+  const show = (p: BudgetPeriod, d: string) => setParams({ period: p, date: d }, { replace: true });
+  // From where the browser is, not the last render: quick taps beat it.
+  const step = (by: 1 | -1) => show(period, stepBudgetDate(period, budgetDateFrom(new URLSearchParams(window.location.search).get("date")), by));
+  // A link can open the new-expense sheet; the address then forgets it.
+  const wantsNew = params.get("openExpense") === "true";
+  useEffect(() => {
+    if (!wantsNew) return;
+    if (!isGuest) setSheet({ mode: "new" });
+    setParams({ period, date }, { replace: true });
+  }, [wantsNew, isGuest, setParams, period, date]);
+
+  const expenses = useEntries("expense");
+  const incomes = useEntries("income");
+  const entries = useMemo(() => [...(expenses.data ?? []), ...(incomes.data ?? [])], [expenses.data, incomes.data]);
+  const open = openId ? entries.find((e) => e.id === openId) : undefined;
+
+  return (
+    <SheetsCloseOnBack.Provider value>
+      <div className="px-4 pt-3 pb-8">
+        <h1 className="sr-only">Money</h1>
+        {isGuest && <p className="mb-3 text-sm text-muted-foreground">Sample data. Register to keep your own.</p>}
+        <PeriodTabs period={period} onChange={(p) => show(p, date)} />
+        <div className="mt-2 -mr-2 flex min-h-11 items-center">
+          <span className={cn("flex-1", CAPS)} aria-live="polite">
+            {budgetPeriodTitle(period, bounds.start_date, bounds.end_date)}
+          </span>
+          {back !== 0 && (
+            <button type="button" onClick={() => show(period, today)} className="min-h-11 px-3 text-sm font-medium text-primary">
+              Today
+            </button>
+          )}
+          <button type="button" aria-label="Previous period" onClick={() => step(-1)} className={ICON_BUTTON}>
+            <ChevronLeft className="size-5" aria-hidden />
+          </button>
+          <button type="button" aria-label="Next period" onClick={() => step(1)} className={ICON_BUTTON}>
+            <ChevronRight className="size-5" aria-hidden />
+          </button>
+        </div>
+        <Left budget={budget.data} loading={budget.isLoading} name={name} current={back === 0} />
+        <Bars period={period} back={back} onPick={(d) => show(period, d)} />
+        <EntryList
+          key={`${period}-${bounds.start_date}`}
+          days={daysOf(entries, bounds, today)}
+          loading={expenses.isLoading || incomes.isLoading}
+          failed={expenses.isError || incomes.isError}
+          name={name}
+          grouped={period !== "day"}
+          onOpen={setOpenId}
+        />
+        <Rest budget={budget.data} period={period} date={date} back={back} onDay={(d) => show("day", d)} />
+      </div>
+
+      {open && (
+        <Details
+          entry={open}
+          onClose={() => setOpenId(null)}
+          onEdit={() => {
+            setOpenId(null);
+            setSheet({ mode: "edit", entry: open });
+          }}
+          onRule={(id) => navigate(`/dashboard/budget/${open.kind}s`, { state: { rule: id } })}
+        />
+      )}
+      <EntrySheet kind={sheet?.mode === "edit" ? sheet.entry.kind : "expense"} target={sheet} onClose={() => setSheet(null)} />
+    </SheetsCloseOnBack.Provider>
+  );
+}
+
+function PeriodTabs({ period, onChange }: { period: BudgetPeriod; onChange: (p: BudgetPeriod) => void }) {
+  const group = useId();
+  return (
+    <div role="group" aria-label="Budget period" className="grid grid-cols-3 rounded-lg border border-border p-0.5">
+      {BUDGET_PERIODS.map((p) => (
+        <button
+          key={p}
+          type="button"
+          aria-pressed={p === period}
+          onClick={() => onChange(p)}
+          className={cn("relative isolate min-h-10 rounded-md text-sm font-medium transition-colors", p === period ? "text-foreground" : "text-muted-foreground")}
+        >
+          {p === period && <SelectionPill group={group} className="rounded-md bg-muted" />}
+          {BUDGET_PERIOD_LABELS[p]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Left is the one figure: what the period still has, or how far over it is.
+function Left({ budget, loading, name, current }: { budget?: PeriodBudgetResponse; loading: boolean; name: string; current: boolean }) {
+  if (!budget) {
+    return loading ? (
+      <div className="mt-1 h-22 animate-pulse rounded-lg bg-muted" role="status" aria-label="Loading your money" />
+    ) : (
+      <p className="mt-1 text-muted-foreground">Couldn't load your money.</p>
+    );
+  }
+  const left = Number(budget.left);
+  const over = left < 0;
+  // Up when over, down when not: never better than it is.
+  const amount = over ? Math.ceil(-left) : Math.floor(left);
+  const funded = Number(budget.funded);
+  const perDay = Number(budget.safe_to_spend_per_day);
+  return (
+    <div data-testid="money-left">
+      <p className={cn("font-semibold leading-none tracking-tighter tabular-nums", over && "text-destructive")} style={{ fontSize: `min(3.75rem, ${Math.floor(150 / wholePeso(amount).length)}vw)` }}>
+        <Odometer value={amount} format={wholePeso} />
+      </p>
+      <p className="mt-2 text-muted-foreground">
+        {over ? "over" : "left"} {name}, {wholePeso(Number(budget.spent))}
+        {funded > 0 && ` of ${wholePeso(funded)}`} spent
+      </p>
+      {current && budget.period !== "day" && perDay > 0 && <p className="text-muted-foreground">{wholePeso(perDay)} a day is safe to spend</p>}
+      <WaitingLine from={budget.start_date} to={budget.end_date} className="mt-1" />
+    </div>
+  );
+}
+
+// Bars is what was spent in each of seven periods; one tapped is shown.
+function Bars({ period, back, onPick }: { period: BudgetPeriod; back: number; onPick: (date: string) => void }) {
+  const count = bucketsFor(back);
+  const { data, isLoading, isError } = useCashFlow(period, count ?? BARS);
+  const buckets = data?.buckets ?? [];
+  const shown = buckets.slice(0, BARS);
+  const max = Math.max(1, ...shown.map((b) => Number(b.spent)));
+  const chosen = buckets.length - 1 - back;
+  if (count === null || (!isLoading && (isError || shown.length === 0))) {
+    return <p className="mt-6 text-sm text-muted-foreground">{count === null ? "The chart goes back a year." : "Couldn't load the chart."}</p>;
+  }
+  if (isLoading) return <div className="mt-6 h-36 animate-pulse rounded-lg bg-muted" />;
+  return (
+    <div className="mt-6 flex h-36 gap-1.5" role="group" aria-label="Spending over time">
+      {shown.map((b, i) => {
+        const on = i === chosen;
+        const spent = Number(b.spent);
+        return (
+          <button
+            key={i}
+            type="button"
+            aria-pressed={on}
+            aria-label={`${budgetPeriodTitle(period, b.start_date, b.end_date)}: ${formatPeso(spent)} spent`}
+            onClick={() => onPick(b.start_date)}
+            className="flex min-w-0 flex-1 flex-col justify-end rounded-t-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="relative w-full flex-1 overflow-hidden rounded-t-sm border-b border-border">
+              <motion.span
+                aria-hidden
+                className={cn("absolute inset-0 rounded-t-sm transition-colors duration-200", on ? "bg-primary" : "bg-muted-foreground/30")}
+                initial={{ y: "100%" }}
+                animate={{ y: `${(1 - Math.max(0, spent) / max) * 100}%` }}
+                transition={{ duration: 0.45, ease: EASE, delay: i * 0.012 }}
+              />
+            </span>
+            <span className={cn("h-6 whitespace-nowrap pt-2 text-center font-mono text-[11px] leading-none tracking-tight", on ? "text-foreground" : "text-muted-foreground")}>
+              {barTick(period, b.start_date)}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+const dayLabel = (date: string, today: string) => (date === today ? "Today" : format(parseISO(date), "EEE d MMM"));
+
+function EntryList({
+  days,
+  loading,
+  failed,
+  name,
+  grouped,
+  onOpen,
+}: {
+  days: { date: string; entries: Entry[] }[];
+  loading: boolean;
+  failed: boolean;
+  name: string;
+  grouped: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const { data: spent = [] } = useKindCategories("expense");
+  const { data: earned = [] } = useKindCategories("income");
+  const categories = useMemo(() => new Map([...spent, ...earned].map((c) => [c.id, c])), [spent, earned]);
+  const [all, setAll] = useState(false);
+  const today = todayISODate();
+  const total = days.reduce((n, d) => n + d.entries.length, 0);
+  let room = all ? Infinity : SHOWN;
+  const shown = days.flatMap((d) => {
+    const entries = d.entries.slice(0, Math.max(0, room));
+    room -= entries.length;
+    return entries.length > 0 ? [{ ...d, entries }] : [];
+  });
+  return (
+    <section aria-label="Entries" className="mt-7">
+      {failed && <p className="text-sm text-muted-foreground">Couldn't load every entry.</p>}
+      {total === 0 && !failed && (loading ? <div className="h-32 animate-pulse rounded-lg bg-muted" /> : <p className="border-y border-border py-5 text-muted-foreground">Nothing recorded {name}.</p>)}
+      {shown.map((d) => (
+        <div key={d.date} className="mb-4">
+          {grouped && <h2 className={cn("pb-1", CAPS)}>{dayLabel(d.date, today)}</h2>}
+          <ul className="divide-y divide-border border-y border-border">
+            {d.entries.map((e) => (
+              <Row key={`${e.kind}-${e.id}`} entry={e} category={e.categoryId ? categories.get(e.categoryId) : undefined} choices={spent} onOpen={() => onOpen(e.id)} />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {total > SHOWN && !all && (
+        <button type="button" onClick={() => setAll(true)} className="min-h-11 w-full text-sm font-medium text-primary">
+          Show all {total}
+        </button>
+      )}
+      <div className="mt-1 flex gap-6">
+        {(["expense", "income"] as const).map((k) => (
+          <Link key={k} to={`/dashboard/budget/${k}s`} className="flex min-h-11 items-center gap-1 text-sm font-medium text-primary">
+            All {k}s <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// Row is one entry. An expense with no category asks for one in place; any
+// other opens its sheet.
+function Row({ entry: e, category, choices, onOpen }: { entry: Entry; category?: Category; choices: Category[]; onOpen: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const save = useSaveEntry(e.kind);
+  const zone = useUserTimezone().data?.timezone;
+  const { showToast } = useToast();
+  const skipped = e.status === "skipped";
+  const asks = e.kind === "expense" && !e.categoryId && !skipped && e.queued?.state !== "refused";
+  const at = clockOf(e.occurredAt, zone);
+  const about = asks ? "What was it for?" : skipped ? "Skipped" : (category?.name ?? (e.kind === "income" ? "Income" : "No category"));
+
+  const pick = async (categoryId: string) => {
+    try {
+      await save.mutateAsync({ id: e.id, input: entryInput(e, { categoryId }, zone), original: e });
+      setAsking(false);
+    } catch (err) {
+      showToast(saveFailureMessage(err, "Couldn't save the category: ", PICK_ANOTHER_CATEGORY), "error");
+    }
+  };
+
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={asks ? asking : undefined}
+        onClick={asks ? () => setAsking(!asking) : onOpen}
+        className={cn("flex min-h-15 w-full items-center gap-3 py-2 text-left outline-none focus-visible:bg-muted", skipped && "opacity-55")}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate font-medium">{e.description || "(no description)"}</span>
+            {e.ruleId && <Repeat role="img" aria-label="From a rule" className="size-3.5 shrink-0 text-muted-foreground" />}
+          </span>
+          <span className={cn("block truncate text-sm first-letter:uppercase", asks ? "text-[var(--chart-4)]" : "text-muted-foreground")}>{at ? `${clockLabel(at)}, ${asks ? "what was it for?" : about}` : about}</span>
+        </span>
+        {e.queued?.state === "refused" ? (
+          <AlertTriangle role="img" aria-label="Couldn't send" className="size-4 shrink-0 text-destructive" />
+        ) : (
+          e.queued && <Clock role="img" aria-label="Waiting to send" className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span className={cn("shrink-0 font-mono text-[15px] tabular-nums", e.kind === "income" && "text-[var(--chart-2)]", skipped && "line-through")}>{signed(e.kind, e.amount, e.currency)}</span>
+      </button>
+      <AnimatePresence initial={false}>
+        {asks && asking && (
+          <motion.div className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25, ease: EASE }}>
+            <div role="group" aria-label={`Category for ${e.description || "this expense"}`} className="flex flex-wrap gap-2 pt-1 pb-3">
+              {choices.map((c) => (
+                <button key={c.id} type="button" disabled={save.isPending} onClick={() => void pick(c.id)} className="min-h-11 rounded-lg border border-border bg-card px-3.5 text-sm font-medium active:bg-muted disabled:opacity-50">
+                  <span className="inline-block first-letter:uppercase">{c.name}</span>
+                </button>
+              ))}
+              <button type="button" onClick={onOpen} className="min-h-11 px-3 text-sm font-medium text-primary">
+                Open it
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </li>
+  );
+}
+
+function Details({ entry, onClose, onEdit, onRule }: { entry: Entry; onClose: () => void; onEdit: () => void; onRule: (id: string) => void }) {
+  const { data: categories = [] } = useKindCategories(entry.kind);
+  const { data: rules = [] } = useRules(entry.kind);
+  const { data: tags = [] } = useTags();
+  const tagIds = useEntryTags(entry.kind);
+  return (
+    <EntryDetails
+      entry={entry}
+      category={categories.find((c) => c.id === entry.categoryId)}
+      tags={tagsOf(tagIds.get(entry.id), tags)}
+      rule={rules.find((r) => r.id === entry.ruleId)}
+      onClose={onClose}
+      onEdit={onEdit}
+      onOpenRule={(r) => onRule(r.id)}
+    />
+  );
+}
+
+const REST_OPEN = "money:rest-open";
+const readRest = () => {
+  try {
+    return localStorage.getItem(REST_OPEN) === "1";
+  } catch {
+    return false;
+  }
+};
+
+// Rest is every other figure, read only once it is opened. It stays as it
+// was left, on this device.
+function Rest(props: { budget?: PeriodBudgetResponse; period: BudgetPeriod; date: string; back: number; onDay: (date: string) => void }) {
+  const [open, setOpen] = useState(readRest);
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(REST_OPEN, open ? "0" : "1");
+    } catch {
+      // A private window may refuse storage; it still opens.
+    }
+  };
+  return (
+    <section className="mt-4 border-t border-border">
+      <h2>
+        <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-14 w-full items-center justify-between font-semibold">
+          The rest of the figures
+          <ChevronDown className={cn("size-5 text-muted-foreground transition-transform duration-200", open && "rotate-180")} aria-hidden />
+        </button>
+      </h2>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.3, ease: EASE }}>
+            <Figures {...props} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+}
+
+const Line = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex min-h-12 items-center justify-between gap-4 border-b border-border py-2">
+    <dt className="text-muted-foreground">{label}</dt>
+    <dd className="text-right font-mono text-sm tabular-nums">{children}</dd>
+  </div>
+);
+
+function Figures({ budget, period, date, back, onDay }: { budget?: PeriodBudgetResponse; period: BudgetPeriod; date: string; back: number; onDay: (date: string) => void }) {
+  const money = useCurrentTotalMoney();
+  const hand = money.data;
+  const card = "rounded-xl shadow-none";
+  return (
+    <div className="space-y-3 pb-2">
+      <dl className="mb-6">
+        {money.isError && !hand && <p className="py-3 text-sm text-muted-foreground">Couldn't load money on hand.</p>}
+        {hand && (
+          <>
+            <Line label="On hand">
+              <span className={cn(Number(hand.total_money) < 0 && "text-destructive")}>{formatPeso(hand.total_money)}</span>
+            </Line>
+            <Line label="Planned after today">{formatPeso(hand.committed)}</Line>
+            <Line label="Lasts, at your usual pace">{hand.runway_days === null ? "n/a" : `${hand.runway_days} ${hand.runway_days === 1 ? "day" : "days"}`}</Line>
+          </>
+        )}
+        {budget && (
+          <>
+            <Line label="Money in">
+              {formatPeso(budget.funded)}
+              {Number(budget.projected_income) > 0 && <span className="block text-xs text-muted-foreground">{formatPeso(budget.projected_income)} still to come</span>}
+            </Line>
+            <Line label="Money out">{formatPeso(budget.spent)}</Line>
+            {back <= 0 && <Line label="Bills still due">{formatPeso(budget.bills_still_due)}</Line>}
+            {back >= 0 && <Line label={back > 0 ? `Out the ${period} before` : period === "day" ? "Out by this time yesterday" : `Out by this point last ${period}`}>
+              {formatPeso(back > 0 ? budget.previous_spent_total : budget.previous_spent_to_point)}
+            </Line>}
+          </>
+        )}
+      </dl>
+      <WhereItWentCard period={period} date={date} className={card} />
+      <ComingUpCard className={card} />
+      <SpendingCalendarCard
+        date={date}
+        className={card}
+        onSelectDay={(d) => {
+          onDay(d);
+          document.querySelector("main")?.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+      />
+    </div>
+  );
+}
