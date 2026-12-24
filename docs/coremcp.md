@@ -612,36 +612,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST https://core.lab.ejsadiarin.com
 # then "Check it" above with URL=https://core.lab.ejsadiarin.com/mcp, from a tailnet device
 ```
 
-**5. Network policy** (section 15.7), once step 4's checks pass; then run them
-again. coremcp takes traffic from the edge only,
-and talks only to the gateway (and DNS). The gateway's `edge-ingress` policy
-already admits pods of the namespace on 8080.
-
-```yaml
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: coremcp
-  namespace: coregateway
-spec:
-  endpointSelector:
-    matchLabels: {app: coremcp}
-  ingress:
-    - fromEntities: [ingress]
-      toPorts:
-        - ports: [{port: "8090", protocol: TCP}]
-  egress:
-    - toEndpoints:
-        - matchLabels: {app: coregateway-api}
-      toPorts:
-        - ports: [{port: "8080", protocol: TCP}]
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kube-system
-            k8s:k8s-app: kube-dns
-      toPorts:
-        - ports: [{port: "53", protocol: ANY}]
-```
+**5. Network policy** (section 15.7), on since 2026-12-24:
+[`network-policies/coremcp.yaml`](https://github.com/ejsadiarin/core-infra/blob/main/apps/coregateway/network-policies/coremcp.yaml). coremcp takes traffic from
+the internal Gateway only, and talks only to CORE's gateway and DNS.
 
 **6. Move the agents over.** `core.local.ejsadiarin.com` was Compose's address
 and stopped with it on 2026-12-23, so change each agent's URL to

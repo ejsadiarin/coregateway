@@ -278,7 +278,7 @@ this repo only produces the gateway image. For a new downstream,
 |---|---|
 | `coregateway-api` Deployment env | `COREBAN_URL=http://coreban-api.<ns>.svc.cluster.local:6972`, `JWT_AUDIENCE=corefinance,coredraw,coreban` |
 | `coreban-api` Deployment env | `JWT_ISSUER`, `JWT_AUDIENCE=coreban`, `JWT_JWKS_URL=http://coregateway-api.<ns>.svc.cluster.local:8080/.well-known/jwks.json` |
-| NetworkPolicy | `coreban-api` ingress allowed **only** from `coregateway-api` (see core-infra's `docs/templates/cilium-networkpolicy.yaml`) |
+| NetworkPolicy | `coreban-api` ingress allowed **only** from `coregateway-api` (one file per service in core-infra's [`network-policies/`](https://github.com/ejsadiarin/core-infra/tree/main/apps/coregateway/network-policies)), and its name in the gateway's and the pooler's policies there |
 | Secrets | DB URL and any service keys in a sops-encrypted `<service>.sops.yaml` Secret (homelab guide 15.2); never in the image or compose file |
 
 Do not add a JWT `JWT_AUDIENCE` entry per environment in code — the list is

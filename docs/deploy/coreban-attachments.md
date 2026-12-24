@@ -162,22 +162,14 @@ sops -d apps/coregateway/coreban-api.sops.yaml | grep S3_BUCKET               # 
 
 ## 6. Network policy
 
-Skip this until coreban has an egress policy (main guide 15.7). Once it
-has one, the pod needs R2 over HTTPS. The phone's own uploads do not pass
-through the cluster, so this covers only coreban's checks and the cleaner:
+`coreban-api` checks uploads in R2 and deletes files there, and the vault
+worker copies them, so both need R2 over HTTPS once their policies are on. The
+rules are in core-infra's
+[`network-policies/`](https://github.com/ejsadiarin/core-infra/tree/main/apps/coregateway/network-policies) ([build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.7). The phone's own
+uploads do not pass through the cluster.
 
-```yaml
-egress:
-  # … DNS with the dns rule, Neon, the gateway's JWKS (main guide 15.7)
-  - toFQDNs:
-      - matchPattern: "*.r2.cloudflarestorage.com"
-    toPorts:
-      - ports: [{port: "443", protocol: TCP}]
-```
-
-Without it, picking a file fails with a 500 and
-`hubble observe -n coregateway --verdict DROPPED` shows coreban's
-connections to R2 being dropped.
+If picking a file fails with a 500 after a policy change, look for dropped
+connections with that section's `hubble observe` command.
 
 ## 7. Migrate and deploy
 

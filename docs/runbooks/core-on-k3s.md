@@ -199,6 +199,7 @@ log is gone with it.
 | My `kubectl edit` disappeared | Flux put Git's version back | Change it in `core-infra` |
 | 404 or no answer from `core.lab` | Tailscale is off, or the route is missing | `tailscale status`; `kc get httproute core` |
 | 503 on the journal only | `coreban-journal` is down | `kc get pods -l app=coreban-journal` |
+| One service can't reach another, or an outside address, and times out | A network policy doesn't allow it: new calls need a rule in core-infra's `apps/coregateway/network-policies/` | On `orion`, the `hubble observe` command in the [build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md) section 15.7 |
 | Uploads fail in the browser | The address is not in the bucket's CORS policy | [`coreban-attachments.md`](../deploy/coreban-attachments.md) section 3 |
 
 ## 8. Change a setting or a secret
