@@ -748,6 +748,23 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-bulb {
   animation: sky-bulb 4.2s ease-in-out infinite;
 }
+.sky-flag {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: sky-flag 3.4s ease-in-out infinite;
+}
+/* What a tap moves (sky-play.tsx) turns about its own middle; the kite and
+   the plane loop round a point above them. */
+.sky [data-touch] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.sky [data-touch="kite"] {
+  transform-origin: 50% -40%;
+}
+.sky [data-touch="plane"] {
+  transform-origin: 50% -180%;
+}
 .sky-bulb-lit {
   transform-box: fill-box;
   transform-origin: top;
@@ -866,6 +883,11 @@ body[data-scroll-locked] .sky * {
 @keyframes sky-bulb {
   50% {
     opacity: 0.55;
+  }
+}
+@keyframes sky-flag {
+  50% {
+    transform: skewX(7deg) scaleY(0.94);
   }
 }
 @keyframes sky-bulb-lit {

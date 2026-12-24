@@ -10,8 +10,7 @@ import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
 import { WEATHER_LASTS, fetchWeather, keepWeather, lastWeather, useCities } from "@/lib/weather";
-import { holidayGreeting, holidayOf, useHolidayEffects } from "@/lib/holiday";
-import { HolidaySky } from "./holiday-sky";
+import { holidayGreeting, holidayOf, isBirthday, useBirthday, useHolidayEffects } from "@/lib/holiday";
 import { SkyScene } from "./sky-scene";
 import { SkySheet } from "./sky-sheet";
 
@@ -19,9 +18,9 @@ const longDay = (date: string) =>
   new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 
 // HomeSky is the top of Home: the sky as it is now, a greeting, and the
-// weather. A tap anywhere on the sky (or the weather line, or the day line)
-// opens Today's sky, which also changes the city; with no city yet it opens
-// on choosing one.
+// weather. The sky answers a tap by itself (sky-play.tsx); only the day line
+// under it opens Today's sky, which also changes the city. With no day line,
+// the line under the greeting does, on choosing a city.
 export function HomeSky({ demo }: { demo?: boolean }) {
   const { quests, today } = useQuests();
   const minute = useMinuteOfDay();
@@ -33,7 +32,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const sunYesterday = city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null;
   const [open, setOpen] = useState(false);
   const festive = useHolidayEffects();
-  const holiday = festive ? holidayOf(today) : undefined;
+  const birthday = useBirthday();
+  const holiday = festive ? holidayOf(today, birthday) : undefined;
   const queryClient = useQueryClient();
   const weatherKey = ["weather", city?.latitude, city?.longitude];
   const { data: weather, isError, dataUpdatedAt } = useQuery({
@@ -85,10 +85,14 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         day={sun ? { rise: minuteIn(timezone, sun.rise), set: minuteIn(timezone, sun.set) } : undefined}
         below={
           sun && (
-            // The day line opens Today's sky too; the sky's own button is
-            // the way there by keyboard.
-            <div onClick={() => setOpen(true)} className="cursor-pointer" role="presentation">
+            <div className="relative">
               <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} south={(city?.latitude ?? 0) < 0} />
+              <button
+                type="button"
+                aria-label="Today's sky"
+                onClick={() => setOpen(true)}
+                className="absolute inset-0 cursor-pointer outline-none transition-colors hover:bg-white/5 active:bg-white/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
             </div>
           )
         }
@@ -96,30 +100,31 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         scene={sceneOf(today, time, now?.sky)}
         lit={litWindows(cleared, todays.length)}
         cleared={todays.length > 0 && cleared === todays.length}
-        snowy={holiday?.effect === "snow"}
+        date={today}
+        holiday={holiday}
       >
-        {holiday && <HolidaySky key={holiday.id} effect={holiday.effect} />}
-        <button
-          type="button"
-          aria-label={city ? "Today's sky" : "Choose a city for the weather"}
-          onClick={() => setOpen(true)}
-          className="absolute inset-0 touch-pan-y cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        />
-        {/* Taps on the words reach the sky's button beneath. */}
+        {/* Taps on the words reach the sky beneath. */}
         <header className="pointer-events-none relative px-4 pb-3 md:px-6 md:pb-4">
           {demo && <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em]">Demo</p>}
           <h1 className="max-w-[12em] text-balance text-[2rem] font-semibold leading-[1.08] tracking-tight md:text-4xl">
-            {greetingOf({ date: today, time, sky: now?.sky, cleared, total: todays.length, holiday: holiday && holidayGreeting(today) })}
+            {/* A birthday is said even on a cleared day. */}
+            {holiday && isBirthday(today, birthday)
+              ? holidayGreeting(today, birthday)
+              : greetingOf({ date: today, time, sky: now?.sky, cleared, total: todays.length, holiday: holiday && holidayGreeting(today) })}
           </h1>
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="pointer-events-auto -mx-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>{line}</span>
-            <MapPin className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
-            <span className="sr-only">. {city ? "Today's sky and the city" : "Choose a city for the weather"}</span>
-          </button>
+          {sun ? (
+            <p className="flex min-h-11 items-center text-sm">{line}</p>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              className="pointer-events-auto -mx-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>{line}</span>
+              <MapPin className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
+              <span className="sr-only">. {city ? "Today's sky and the city" : "Choose a city for the weather"}</span>
+            </button>
+          )}
         </header>
       </SkyScene>
       {open && (

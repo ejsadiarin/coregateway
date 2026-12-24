@@ -280,7 +280,7 @@ test("a card opened from Home's Calendar closes back to Home", async ({ page, co
   expect(consoleErrors).toEqual([]);
 });
 
-test("a tap on the sky opens Today's sky and the cities, and the sky follows the one picked", async ({ page }) => {
+test("the row under the sky opens Today's sky and the cities, and the sky follows the one picked", async ({ page }) => {
   const asked: URL[] = [];
   await page.route("https://geocoding-api.open-meteo.com/**", (route) =>
     route.fulfill({
@@ -309,10 +309,10 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
   expect(asked).toEqual([]);
   await expect(page.getByTestId("day-line")).toHaveCount(0);
 
-  await sky.getByRole("button", { name: "Choose a city for the weather", exact: true }).click();
+  await sky.getByRole("button", { name: /Choose a city for the weather$/ }).click();
   await page.getByRole("searchbox", { name: "Search for a city" }).fill("manil");
   await page.getByRole("button", { name: /^Manila/ }).click();
-  await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
+  await expect(sky.getByText(/^26° and raining in Manila/)).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "rain");
   // The city's sunrise and sunset, worked out here, under the sky.
   await expect(page.getByTestId("day-line")).toContainText(/(Sunrise|Sunset) \d{1,2}:\d{2} [AP]M, (sunset|sunrise) \d{1,2}:\d{2} [AP]M\./);
@@ -321,10 +321,15 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
 
   // It is kept on this device, and listed first the next time.
   await page.reload();
-  await expect(sky.getByRole("button", { name: /^26° and raining in Manila/ })).toBeVisible();
+  await expect(sky.getByText(/^26° and raining in Manila/)).toBeVisible();
   expect(asked).toHaveLength(1);
-  // The sky opens Today's sky: the next hours and the sun's day.
-  await sky.getByRole("button", { name: "Today's sky", exact: true }).click();
+  // The sky and the words on it don't open Today's sky; the row under them
+  // does: the next hours and the sun's day.
+  await sky.click();
+  await sky.getByText(/^26° and raining in Manila/).click({ force: true });
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Today's sky", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Today's sky" });
   await expect(sheet).toBeVisible();
   const hours = sheet.getByRole("region", { name: "Next 12 hours" }).getByRole("listitem");
@@ -378,7 +383,7 @@ test("a tap on the sky opens Today's sky and the cities, and the sky follows the
     localStorage.setItem("home:cities", JSON.stringify({ current: { id: 2, name: "Cebu", region: "", latitude: 10.3, longitude: 123.9 }, recent: [] })),
   );
   await page.reload();
-  await expect(sky.getByRole("button", { name: "Today's sky", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Today's sky", exact: true })).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "unknown");
   await expect(sky).not.toContainText(/weather/i);
 });
@@ -424,7 +429,7 @@ test.describe("on a phone", () => {
     await login(page);
     await page.clock.setFixedTime(new Date("2026-12-20T12:00:00+08:00"));
     await page.goto("/dashboard");
-    await page.getByTestId("home-sky").getByRole("button", { name: "Today's sky", exact: true }).click();
+    await page.getByRole("button", { name: "Today's sky", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Today's sky" });
     const group = sheet.getByRole("radiogroup", { name: "Sun or moon" });
     await expect(group.getByRole("radio", { name: "Sun" })).toHaveAttribute("aria-checked", "true");
@@ -497,51 +502,76 @@ test("the daily line comes from the list in Settings", async ({ page }) => {
   expect(TECHNIQUES.map((t) => t.do)).toContain(line);
 });
 
-// Home's sky on a holiday (coregateway#246), whatever today is.
-const visitOn = async (page: Page, date: string) => {
+// Home's sky on a given day and hour (coregateway#246, #248), whatever now is.
+const visitOn = async (page: Page, date: string, hour = "12:00") => {
   await page.addInitScript((day) => {
     const Real = Date;
-    const ahead = Real.parse(`${day}T12:00:00`) - Real.now();
+    const ahead = Real.parse(day) - Real.now();
     window.Date = class extends Real {
       constructor(...given: unknown[]) {
         super(...((given.length > 0 ? given : [Real.now() + ahead]) as [number]));
       }
       static now = () => Real.now() + ahead;
     } as DateConstructor;
-  }, date);
+  }, `${date}T${hour}:00`);
   await page.goto("/dashboard");
 };
 const inked = (page: Page) =>
-  page.getByTestId("holiday-sky").evaluate((el) => {
+  page.getByTestId("sky-play").evaluate((el) => {
     const c = el as HTMLCanvasElement;
     return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0);
   });
+
+test("the sky answers a tap, and rests when nothing moves", async ({ page }) => {
+  await login(page);
+  await visitOn(page, "2027-03-09", "22:00");
+  const sky = page.getByTestId("home-sky");
+  const play = page.getByTestId("sky-play");
+  await expect(sky).toHaveAttribute("data-time", "night");
+  expect(await inked(page)).toBe(false);
+  const box = (await sky.boundingBox())!;
+  await page.mouse.click(box.x + box.width * 0.5, box.y + 40);
+  await expect(play).toHaveAttribute("data-did", "meteor");
+  await expect.poll(() => inked(page)).toBe(true);
+  // It is wiped clean once the last spark is out.
+  await expect.poll(() => inked(page)).toBe(false);
+
+  // A house turns its light on and off again.
+  const house = sky.locator('[data-touch="house"]').nth(2);
+  await expect(house).toHaveAttribute("data-on", "false");
+  const at = (await house.boundingBox())!;
+  const tap = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await tap();
+  await expect(house).toHaveAttribute("data-on", "true");
+  await tap();
+  await expect(house).toHaveAttribute("data-on", "false");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
 
 test("Christmas brings snow and lights to the sky, and Settings can switch them off", async ({ page }) => {
   await login(page);
   await visitOn(page, "2027-12-25");
   const sky = page.getByTestId("home-sky");
+  const play = page.getByTestId("sky-play");
   await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Merry Christmas");
   await expect.poll(() => inked(page)).toBe(true);
 
-  // A tap moves the colours along, and doesn't open Today's sky; the sky
-  // under the lights still does.
+  // A tap on the lights moves the colours along.
   const lights = sky.getByRole("button", { name: "Christmas lights" });
   const first = lights.locator("circle").first();
   const colour = await first.getAttribute("fill");
   await lights.click();
   await expect(first).not.toHaveAttribute("fill", colour!);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  // Nor does a stir with the mouse held down.
+  await expect(play).not.toHaveAttribute("data-did");
+  // A stir with the mouse held down is not a tap; a tap adds snow.
   const box = (await sky.boundingBox())!;
   await page.mouse.move(box.x + 60, box.y + 120);
   await page.mouse.down();
   await page.mouse.move(box.x + 260, box.y + 130, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(play).not.toHaveAttribute("data-did");
   await page.mouse.click(box.x + 60, box.y + 120);
-  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(play).toHaveAttribute("data-did", /flurry/);
 
   await page.goto("/dashboard/settings#home");
   const effects = page.getByRole("switch", { name: "Holiday effects" });
@@ -549,21 +579,51 @@ test("Christmas brings snow and lights to the sky, and Settings can switch them 
   await effects.click();
   await page.goto("/dashboard");
   await expect(sky.getByRole("heading", { level: 1 })).not.toHaveText("Merry Christmas");
-  await expect(page.getByTestId("holiday-sky")).toHaveCount(0);
+  await expect(play).not.toHaveAttribute("data-effect");
+  await expect(lights).toHaveCount(0);
 });
 
-test("New Year has fireworks to launch, and none with reduced motion", async ({ page }) => {
+test("New Year pops a firework at a tap, and none with reduced motion", async ({ page }) => {
   await login(page);
   await visitOn(page, "2028-01-01");
   const sky = page.getByTestId("home-sky");
   await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Happy New Year");
-  await sky.getByRole("button", { name: "Launch a firework" }).click();
+  const box = (await sky.boundingBox())!;
+  await page.mouse.click(box.x + 80, box.y + 90);
+  await expect(page.getByTestId("sky-play")).toHaveAttribute("data-did", /firework/);
   await expect.poll(() => inked(page)).toBe(true);
-  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Happy New Year");
-  await expect(sky.getByRole("button", { name: "Launch a firework" })).toHaveCount(0);
+  await page.mouse.click(box.x + 80, box.y + 90);
+  await page.waitForTimeout(300);
   expect(await inked(page)).toBe(false);
+  // The houses still answer.
+  const house = sky.locator('[data-touch="house"]').first();
+  const at = (await house.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(house).toHaveAttribute("data-on", "true");
+});
+
+test("a birthday set in Settings brings a cake to blow out", async ({ page }) => {
+  await login(page);
+  await visitOn(page, "2027-05-17");
+  await page.goto("/dashboard/settings#home");
+  await page.getByLabel("Month").selectOption("May");
+  await page.getByLabel("Day", { exact: true }).selectOption("31");
+  // June has no 31st.
+  await page.getByLabel("Month").selectOption("June");
+  await expect(page.getByLabel("Day", { exact: true })).toHaveValue("30");
+  await page.getByLabel("Month").selectOption("May");
+  await page.getByLabel("Day", { exact: true }).selectOption("17");
+  await page.goto("/dashboard");
+  const sky = page.getByTestId("home-sky");
+  await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Happy birthday");
+  await expect(sky.getByRole("button", { name: "Bunting" })).toBeVisible();
+  const cake = sky.locator('[data-touch="cake"]');
+  await expect(cake).toHaveAttribute("data-on", "true");
+  const at = (await cake.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(cake).toHaveAttribute("data-on", "false");
 });

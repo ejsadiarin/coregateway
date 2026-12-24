@@ -254,7 +254,7 @@ offline; the drawn sun rises and sets at them too.
 An open page reads the time every half minute and when the phone wakes, so
 it moves on without a reload.
 
-Tap anywhere on the sky (or the line under it) for **Today's sky**: the
+Tap the line under the sky for **Today's sky**: the
 next 12 hours (each hour's sky, temperature and chance of rain), the sun's
 day from first light to last light (civil twilight, the sun 6° down) with
 both golden hours, how long the daylight is and how that compares with
@@ -268,8 +268,8 @@ colour. On a desktop the sheet lays out across instead (coregateway#228):
 all 12 hours in one row without scrolling, and the sun and the moon side by
 side, so there is no switch. The refresh button beside **Next 12 hours**
 reads the weather again at once (it says when it last did); a failed refresh
-keeps what is shown and says so. With no city chosen, the tap opens the city
-search. With none, or when the weather can't be read, the sky shows the hour
+keeps what is shown and says so. With no city chosen there is no such
+line, and the date under the greeting opens the city search. With none, or when the weather can't be read, the sky shows the hour
 alone. The browser asks
 [Open-Meteo](https://open-meteo.com/) (no key, CC BY 4.0) directly, at
 most every 15 minutes, sending only the city's position rounded to 0.1 degrees
@@ -283,23 +283,48 @@ reminders and due cards. Reminders of one name, and a due card of that name,
 share a row: the next time first, the others under it. From Friday it also warns of cards that will slip when
 a weekly board's week ends.
 
+### Tapping the sky
+
+The sky answers a tap (coregateway#248), and never opens anything:
+
+- **A house** turns its light on or off, until you leave Home or clear a
+  quest: the windows count quests again then.
+- **A cloud** poofs and drifts back later. The sun flares, the moon rocks and
+  glitters, the kite and the plane loop, the birds scatter, the boat rocks
+  and the train lets off steam.
+- **Open sky** gives a shooting star by night (every fifth tap a shower),
+  lanterns at dusk, and birds, dandelion seeds or a hot-air balloon by day.
+  Rain splashes, a storm throws a bolt (one at a time, never a strobe), snow
+  gives more snow, and fog a swirl of mist.
+- **The ground** gives leaves by day and fireflies by night, and the sea a
+  fish.
+
+What is drawn there carries `data-touch`, which `sky-play.tsx` looks for under
+the finger; the rest is drawn on one canvas by `sky-effects.ts`, which asks
+for no frames while nothing moves. With reduced motion only the houses (and
+the cake) answer.
+
 ### Holidays
 
-On a holiday the sky dresses up (coregateway#246), with something to touch:
+On a holiday the sky dresses up (coregateway#246, #248), and an open-sky tap
+gives something of the day:
 
-- **Christmas, 1 to 30 December:** snow falls, and a finger or the mouse stirs
-  it; a tap on the string of lights sends a wave of colour along it. Snow lies
-  on the village's roofs.
-- **New Year, 31 December and 1 January:** a tap on the upper sky launches a
-  firework there, and some go up by themselves.
+| When | By itself | On a tap |
+| --- | --- | --- |
+| Christmas, 1 to 30 December | snow a finger or the mouse stirs, a string of lights (tap them too), snow on the roofs | more snow, now and then a sleigh |
+| New Year, 31 December and 1 January | a firework now and then, a volley as Home opens on 1 January | a firework there, in four kinds; every fifth or so spells the new year |
+| Valentine's, 10 to 14 February | hearts float up | hearts burst, or draw one big heart |
+| Halloween, 25 to 31 October | bats, and pumpkins in the village | more bats, or a ghost |
+| Your birthday | bunting, confetti, balloons to pop, a cake | confetti, balloons or a firework; the cake's candles blow out |
 
-Christmas Eve, Christmas, New Year's Eve and New Year's Day have their own
-greeting, unless every quest is cleared. A tap lower on the sky, or on the
-line under the greeting, still opens Today's sky. **Holiday effects** in
-Settings → Home switches it all off on that device. With reduced motion the
-lights stay and nothing falls or flies. To add a holiday, add its dates,
-effect and greetings to `src/lib/holiday.ts`; the effects are drawn in
-`src/components/home/holiday-sky.tsx`.
+Christmas Eve, Christmas, New Year's Eve, New Year's Day, 14 February, 31
+October and the birthday have their own greeting. A cleared day's greeting
+comes before it, except on the birthday. **Holiday effects** in Settings →
+Home switches it all off on that device. The birthday is picked under it: a
+day and a month, kept in that device's `localStorage` only (`home:birthday`),
+so set it on each device. To add a holiday, add its dates, effect and
+greetings to `src/lib/holiday.ts`, and draw a new effect in
+`src/components/home/sky-effects.ts`.
 
 ## Default reminders on cards
 

@@ -1,9 +1,12 @@
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useInView } from "motion/react";
 import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
 import { type Land, type Scene, type Sky, type TimeOfDay, HOUSES, isDark, isWet, orbAt } from "@/lib/sky";
-import { LAND, LIGHT, SKY_TEXT, STAR, skyAt } from "@/lib/sky-colors";
+import type { Holiday } from "@/lib/holiday";
+import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPOOKY, STAR, skyAt } from "@/lib/sky-colors";
+import { Garland } from "./garland";
+import { SkyPlay } from "./sky-play";
 
 // SkyScene draws Home's sky: the hour, the weather, and the land the date
 // picked, with a village whose windows light as quests are cleared. The
@@ -11,7 +14,8 @@ import { LAND, LIGHT, SKY_TEXT, STAR, skyAt } from "@/lib/sky-colors";
 // through the day by itself. The
 // land is worked out in pixels, so a wide screen shows more of it rather
 // than a stretched one. Motion is CSS (app.css .sky-*), still off screen
-// and with reduced motion.
+// and with reduced motion. What answers a tap by name carries data-touch
+// (sky-play.tsx).
 
 const smooth = (t: number) => {
   const c = Math.min(1, Math.max(0, t));
@@ -81,7 +85,8 @@ export function SkyScene({
   scene,
   lit,
   cleared,
-  snowy = false,
+  date,
+  holiday,
   children,
 }: {
   time: TimeOfDay;
@@ -97,8 +102,9 @@ export function SkyScene({
   // How many of the village's windows are lit.
   lit: number;
   cleared: boolean;
-  // Snow lies on the roofs.
-  snowy?: boolean;
+  date: string;
+  // Dresses the sky up.
+  holiday?: Holiday;
   children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -132,6 +138,19 @@ export function SkyScene({
     const x = w - 100 + i * 20;
     return { x, y: ground(land, x, w, h) + 2 + (land === "rooftops" ? 0 : [2, -2, 1, -3, 2][i]), tall: [0, 3, 1, 4, 0][i] };
   });
+  // Houses a tap turned the other way. The windows count quests, so clearing
+  // one puts them right again.
+  const [turned, setTurned] = useState<{ lit: number; houses: number[] }>({ lit, houses: [] });
+  const flipped = turned.lit === lit ? turned.houses : [];
+  const [wished, setWished] = useState(false);
+  const touch = (what: "house" | "cake", i: number) => {
+    if (what === "cake") return setWished((was) => !was);
+    setTurned({ lit, houses: flipped.includes(i) ? flipped.filter((n) => n !== i) : [...flipped, i] });
+  };
+  const floor = useCallback((x: number) => ground(land, x, w, h), [land, w, h]);
+  const cakeX = w - 134;
+  const effect = holiday?.effect;
+  const snowy = sky === "snow" || effect === "snow";
   const at = orbAt(minute, day);
   const orb = { x: w * at.x, y: h * at.y };
   // Rays turn round a high sun in a clear sky.
@@ -205,9 +224,9 @@ export function SkyScene({
                 </g>
               )}
               {at.moon ? (
-                <path d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
+                <path data-touch="moon" d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
               ) : (
-                <circle r="28" fill={LIGHT.sun} />
+                <circle data-touch="sun" r="28" fill={LIGHT.sun} />
               )}
             </g>
           )}
@@ -248,13 +267,21 @@ export function SkyScene({
           <rect width={w} height={h} fill="url(#sky-shade)" />
 
           {houses.map((house, i) => (
-            <House key={i} {...house} snowy={snowy || sky === "snow"} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
+            <House key={i} index={i} {...house} snowy={snowy} lit={i < lit !== flipped.includes(i)} late={flipped.includes(i) ? 0 : i * 0.12} smokes={i < lit && i % 2 === 0} />
           ))}
+          {effect === "spooky" && [1, 3].map((i) => <Pumpkin key={i} x={houses[i].x - 10} y={houses[i].y + 2} />)}
+          {effect === "birthday" && <Cake x={cakeX} y={floor(cakeX - 9) + 2} out={wished} />}
           <g key={`near-${detail}`} className="sky-fade-in">
             {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
             {detail === "kite" && <Kite w={w} h={h} />}
           </g>
         </svg>
+        <SkyPlay
+          setting={{ effect, time, dark, sky, land, year: Number(date.slice(0, 4)) + (date.slice(5, 7) === "12" ? 1 : 0), opening: date.endsWith("-01-01"), ground: floor }}
+          onTouch={touch}
+        />
+        {effect === "snow" && <Garland />}
+        {effect === "birthday" && <Garland flags />}
         {children}
       </div>
       {below && <div style={{ background: nearColour }}>{below}</div>}
@@ -262,7 +289,7 @@ export function SkyScene({
   );
 }
 
-function House({ x, y, tall, snowy, lit, late, smokes }: { x: number; y: number; tall: number; snowy: boolean; lit: boolean; late: number; smokes: boolean }) {
+function House({ index, x, y, tall, snowy, lit, late, smokes }: { index: number; x: number; y: number; tall: number; snowy: boolean; lit: boolean; late: number; smokes: boolean }) {
   const up = 12 + tall;
   return (
     <g data-house transform={`translate(${x} ${y})`}>
@@ -273,7 +300,7 @@ function House({ x, y, tall, snowy, lit, late, smokes }: { x: number; y: number;
           </g>
         ))}
       {/* The walls go a little into the ground, which slopes. */}
-      <path d={`M3 ${-up - 9}h3v6h-3ZM-8 4V${-up}L0 ${-up - 8}L8 ${-up}V4Z`} fill={LAND.near} />
+      <path data-touch="house" data-index={index} data-on={lit} d={`M3 ${-up - 9}h3v6h-3ZM-8 4V${-up}L0 ${-up - 8}L8 ${-up}V4Z`} fill={LAND.near} />
       <path d={`M-8 ${-up}L0 ${-up - 8}L8 ${-up}`} fill="none" stroke={snowy ? STAR.soft : STAR.line} strokeOpacity={snowy ? 0.9 : 0.2} strokeWidth={snowy ? 2 : 0.8} strokeLinecap="round" />
       {lit ? (
         <g className="sky-lamp" style={{ animationDelay: `${late}s` }}>
@@ -283,6 +310,39 @@ function House({ x, y, tall, snowy, lit, late, smokes }: { x: number; y: number;
       ) : (
         <rect x="-2.6" y={-up + 1.5} width="5.2" height="6.5" rx="0.6" fill={STAR.soft} opacity="0.12" />
       )}
+    </g>
+  );
+}
+
+// A small lantern of a pumpkin, between two houses.
+function Pumpkin({ x, y }: { x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <circle className="sky-flicker" cy="-4" r="13" fill="url(#lamp-glow)" />
+      <path d="M-.6-8.4Q-.4-11 1.8-11" fill="none" stroke={SPOOKY.pumpkinRib} strokeWidth="1.3" strokeLinecap="round" />
+      <ellipse cy="-4" rx="6" ry="4.7" fill={SPOOKY.pumpkin} />
+      <path d="M-2.6-8Q-4.4-4-2.6 0M2.6-8Q4.4-4 2.6 0" fill="none" stroke={SPOOKY.pumpkinRib} strokeWidth="0.6" />
+      <path d="M-3.6-4.8L-2.2-6.6L-1-4.8ZM3.6-4.8L2.2-6.6L1-4.8ZM-3.6-3.2Q0-2 3.6-3.2Q2.4-.6 0-.6T-3.6-3.2Z" fill={SPOOKY.glow} />
+    </g>
+  );
+}
+
+// The birthday's cake. A tap blows its candles out, or lights them again.
+function Cake({ x, y, out }: { x: number; y: number; out: boolean }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      {!out && <circle className="sky-flicker" cy="-22" r="24" fill="url(#lamp-glow)" />}
+      <g data-touch="cake" data-on={!out}>
+        <path d="M-17 0H17L15 2.4H-15Z" fill={CAKE.plate} />
+        <path d="M-13.5 0V-10.5H13.5V0ZM-9-10.5V-18H9V-10.5Z" fill={CAKE.sponge} />
+        <path d="M-13.5-10.5H13.5V-7.5Q11.2-4.6 9-7.5T4.5-7.5T0-7.5T-4.5-7.5T-9-7.5T-13.5-7.5ZM-9-18H9V-15.4Q7-13 4.6-15.4T0-15.4T-4.6-15.4T-9-15.4Z" fill={CAKE.icing} />
+        {[-5.5, 0, 5.5].map((at, i) => (
+          <g key={at} transform={`translate(${at} -18)`}>
+            <rect x="-0.9" y="-6" width="1.8" height="6" fill={FESTIVE[(i * 2 + 1) % FESTIVE.length]} />
+            {!out && <path className="sky-flicker" style={{ animationDelay: `${-i * 1.3}s` }} d="M0-12.4Q2.6-8.8 0-6.8Q-2.6-8.8 0-12.4Z" fill={LIGHT.lamp} />}
+          </g>
+        ))}
+      </g>
     </g>
   );
 }
@@ -316,6 +376,7 @@ function Clouds({ w, dark, heavy, h }: { w: number; h: number; dark: boolean; he
             {/* One opacity for the whole cloud, so its parts don't show through each other. */}
             <g opacity={dark ? (heavy ? 0.15 : 0.12) : heavy ? 0.34 : 0.42} transform={`translate(${p.x * w} ${p.y * h})`}>
               <path
+                data-touch="cloud"
                 d={`M11 0H${p.wide - 11}a11 11 0 0 0 0-22H${p.wide * 0.74}a${p.wide * 0.2} 18 0 0 0-${p.wide * 0.4} 0H11a11 11 0 0 0 0 22Z`}
               />
             </g>
@@ -437,14 +498,16 @@ function Boat({ w, h, dark }: { w: number; h: number; dark: boolean }) {
         <g className="sky-turn">
           <path className="sky-shimmer" d="M-34 7H-17" stroke={LIGHT.water} strokeOpacity="0.5" strokeLinecap="round" />
           {dark && <path className="sky-shimmer" d="M-11 11h7M-10 15h5" stroke={LIGHT.lamp} strokeOpacity="0.6" strokeLinecap="round" />}
-          <g className="sky-rock">
-            <path d="M-13 0H13L9 6H-9ZM-1 0V-15L9-2H-1Z" fill={LAND.near} />
-            {dark && (
-              <>
-                <circle className="sky-flicker" cx="-8" cy="-5" r="13" fill="url(#lamp-glow)" />
-                <circle cx="-8" cy="-4" r="1.9" fill={LIGHT.lamp} />
-              </>
-            )}
+          <g data-touch="boat">
+            <g className="sky-rock">
+              <path d="M-13 0H13L9 6H-9ZM-1 0V-15L9-2H-1Z" fill={LAND.near} />
+              {dark && (
+                <>
+                  <circle className="sky-flicker" cx="-8" cy="-5" r="13" fill="url(#lamp-glow)" />
+                  <circle cx="-8" cy="-4" r="1.9" fill={LIGHT.lamp} />
+                </>
+              )}
+            </g>
           </g>
         </g>
       </g>
@@ -463,12 +526,14 @@ function Train({ w, h, dark }: { w: number; h: number; dark: boolean }) {
         strokeWidth="2"
       />
       <g className="sky-train" style={{ "--train": `${w + 150}px` } as CSSProperties}>
-        {[0, 1, 2, 3].map((c) => (
-          <g key={c} transform={`translate(${-c * 32} ${y - 11})`}>
-            <path d={c === 0 ? "M0 0H22Q29 2 30 10H0Z" : "M0 0H30V10H0Z"} fill={LAND.near} />
-            <path d="M4 3h4v3h-4zM11 3h4v3h-4zM18 3h4v3h-4z" fill={dark ? LIGHT.lamp : LIGHT.water} opacity={dark ? 0.95 : 0.6} />
-          </g>
-        ))}
+        <g data-touch="train">
+          {[0, 1, 2, 3].map((c) => (
+            <g key={c} transform={`translate(${-c * 32} ${y - 11})`}>
+              <path d={c === 0 ? "M0 0H22Q29 2 30 10H0Z" : "M0 0H30V10H0Z"} fill={LAND.near} />
+              <path d="M4 3h4v3h-4zM11 3h4v3h-4zM18 3h4v3h-4z" fill={dark ? LIGHT.lamp : LIGHT.water} opacity={dark ? 0.95 : 0.6} />
+            </g>
+          ))}
+        </g>
       </g>
     </>
   );
@@ -482,20 +547,22 @@ function Birds({ w, h, seed }: { w: number; h: number; seed: number }) {
   const from = w * 0.28 + 60;
   return (
     <g className="sky-cross" style={crossing(-from, way - from, way / 15, from / way)}>
-      {[[0, 0], [-17, 9], [-15, -9], [-33, 18], [-31, -16]].map(([x, y], i) => {
-        const beat = 2.6 + random() * 0.9;
-        const size = 1.15 - i * 0.06;
-        return (
-          <g key={i} transform={`translate(${w * 0.28 + x} ${h * 0.21 + y}) scale(${size})`}>
-            <g className="sky-bob" style={{ animationDelay: `${-random() * 5}s`, animationDuration: `${4 + random() * 2}s` }}>
-              <g className="sky-flap" style={{ animationDelay: `${-random() * beat}s`, animationDuration: `${beat}s` }}>
-                <path d="M-7.5-3.4Q-4-5.2 0 0Q4-5.2 7.5-3.4" fill="none" stroke={LAND.near} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <g data-touch="birds">
+        {[[0, 0], [-17, 9], [-15, -9], [-33, 18], [-31, -16]].map(([x, y], i) => {
+          const beat = 2.6 + random() * 0.9;
+          const size = 1.15 - i * 0.06;
+          return (
+            <g key={i} transform={`translate(${w * 0.28 + x} ${h * 0.21 + y}) scale(${size})`}>
+              <g className="sky-bob" style={{ animationDelay: `${-random() * 5}s`, animationDuration: `${4 + random() * 2}s` }}>
+                <g className="sky-flap" style={{ animationDelay: `${-random() * beat}s`, animationDuration: `${beat}s` }}>
+                  <path d="M-7.5-3.4Q-4-5.2 0 0Q4-5.2 7.5-3.4" fill="none" stroke={LAND.near} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                </g>
+                <path d="M-1.4-.4Q1 .9 3.4.1Q1-.9-1.4-.4Z" fill={LAND.near} stroke={LAND.near} strokeWidth="0.6" />
               </g>
-              <path d="M-1.4-.4Q1 .9 3.4.1Q1-.9-1.4-.4Z" fill={LAND.near} stroke={LAND.near} strokeWidth="0.6" />
             </g>
-          </g>
-        );
-      })}
+          );
+        })}
+      </g>
     </g>
   );
 }
@@ -580,7 +647,7 @@ function Plane({ w, h }: { w: number; h: number }) {
           </linearGradient>
         </defs>
         <rect x="5" y="-0.9" width="150" height="1.8" rx="0.9" fill="url(#plane-trail)" />
-        <path d="M-7 0L5-1.2L5 1.2ZM-1 0L3-5H5L3.4 0L5 5H3Z" fill={LAND.near} opacity="0.85" />
+        <path data-touch="plane" d="M-7 0L5-1.2L5 1.2ZM-1 0L3-5H5L3.4 0L5 5H3Z" fill={LAND.near} opacity="0.85" />
       </g>
     </g>
   );
@@ -601,9 +668,11 @@ function Kite({ w, h }: { w: number; h: number }) {
       </defs>
       <g className="sky-kite">
         <path d={`M0 8Q${w * 0.1} ${h * 0.12} ${w * 0.2} ${h * 0.24}`} fill="none" stroke="url(#kite-line)" strokeWidth="0.9" />
-        <path d="M0-10L7 0L0 8L-7 0Z" fill="#d9534f" />
-        <path d="M0-10V8M-7 0H7" stroke={LAND.near} strokeOpacity="0.5" strokeWidth="0.6" />
-        <path className="sky-tail" d="M0 8q-4 5 0 9t0 9q-4 5 0 9" fill="none" stroke={LAND.near} strokeOpacity="0.7" strokeWidth="0.9" strokeLinecap="round" />
+        <g data-touch="kite">
+          <path d="M0-10L7 0L0 8L-7 0Z" fill="#d9534f" />
+          <path d="M0-10V8M-7 0H7" stroke={LAND.near} strokeOpacity="0.5" strokeWidth="0.6" />
+          <path className="sky-tail" d="M0 8q-4 5 0 9t0 9q-4 5 0 9" fill="none" stroke={LAND.near} strokeOpacity="0.7" strokeWidth="0.9" strokeLinecap="round" />
+        </g>
       </g>
     </g>
   );

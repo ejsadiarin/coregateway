@@ -1,5 +1,5 @@
 import { hash, pickOfDay, seeded } from "@/lib/daily";
-import { HOLIDAYS } from "@/lib/holiday";
+import { BIRTHDAY_GREETING, HOLIDAYS } from "@/lib/holiday";
 
 // Home's sky (coregateway#210): the time of day, the weather, and the scene
 // a date gets. Pure, so a day always looks the same on every visit, and
@@ -196,6 +196,7 @@ export function greetingOf(now: { date: string; time: TimeOfDay; sky?: Sky; clea
 export const allGreetings = (): string[] => [
   ...[PLAIN, CLEARED, ...Object.values(BY_SKY)].flatMap((by) => Object.values(by).flat()),
   ...HOLIDAYS.flatMap((h) => Object.values(h.greetings)),
+  BIRTHDAY_GREETING,
   "One left. Or sleep",
   "One quest left tonight",
 ];
