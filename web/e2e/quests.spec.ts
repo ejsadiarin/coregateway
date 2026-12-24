@@ -205,6 +205,57 @@ test("a speaking game can be switched, and finishing it clears the quest", async
   await expect.poll(() => progressOf(page, "Articulation practice")).toBe(1);
 });
 
+test("Describe anything starts at a minute on an object, and climbs once spoken to the end", async ({ page }) => {
+  await add(page, { title: "Articulation practice", area: "voice", kind: "speak" });
+  // Time jumps on by moving Date alone, so animations still run as they do.
+  await page.addInitScript(() => {
+    const real = Date.now.bind(Date);
+    const w = window as unknown as { ahead: number };
+    w.ahead = 0;
+    Date.now = () => real() + w.ahead;
+  });
+  const skip = (seconds: number) => page.evaluate((s) => { (window as unknown as { ahead: number }).ahead += s * 1000; }, seconds);
+  await page.goto("/dashboard");
+  await quests(page).getByRole("button", { name: /^Articulation practice/ }).click();
+  const game = page.getByRole("dialog", { name: "Describe anything" });
+  await expect(game.getByRole("button", { name: "Object" })).toHaveAttribute("aria-pressed", "true");
+  await expect(game.getByRole("timer")).toHaveText("1:00");
+
+  // Finishing early clears the quest, but climbs nothing.
+  await game.getByRole("button", { name: "Start" }).click();
+  await game.getByRole("button", { name: "Finish early" }).click();
+  await expect(game.getByText("Done", { exact: true })).toBeVisible();
+  await expect(game.getByText(/^Next day/)).toHaveCount(0);
+  await expect.poll(() => progressOf(page, "Articulation practice")).toBe(1);
+
+  // Time to look a business up comes before the talk, with a search to open.
+  await game.getByRole("button", { name: "One more" }).click();
+  await game.getByRole("button", { name: "Business" }).click();
+  // A made-up business says what it does; only a real one can be looked up.
+  const lookUp = game.getByRole("button", { name: /^Look it up first/ });
+  const madeUp = game.getByText("(Made up.)");
+  let sawMadeUp = false;
+  for (let i = 0; i < 60 && !(sawMadeUp && (await lookUp.isVisible())); i++) {
+    if (await madeUp.isVisible()) {
+      sawMadeUp = true;
+      await expect(lookUp).toHaveCount(0);
+    }
+    await game.getByRole("button", { name: "Another one" }).click();
+  }
+  expect(sawMadeUp).toBe(true);
+  await expect(madeUp).toHaveCount(0);
+  await lookUp.click();
+  await expect(game.getByRole("timer")).toHaveText("3:00");
+  await game.getByRole("button", { name: "Play again" }).click();
+  await expect(game.getByRole("link", { name: /^Search for/ })).toBeVisible();
+  await skip(121);
+  await expect(game.getByRole("link", { name: /^Search for/ })).toHaveCount(0);
+  await expect(game.getByText("Picture one customer walking in.", { exact: false })).toBeVisible();
+  await skip(61);
+  await expect(game.getByText("1 minute, start to finish")).toBeVisible();
+  await expect(game.getByText("Next day: 2 minutes, on a concept.")).toBeVisible();
+});
+
 test("Reflect keeps a line in the Feed only when one is written", async ({ page }) => {
   await add(page, { title: "Reflect", area: "mind", kind: "reflect" });
   await page.goto("/dashboard");

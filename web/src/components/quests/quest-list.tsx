@@ -8,7 +8,8 @@ import { useQuests, useQuestSummary } from "@/hooks/use-quests";
 import {
   BLANK, afterTap, changesOf, dayOf, daysText, hasParts, isCleared, isTick, noteText, partsLeft, progressText, questsOn, streakText,
 } from "@/lib/quests";
-import { gameOf, reflectionOf } from "@/lib/speaking";
+import { gameToday, readLadder } from "@/lib/describe";
+import { reflectionOf } from "@/lib/speaking";
 import { cn } from "@/lib/utils";
 import { QUESTS } from "@/lib/messages";
 import type { Quest, QuestFields } from "@/types/quest";
@@ -27,7 +28,7 @@ type Open =
 
 // lineOf is what a quest's row says under its name today.
 function lineOf(q: Quest, date: string): string {
-  if (q.kind === "speak") return `Today: ${gameOf(date).name}`;
+  if (q.kind === "speak") return `Today: ${gameToday(date, readLadder()).name}`;
   if (q.kind === "reflect") return reflectionOf(date).title;
   if (hasParts(q) && !isCleared(q, date)) return partsLeft(q, date);
   return noteText(q.detail) || daysText(q.days);

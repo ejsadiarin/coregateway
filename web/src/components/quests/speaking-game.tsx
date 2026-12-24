@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { format } from "date-fns";
-import { NotebookPen, Shuffle } from "lucide-react";
+import { ExternalLink, NotebookPen, Shuffle } from "lucide-react";
 import { BottomSheet, Pill } from "@/components/budget/ledger/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { FillBar } from "@/components/ui/fill-bar";
@@ -13,10 +13,13 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { useCountdown } from "@/hooks/use-countdown";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ShownPracticeNote, keptPracticeNote, usePracticeNotes } from "@/hooks/use-practice-notes";
+import {
+  KINDS, KIND_IDS, LOOK_UP, MINUTES, STEPS, type Kind, aboutOf, climb, describeSubject, gameToday, partsOf, readLadder, saveLadder, searchFor, stepFor,
+} from "@/lib/describe";
 import { newId } from "@/lib/new-id";
 import { nextSeq, noteItem } from "@/lib/outbox-notes";
 import {
-  GAMES, PRACTICE_TAG, type Game, adviceFor, clockText, gameOf, openersFor, phaseAt, practiceNoteText, roundSeconds, subjectOf,
+  GAMES, PRACTICE_TAG, type Game, adviceFor, clockText, openersFor, phaseAt, practiceNoteText, roundSeconds, subjectOf,
 } from "@/lib/speaking";
 
 const dayText = (at: string) => format(new Date(at), "EEE d MMM");
@@ -54,7 +57,7 @@ function Notes({ notes, isLoading }: { notes: ShownPracticeNote[]; isLoading: bo
 // owner picks. Finishing a round clears the quest; a note on how it went is
 // kept only if one is written (coregateway#225).
 export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: string; cleared: boolean; onFinish: () => void; onClose: () => void }) {
-  const [game, setGame] = useState<Game>(() => gameOf(date));
+  const [game, setGame] = useState<Game>(() => gameToday(date, readLadder()));
   const [view, setView] = useState<"game" | "pick" | "notes">("game");
   const picking = view === "pick";
   const [round, setRound] = useState(0);
@@ -113,6 +116,7 @@ export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: strin
         <Round
           key={`${game.id}-${round}`}
           game={game}
+          date={date}
           cleared={cleared}
           last={notes[0]}
           onFinish={onFinish}
@@ -126,6 +130,7 @@ export function SpeakingGame({ date, cleared, onFinish, onClose }: { date: strin
 
 function Round({
   game,
+  date,
   cleared,
   last,
   onFinish,
@@ -133,6 +138,7 @@ function Round({
   onClose,
 }: {
   game: Game;
+  date: string;
   cleared: boolean;
   last?: ShownPracticeNote;
   onFinish: () => void;
@@ -143,22 +149,47 @@ function Round({
   const outbox = useOutbox();
   const queryClient = useQueryClient();
   const [note, setNote] = useState("");
-  const [subject, setSubject] = useState(() => subjectOf(game, undefined));
+  // Describe anything chooses its own subject and length (lib/describe.ts).
+  const anything = game.about === "anything";
+  const [step] = useState(() => stepFor(readLadder(), date));
+  const [kind, setKind] = useState<Kind>(step.kind);
+  const [minutes, setMinutes] = useState<number>(step.minutes);
+  const [lookUp, setLookUp] = useState(false);
+  const [climbed, setClimbed] = useState(0);
+  const [subject, setSubject] = useState(() => (anything ? describeSubject(step.kind) : subjectOf(game, undefined)));
   const [advice] = useState(() => adviceFor(undefined));
   const [openers] = useState(() => openersFor());
   const [at, setAt] = useState(0);
   const [chain, setChain] = useState<string[]>([]);
   const [fillers, setFillers] = useState(0);
   const [over, setOver] = useState(false);
-  const total = roundSeconds(game);
-  const end = () => {
+  // A made-up business says what it does instead: there is nothing to find.
+  const about = anything ? aboutOf(kind, subject) : undefined;
+  const canLookUp = kind === "business" && !about;
+  const phases = anything ? partsOf(kind, minutes, lookUp && canLookUp) : game.phases;
+  const how = anything ? KINDS[kind].how : game.how;
+  const total = roundSeconds({ ...game, phases });
+  const another = (last?: string) => setSubject(anything ? describeSubject(kind, last) : subjectOf(game, last));
+  const end = (whole = false) => {
     if (over) return;
     setOver(true);
+    if (anything && whole) {
+      const before = readLadder();
+      const after = climb(before, date, minutes);
+      if (after !== before) {
+        saveLadder(after);
+        setClimbed(after.climbed);
+      }
+    }
     onFinish();
   };
-  const timer = useCountdown(total ?? Infinity, end);
+  const timer = useCountdown(total ?? Infinity, () => end(true));
   const begun = timer.running || timer.elapsed > 0 || at > 0;
-  const phase = game.phases ? phaseAt(game.phases, timer.elapsed) : null;
+  const phase = phases ? phaseAt(phases, timer.elapsed) : null;
+
+  // Describe anything counts the whole talk down, not its parts: only the
+  // time to look a business up has a clock of its own.
+  const lookingUp = !!phase && phases![phase.index] === LOOK_UP;
 
   // A light tap as each part ends, felt without looking.
   const index = phase?.index ?? 0;
@@ -190,11 +221,14 @@ function Round({
                 ? fillers === 0
                   ? "Not one filler"
                   : `${fillers} filler ${fillers === 1 ? "word" : "words"}`
-                : "Done"}
+                : climbed > 0
+                  ? `${minutes} ${minutes === 1 ? "minute" : "minutes"}, start to finish`
+                  : "Done"}
           </p>
           <p className="mt-2 max-w-[40ch] text-muted-foreground">
             {game.id === "pause" && fillers > 0 ? "Next time, let the gap be silent. It feels longer to you than to them." : advice}
           </p>
+          {climbed > 0 && <p className="mt-4 max-w-[40ch]">{nextStep(climbed)}</p>}
         </div>
         <div className="max-lg:contents lg:flex lg:flex-col lg:gap-6">
           <div className="grid gap-2">
@@ -232,14 +266,53 @@ function Round({
           <div className="flex items-center gap-2">
             <p className="min-w-0 flex-1 text-balance text-3xl font-semibold tracking-tight first-letter:uppercase">{subject}</p>
             {!begun && (
-              <Button variant="ghost" size="icon" className="size-11" aria-label="Another one" onClick={() => setSubject((s) => subjectOf(game, s))}>
+              <Button variant="ghost" size="icon" className="size-11" aria-label="Another one" onClick={() => another(subject)}>
                 <Shuffle className="h-4 w-4" aria-hidden />
               </Button>
             )}
           </div>
         )}
 
-        {!begun && game.about !== "openers" && <p className="max-w-[48ch] text-muted-foreground">{game.how}</p>}
+        {about && (
+          <p className="max-w-[40ch] text-lg leading-snug">
+            {about} <span className="text-muted-foreground">(Made up.)</span>
+          </p>
+        )}
+
+        {!begun && !about && game.about !== "openers" && <p className="max-w-[48ch] text-muted-foreground">{how}</p>}
+
+        {anything && !begun && (
+          <div className="grid gap-3">
+            <div role="group" aria-label="What to describe" className="flex flex-wrap gap-2">
+              {KIND_IDS.map((k) => (
+                <Pill
+                  key={k}
+                  on={k === kind}
+                  className="h-11"
+                  onClick={() => {
+                    if (k === kind) return;
+                    setKind(k);
+                    setSubject(describeSubject(k));
+                  }}
+                >
+                  {KINDS[k].label}
+                </Pill>
+              ))}
+            </div>
+            <div role="group" aria-label="How long" className="flex flex-wrap gap-2">
+              {MINUTES.map((m) => (
+                <Pill key={m} on={m === minutes} className="h-11" onClick={() => setMinutes(m)}>
+                  {m} min
+                </Pill>
+              ))}
+            </div>
+            {canLookUp && (
+              <Pill on={lookUp} className="h-11 justify-self-start" onClick={() => setLookUp(!lookUp)}>
+                Look it up first, 2 min
+              </Pill>
+            )}
+          </div>
+        )}
 
         {!begun && last && (
           <section aria-label="Last time" className="rounded-lg border border-border px-3 py-2.5">
@@ -251,8 +324,14 @@ function Round({
           <div className="min-h-28">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={phase.index} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} aria-live="polite">
-                <p className="text-2xl font-semibold tracking-tight text-primary">{game.phases![phase.index].name}</p>
-                <p className="mt-1 max-w-[36ch] text-lg leading-snug">{game.phases![phase.index].hint}</p>
+                <p className="text-2xl font-semibold tracking-tight text-primary">{phases![phase.index].name}</p>
+                <p className="mt-1 max-w-[36ch] text-lg leading-snug">{phases![phase.index].hint}</p>
+                {lookingUp && (
+                  <a href={searchFor(subject)} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-2 font-medium text-primary">
+                    Search for {subject}
+                    <ExternalLink className="h-4 w-4" aria-hidden />
+                  </a>
+                )}
               </motion.div>
             </AnimatePresence>
           </div>
@@ -262,9 +341,9 @@ function Round({
       </div>
 
       <div className="max-lg:contents lg:flex lg:flex-col lg:gap-5">
-        {game.phases && (
+        {phases && (
           <ol className="flex gap-1.5" aria-label="Parts">
-            {game.phases.map((p, i) => (
+            {phases.map((p, i) => (
               <li key={i} className="min-w-0" style={{ flexGrow: p.seconds, flexBasis: 0 }}>
                 <div className="h-1 overflow-hidden rounded-full bg-muted">
                   <FillBar share={!phase || i > phase.index ? 0 : i < phase.index ? 1 : 1 - phase.left / p.seconds} className="bg-primary" />
@@ -277,7 +356,7 @@ function Round({
 
         {total !== undefined && (
           <p className="font-mono text-5xl font-semibold tabular-nums tracking-tight" role="timer">
-            {clockText(phase && begun ? phase.left : timer.left)}
+            {clockText(phase && begun && (!anything || lookingUp) ? phase.left : timer.left)}
           </p>
         )}
 
@@ -318,6 +397,13 @@ function Round({
       </div>
     </div>
   );
+}
+
+// nextStep is what climbing so many steps leads to.
+function nextStep(climbed: number): string {
+  const next = STEPS[climbed];
+  if (!next) return "That's the top: five minutes on your own work. From tomorrow it takes turns with the other games.";
+  return `Next day: ${next.minutes} minutes, on ${KINDS[next.kind].on}.`;
 }
 
 // Openers is the openers game's line to say, one after another.

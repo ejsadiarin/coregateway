@@ -4,7 +4,7 @@ import { pickOfDay, weekdayOf, addDays } from "@/lib/daily";
 // ships with the app, so both work offline. Only what the owner writes at
 // the end is kept, to their Feed (practice notes, coregateway#225).
 
-export type GameId = "words" | "prep" | "sentence" | "listeners" | "incident" | "case" | "pause" | "finish";
+export type GameId = "words" | "prep" | "sentence" | "listeners" | "incident" | "case" | "pause" | "finish" | "describe";
 
 export interface Phase {
   name: string;
@@ -19,8 +19,8 @@ export interface Game {
   trains: string;
   how: string;
   // What each round is about: a word, a concept, a topic, an outage, an ask,
-  // or a list of openers.
-  about: "word" | "concept" | "topic" | "incident" | "ask" | "openers";
+  // a list of openers, or anything at all (lib/describe.ts).
+  about: "word" | "concept" | "topic" | "incident" | "ask" | "openers" | "anything";
   // Parts the screen moves through by itself.
   phases?: Phase[];
   // One timer for the whole round.
@@ -114,6 +114,13 @@ export const GAMES: Game[] = [
     how: "Read each opener out loud and finish it, all the way to the full stop.",
     about: "openers",
   },
+  {
+    id: "describe",
+    name: "Describe anything",
+    trains: "Thinking on your feet",
+    how: "Say whatever comes to mind about this, and connect it. Keep talking until the clock stops.",
+    about: "anything",
+  },
 ];
 
 export const gameOf = (date: string): Game => GAMES[pickOfDay(date, GAMES.length, "speaking")];
@@ -202,7 +209,7 @@ export const ADVICE = [
   "Pick one person and talk to them.",
 ];
 
-const anyOf = <T,>(list: readonly T[], not: T | undefined, random: () => number): T => {
+export const anyOf = <T,>(list: readonly T[], not: T | undefined, random: () => number): T => {
   const rest = list.filter((x) => x !== not);
   return rest[Math.floor(random() * rest.length)];
 };
@@ -211,7 +218,7 @@ const SUBJECTS = { word: WORDS, topic: TOPICS, concept: CONCEPTS, incident: INCI
 
 // subjectOf is what a round is about, never the one just used.
 export function subjectOf(game: Game, last: string | undefined, random = Math.random): string {
-  if (game.about === "openers") return "";
+  if (game.about === "openers" || game.about === "anything") return "";
   return anyOf(SUBJECTS[game.about], last, random);
 }
 

@@ -180,12 +180,21 @@ couldn't say which part you did; it clears once every part does
 button in its sheet, such as the NSDR quest's video, and the row shows the
 note without the link (coregateway#224).
 
-- **Articulation practice** opens a speaking game: eight of them, one picked by
+- **Articulation practice** opens a speaking game: nine of them, one picked by
   the date and never the same two days running, or any other under **Other
   games**. What you explain leans towards SRE and DevOps, with some general
   software; **Incident update** has you brief a non-technical lead on a live
   outage, and **Make the case** has you ask a manager for reliability work in
   terms of customers, money and risk. Finishing a round clears the quest.
+  **Describe anything** gives you an object, a concept (business and
+  storytelling), a business, or your own work, and you talk until the clock
+  stops, with a nudge for each part. It climbs a step on each day you speak a
+  round to the end: 1 minute on an object, 2 on a concept, 3 on a business, 5
+  on your work. Until then it is the day's game; after that it takes turns
+  with the others. You can pick another length or kind before any round, and
+  give yourself two minutes to look a business up first; a made-up one
+  comes with a line on what it does instead. How far you've
+  climbed is kept on each device.
   At the end, an optional **How did it go?** note is kept in your Feed, headed
   `#articulation · <game> · <subject>` (and sent through the Outbox, so it
   works offline); left empty, nothing is kept. Before a round the game shows
@@ -205,7 +214,8 @@ right, and **Other games** and your notes are two columns; the editor has
 name, note, area, days and what it opens on the left, and how it clears on
 the right. A quest that is one tick or one count stays a compact pop-up.
 
-The games' words and prompts are in `src/lib/speaking.ts`. How quests are
+The games' words and prompts are in `src/lib/speaking.ts`, and Describe
+anything's in `src/lib/describe.ts`. How quests are
 stored and counted: [coreban's README](../services/coreban/README.md#features).
 
 **Status** (from the quests' heading, the sidebar or More on a phone) shows the
