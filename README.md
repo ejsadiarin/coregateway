@@ -65,10 +65,40 @@ CORE runs on a k3s cluster, deployed by Flux from
 [`core-infra`](https://github.com/ejsadiarin/core-infra). How to deploy a
 change, watch it, read logs and go back:
 [`docs/runbooks/core-on-k3s.md`](docs/runbooks/core-on-k3s.md). How long it takes,
-and the commands to see it land: [Did my push go live?](https://github.com/ejsadiarin/core-infra#did-my-push-go-live).
+and the commands to see it land: [Did my push go live?](https://github.com/ejsadiarin/core-infra/blob/main/README.md#did-my-push-go-live).
 Never run
 `make stack-up` on `homelab`: it would start a second CORE on the old
 database.
+
+### Get a change live
+
+A push to this repository only builds images. Production changes when the new
+tag is pushed to `core-infra`; Flux then applies it within a minute or two.
+
+```bash
+gh run list -R ejsadiarin/coregateway -w image -L 3    # 1. wait until your commit's build has passed
+# 2. set the new tag in core-infra and push it: runbook section 3
+```
+
+To apply it at once instead of waiting, on `orion` (`homelab` has read-only
+access):
+
+```bash
+export KUBECONFIG=~/.kube/homelab.yaml
+flux reconcile kustomization apps --with-source        # fetch core-infra's newest commit and apply it
+```
+
+To see it land, on either machine:
+
+```bash
+export KUBECONFIG=~/.kube/homelab.yaml
+flux get kustomization apps                            # REVISION is core-infra's newest commit
+kubectl -n coregateway rollout status deploy/web       # waits for the new pods
+kubectl -n coregateway get deploy -o wide              # the image tags running now
+```
+
+More: [Did my push go live?](https://github.com/ejsadiarin/core-infra/blob/main/README.md#did-my-push-go-live),
+[Reconcile by hand](https://github.com/ejsadiarin/core-infra/blob/main/README.md#reconcile-by-hand).
 
 ## Running against your own databases
 
