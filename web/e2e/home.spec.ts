@@ -332,6 +332,8 @@ test("the row under the sky opens Today's sky and the cities, and the sky follow
   await page.getByRole("button", { name: "Today's sky", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Today's sky" });
   await expect(sheet).toBeVisible();
+  // The sky goes on behind it.
+  expect(await sky.locator(".sky-cross").first().evaluate((el) => getComputedStyle(el).animationPlayState)).toBe("running");
   const hours = sheet.getByRole("region", { name: "Next 12 hours" }).getByRole("listitem");
   await expect(hours).toHaveCount(13);
   await expect(hours.first()).toHaveAccessibleName(/^Now: 26°, cloudy, 10% chance of rain$/);

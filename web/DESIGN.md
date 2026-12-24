@@ -167,7 +167,7 @@ Home has one, the sky as it is now (`components/home/sky-scene.tsx`), and Status
 
 - Its light is its own, the same in all five themes: colours come from `src/lib/sky-colors.ts`, which nothing else may use. Words on it use `SKY_TEXT` and reach 4.5:1 on the sky behind them.
 - It runs edge to edge under the header, with no border, radius or card.
-- It is SVG moved by CSS (`.sky-*` in `app.css`), `transform` and `opacity` only. Loops may run here, out of step with each other, because a sky that holds still is a picture. They pause while it is off screen (`data-still`), and none run with reduced motion.
+- It is SVG moved by CSS (`.sky-*` in `app.css`), `transform` and `opacity` only. Loops may run here, out of step with each other, because a sky that holds still is a picture. They pause while it is off screen (`data-still`) or behind the Status window, go on behind a sheet, and none run with reduced motion.
 - What it shows is data, and the page says the same in words: a star's height is the share of quests cleared, read by tap or arrow key; Home's lit windows are today's count, beside *Daily quests*.
 - **The sky answers a tap** (coregateway#246, #248). Things drawn on it move by themselves (`data-touch`, `sky-play.tsx`), and open sky or ground gives something that belongs to the hour, the weather or the holiday (`sky-effects.ts`), on the one canvas a drawn sky may have. It is play: it says nothing, saves nothing and opens nothing. Its effects are short, fade over the land where the words are, never flash more than once in 0.8 s, take their colours from `sky-colors.ts`, and ask for no frames at rest. Holidays are the one thing on Home's sky that isn't true of it.
 

@@ -652,8 +652,9 @@ html:not([data-theme="paper"]) .draw-ink {
 }
 
 /* Drawn skies (coregateway#210, #213; DESIGN §7). Opacity and transform
-   only. data-still stops a sky that is off screen; one behind an open window
-   or sheet stops too, since its drawing would take frames from the opening. */
+   only. data-still stops a sky that is off screen; one behind the Status
+   window stops too, since its drawing would take frames from the opening.
+   Behind a sheet it goes on. */
 .sky-twinkle,
 .sky-glitter,
 .sky-arrive {
@@ -784,7 +785,7 @@ html:not([data-theme="paper"]) .draw-ink {
   animation: sky-tail 1.8s ease-in-out infinite alternate;
 }
 .sky[data-still] *,
-body[data-scroll-locked] .sky * {
+body:has(.status-window[data-state="open"]) .sky * {
   animation-play-state: paused;
 }
 @keyframes sky-twinkle {

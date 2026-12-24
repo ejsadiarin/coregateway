@@ -6,8 +6,8 @@ import { type Setting, SkyEffects } from "./sky-effects";
 // there is found by its data-touch: a house or the cake is handed to
 // onTouch, and the rest moves by itself. Anywhere else, the sky or the
 // ground gives something of its own (sky-effects.ts). Frames are drawn only
-// while something moves, and none off screen, in a hidden tab or behind a
-// sheet. With reduced motion only the houses and the cake answer.
+// while something moves, and none off screen, in a hidden tab or behind the
+// Status window; behind a sheet the sky goes on. With reduced motion only the houses and the cake answer.
 
 // How far from a drawn thing a tap still means it: they are small.
 const NEAR = 9;
@@ -95,8 +95,8 @@ export function SkyPlay({ setting, onTouch }: { setting: Setting; onTouch: (what
       frame = requestAnimationFrame(draw);
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
-      // Behind a sheet, its opening needs the frames.
-      if (document.body.hasAttribute("data-scroll-locked")) return;
+      // Behind the Status window, its opening needs the frames (app.css).
+      if (document.querySelector('.status-window[data-state="open"]')) return;
       fx.frame(ctx, dt);
       if (fx.idle) {
         cancelAnimationFrame(frame);
