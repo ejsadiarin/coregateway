@@ -64,7 +64,9 @@ but not sent, since there is no ntfy server. Every port binds to
 CORE runs on a k3s cluster, deployed by Flux from
 [`core-infra`](https://github.com/ejsadiarin/core-infra). How to deploy a
 change, watch it, read logs and go back:
-[`docs/runbooks/core-on-k3s.md`](docs/runbooks/core-on-k3s.md). Never run
+[`docs/runbooks/core-on-k3s.md`](docs/runbooks/core-on-k3s.md). How long it takes,
+and the commands to see it land: [Did my push go live?](https://github.com/ejsadiarin/core-infra#did-my-push-go-live).
+Never run
 `make stack-up` on `homelab`: it would start a second CORE on the old
 database.
 
