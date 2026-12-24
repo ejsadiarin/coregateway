@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { saveHolidayEffects, useHolidayEffects } from "@/lib/holiday";
 import { linesOf, saveQuotes, saveTechniques, useQuotes, useTechniques } from "@/lib/quotes";
 import { useCities } from "@/lib/weather";
 import { SwitchRow } from "@/pages/dashboard/kanban/kanban-settings";
@@ -11,6 +12,7 @@ export function HomeSettings() {
   const { current } = useCities();
   const quotes = useQuotes();
   const techniques = useTechniques();
+  const festive = useHolidayEffects();
   const [text, setText] = useState(() => quotes.join("\n"));
   const changed = linesOf(text).join("\n") !== quotes.join("\n");
   return (
@@ -44,6 +46,11 @@ export function HomeSettings() {
       <div className="max-w-xl">
         <SwitchRow id="techniques" label="Work techniques" on={techniques} onToggle={() => saveTechniques(!techniques)}>
           Mixes in ways to write, ask, push back and tell a story at work, each with words to use.
+        </SwitchRow>
+      </div>
+      <div className="max-w-xl">
+        <SwitchRow id="holidays" label="Holiday effects" on={festive} onToggle={() => saveHolidayEffects(!festive)}>
+          Dresses up the sky on holidays: snow and lights for Christmas, fireworks for New Year.
         </SwitchRow>
       </div>
     </div>

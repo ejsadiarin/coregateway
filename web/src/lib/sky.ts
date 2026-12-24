@@ -1,4 +1,5 @@
 import { hash, pickOfDay, seeded } from "@/lib/daily";
+import { HOLIDAYS } from "@/lib/holiday";
 
 // Home's sky (coregateway#210): the time of day, the weather, and the scene
 // a date gets. Pure, so a day always looks the same on every visit, and
@@ -182,10 +183,11 @@ const CLEARED: Record<TimeOfDay, Lines> = {
 // greetingOf is Home's greeting: rules over the time, the weather and the
 // quests left. Each must fit two lines beside the village on a 360px phone
 // (sky.test.ts holds their length).
-export function greetingOf(now: { date: string; time: TimeOfDay; sky?: Sky; cleared: number; total: number }): string {
+export function greetingOf(now: { date: string; time: TimeOfDay; sky?: Sky; cleared: number; total: number; holiday?: string }): string {
   const { date, time, total, cleared } = now;
   const sky = now.sky === "drizzle" ? "rain" : now.sky;
   if (total > 0 && cleared >= total) return CLEARED[time][pickOfDay(date, CLEARED[time].length, `cleared:${time}`)];
+  if (now.holiday) return now.holiday;
   if (total - cleared === 1 && total > 1 && isDark(time)) return time === "late" ? "One left. Or sleep" : "One quest left tonight";
   const lines = (sky && BY_SKY[sky]?.[time]) ?? PLAIN[time];
   return lines[pickOfDay(date, lines.length, `greeting:${time}`)];
@@ -193,6 +195,7 @@ export function greetingOf(now: { date: string; time: TimeOfDay; sky?: Sky; clea
 
 export const allGreetings = (): string[] => [
   ...[PLAIN, CLEARED, ...Object.values(BY_SKY)].flatMap((by) => Object.values(by).flat()),
+  ...HOLIDAYS.flatMap((h) => Object.values(h.greetings)),
   "One left. Or sleep",
   "One quest left tonight",
 ];

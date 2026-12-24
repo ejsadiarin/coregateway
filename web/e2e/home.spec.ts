@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { TECHNIQUES } from "../src/lib/techniques";
 import { allGreetings } from "../src/lib/sky";
 import { API_URL as api, addCard, deleteBoard, expect, login, outlookToday, newBoard, test } from "./fixtures";
@@ -494,4 +495,75 @@ test("the daily line comes from the list in Settings", async ({ page }) => {
   await page.goto("/dashboard");
   const line = await page.locator("figure", { hasText: "Core reminds you" }).locator("blockquote").textContent();
   expect(TECHNIQUES.map((t) => t.do)).toContain(line);
+});
+
+// Home's sky on a holiday (coregateway#246), whatever today is.
+const visitOn = async (page: Page, date: string) => {
+  await page.addInitScript((day) => {
+    const Real = Date;
+    const ahead = Real.parse(`${day}T12:00:00`) - Real.now();
+    window.Date = class extends Real {
+      constructor(...given: unknown[]) {
+        super(...((given.length > 0 ? given : [Real.now() + ahead]) as [number]));
+      }
+      static now = () => Real.now() + ahead;
+    } as DateConstructor;
+  }, date);
+  await page.goto("/dashboard");
+};
+const inked = (page: Page) =>
+  page.getByTestId("holiday-sky").evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.some((v) => v > 0);
+  });
+
+test("Christmas brings snow and lights to the sky, and Settings can switch them off", async ({ page }) => {
+  await login(page);
+  await visitOn(page, "2027-12-25");
+  const sky = page.getByTestId("home-sky");
+  await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Merry Christmas");
+  await expect.poll(() => inked(page)).toBe(true);
+
+  // A tap moves the colours along, and doesn't open Today's sky; the sky
+  // under the lights still does.
+  const lights = sky.getByRole("button", { name: "Christmas lights" });
+  const first = lights.locator("circle").first();
+  const colour = await first.getAttribute("fill");
+  await lights.click();
+  await expect(first).not.toHaveAttribute("fill", colour!);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Nor does a stir with the mouse held down.
+  const box = (await sky.boundingBox())!;
+  await page.mouse.move(box.x + 60, box.y + 120);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 260, box.y + 130, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.mouse.click(box.x + 60, box.y + 120);
+  await expect(page.getByRole("dialog")).toBeVisible();
+
+  await page.goto("/dashboard/settings#home");
+  const effects = page.getByRole("switch", { name: "Holiday effects" });
+  await expect(effects).toBeChecked();
+  await effects.click();
+  await page.goto("/dashboard");
+  await expect(sky.getByRole("heading", { level: 1 })).not.toHaveText("Merry Christmas");
+  await expect(page.getByTestId("holiday-sky")).toHaveCount(0);
+});
+
+test("New Year has fireworks to launch, and none with reduced motion", async ({ page }) => {
+  await login(page);
+  await visitOn(page, "2028-01-01");
+  const sky = page.getByTestId("home-sky");
+  await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Happy New Year");
+  await sky.getByRole("button", { name: "Launch a firework" }).click();
+  await expect.poll(() => inked(page)).toBe(true);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(sky.getByRole("heading", { level: 1 })).toHaveText("Happy New Year");
+  await expect(sky.getByRole("button", { name: "Launch a firework" })).toHaveCount(0);
+  expect(await inked(page)).toBe(false);
 });

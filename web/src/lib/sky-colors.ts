@@ -30,6 +30,11 @@ export const NEAR: Record<TimeOfDay, string> = {
 };
 export const LIGHT = { moon: "#f3ead7", sun: "#ffe2ae", dawn: "#f2a07b", lamp: "#ffd08a", lampGlow: "#ffbf6b", firefly: "#e9f59a", water: "#dfe9ff" };
 
+// Holiday snow, and lights and fireworks (coregateway#246). Snow is cooler
+// than the stars, or by night it reads as more of them.
+export const SNOW = "#eef4ff";
+export const FESTIVE = ["#ff7a6b", "#ffd08a", "#86dfa0", "#9dbcff"];
+
 const mix = (a: string, b: string, t: number) => {
   const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
   return `#${[0, 1, 2].map((i) => Math.round(at(a, i) + (at(b, i) - at(a, i)) * t).toString(16).padStart(2, "0")).join("")}`;

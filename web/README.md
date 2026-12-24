@@ -283,6 +283,24 @@ reminders and due cards. Reminders of one name, and a due card of that name,
 share a row: the next time first, the others under it. From Friday it also warns of cards that will slip when
 a weekly board's week ends.
 
+### Holidays
+
+On a holiday the sky dresses up (coregateway#246), with something to touch:
+
+- **Christmas, 1 to 30 December:** snow falls, and a finger or the mouse stirs
+  it; a tap on the string of lights sends a wave of colour along it. Snow lies
+  on the village's roofs.
+- **New Year, 31 December and 1 January:** a tap on the upper sky launches a
+  firework there, and some go up by themselves.
+
+Christmas Eve, Christmas, New Year's Eve and New Year's Day have their own
+greeting, unless every quest is cleared. A tap lower on the sky, or on the
+line under the greeting, still opens Today's sky. **Holiday effects** in
+Settings → Home switches it all off on that device. With reduced motion the
+lights stay and nothing falls or flies. To add a holiday, add its dates,
+effect and greetings to `src/lib/holiday.ts`; the effects are drawn in
+`src/components/home/holiday-sky.tsx`.
+
 ## Default reminders on cards
 
 A card that gets its first date takes reminders by default, in New card and

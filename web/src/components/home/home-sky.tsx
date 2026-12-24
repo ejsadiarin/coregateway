@@ -10,6 +10,8 @@ import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
 import { WEATHER_LASTS, fetchWeather, keepWeather, lastWeather, useCities } from "@/lib/weather";
+import { holidayGreeting, holidayOf, useHolidayEffects } from "@/lib/holiday";
+import { HolidaySky } from "./holiday-sky";
 import { SkyScene } from "./sky-scene";
 import { SkySheet } from "./sky-sheet";
 
@@ -30,6 +32,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const sunTomorrow = city ? sunOf(addDays(today, 1), city.latitude, city.longitude) : null;
   const sunYesterday = city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null;
   const [open, setOpen] = useState(false);
+  const festive = useHolidayEffects();
+  const holiday = festive ? holidayOf(today) : undefined;
   const queryClient = useQueryClient();
   const weatherKey = ["weather", city?.latitude, city?.longitude];
   const { data: weather, isError, dataUpdatedAt } = useQuery({
@@ -92,18 +96,20 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         scene={sceneOf(today, time, now?.sky)}
         lit={litWindows(cleared, todays.length)}
         cleared={todays.length > 0 && cleared === todays.length}
+        snowy={holiday?.effect === "snow"}
       >
+        {holiday && <HolidaySky key={holiday.id} effect={holiday.effect} />}
         <button
           type="button"
           aria-label={city ? "Today's sky" : "Choose a city for the weather"}
           onClick={() => setOpen(true)}
-          className="absolute inset-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          className="absolute inset-0 touch-pan-y cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         />
         {/* Taps on the words reach the sky's button beneath. */}
         <header className="pointer-events-none relative px-4 pb-3 md:px-6 md:pb-4">
           {demo && <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em]">Demo</p>}
           <h1 className="max-w-[12em] text-balance text-[2rem] font-semibold leading-[1.08] tracking-tight md:text-4xl">
-            {greetingOf({ date: today, time, sky: now?.sky, cleared, total: todays.length })}
+            {greetingOf({ date: today, time, sky: now?.sky, cleared, total: todays.length, holiday: holiday && holidayGreeting(today) })}
           </h1>
           <button
             type="button"

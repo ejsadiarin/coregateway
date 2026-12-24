@@ -81,6 +81,7 @@ export function SkyScene({
   scene,
   lit,
   cleared,
+  snowy = false,
   children,
 }: {
   time: TimeOfDay;
@@ -96,6 +97,8 @@ export function SkyScene({
   // How many of the village's windows are lit.
   lit: number;
   cleared: boolean;
+  // Snow lies on the roofs.
+  snowy?: boolean;
   children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -245,7 +248,7 @@ export function SkyScene({
           <rect width={w} height={h} fill="url(#sky-shade)" />
 
           {houses.map((house, i) => (
-            <House key={i} {...house} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
+            <House key={i} {...house} snowy={snowy || sky === "snow"} lit={i < lit} late={i * 0.12} smokes={i < lit && i % 2 === 0} />
           ))}
           <g key={`near-${detail}`} className="sky-fade-in">
             {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
@@ -259,7 +262,7 @@ export function SkyScene({
   );
 }
 
-function House({ x, y, tall, lit, late, smokes }: { x: number; y: number; tall: number; lit: boolean; late: number; smokes: boolean }) {
+function House({ x, y, tall, snowy, lit, late, smokes }: { x: number; y: number; tall: number; snowy: boolean; lit: boolean; late: number; smokes: boolean }) {
   const up = 12 + tall;
   return (
     <g data-house transform={`translate(${x} ${y})`}>
@@ -271,7 +274,7 @@ function House({ x, y, tall, lit, late, smokes }: { x: number; y: number; tall: 
         ))}
       {/* The walls go a little into the ground, which slopes. */}
       <path d={`M3 ${-up - 9}h3v6h-3ZM-8 4V${-up}L0 ${-up - 8}L8 ${-up}V4Z`} fill={LAND.near} />
-      <path d={`M-8 ${-up}L0 ${-up - 8}L8 ${-up}`} fill="none" stroke={STAR.line} strokeOpacity="0.2" strokeWidth="0.8" />
+      <path d={`M-8 ${-up}L0 ${-up - 8}L8 ${-up}`} fill="none" stroke={snowy ? STAR.soft : STAR.line} strokeOpacity={snowy ? 0.9 : 0.2} strokeWidth={snowy ? 2 : 0.8} strokeLinecap="round" />
       {lit ? (
         <g className="sky-lamp" style={{ animationDelay: `${late}s` }}>
           <circle className="sky-flicker" cy={-up + 5} r="15" fill="url(#lamp-glow)" style={{ animationDelay: `${-late * 17}s` }} />

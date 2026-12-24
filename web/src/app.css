@@ -745,6 +745,14 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-fade-in {
   animation: sky-fade-in 1.6s ease-out backwards;
 }
+.sky-bulb {
+  animation: sky-bulb 4.2s ease-in-out infinite;
+}
+.sky-bulb-lit {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: sky-bulb-lit 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
 .sky-rays {
   animation: sky-spin 90s linear infinite;
 }
@@ -853,6 +861,17 @@ body[data-scroll-locked] .sky * {
 @keyframes sky-fade-in {
   from {
     opacity: 0;
+  }
+}
+@keyframes sky-bulb {
+  50% {
+    opacity: 0.55;
+  }
+}
+@keyframes sky-bulb-lit {
+  from {
+    opacity: 0.15;
+    transform: scale(1.5);
   }
 }
 @keyframes sky-spin {

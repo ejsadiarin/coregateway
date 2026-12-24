@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { pickOfDay } from "@/lib/daily";
+import { deviceSwitch } from "@/lib/device-switch";
 import { TECHNIQUES, type Technique } from "@/lib/techniques";
 
 // "Core reminds you" (coregateway#210): one line a day on Home, from a list
@@ -51,32 +52,9 @@ export function useQuotes(): string[] {
 }
 
 // Work techniques are on until switched off, on this device.
-const TECHNIQUES_OFF = "home:techniques-off";
-
-function readTechniques(): boolean {
-  try {
-    return localStorage.getItem(TECHNIQUES_OFF) === null;
-  } catch {
-    return true;
-  }
-}
-
-export function saveTechniques(on: boolean): void {
-  try {
-    if (on) localStorage.removeItem(TECHNIQUES_OFF);
-    else localStorage.setItem(TECHNIQUES_OFF, "1");
-  } catch {
-    // Storage blocked: they stay as they were.
-  }
-  listeners.forEach((l) => l());
-}
-
-export function useTechniques(): boolean {
-  return useSyncExternalStore((onChange) => {
-    listeners.add(onChange);
-    return () => void listeners.delete(onChange);
-  }, readTechniques);
-}
+const techniquesSwitch = deviceSwitch("home:techniques-off");
+export const useTechniques = techniquesSwitch.use;
+export const saveTechniques = techniquesSwitch.save;
 
 // reminderOf is a date's line: one of the owner's, or a technique.
 export function reminderOf(quotes: string[], techniques: boolean, date: string): Technique | undefined {
