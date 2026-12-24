@@ -1,3 +1,4 @@
+import { TECHNIQUES } from "../src/lib/techniques";
 import { allGreetings } from "../src/lib/sky";
 import { API_URL as api, addCard, deleteBoard, expect, login, outlookToday, newBoard, test } from "./fixtures";
 
@@ -477,6 +478,20 @@ test("the daily line comes from the list in Settings", async ({ page }) => {
   await page.goto("/dashboard/settings#home");
   await page.getByLabel("Core reminds you").fill("Drink water.\n\n  ");
   await page.getByRole("button", { name: "Save lines" }).click();
+  // Without the techniques, only the owner's own lines take turns.
+  const techniques = page.getByRole("switch", { name: "Work techniques" });
+  await expect(techniques).toBeChecked();
+  await techniques.click();
+  await expect(techniques).not.toBeChecked();
   await page.goto("/dashboard");
   await expect(page.getByText("Drink water.")).toBeVisible();
+
+  // With no lines of their own, the day's is a technique.
+  await page.goto("/dashboard/settings#home");
+  await page.getByRole("switch", { name: "Work techniques" }).click();
+  await page.getByLabel("Core reminds you").fill("");
+  await page.getByRole("button", { name: "Save lines" }).click();
+  await page.goto("/dashboard");
+  const line = await page.locator("figure", { hasText: "Core reminds you" }).locator("blockquote").textContent();
+  expect(TECHNIQUES.map((t) => t.do)).toContain(line);
 });

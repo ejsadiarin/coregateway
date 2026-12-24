@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { pickOfDay } from "@/lib/daily";
+import { TECHNIQUES, type Technique } from "@/lib/techniques";
 
 // "Core reminds you" (coregateway#210): one line a day on Home, from a list
-// the owner keeps in Settings, on this device. It starts with the ones in
+// the owner keeps in Settings, on this device, taking turns with the work
+// techniques (lib/techniques.ts) unless they are switched off. It starts with the ones in
 // PERSONAL_NOTE.md.
 export const STARTING_QUOTES = [
   "Keep learning on your own, and keep your fundamentals strong.",
@@ -29,7 +31,7 @@ function read(): string[] {
 // linesOf is a list as typed, one a line.
 export const linesOf = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
-// saveQuotes keeps the list; an empty one shows no line on Home.
+// saveQuotes keeps the list; with an empty one, only the techniques show.
 export function saveQuotes(text: string): void {
   const lines = linesOf(text);
   try {
@@ -48,4 +50,36 @@ export function useQuotes(): string[] {
   }, read);
 }
 
-export const quoteOf = (quotes: string[], date: string): string | undefined => quotes[pickOfDay(date, quotes.length, "quote")];
+// Work techniques are on until switched off, on this device.
+const TECHNIQUES_OFF = "home:techniques-off";
+
+function readTechniques(): boolean {
+  try {
+    return localStorage.getItem(TECHNIQUES_OFF) === null;
+  } catch {
+    return true;
+  }
+}
+
+export function saveTechniques(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(TECHNIQUES_OFF);
+    else localStorage.setItem(TECHNIQUES_OFF, "1");
+  } catch {
+    // Storage blocked: they stay as they were.
+  }
+  listeners.forEach((l) => l());
+}
+
+export function useTechniques(): boolean {
+  return useSyncExternalStore((onChange) => {
+    listeners.add(onChange);
+    return () => void listeners.delete(onChange);
+  }, readTechniques);
+}
+
+// reminderOf is a date's line: one of the owner's, or a technique.
+export function reminderOf(quotes: string[], techniques: boolean, date: string): Technique | undefined {
+  const all = [...quotes.map((q): Technique => ({ do: q })), ...(techniques ? TECHNIQUES : [])];
+  return all[pickOfDay(date, all.length, "quote")];
+}

@@ -1,14 +1,16 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { linesOf, saveQuotes, useQuotes } from "@/lib/quotes";
+import { linesOf, saveQuotes, saveTechniques, useQuotes, useTechniques } from "@/lib/quotes";
 import { useCities } from "@/lib/weather";
+import { SwitchRow } from "@/pages/dashboard/kanban/kanban-settings";
 import { CityPicker } from "./city-picker";
 
 // Settings → Home (coregateway#210): the weather's city and the daily line.
 export function HomeSettings() {
   const { current } = useCities();
   const quotes = useQuotes();
+  const techniques = useTechniques();
   const [text, setText] = useState(() => quotes.join("\n"));
   const changed = linesOf(text).join("\n") !== quotes.join("\n");
   return (
@@ -25,7 +27,7 @@ export function HomeSettings() {
           Core reminds you
         </label>
         <p id="quotes-hint" className="mt-1 text-sm text-muted-foreground">
-          One a line. Home shows a different one each day.
+          Your own lines, one a line. Home shows a different one each day.
         </p>
         <Textarea
           id="quotes"
@@ -38,6 +40,11 @@ export function HomeSettings() {
         <Button className="mt-3 min-h-11" disabled={!changed} onClick={() => saveQuotes(text)}>
           {changed ? "Save lines" : "Saved"}
         </Button>
+      </div>
+      <div className="max-w-xl">
+        <SwitchRow id="techniques" label="Work techniques" on={techniques} onToggle={() => saveTechniques(!techniques)}>
+          Mixes in ways to write, ask, push back and tell a story at work, each with words to use.
+        </SwitchRow>
       </div>
     </div>
   );

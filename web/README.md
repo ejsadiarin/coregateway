@@ -72,7 +72,10 @@ Under the sky, Home is tiles (coregateway#238, `src/components/home/phone-tiles.
 - **Next event**: what comes next, with its date and time: an event, a reminder
   or a due card. With nothing left today it is the first thing on the days
   after (calendars are read 30 days ahead).
-- *Core reminds you*.
+- *Core reminds you*: a line a day, one of your own or a **work technique**
+  (`src/lib/techniques.ts`): how to write an update, ask, push back or tell a
+  story at work, with words to try. Settings → Home has your lines, and a
+  switch for the techniques.
 - **Due today**: the cards due, how the default board stands, and from Friday
   the cards that will slip when a weekly board's week ends.
 - **Last note**: the last plain note or page. Notes standing for an expense,
