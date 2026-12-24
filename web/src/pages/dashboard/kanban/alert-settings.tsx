@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing } from "lucide-react";
 import { KanbanRequestError, fetchAlertSettings, saveAlertSettings, sendTestAlert, withAlertDefaults } from "@/lib/kanban";
-import { coreAddress, quietText } from "@/lib/alerts";
+import { addressOutdated, coreAddress, quietText } from "@/lib/alerts";
 import { cn } from "@/lib/utils";
 import type { AlertLevel, AlertSettings as Alerts } from "@/types/kanban";
 import { Button } from "@/components/ui/button";
@@ -44,8 +44,8 @@ export function AlertSettings({ hasTarget }: { hasTarget: boolean }) {
 
   const test = useMutation({
     mutationFn: async (now: Alerts) => {
-      // The first save also tells coreban where a tap should open CORE.
-      if (!now.core_url && coreAddress(window.location.origin)) await save.mutateAsync(now);
+      // Each save also tells coreban where a tap should open CORE.
+      if (addressOutdated(now.core_url, window.location.origin)) await save.mutateAsync(now);
       await sendTestAlert(now.reminders);
     },
   });

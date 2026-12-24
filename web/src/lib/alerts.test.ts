@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coreAddress, quietText } from "@/lib/alerts";
+import { addressOutdated, coreAddress, quietText } from "@/lib/alerts";
 
 describe("coreAddress", () => {
   it("is where the app runs", () => {
@@ -10,6 +10,21 @@ describe("coreAddress", () => {
     for (const origin of ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000", "null"]) {
       expect(coreAddress(origin)).toBeNull();
     }
+  });
+});
+
+describe("addressOutdated", () => {
+  const here = "https://core.example.com";
+  it("is so with no address stored, or a different one", () => {
+    expect(addressOutdated(null, here)).toBe(true);
+    expect(addressOutdated("https://old.example.com", here)).toBe(true);
+  });
+  it("is not so with the same address", () => {
+    expect(addressOutdated(here, here)).toBe(false);
+  });
+  it("is never so from localhost", () => {
+    expect(addressOutdated(null, "http://localhost:3000")).toBe(false);
+    expect(addressOutdated(here, "http://localhost:3000")).toBe(false);
   });
 });
 
