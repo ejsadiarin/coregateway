@@ -12,7 +12,7 @@ Two machines are set up for it, each with `core-infra` in
 | | `homelab` (daily development) | `orion` (the laptop) |
 |---|---|---|
 | Access | `core-dev`: reads CORE's pods, logs and database status, and Flux's status. No Secrets, no changes | Admin, and the key for the secrets |
-| Deploy, check, go back (3, 5, 6) | Yes, without `flux reconcile`: wait a minute instead | Yes |
+| Deploy, check, go back (3, 5, 6) | Yes, without `flux reconcile`: wait a minute or two instead | Yes |
 | Migrations, secrets, SQL, restarts, `,backup-now` (4, 8, part of 6) | No | Yes |
 
 On `homelab`, never use `~/services` for this: it is an old clone of the same
@@ -58,11 +58,25 @@ docs only needs no deploy.
 
 ```sh
 repo=coreban        # or coregateway, corefinance, coredraw
-gh run list -R ejsadiarin/$repo -w image -L 1
-gh run watch -R ejsadiarin/$repo "$(gh run list -R ejsadiarin/$repo -w image -L 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+sha=$(git ls-remote https://github.com/ejsadiarin/$repo refs/heads/main | cut -f1)
+run=$(gh run list -R ejsadiarin/$repo -w image -c "$sha" -L 1 --json databaseId --jq '.[0].databaseId')
+echo "run: $run"        # empty: not registered yet, try again in a few seconds
+gh run watch -R ejsadiarin/$repo "$run" --exit-status
 ```
 
-**3. Migrations first, if the change has any** (section 4). The owner runs them.
+Ask for the commit's own run (`-c`): right after a push, the newest run can
+still be the previous build.
+
+**3. Migrations first, if there are any** (section 4). The owner runs them.
+Look at every commit since the version that is running, not only your own:
+earlier pushes may never have been deployed.
+
+```sh
+repo=coreban
+case $repo in coregateway) dir=~/personal/coregateway;; *) dir=~/personal/coregateway/services/$repo;; esac
+live=$(grep -rhoE "ejsadiarin/$repo-api:sha-[0-9a-f]+" ~/personal/core-infra/apps/coregateway | head -1 | sed 's/.*sha-//')
+git -C "$dir" fetch -q && git -C "$dir" diff --name-only "$live" origin/main | grep -E '\.sql$|(^|/)migrations?/' || echo "no migrations since $live"
+```
 
 **4. Change the tag in `core-infra`.** This moves every image of that repo to
 its newest commit on `main`:
@@ -76,8 +90,8 @@ sed -i -E "s#(ghcr\.io/ejsadiarin/($images)):sha-[0-9a-f]+#\1:sha-$sha#" apps/co
 git diff
 ```
 
-**5. Push it.** Flux looks every minute; `reconcile` only saves the wait, and
-works on `orion` only:
+**5. Push it.** Flux applies it within a minute or two; `reconcile` only saves
+the wait, and works on `orion` only:
 
 ```sh
 git commit -am "deploy($repo): sha-$sha" && git push
