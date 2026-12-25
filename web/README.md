@@ -247,8 +247,22 @@ last sunset on the left to the next sunrise on the right, dipping under the
 horizon, with the moon drawn in today's phase as far along it as the night
 has gone, and the caption naming the phase ("Sunrise in 6h 16m · Waxing
 gibbous"). As Home opens the part travelled draws in and the sun or moon
-glides to its place (at once with reduced motion); on a wide screen the line
-keeps to a readable width so its curve shows. The times are worked out on the device from the city's position
+glides to its place (at once with reduced motion).
+
+On a wide sky (760px or more, `src/components/home/sky-land.ts`) there is a
+landscape instead of a small village at the edge
+(`src/components/home/sky-wide.tsx`): the five houses stand along a rise past
+the greeting, larger and each its own shape, among trees and over a road with
+street lamps and a jeepney now and then. Each land has something of its own:
+a lighthouse and outriggers at sea, windmills on the hills, a carabao in the
+terraces, a lit town and a radio mast behind the rooftops. Everything that
+belongs to the hour shows, not only one thing, and at Christmas each house has
+a parol. The day line runs from edge to edge under it, with the sun or moon
+right below the one in the sky, the hours marked along it, and the forecast
+temperature on the named hours still to come. The moon in the sky is drawn in
+its phase there too.
+
+The times are worked out on the device from the city's position
 (`src/lib/sun.ts`, within a minute or two), so they need no request and work
 offline; the drawn sun rises and sets at them too.
 An open page reads the time every half minute and when the phone wakes, so
@@ -291,7 +305,7 @@ The sky answers a tap (coregateway#248), and never opens anything:
   quest: the windows count quests again then.
 - **A cloud** poofs and drifts back later. The sun flares, the moon rocks and
   glitters, the kite and the plane loop, the birds scatter, the boat rocks
-  and the train lets off steam.
+  and the train lets off steam. On a wide screen the jeepney hops.
 - **Open sky** gives a shooting star by night (every fifth tap a shower),
   lanterns at dusk, and birds, dandelion seeds or a hot-air balloon by day.
   Rain splashes, a storm throws a bolt (one at a time, never a strobe), snow

@@ -421,6 +421,43 @@ test("the day line follows the sun by day and the moon by night (coregateway#226
     .toBeCloseTo(0.5, 1);
 });
 
+test("a wide screen spreads the village out, over a day line from edge to edge", async ({ page }) => {
+  const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+  await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
+  await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 27, weather_code: 0 } } }));
+  await login(page);
+  const sky = page.getByTestId("home-sky");
+  const line = page.getByTestId("day-line");
+  const middle = async (what: import("@playwright/test").Locator) => {
+    const b = (await what.boundingBox())!;
+    return b.x + b.width / 2;
+  };
+  await page.clock.setFixedTime(new Date("2027-01-14T11:00:00+08:00"));
+
+  for (const width of [1024, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/dashboard");
+    await expect(line.getByTestId("day-line-hour").first()).toBeVisible();
+    const box = (await sky.boundingBox())!;
+    const houses = await sky.locator("[data-house]").evaluateAll((all) => all.map((h) => h.getBoundingClientRect().x));
+    expect(houses).toHaveLength(5);
+    expect(Math.max(...houses) - Math.min(...houses)).toBeGreaterThan(box.width * 0.25);
+    // Clear of the words.
+    const words = (await sky.getByRole("heading", { level: 1 }).boundingBox())!;
+    expect(Math.min(...houses)).toBeGreaterThan(words.x + words.width);
+    // The line takes the width, and its sun is right under the one in the sky.
+    expect((await line.getByTestId("day-line-track").boundingBox())!.width).toBeGreaterThan(box.width - 290);
+    await expect.poll(async () => Math.abs((await middle(line.getByTestId("day-line-sun"))) - (await middle(sky.locator('[data-touch="sun"]'))))).toBeLessThan(4);
+  }
+
+  // It opens Today's sky, with no glow under the mouse.
+  const row = page.getByRole("button", { name: "Today's sky", exact: true });
+  await row.hover();
+  await expect(row).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await row.click();
+  await expect(page.getByRole("dialog", { name: "Today's sky" })).toBeVisible();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

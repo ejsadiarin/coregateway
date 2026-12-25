@@ -40,6 +40,9 @@ export const SPOOKY = { batByNight: "#8573bd", batByDay: "#1b1628", ghost: "#f3f
 export const LEAVES = ["#8fcf7a", "#c3d977", "#e9b45f"];
 export const CAKE = { sponge: "#f2d3b0", icing: "#ffb3c7", plate: "#dfe9ff" };
 
+// The jeepney on a wide screen's road; its red is the lighthouse's too.
+export const JEEP = { body: "#46506f", roof: "#7480a3", stripe: "#d9534f" };
+
 const mix = (a: string, b: string, t: number) => {
   const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
   return `#${[0, 1, 2].map((i) => Math.round(at(a, i) + (at(b, i) - at(a, i)) * t).toString(16).padStart(2, "0")).join("")}`;

@@ -42,6 +42,8 @@ const MOVES: Record<string, [Keyframe[], KeyframeAnimationOptions]> = {
     [{ transform: "rotate(0)" }, { transform: "rotate(-13deg)" }, { transform: "rotate(11deg)" }, { transform: "rotate(-6deg)" }, { transform: "rotate(0)" }],
     { duration: 1900, easing: "ease-in-out" },
   ],
+  // Hops over a bump.
+  jeepney: [[{ transform: "translateY(0)" }, { transform: "translateY(-9px) rotate(5deg)" }, { transform: "translateY(0) rotate(-2deg)" }, { transform: "translateY(-3px)" }, { transform: "translateY(0)" }], { duration: 620, easing: "ease-out" }],
   train: [[{ transform: "translateY(0)" }, { transform: "translateY(-3px)" }, { transform: "translateY(0)" }, { transform: "translateY(-2px)" }, { transform: "translateY(0)" }], { duration: 520 }],
 };
 
@@ -51,8 +53,8 @@ function touched(sky: Element, x: number, y: number): SVGElement | null {
   let best: SVGElement | null = null;
   let least = NEAR;
   for (const el of sky.querySelectorAll<SVGElement>("[data-touch]")) {
-    // A cloud that has poofed isn't there.
-    if (Number(getComputedStyle(el).opacity) < 0.3) continue;
+    // A cloud that has poofed isn't there, nor a jeepney that has driven off.
+    if (el.checkVisibility?.({ checkOpacity: true }) === false || Number(getComputedStyle(el).opacity) < 0.3) continue;
     const r = el.getBoundingClientRect();
     const away = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
     if (away <= least) {

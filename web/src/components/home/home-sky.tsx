@@ -5,6 +5,7 @@ import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { addDays } from "@/lib/daily";
 import { TWILIGHT, sunOf } from "@/lib/sun";
+import { moonLightAt } from "@/lib/moon";
 import { DayLine } from "./day-line";
 import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
@@ -86,16 +87,17 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         below={
           sun && (
             <div className="relative">
-              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} south={(city?.latitude ?? 0) < 0} />
+              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} south={(city?.latitude ?? 0) < 0} hours={now?.hours} />
               <button
                 type="button"
                 aria-label="Today's sky"
                 onClick={() => setOpen(true)}
-                className="absolute inset-0 cursor-pointer outline-none transition-colors hover:bg-white/5 active:bg-white/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                className="absolute inset-0 cursor-pointer outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
               />
             </div>
           )
         }
+        moon={sun ? { phase: moonLightAt(new Date()).phase, south: (city?.latitude ?? 0) < 0 } : undefined}
         sky={now?.sky}
         scene={sceneOf(today, time, now?.sky)}
         lit={litWindows(cleared, todays.length)}

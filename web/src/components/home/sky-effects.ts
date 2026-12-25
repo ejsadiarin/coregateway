@@ -312,7 +312,7 @@ export class SkyEffects {
         return "confetti";
     }
     const floor = this.at.ground(x);
-    if (land === "sea" && y > this.h * 0.585 && y < Math.max(floor, this.h * 0.69) + 4) {
+    if (land === "sea" && floor > this.h * 0.585 && y > this.h * 0.585 && y < Math.max(floor, this.h * 0.69) + 4) {
       this.fish(x, clamp(y, this.h * 0.6, this.h * 0.67));
       return "fish";
     }

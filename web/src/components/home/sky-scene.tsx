@@ -2,43 +2,23 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 import { useInView } from "motion/react";
 import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
-import { type Land, type Scene, type Sky, type TimeOfDay, HOUSES, isDark, isWet, orbAt } from "@/lib/sky";
+import { type Detail, type Land, type Scene, type Sky, type TimeOfDay, HOUSES, isDark, isWet, orbAt } from "@/lib/sky";
 import type { Holiday } from "@/lib/holiday";
 import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPOOKY, STAR, skyAt } from "@/lib/sky-colors";
 import { Garland } from "./garland";
+import { BigMoon } from "./moon-phase";
+import { RAIL, along, ground, isWide, shoreOf, smooth, wideHouses, wideSize } from "./sky-land";
 import { SkyPlay } from "./sky-play";
+import { Lighthouse, MilkyWay, WideFar, WideHouse, WideNear } from "./sky-wide";
 
 // SkyScene draws Home's sky: the hour, the weather, and the land the date
 // picked, with a village whose windows light as quests are cleared. The
 // colours and the sun or moon follow the minute, so an open page moves
-// through the day by itself. The
-// land is worked out in pixels, so a wide screen shows more of it rather
-// than a stretched one. Motion is CSS (app.css .sky-*), still off screen
+// through the day by itself. The land is worked out in pixels
+// (sky-land.ts), and a wide screen has more in it (sky-wide.tsx) rather than
+// a stretched phone's. Motion is CSS (app.css .sky-*), still off screen
 // and with reduced motion. What answers a tap by name carries data-touch
 // (sky-play.tsx).
-
-const smooth = (t: number) => {
-  const c = Math.min(1, Math.max(0, t));
-  return c * c * (3 - 2 * c);
-};
-
-// ground is how high the near land stands at x: low on the left, under the
-// words, and up to the village on the right.
-function ground(land: Land, x: number, w: number, h: number): number {
-  const village = smooth((x - (w - 210)) / 110);
-  const low = h * 0.69;
-  const high = h * 0.5;
-  if (land === "rooftops") return low - (low - high) * (x > w - 118 ? 1 : 0);
-  if (land === "terraces") return low - (Math.round(village * 5) / 5) * (low - high);
-  const roll = land === "hills" ? Math.sin(x / 47) * 5 + Math.sin(x / 19) * 1.5 : 0;
-  return low - village * (low - high) + roll * (1 - village);
-}
-
-const along = (w: number, step: number, y: (x: number) => number, h: number) => {
-  let d = `M0 ${h}`;
-  for (let x = 0; x <= w + step; x += step) d += `L${x} ${y(x).toFixed(1)}`;
-  return `${d}L${w + step} ${h}Z`;
-};
 
 function farLand(land: Land, w: number, h: number, seed: number): string {
   const random = seeded(seed);
@@ -81,6 +61,7 @@ export function SkyScene({
   minute,
   day,
   below,
+  moon,
   sky,
   scene,
   lit,
@@ -96,6 +77,8 @@ export function SkyScene({
   day?: { rise: number; set: number };
   // A strip on the same ground under the sky.
   below?: ReactNode;
+  // The moon as it looks now. A phone's is always the same crescent.
+  moon?: { phase: number; south: boolean };
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -129,7 +112,11 @@ export function SkyScene({
 
   const dark = isDark(time);
   const grey = sky !== undefined && sky !== "clear";
-  const { land, detail, seed } = scene;
+  const { land, seed } = scene;
+  const wide = isWide(w);
+  // A wide sky has room for everything that belongs in it.
+  const has = (what: Detail) => (wide ? scene.details.includes(what) : scene.detail === what);
+  const lights = dark || time === "dusk";
   const { top, bottom, near: nearColour } = skyAt(minute);
   const stars = useMemo(() => starfield(Math.round(w / 5), `home:${seed}`), [w, seed]);
   const far = useMemo(() => farLand(land, w, h, seed), [land, w, h, seed]);
@@ -148,11 +135,12 @@ export function SkyScene({
     setTurned({ lit, houses: flipped.includes(i) ? flipped.filter((n) => n !== i) : [...flipped, i] });
   };
   const floor = useCallback((x: number) => ground(land, x, w, h), [land, w, h]);
-  const cakeX = w - 134;
+  const spread = wide ? wideHouses(land, w, h) : [];
+  const cakeX = wide ? (spread[2].x + spread[3].x) / 2 : w - 134;
   const effect = holiday?.effect;
   const snowy = sky === "snow" || effect === "snow";
   const at = orbAt(minute, day);
-  const orb = { x: w * at.x, y: h * at.y };
+  const orb = { x: wide ? RAIL + at.through * (w - RAIL * 2) : w * at.x, y: h * at.y };
   // Rays turn round a high sun in a clear sky.
   const rays = !at.moon && !grey && (time === "midday" || time === "afternoon");
 
@@ -186,6 +174,7 @@ export function SkyScene({
             </linearGradient>
           </defs>
 
+          {wide && dark && (sky === undefined || sky === "clear") && <MilkyWay w={w} h={h} />}
           {dark && !isWet(sky) && sky !== "snow" && sky !== "fog" && (
             <g opacity={sky === "cloud" ? 0.45 : 1}>
               {stars.map((s, i) => (
@@ -223,7 +212,9 @@ export function SkyScene({
                   ))}
                 </g>
               )}
-              {at.moon ? (
+              {at.moon && wide && moon ? (
+                <BigMoon {...moon} colour={LIGHT.moon} />
+              ) : at.moon ? (
                 <path data-touch="moon" d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
               ) : (
                 <circle data-touch="sun" r="28" fill={LIGHT.sun} />
@@ -238,21 +229,22 @@ export function SkyScene({
               <path d={`M${w * 0.62} ${h * 0.12}l84 -32`} stroke={STAR.bright} strokeWidth="1.8" strokeLinecap="round" />
             </g>
           )}
-          {detail === "lightning" && <Lightning w={w} h={h} seed={seed} />}
+          {has("lightning") && <Lightning w={w} h={h} seed={seed} />}
           {/* A detail that comes in as the day turns fades in. */}
-          <g key={`far-${detail}`} className="sky-fade-in">
-            {detail === "birds" && <Birds w={w} h={h} seed={seed} />}
-            {detail === "plane" && <Plane w={w} h={h} />}
+          <g key={`far-${scene.detail}`} className="sky-fade-in">
+            {has("birds") && <Birds w={w} h={h} seed={seed} />}
+            {has("plane") && <Plane w={w} h={h} />}
           </g>
 
-          <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />
+          {wide ? <WideFar land={land} w={w} h={h} seed={seed} lights={lights} /> : <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />}
           {land === "sea" && <Sea w={w} h={h} orbX={orb.x} bright={!grey} />}
-          {detail === "boat" && <Boat w={w} h={h} dark={dark || time === "dusk"} />}
-          {detail === "train" && <Train w={w} h={h} dark={dark || time === "dusk"} />}
+          {wide && land === "sea" && <Lighthouse w={w} h={h} lights={lights} />}
+          {has("boat") && <Boat w={w} h={h} dark={lights} />}
+          {has("train") && <Train w={w} h={h} dark={lights} />}
 
           <path d={near} fill={LAND.near} opacity="0.94" />
-          {land === "terraces" && <Paddies w={w} h={h} />}
-          {land === "rooftops" && <Roofs w={w} h={h} seed={seed} />}
+          {!wide && land === "terraces" && <Paddies w={w} h={h} />}
+          {!wide && land === "rooftops" && <Roofs w={w} h={h} seed={seed} />}
 
           {sky === "fog" && (
             <g fill={STAR.soft}>
@@ -266,14 +258,16 @@ export function SkyScene({
 
           <rect width={w} height={h} fill="url(#sky-shade)" />
 
-          {houses.map((house, i) => (
-            <House key={i} index={i} {...house} snowy={snowy} lit={i < lit !== flipped.includes(i)} late={flipped.includes(i) ? 0 : i * 0.12} smokes={i < lit && i % 2 === 0} />
-          ))}
-          {effect === "spooky" && [1, 3].map((i) => <Pumpkin key={i} x={houses[i].x - 10} y={houses[i].y + 2} />)}
-          {effect === "birthday" && <Cake x={cakeX} y={floor(cakeX - 9) + 2} out={wished} />}
-          <g key={`near-${detail}`} className="sky-fade-in">
-            {detail === "fireflies" && <Fireflies w={w} h={h} seed={seed} />}
-            {detail === "kite" && <Kite w={w} h={h} />}
+          {wide && <WideNear land={land} w={w} h={h} lights={lights} snowy={snowy} />}
+          {houses.map((house, i) => {
+            const now = { index: i, snowy, lit: i < lit !== flipped.includes(i), late: flipped.includes(i) ? 0 : i * 0.12, smokes: i < lit && i % 2 === 0 };
+            return wide ? <WideHouse key={i} {...spread[i]} {...now} festive={effect === "snow"} /> : <House key={i} {...house} {...now} />;
+          })}
+          {effect === "spooky" && [1, 3].map((i) => (wide ? <Pumpkin key={i} x={spread[i].x - 24 * spread[i].size} y={floor(spread[i].x - 24 * spread[i].size) + 2} size={wideSize(w)} /> : <Pumpkin key={i} x={houses[i].x - 10} y={houses[i].y + 2} />))}
+          {effect === "birthday" && <Cake x={cakeX} y={floor(wide ? cakeX : cakeX - 9) + 2} size={wide ? wideSize(w) * 0.85 : 1} out={wished} />}
+          <g key={`near-${scene.detail}`} className="sky-fade-in">
+            {has("fireflies") && <Fireflies w={w} h={h} seed={seed} />}
+            {has("kite") && <Kite w={w} h={h} />}
           </g>
         </svg>
         <SkyPlay
@@ -284,7 +278,7 @@ export function SkyScene({
         {effect === "birthday" && <Garland flags />}
         {children}
       </div>
-      {below && <div style={{ background: nearColour }}>{below}</div>}
+      {below && <div style={{ background: nearColour, "--ground": nearColour } as CSSProperties}>{below}</div>}
     </>
   );
 }
@@ -315,9 +309,9 @@ function House({ index, x, y, tall, snowy, lit, late, smokes }: { index: number;
 }
 
 // A small lantern of a pumpkin, between two houses.
-function Pumpkin({ x, y }: { x: number; y: number }) {
+function Pumpkin({ x, y, size = 1 }: { x: number; y: number; size?: number }) {
   return (
-    <g transform={`translate(${x} ${y})`}>
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
       <circle className="sky-flicker" cy="-4" r="13" fill="url(#lamp-glow)" />
       <path d="M-.6-8.4Q-.4-11 1.8-11" fill="none" stroke={SPOOKY.pumpkinRib} strokeWidth="1.3" strokeLinecap="round" />
       <ellipse cy="-4" rx="6" ry="4.7" fill={SPOOKY.pumpkin} />
@@ -328,9 +322,9 @@ function Pumpkin({ x, y }: { x: number; y: number }) {
 }
 
 // The birthday's cake. A tap blows its candles out, or lights them again.
-function Cake({ x, y, out }: { x: number; y: number; out: boolean }) {
+function Cake({ x, y, size, out }: { x: number; y: number; size: number; out: boolean }) {
   return (
-    <g transform={`translate(${x} ${y})`}>
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
       {!out && <circle className="sky-flicker" cy="-22" r="24" fill="url(#lamp-glow)" />}
       <g data-touch="cake" data-on={!out}>
         <path d="M-17 0H17L15 2.4H-15Z" fill={CAKE.plate} />
@@ -442,7 +436,7 @@ function Splashes({ land, w, h, seed }: { land: Land; w: number; h: number; seed
       {Array.from({ length: Math.round(w / 34) }, (_, i) => {
         const x = random() * w;
         const floor = ground(land, x, w, h);
-        const y = land === "sea" && x < w - 210 ? h * (0.6 + random() * 0.08) : floor + 3 + random() * 7;
+        const y = land === "sea" && x < shoreOf(w) ? h * (0.6 + random() * 0.08) : floor + 3 + random() * 7;
         return (
           <g key={i} transform={`translate(${x} ${y})`}>
             <ellipse className="sky-splash" rx="6" ry="1.8" opacity="0" style={{ animationDelay: `${-random() * 2.4}s`, animationDuration: `${1.6 + random()}s` }} />
@@ -490,7 +484,7 @@ function Sea({ w, h, orbX, bright }: { w: number; h: number; orbX: number; brigh
 
 function Boat({ w, h, dark }: { w: number; h: number; dark: boolean }) {
   // Open water, short of the headland.
-  const sea = w - 200;
+  const sea = isWide(w) ? shoreOf(w) - 20 : w - 200;
   return (
     <g transform={`translate(${sea * 0.5} ${h * 0.6})`}>
       {/* Out and back, turning at each end; the hull rocks on the swell. */}
@@ -620,7 +614,7 @@ function Fireflies({ w, h, seed }: { w: number; h: number; seed: number }) {
   const random = seeded(seed + 2);
   return (
     <g fill={LIGHT.firefly}>
-      {Array.from({ length: 10 }, (_, i) => {
+      {Array.from({ length: isWide(w) ? 20 : 10 }, (_, i) => {
         const x = w * (0.3 + random() * 0.66);
         const y = h * (0.5 + random() * 0.13);
         return (

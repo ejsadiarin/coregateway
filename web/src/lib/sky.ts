@@ -31,8 +31,9 @@ export const PLAIN_DAY = { rise: 300, set: 1140 };
 // orbAt is where the sun or the moon stands at a minute of the day, as
 // shares of the sky's width and height, given the minutes the sun rises and
 // sets. Both rise on the left, as Home's day line reads, and set on the
-// right behind the village; the sun is highest halfway between.
-export function orbAt(minute: number, day = PLAIN_DAY): { x: number; y: number; moon: boolean } {
+// right behind the village; the sun is highest halfway between. through is
+// how far along its day or night it is, as the day line shows it.
+export function orbAt(minute: number, day = PLAIN_DAY): { x: number; y: number; through: number; moon: boolean } {
   const light = (day.set - day.rise + 1440) % 1440 || 1440;
   const t = ((minute - day.rise + 1440) % 1440) / light;
   // A little past each end the sun is still just under the horizon, so it
@@ -40,11 +41,11 @@ export function orbAt(minute: number, day = PLAIN_DAY): { x: number; y: number; 
   const below = 0.06;
   if (t <= 1 + below || t >= (1440 / light) - below) {
     const s = t > 1 + below ? t - 1440 / light : t;
-    return { x: 0.14 + 0.72 * s, y: 0.46 - 0.32 * Math.sin(Math.PI * s), moon: false };
+    return { x: 0.14 + 0.72 * s, y: 0.46 - 0.32 * Math.sin(Math.PI * s), through: s, moon: false };
   }
   const dark = 1440 - light;
   const n = (((minute - day.set + 1440) % 1440) - below * light) / (dark - 2 * below * light);
-  return { x: 0.18 + 0.64 * n, y: 0.4 - 0.18 * Math.sin(Math.PI * n), moon: true };
+  return { x: 0.18 + 0.64 * n, y: 0.4 - 0.18 * Math.sin(Math.PI * n), through: ((minute - day.set + 1440) % 1440) / dark, moon: true };
 }
 
 export const isDark = (time: TimeOfDay) => time === "night" || time === "late";
@@ -69,6 +70,8 @@ export interface Scene {
   // How rain falls, when it does.
   rain: Rain;
   detail: Detail;
+  // All that belong there: a wide screen has room for them.
+  details: Detail[];
   // Places the small things: stars, clouds, rooftops.
   seed: number;
 }
@@ -90,10 +93,12 @@ export function sceneOf(date: string, time: TimeOfDay, sky?: Sky): Scene {
     if (land !== "sea") fits.push("kite");
   }
   const random = seeded(hash(`detail:${date}`));
+  const details: Detail[] = sky === "storm" ? ["lightning"] : fits;
   return {
     land,
     rain: sky === "drizzle" ? "drizzle" : sky === "storm" || random() < 0.4 ? "slanting" : "steady",
-    detail: sky === "storm" ? "lightning" : fits[Math.floor(random() * fits.length)],
+    detail: details[Math.floor(random() * details.length)],
+    details,
     seed: hash(`scene:${date}`),
   };
 }

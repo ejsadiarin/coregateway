@@ -779,6 +779,20 @@ html:not([data-theme="paper"]) .draw-ink {
   transform-origin: 0 8px;
   animation: sky-kite 5.5s ease-in-out infinite alternate;
 }
+/* Trees and palms lean about their foot. */
+.sky-crown {
+  animation: sky-crown 6.5s ease-in-out infinite;
+}
+/* A lighthouse's beam, seen from the side as it comes round. */
+.sky-beam {
+  animation: sky-beam 9s ease-in-out infinite alternate;
+}
+/* Along a wide screen's road, then a while with nothing on it. Drawn off the
+   screen's edge when nothing moves. */
+.sky-drive {
+  transform: translateX(var(--from));
+  animation: sky-drive 46s linear 4s infinite;
+}
 .sky-tail {
   transform-box: fill-box;
   transform-origin: top;
@@ -912,6 +926,37 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
   100% {
     transform: translate(-1px, -1px) rotate(-3deg);
+  }
+}
+@keyframes sky-crown {
+  0%,
+  100% {
+    transform: rotate(calc(var(--lean, 3deg) * -1));
+  }
+  50% {
+    transform: rotate(var(--lean, 3deg));
+  }
+}
+@keyframes sky-beam {
+  from {
+    transform: scaleX(-1);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes sky-drive {
+  0% {
+    transform: translateX(var(--from));
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+  }
+  60%,
+  100% {
+    transform: translateX(var(--to));
+    opacity: 0;
   }
 }
 @keyframes sky-tail {
