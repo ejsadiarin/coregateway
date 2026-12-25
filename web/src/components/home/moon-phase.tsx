@@ -13,7 +13,7 @@ function litPath(phase: number): string {
   return `M0 ${-R}A${R} ${R} 0 0 ${limb} 0 ${R}A${rx.toFixed(2)} ${R} 0 0 ${term} 0 ${-R}Z`;
 }
 
-// BigMoon is the same moon up in a wide sky, over its mark on the day line.
+// BigMoon is the same moon up in the sky.
 export function BigMoon({ phase, south, colour }: { phase: number; south?: boolean; colour: string }) {
   const p = ((phase % 1) + 1) % 1;
   return (

@@ -229,7 +229,7 @@ messages.
 
 Home opens with the sky as it is now: the hour, the weather, a land the date
 picks (hills, sea, rice terraces or rooftops, never the same two days running)
-and one small thing moving in it. The village's windows light as the day's
+and what belongs there at that hour moving in it. The village's windows light as the day's
 quests are cleared. The greeting goes by fixed rules, not AI. All of it is in
 `src/lib/sky.ts`.
 
@@ -249,18 +249,19 @@ has gone, and the caption naming the phase ("Sunrise in 6h 16m · Waxing
 gibbous"). As Home opens the part travelled draws in and the sun or moon
 glides to its place (at once with reduced motion).
 
-On a wide sky (760px or more, `src/components/home/sky-land.ts`) there is a
-landscape instead of a small village at the edge
-(`src/components/home/sky-wide.tsx`): the five houses stand along a rise past
-the greeting, larger and each its own shape, among trees and over a road with
-street lamps and a jeepney now and then. Each land has something of its own:
+The land (`src/components/home/sky-land.ts` its shape,
+`src/components/home/sky-village.tsx` what stands on it) is one landscape at
+every width: five houses along a rise, each its own shape, among trees and
+over a road with street lamps and a jeepney now and then. On a phone or a
+tablet the rise is over the greeting and everything on it smaller; from 760px
+of sky it starts past the greeting. Each land has something of its own:
 a lighthouse and outriggers at sea, windmills on the hills, a carabao in the
-terraces, a lit town and a radio mast behind the rooftops. Everything that
-belongs to the hour shows, not only one thing, and at Christmas each house has
-a parol. The day line runs from edge to edge under it, with the sun or moon
+terraces, a lit town and a radio mast behind the rooftops. At Christmas
+each house has a parol. The moon is drawn in its phase.
+
+From 760px the day line runs from edge to edge under the sky, with the sun or moon
 right below the one in the sky, the hours marked along it, and the forecast
-temperature on the named hours still to come. The moon in the sky is drawn in
-its phase there too.
+temperature on the named hours still to come.
 
 The times are worked out on the device from the city's position
 (`src/lib/sun.ts`, within a minute or two), so they need no request and work
@@ -305,7 +306,7 @@ The sky answers a tap (coregateway#248), and never opens anything:
   quest: the windows count quests again then.
 - **A cloud** poofs and drifts back later. The sun flares, the moon rocks and
   glitters, the kite and the plane loop, the birds scatter, the boat rocks
-  and the train lets off steam. On a wide screen the jeepney hops.
+  and the train lets off steam. The jeepney hops.
 - **Open sky** gives a shooting star by night (every fifth tap a shower),
   lanterns at dusk, and birds, dandelion seeds or a hot-air balloon by day.
   Rain splashes, a storm throws a bolt (one at a time, never a strobe), snow

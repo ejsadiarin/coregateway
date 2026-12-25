@@ -458,6 +458,24 @@ test("a wide screen spreads the village out, over a day line from edge to edge",
   await expect(page.getByRole("dialog", { name: "Today's sky" })).toBeVisible();
 });
 
+test("a phone's sky has the whole landscape, over the greeting", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  // Two lines of greeting, the tallest there is, in each of the four lands.
+  for (const day of ["2027-01-13", "2027-01-14", "2027-01-15", "2027-01-16"]) {
+    await page.clock.setFixedTime(new Date(`${day}T20:00:00+08:00`));
+    await page.goto("/dashboard");
+    const sky = page.getByTestId("home-sky");
+    await expect(sky.locator("[data-house]")).toHaveCount(5);
+    const words = await sky.getByRole("heading", { level: 1 }).evaluate((h1) => {
+      h1.textContent = "A clear night to wind down";
+      return h1.getBoundingClientRect().top;
+    });
+    const jeepney = (await sky.locator('[data-touch="jeepney"]').boundingBox())!;
+    expect(jeepney.y + jeepney.height).toBeLessThanOrEqual(words + 1);
+  }
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

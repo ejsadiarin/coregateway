@@ -70,7 +70,7 @@ export interface Scene {
   // How rain falls, when it does.
   rain: Rain;
   detail: Detail;
-  // All that belong there: a wide screen has room for them.
+  // All that belong there, which is what Home draws.
   details: Detail[];
   // Places the small things: stars, clouds, rooftops.
   seed: number;

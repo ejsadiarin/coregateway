@@ -1,10 +1,10 @@
 import { seeded } from "@/lib/daily";
 import type { Land } from "@/lib/sky";
 
-// The shape of the land in Home's sky, in pixels. A phone's land is low on
-// the left, under the words, and climbs to a small village at the right
-// edge. From WIDE up there is room for a landscape: past the words the land
-// climbs to a long rise that the village stands along, nearer and larger.
+// The shape of the land in Home's sky, in pixels. It is low on the left,
+// under the words, and climbs to a rise that the village stands along. From
+// WIDE up the rise is long and starts past the words; under that (a phone, a
+// tablet) it is over them, and everything on it is smaller.
 
 export const WIDE = 760;
 export const isWide = (w: number) => w >= WIDE;
@@ -20,12 +20,15 @@ export const smooth = (t: number) => {
 
 // shoreOf is where the low land, or the open water, ends and the village's
 // land begins. On a wide screen it is clear of the words, 456px at most.
-export const shoreOf = (w: number) => (isWide(w) ? Math.max(470, w * 0.42) : w - 210);
-export const climbOf = (w: number) => Math.min(200, w * 0.13);
+export const shoreOf = (w: number) => (isWide(w) ? Math.max(470, w * 0.42) : w - Math.min(380, w * 0.6));
+export const climbOf = (w: number) => Math.min(200, Math.max(70, w * 0.13));
+// roadOf is where the road runs: under the village, and over the words where
+// they reach across.
+export const roadOf = (w: number, h: number) => h * (isWide(w) ? 0.87 : 0.605);
 
-// The near roofs of a wide city: how wide each is beside the others, and how
+// The near roofs of a city: how wide each is beside the others, and how
 // high it stands as a share of the sky's height.
-const ROOFS: [number, number][] = [[0.8, 0.62], [1.1, 0.54], [0.9, 0.495], [1.15, 0.555], [1, 0.48], [1.05, 0.53], [0.7, 0.6]];
+const ROOFS: [number, number][] = [[0.8, 0.62], [1.1, 0.54], [0.9, 0.495], [1.15, 0.555], [1, 0.48], [1.05, 0.53], [0.7, 0.57]];
 const ROOFS_WIDE = ROOFS.reduce((sum, [wide]) => sum + wide, 0);
 export function roofs(w: number, h: number): { from: number; to: number; y: number }[] {
   const start = shoreOf(w);
@@ -38,19 +41,14 @@ export function roofs(w: number, h: number): { from: number; to: number; y: numb
 export function ground(land: Land, x: number, w: number, h: number): number {
   const low = h * 0.69;
   const high = h * 0.5;
-  if (isWide(w)) {
-    if (land === "rooftops") return roofs(w, h).find((r) => x >= r.from && x < r.to)?.y ?? (x < shoreOf(w) ? low : h * 0.6);
-    const up = smooth((x - shoreOf(w)) / climbOf(w));
-    const rise = up * (1 - 0.4 * smooth((x - w * 0.92) / (w * 0.08)));
-    if (land === "terraces") return low - (Math.round(rise * 6) / 6) * (low - high);
-    const roll = Math.sin(x / 83) * 5 + Math.sin(x / 31) * 1.6;
-    return low - rise * (low - high) + roll * (land === "hills" ? 1 : up);
-  }
-  const village = smooth((x - (w - 210)) / 110);
-  if (land === "rooftops") return low - (low - high) * (x > w - 118 ? 1 : 0);
-  if (land === "terraces") return low - (Math.round(village * 5) / 5) * (low - high);
-  const roll = land === "hills" ? Math.sin(x / 47) * 5 + Math.sin(x / 19) * 1.5 : 0;
-  return low - village * (low - high) + roll * (1 - village);
+  if (land === "rooftops") return roofs(w, h).find((r) => x >= r.from && x < r.to)?.y ?? (x < shoreOf(w) ? low : h * 0.57);
+  // Under WIDE the terraces are fewer, each deep enough to stand on.
+  const [steps, climb] = land === "terraces" && !isWide(w) ? [3, 100] : [6, climbOf(w)];
+  const up = smooth((x - shoreOf(w)) / climb);
+  const rise = up * (1 - 0.4 * smooth((x - w * 0.92) / (w * 0.08)));
+  if (land === "terraces") return low - (Math.round(rise * steps) / steps) * (low - high);
+  const roll = Math.sin(x / 83) * 5 + Math.sin(x / 31) * 1.6;
+  return low - rise * (low - high) + roll * (land === "hills" ? 1 : up);
 }
 
 export const along = (w: number, step: number, y: (x: number) => number, h: number) => {
@@ -59,7 +57,7 @@ export const along = (w: number, step: number, y: (x: number) => number, h: numb
   return `${d}L${w + step} ${h}Z`;
 };
 
-// ridge is a line of peaks across a wide sky, each its own height: sharp, or
+// ridge is a line of peaks across the sky, each its own height: sharp, or
 // worn down.
 export function ridge(w: number, h: number, seed: number, step: number, [top, foot]: [number, number], sharp: boolean): (x: number) => number {
   const random = seeded(seed);
@@ -71,7 +69,7 @@ export function ridge(w: number, h: number, seed: number, step: number, [top, fo
   };
 }
 
-// skyline is a far city's blocks across a wide sky.
+// skyline is a far city's blocks across the sky.
 export function skyline(w: number, h: number, seed: number): { x: number; wide: number; y: number }[] {
   const random = seeded(seed);
   const blocks = [];
@@ -85,34 +83,36 @@ export function skyline(w: number, h: number, seed: number): { x: number; wide: 
   return blocks;
 }
 
-// islands lie on a wide sea's horizon, short of the village's headland: a
+// islands lie on the horizon, short of the village's headland: a
 // cone, and two long low ones.
 export function islands(w: number, h: number, seed: number): (x: number) => number {
   const random = seeded(seed);
   const sea = shoreOf(w);
+  // A phone's sea is short, and so are they.
+  const k = Math.min(1, Math.max(0.42, sea / 560));
   const cone = sea * (0.2 + random() * 0.12);
   const long = sea * (0.62 + random() * 0.1);
   const horizon = h * 0.585;
   return (x) => {
-    const a = Math.max(0, 1 - Math.abs(x - cone) / 92) ** 1.5 * 0.15;
-    const b = Math.max(0, 1 - ((x - cone - 104) / 78) ** 2) * 0.035;
-    const c = Math.max(0, 1 - ((x - long) / 120) ** 2) * (0.04 + Math.sin(x / 17) * 0.006);
+    const a = Math.max(0, 1 - Math.abs(x - cone) / (92 * k)) ** 1.5 * (0.09 + 0.06 * k);
+    const b = Math.max(0, 1 - ((x - cone - 104 * k) / (78 * k)) ** 2) * 0.035;
+    const c = Math.max(0, 1 - ((x - long) / (120 * k)) ** 2) * (0.04 + Math.sin(x / 17) * 0.006);
     return horizon - Math.max(a, b, c) * h;
   };
 }
 
-// Where the village's five houses stand on a wide screen, and how large.
+// Where the village's five houses stand, and how large.
 const SPOTS = [0.04, 0.25, 0.44, 0.68, 0.89];
 const SIZES = [0.95, 1.12, 0.92, 1.15, 1];
-export const wideSize = (w: number) => Math.min(1.9, Math.max(1.15, 0.6 + w / 1300));
+export const sizeOf = (w: number) => (isWide(w) ? Math.min(1.9, Math.max(1.15, 0.6 + w / 1300)) : 0.82 + Math.max(0, w - 390) / 1100);
 export const riseAt = (w: number, share: number) => {
   const from = shoreOf(w) + climbOf(w) * 0.95;
   return from + share * (w * 0.965 - from);
 };
-export function wideHouses(land: Land, w: number, h: number): { x: number; y: number; size: number }[] {
+export function village(land: Land, w: number, h: number): { x: number; y: number; size: number }[] {
   const tops = roofs(w, h);
   return SPOTS.map((share, i) => {
-    const x = land === "rooftops" ? (tops[i + 1].from + tops[i + 1].to) / 2 + (i % 2 ? 10 : -10) : riseAt(w, share);
-    return { x, y: ground(land, x, w, h) + (land === "rooftops" ? 0 : 1), size: wideSize(w) * SIZES[i] };
+    const x = land === "rooftops" ? (tops[i + 1].from + tops[i + 1].to) / 2 + (isWide(w) ? (i % 2 ? 10 : -10) : 0) : riseAt(w, share);
+    return { x, y: ground(land, x, w, h) + (land === "rooftops" ? 0 : 1), size: sizeOf(w) * SIZES[i] };
   });
 }

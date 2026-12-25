@@ -2,52 +2,23 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 import { useInView } from "motion/react";
 import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
-import { type Detail, type Land, type Scene, type Sky, type TimeOfDay, HOUSES, isDark, isWet, orbAt } from "@/lib/sky";
+import { type Detail, type Land, type Scene, type Sky, type TimeOfDay, isDark, isWet, orbAt } from "@/lib/sky";
 import type { Holiday } from "@/lib/holiday";
 import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPOOKY, STAR, skyAt } from "@/lib/sky-colors";
 import { Garland } from "./garland";
 import { BigMoon } from "./moon-phase";
-import { RAIL, along, ground, isWide, shoreOf, smooth, wideHouses, wideSize } from "./sky-land";
+import { RAIL, along, ground, isWide, shoreOf, sizeOf, village } from "./sky-land";
 import { SkyPlay } from "./sky-play";
-import { Lighthouse, MilkyWay, WideFar, WideHouse, WideNear } from "./sky-wide";
+import { Lighthouse, MilkyWay, FarLand, House, NearLand } from "./sky-village";
 
 // SkyScene draws Home's sky: the hour, the weather, and the land the date
 // picked, with a village whose windows light as quests are cleared. The
 // colours and the sun or moon follow the minute, so an open page moves
 // through the day by itself. The land is worked out in pixels
-// (sky-land.ts), and a wide screen has more in it (sky-wide.tsx) rather than
-// a stretched phone's. Motion is CSS (app.css .sky-*), still off screen
+// (sky-land.ts, sky-village.tsx), so a wide screen shows more of it rather
+// than a stretched one. Motion is CSS (app.css .sky-*), still off screen
 // and with reduced motion. What answers a tap by name carries data-touch
 // (sky-play.tsx).
-
-function farLand(land: Land, w: number, h: number, seed: number): string {
-  const random = seeded(seed);
-  if (land === "sea") {
-    // An island or two, low on the horizon.
-    const at = w * (0.12 + random() * 0.3);
-    const size = 46 + random() * 30;
-    return along(w, 6, (x) => h * 0.585 - Math.max(0, 1 - Math.abs(x - at) / size) ** 1.4 * h * 0.085, h * 0.585);
-  }
-  if (land === "rooftops") {
-    let d = `M0 ${h}`;
-    for (let x = 0; x < w; ) {
-      const wide = 16 + random() * 26;
-      const y = (h * (0.43 + random() * 0.17)).toFixed(1);
-      d += `L${x.toFixed(1)} ${y}L${(x + wide).toFixed(1)} ${y}`;
-      x += wide;
-    }
-    return `${d}L${w} ${h}Z`;
-  }
-  // Mountains: sharp for hills, worn down behind the terraces.
-  const step = land === "hills" ? 58 : 92;
-  const peaks: number[] = Array.from({ length: Math.ceil(w / step) + 2 }, (_, i) => h * (i % 2 ? 0.37 : 0.52) + random() * h * 0.08);
-  const y = (x: number) => {
-    const i = Math.floor(x / step);
-    const t = x / step - i;
-    return peaks[i] + (peaks[i + 1] - peaks[i]) * (land === "hills" ? t : smooth(t));
-  };
-  return along(w, 4, y, h);
-}
 
 // Drops are laid over one screen's height and drawn twice, so the fall
 // repeats without a seam while only two groups move.
@@ -77,8 +48,8 @@ export function SkyScene({
   day?: { rise: number; set: number };
   // A strip on the same ground under the sky.
   below?: ReactNode;
-  // The moon as it looks now. A phone's is always the same crescent.
-  moon?: { phase: number; south: boolean };
+  // The moon as it looks now.
+  moon: { phase: number; south: boolean };
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -114,17 +85,11 @@ export function SkyScene({
   const grey = sky !== undefined && sky !== "clear";
   const { land, seed } = scene;
   const wide = isWide(w);
-  // A wide sky has room for everything that belongs in it.
-  const has = (what: Detail) => (wide ? scene.details.includes(what) : scene.detail === what);
+  const has = (what: Detail) => scene.details.includes(what);
   const lights = dark || time === "dusk";
   const { top, bottom, near: nearColour } = skyAt(minute);
   const stars = useMemo(() => starfield(Math.round(w / 5), `home:${seed}`), [w, seed]);
-  const far = useMemo(() => farLand(land, w, h, seed), [land, w, h, seed]);
   const near = useMemo(() => along(w, land === "rooftops" ? 1 : 3, (x) => ground(land, x, w, h), h), [land, w, h]);
-  const houses = Array.from({ length: HOUSES }, (_, i) => {
-    const x = w - 100 + i * 20;
-    return { x, y: ground(land, x, w, h) + 2 + (land === "rooftops" ? 0 : [2, -2, 1, -3, 2][i]), tall: [0, 3, 1, 4, 0][i] };
-  });
   // Houses a tap turned the other way. The windows count quests, so clearing
   // one puts them right again.
   const [turned, setTurned] = useState<{ lit: number; houses: number[] }>({ lit, houses: [] });
@@ -135,8 +100,8 @@ export function SkyScene({
     setTurned({ lit, houses: flipped.includes(i) ? flipped.filter((n) => n !== i) : [...flipped, i] });
   };
   const floor = useCallback((x: number) => ground(land, x, w, h), [land, w, h]);
-  const spread = wide ? wideHouses(land, w, h) : [];
-  const cakeX = wide ? (spread[2].x + spread[3].x) / 2 : w - 134;
+  const houses = village(land, w, h);
+  const cakeX = (houses[2].x + houses[3].x) / 2;
   const effect = holiday?.effect;
   const snowy = sky === "snow" || effect === "snow";
   const at = orbAt(minute, day);
@@ -174,7 +139,7 @@ export function SkyScene({
             </linearGradient>
           </defs>
 
-          {wide && dark && (sky === undefined || sky === "clear") && <MilkyWay w={w} h={h} />}
+          {dark && (sky === undefined || sky === "clear") && <MilkyWay w={w} h={h} />}
           {dark && !isWet(sky) && sky !== "snow" && sky !== "fog" && (
             <g opacity={sky === "cloud" ? 0.45 : 1}>
               {stars.map((s, i) => (
@@ -212,10 +177,8 @@ export function SkyScene({
                   ))}
                 </g>
               )}
-              {at.moon && wide && moon ? (
+              {at.moon ? (
                 <BigMoon {...moon} colour={LIGHT.moon} />
-              ) : at.moon ? (
-                <path data-touch="moon" d="M6-26a27 27 0 1 0 22 36A23 23 0 0 1 6-26Z" fill={LIGHT.moon} />
               ) : (
                 <circle data-touch="sun" r="28" fill={LIGHT.sun} />
               )}
@@ -236,15 +199,13 @@ export function SkyScene({
             {has("plane") && <Plane w={w} h={h} />}
           </g>
 
-          {wide ? <WideFar land={land} w={w} h={h} seed={seed} lights={lights} /> : <path d={far} fill={LAND.far} opacity={land === "sea" ? 0.55 : 0.42} />}
+          <FarLand land={land} w={w} h={h} seed={seed} lights={lights} />
           {land === "sea" && <Sea w={w} h={h} orbX={orb.x} bright={!grey} />}
-          {wide && land === "sea" && <Lighthouse w={w} h={h} lights={lights} />}
+          {land === "sea" && <Lighthouse w={w} h={h} lights={lights} />}
           {has("boat") && <Boat w={w} h={h} dark={lights} />}
           {has("train") && <Train w={w} h={h} dark={lights} />}
 
           <path d={near} fill={LAND.near} opacity="0.94" />
-          {!wide && land === "terraces" && <Paddies w={w} h={h} />}
-          {!wide && land === "rooftops" && <Roofs w={w} h={h} seed={seed} />}
 
           {sky === "fog" && (
             <g fill={STAR.soft}>
@@ -258,13 +219,17 @@ export function SkyScene({
 
           <rect width={w} height={h} fill="url(#sky-shade)" />
 
-          {wide && <WideNear land={land} w={w} h={h} lights={lights} snowy={snowy} />}
+          <NearLand land={land} w={w} h={h} lights={lights} snowy={snowy} />
           {houses.map((house, i) => {
             const now = { index: i, snowy, lit: i < lit !== flipped.includes(i), late: flipped.includes(i) ? 0 : i * 0.12, smokes: i < lit && i % 2 === 0 };
-            return wide ? <WideHouse key={i} {...spread[i]} {...now} festive={effect === "snow"} /> : <House key={i} {...house} {...now} />;
+            return <House key={i} {...house} {...now} festive={effect === "snow"} />;
           })}
-          {effect === "spooky" && [1, 3].map((i) => (wide ? <Pumpkin key={i} x={spread[i].x - 24 * spread[i].size} y={floor(spread[i].x - 24 * spread[i].size) + 2} size={wideSize(w)} /> : <Pumpkin key={i} x={houses[i].x - 10} y={houses[i].y + 2} />))}
-          {effect === "birthday" && <Cake x={cakeX} y={floor(wide ? cakeX : cakeX - 9) + 2} size={wide ? wideSize(w) * 0.85 : 1} out={wished} />}
+          {effect === "spooky" &&
+            [1, 3].map((i) => {
+              const x = houses[i].x - 24 * houses[i].size;
+              return <Pumpkin key={i} x={x} y={floor(x) + 2} size={sizeOf(w)} />;
+            })}
+          {effect === "birthday" && <Cake x={cakeX} y={floor(cakeX) + 2} size={sizeOf(w) * 0.85} out={wished} />}
           <g key={`near-${scene.detail}`} className="sky-fade-in">
             {has("fireflies") && <Fireflies w={w} h={h} seed={seed} />}
             {has("kite") && <Kite w={w} h={h} />}
@@ -280,31 +245,6 @@ export function SkyScene({
       </div>
       {below && <div style={{ background: nearColour, "--ground": nearColour } as CSSProperties}>{below}</div>}
     </>
-  );
-}
-
-function House({ index, x, y, tall, snowy, lit, late, smokes }: { index: number; x: number; y: number; tall: number; snowy: boolean; lit: boolean; late: number; smokes: boolean }) {
-  const up = 12 + tall;
-  return (
-    <g data-house transform={`translate(${x} ${y})`}>
-      {smokes &&
-        [0, 1, 2].map((n) => (
-          <g key={n} transform={`translate(4.5 ${-up - 8})`}>
-            <circle className="sky-smoke" r="2.2" fill={STAR.soft} opacity="0" style={{ animationDelay: `${late - n * 2.2}s` }} />
-          </g>
-        ))}
-      {/* The walls go a little into the ground, which slopes. */}
-      <path data-touch="house" data-index={index} data-on={lit} d={`M3 ${-up - 9}h3v6h-3ZM-8 4V${-up}L0 ${-up - 8}L8 ${-up}V4Z`} fill={LAND.near} />
-      <path d={`M-8 ${-up}L0 ${-up - 8}L8 ${-up}`} fill="none" stroke={snowy ? STAR.soft : STAR.line} strokeOpacity={snowy ? 0.9 : 0.2} strokeWidth={snowy ? 2 : 0.8} strokeLinecap="round" />
-      {lit ? (
-        <g className="sky-lamp" style={{ animationDelay: `${late}s` }}>
-          <circle className="sky-flicker" cy={-up + 5} r="15" fill="url(#lamp-glow)" style={{ animationDelay: `${-late * 17}s` }} />
-          <rect x="-2.6" y={-up + 1.5} width="5.2" height="6.5" rx="0.6" fill={LIGHT.lamp} />
-        </g>
-      ) : (
-        <rect x="-2.6" y={-up + 1.5} width="5.2" height="6.5" rx="0.6" fill={STAR.soft} opacity="0.12" />
-      )}
-    </g>
   );
 }
 
@@ -484,7 +424,7 @@ function Sea({ w, h, orbX, bright }: { w: number; h: number; orbX: number; brigh
 
 function Boat({ w, h, dark }: { w: number; h: number; dark: boolean }) {
   // Open water, short of the headland.
-  const sea = isWide(w) ? shoreOf(w) - 20 : w - 200;
+  const sea = shoreOf(w) - 20;
   return (
     <g transform={`translate(${sea * 0.5} ${h * 0.6})`}>
       {/* Out and back, turning at each end; the hull rocks on the swell. */}
@@ -575,37 +515,6 @@ function Lightning({ w, h, seed }: { w: number; h: number; seed: number }) {
         strokeLinejoin="round"
         strokeLinecap="round"
       />
-    </g>
-  );
-}
-
-function Paddies({ w, h }: { w: number; h: number }) {
-  // Water standing in each step catches the sky.
-  const steps = [0.2, 0.4, 0.6, 0.8];
-  return (
-    <g stroke={LIGHT.water} strokeOpacity="0.3" strokeWidth="1.3" strokeLinecap="round">
-      {steps.map((s, i) => {
-        const y = h * 0.69 - s * h * 0.19 + 5;
-        return <path key={s} d={`M${w - 172 + i * 17} ${y}H${w - 24 + i * 5}`} />;
-      })}
-      <path d={`M0 ${h * 0.69 + 4}H${w - 190}`} />
-    </g>
-  );
-}
-
-function Roofs({ w, h, seed }: { w: number; h: number; seed: number }) {
-  // Tanks, aerials and a washing line on the near roofs.
-  const random = seeded(seed + 1);
-  const y = h * 0.69;
-  return (
-    <g fill={LAND.near} stroke={LAND.near}>
-      {Array.from({ length: Math.max(3, Math.floor((w - 130) / 64)) }, (_, i) => {
-        const x = 14 + i * 64 + random() * 18;
-        const kind = Math.floor(random() * 3);
-        if (kind === 0) return <path key={i} d={`M${x} ${y}v-15h20v15M${x + 3} ${y}v6M${x + 10} ${y - 15}v-3`} strokeWidth="1.5" />;
-        if (kind === 1) return <path key={i} d={`M${x + 8} ${y}v-28M${x + 1} ${y - 24}h14M${x + 3} ${y - 19}h10`} fill="none" strokeWidth="1.5" />;
-        return <path key={i} d={`M${x} ${y}v-9h34v9Z`} strokeWidth="1" />;
-      })}
     </g>
   );
 }

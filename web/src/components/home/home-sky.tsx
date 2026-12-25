@@ -97,7 +97,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
             </div>
           )
         }
-        moon={sun ? { phase: moonLightAt(new Date()).phase, south: (city?.latitude ?? 0) < 0 } : undefined}
+        moon={{ phase: moonLightAt(new Date()).phase, south: (city?.latitude ?? 0) < 0 }}
         sky={now?.sky}
         scene={sceneOf(today, time, now?.sky)}
         lit={litWindows(cleared, todays.length)}

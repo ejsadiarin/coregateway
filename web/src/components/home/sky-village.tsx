@@ -2,12 +2,12 @@ import { type CSSProperties, useMemo } from "react";
 import { hash, seeded } from "@/lib/daily";
 import type { Land } from "@/lib/sky";
 import { FESTIVE, JEEP, LAND, LIGHT, STAR } from "@/lib/sky-colors";
-import { along, ground, islands, ridge, riseAt, roofs, shoreOf, skyline, wideSize } from "./sky-land";
+import { along, ground, isWide, islands, ridge, riseAt, roadOf, roofs, shoreOf, skyline, sizeOf } from "./sky-land";
 
-// What a wide Home sky has room for, over what a phone draws (sky-scene.tsx):
-// a second line of hills or a town behind, something standing in each land
-// (a lighthouse, windmills, a carabao, a radio mast), and a village with
-// trees, lamps and a road along it.
+// The land in Home's sky, at every width: two lines of hills or a town
+// behind, something standing in each land (a lighthouse, windmills, a
+// carabao, a radio mast), and a village with trees, lamps and a road along
+// it. A phone has fewer trees and lamps, and everything smaller.
 
 // The haze of the Milky Way, on a clear night.
 export function MilkyWay({ w, h }: { w: number; h: number }) {
@@ -26,7 +26,7 @@ export function MilkyWay({ w, h }: { w: number; h: number }) {
   );
 }
 
-export function WideFar({ land, w, h, seed, lights }: { land: Land; w: number; h: number; seed: number; lights: boolean }) {
+export function FarLand({ land, w, h, seed, lights }: { land: Land; w: number; h: number; seed: number; lights: boolean }) {
   const drawn = useMemo(() => {
     if (land === "sea") return { front: along(w, 5, islands(w, h, seed), h * 0.585) };
     if (land === "rooftops") {
@@ -42,10 +42,10 @@ export function WideFar({ land, w, h, seed, lights }: { land: Land; w: number; h
   return (
     <>
       {drawn.back && <path d={drawn.back} fill={LAND.far} opacity="0.2" />}
-      {land === "hills" && [0.27, 0.335, 0.41].map((x, i) => <Windmill key={x} x={w * x} y={drawn.at!(w * x) + 3} size={[1, 0.82, 1.1][i]} seconds={[13, 11, 15][i]} dark={lights} />)}
+      {land === "hills" && (isWide(w) ? [0.27, 0.335, 0.41] : [0.1, 0.23, 0.41]).map((x, i) => <Windmill key={x} x={w * x} y={drawn.at!(w * x) + 3} size={[1, 0.82, 1.1][i] * (isWide(w) ? 1 : 0.72)} seconds={[13, 11, 15][i]} dark={lights} />)}
       <path d={drawn.front} fill={LAND.far} opacity={land === "sea" ? 0.6 : 0.42} />
       {drawn.blocks && <Town blocks={drawn.blocks} h={h} seed={seed} lights={lights} />}
-      {drawn.blocks && <Mast x={w * 0.36} y={h * 0.5} lights={lights} />}
+      {drawn.blocks && <Mast x={w * (isWide(w) ? 0.36 : 0.3)} y={h * 0.5} size={isWide(w) ? 1 : 0.72} lights={lights} />}
     </>
   );
 }
@@ -96,9 +96,9 @@ function Town({ blocks, h, seed, lights }: { blocks: { x: number; wide: number; 
   );
 }
 
-function Mast({ x, y, lights }: { x: number; y: number; lights: boolean }) {
+function Mast({ x, y, size, lights }: { x: number; y: number; size: number; lights: boolean }) {
   return (
-    <g transform={`translate(${x} ${y})`}>
+    <g transform={`translate(${x} ${y}) scale(${size})`}>
       <path d="M-8 0L0-92L8 0M-6-22H6M-4.4-42H4.4M-2.8-60H2.8M-6-22L4.4-42M6-22L-4.4-42M-4.4-42L2.8-60M0-92V-106" fill="none" stroke={LAND.far} strokeOpacity="0.62" strokeWidth="1.5" />
       <circle className="sky-breathe" cy="-106" r={lights ? 2.4 : 1.6} fill={FESTIVE[0]} />
       {lights && (
@@ -113,7 +113,7 @@ function Mast({ x, y, lights }: { x: number; y: number; lights: boolean }) {
 // A lighthouse on a rock out on the horizon. Its beam sweeps round slowly.
 export function Lighthouse({ w, h, lights }: { w: number; h: number; lights: boolean }) {
   return (
-    <g transform={`translate(${shoreOf(w) * 0.87} ${h * 0.59})`}>
+    <g transform={`translate(${shoreOf(w) * 0.87} ${h * 0.59}) scale(${isWide(w) ? 1 : 0.74})`}>
       <defs>
         <linearGradient id="beam">
           <stop offset="0" stopColor={LIGHT.lamp} stopOpacity="0.42" />
@@ -135,12 +135,12 @@ export function Lighthouse({ w, h, lights }: { w: number; h: number; lights: boo
   );
 }
 
-// Two outriggers pulled up at the foot of the headland.
+// Outriggers pulled up at the foot of the headland: two, or one on a phone.
 function Moored({ w, h }: { w: number; h: number }) {
   return (
     <>
-      {[-64, -22].map((dx, i) => (
-        <g key={dx} transform={`translate(${shoreOf(w) + dx} ${h * (0.655 + i * 0.012)}) scale(${1.1 + i * 0.15})`}>
+      {(isWide(w) ? [-64, -22] : [-8]).map((dx, i) => (
+        <g key={dx} transform={`translate(${shoreOf(w) + dx} ${h * (0.655 + i * 0.012)}) scale(${isWide(w) ? 1.1 + i * 0.15 : 0.72})`}>
           <g className="sky-rock" style={{ animationDelay: `${-i * 2.1}s` }}>
             <path d="M-17-3Q-12 3-6 3H6Q12 3 17-3Q8 0 0 0T-17-3Z" fill={LAND.near} />
             <path d="M-15 5H15M-7 1V5M7 1V5M0 0V-17M0-16L10-3" fill="none" stroke={LAND.near} strokeWidth="1.2" strokeLinecap="round" />
@@ -213,13 +213,16 @@ function Carabao({ x, y, size }: { x: number; y: number; size: number }) {
 // Tanks, aerials and washing on the near roofs.
 function RoofThings({ w, h }: { w: number; h: number }) {
   const tops = roofs(w, h);
-  const s = wideSize(w) * 0.8;
+  const s = sizeOf(w) * 0.8;
   const low = h * 0.69;
   const last = tops[4];
+  const wide = isWide(w);
   return (
     <>
       <g fill={LAND.near} stroke={LAND.near}>
         {tops.map((r, i) => {
+          // Narrow roofs hold only their house.
+          if (!wide && i > 0 && i < 6) return null;
           const x = i % 2 ? r.from + 14 : r.to - 14;
           return i % 3 === 1 ? (
             <g key={r.from} transform={`translate(${x} ${r.y}) scale(${s})`}>
@@ -238,27 +241,29 @@ function RoofThings({ w, h }: { w: number; h: number }) {
         ))}
       </g>
       {/* Washing, on the widest roof. */}
-      <g transform={`translate(${last.from + 8} ${last.y})`}>
+      {wide && <g transform={`translate(${last.from + 8} ${last.y})`}>
         <path d="M0 0V-18M46 0V-18M0-17Q23-12 46-17" fill="none" stroke={LAND.near} strokeWidth="1.2" />
         {[7, 17, 28, 37].map((x, i) => (
           <path key={x} className="sky-tail" style={{ animationDelay: `${-i * 0.7}s` }} d={`M${x}-14.6h6v${[8, 6, 9, 7][i]}h-6Z`} fill={[STAR.soft, JEEP.stripe, STAR.line, LIGHT.lamp][i]} opacity="0.5" />
         ))}
-      </g>
+      </g>}
     </>
   );
 }
 
 // What stands on the near land besides the houses, and the road below them.
-export function WideNear({ land, w, h, lights, snowy }: { land: Land; w: number; h: number; lights: boolean; snowy: boolean }) {
-  const size = wideSize(w);
+export function NearLand({ land, w, h, lights, snowy }: { land: Land; w: number; h: number; lights: boolean; snowy: boolean }) {
+  const size = sizeOf(w);
   const at = (x: number) => ground(land, x, w, h);
   const shore = shoreOf(w);
   const random = seeded(hash(`trees:${land}`));
-  const road = h * 0.87;
+  const wide = isWide(w);
+  const road = roadOf(w, h);
   const from = shore + 24;
+  const way = w + 70 - (from + (wide ? 60 : 30));
   const lamps = Math.max(2, Math.round((w - from) / 230));
   // Gaps between the houses, as shares of the rise.
-  const spots = [-0.07, 0.125, 0.165, 0.335, 0.53, 0.575, 0.785, 0.975];
+  const spots = wide ? [-0.07, 0.125, 0.165, 0.335, 0.53, 0.575, 0.785, 0.975] : [-0.1, 0.15, 0.56, 0.79, 1];
   const swell = (y: number, deep: number, wave: number) => {
     let d = `M${shore} ${h}`;
     for (let x = shore; x <= w + 12; x += 12) d += `L${x} ${(y + Math.sin(x / wave) * deep).toFixed(1)}`;
@@ -277,7 +282,7 @@ export function WideNear({ land, w, h, lights, snowy }: { land: Land; w: number;
     <>
       <defs>
         {/* In from the left, so nothing starts at an edge beside the words. */}
-        <linearGradient id="rise-in" gradientUnits="userSpaceOnUse" x1={shore} x2={shore + 300}>
+        <linearGradient id="rise-in" gradientUnits="userSpaceOnUse" x1={shore} x2={shore + (wide ? 300 : 90)}>
           <stop offset="0" stopColor="#fff" stopOpacity="0" />
           <stop offset="1" stopColor="#fff" />
         </linearGradient>
@@ -293,13 +298,13 @@ export function WideNear({ land, w, h, lights, snowy }: { land: Land; w: number;
       <g mask="url(#rise)">
         {snowy && land !== "rooftops" && <path d={Array.from({ length: Math.ceil((w - shore) / 5) + 1 }, (_, i) => `${i ? "L" : "M"}${shore + i * 5} ${(at(shore + i * 5) + 1).toFixed(1)}`).join("")} fill="none" stroke={STAR.soft} strokeOpacity="0.4" strokeWidth="2.4" strokeLinejoin="round" />}
         {/* Swells nearer than the village, so the ground isn't one flat dark. */}
-        {land !== "rooftops" && <path d={swell(h * 0.655, 6, 118)} fill="url(#swell)" />}
-        <path d={swell(h * 0.77, 5, 171)} fill="url(#swell)" />
+        {wide && land !== "rooftops" && <path d={swell(h * 0.655, 6, 118)} fill="url(#swell)" />}
+        {wide && <path d={swell(h * 0.77, 5, 171)} fill="url(#swell)" />}
       </g>
 
       {land === "sea" && <Moored w={w} h={h} />}
       {steps.length > 0 && <path d={steps.map(([a, b, y]) => `M${a} ${y}H${b}`).join("")} stroke={LIGHT.water} strokeOpacity="0.3" strokeWidth="1.4" strokeLinecap="round" />}
-      {land === "terraces" && <Carabao x={shore - 26} y={at(shore - 26) + 1} size={size * 0.72} />}
+      {land === "terraces" && <Carabao x={shore + (wide ? -26 : 38)} y={at(shore + (wide ? -26 : 38)) + 1} size={size * 0.72} />}
       {land === "rooftops" ? (
         <RoofThings w={w} h={h} />
       ) : (
@@ -313,7 +318,7 @@ export function WideNear({ land, w, h, lights, snowy }: { land: Land; w: number;
       )}
 
       <defs>
-        <linearGradient id="road" gradientUnits="userSpaceOnUse" x1={from} x2={from + 220}>
+        <linearGradient id="road" gradientUnits="userSpaceOnUse" x1={from} x2={from + Math.min(220, (w - from) * 0.5)}>
           <stop offset="0" stopColor={STAR.line} stopOpacity="0" />
           <stop offset="1" stopColor={STAR.line} stopOpacity="0.13" />
         </linearGradient>
@@ -322,12 +327,12 @@ export function WideNear({ land, w, h, lights, snowy }: { land: Land; w: number;
           <stop offset="1" stopColor={LIGHT.lamp} stopOpacity="0" />
         </linearGradient>
       </defs>
-      <rect x={from} y={road} width={w - from} height="11" fill="url(#road)" />
+      <rect x={from} y={road} width={w - from} height={wide ? 11 : 7} fill="url(#road)" />
       {Array.from({ length: lamps }, (_, i) => (
-        <Lamp key={i} x={from + 110 + ((w - from - 150) / lamps) * (i + 0.2)} y={road} size={1.35} lights={lights} late={-i * 1.7} />
+        <Lamp key={i} x={wide ? from + 110 + ((w - from - 150) / lamps) * (i + 0.2) : from + (w - from) * (0.34 + i * 0.4)} y={road} size={wide ? 1.35 : 0.8} lights={lights} late={-i * 1.7} />
       ))}
-      <g className="sky-drive" style={{ "--from": `${w + 70}px`, "--to": `${from + 60}px` } as CSSProperties}>
-        <g transform={`translate(0 ${road + 7})`}>
+      <g className="sky-drive" style={{ "--from": `${w + 70}px`, "--to": `${w + 70 - way}px`, animationDuration: `${Math.max(18, way / 22)}s` } as CSSProperties}>
+        <g transform={`translate(0 ${road + (wide ? 7 : 5)}) scale(${wide ? 1 : 0.62})`}>
           <Jeepney lights={lights} />
         </g>
       </g>
@@ -371,7 +376,7 @@ const COTTAGE: Shape = {
   chimney: [4.5, -23],
   star: [-9.4, -6.6],
 };
-// Five different houses, so a wide village doesn't repeat itself.
+// Five different houses, so the village doesn't repeat itself.
 const SHAPES: Shape[] = [
   COTTAGE,
   // A nipa hut on stilts.
@@ -397,7 +402,7 @@ const SHAPES: Shape[] = [
   COTTAGE,
 ];
 
-export function WideHouse({ index, x, y, size, snowy, festive, lit, late, smokes }: { index: number; x: number; y: number; size: number; snowy: boolean; festive: boolean; lit: boolean; late: number; smokes: boolean }) {
+export function House({ index, x, y, size, snowy, festive, lit, late, smokes }: { index: number; x: number; y: number; size: number; snowy: boolean; festive: boolean; lit: boolean; late: number; smokes: boolean }) {
   const shape = SHAPES[index % SHAPES.length];
   const flip = index === 4 ? -1 : 1;
   const [wx, wy, ww, wh] = shape.windows[0];

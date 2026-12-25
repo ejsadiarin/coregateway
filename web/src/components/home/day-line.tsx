@@ -224,7 +224,7 @@ export function DayLine({
           <NarrowEnd text={left} end={first} />
           <div className="min-w-0 flex-1">
             {track}
-            <p className="mt-0.5 truncate text-center font-mono text-[10px] uppercase tracking-[0.16em]" style={captionLook}>
+            <p className="mt-0.5 truncate text-center font-mono text-[10px] uppercase tracking-[0.05em] sm:tracking-[0.16em]" style={captionLook}>
               {caption}
             </p>
           </div>
