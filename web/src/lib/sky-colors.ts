@@ -66,3 +66,6 @@ export function skyAt(minute: number): { top: string; bottom: string; near: stri
   const time = [...STARTS].reverse().find(([start]) => minute >= start)![1];
   return { top: SKY[time][0], bottom: SKY[time][1], near: NEAR[time] };
 }
+
+// The ground under the Status page's star chart, far to near.
+export const RIDGE = { far: "#1d1f3d", mid: "#131530", near: "#090b18" };

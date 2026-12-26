@@ -322,6 +322,13 @@ test.describe("on a desktop", () => {
       if (level) expect(Math.abs(one.y - two.y)).toBeLessThan(2);
     };
 
+    // Every quest, with the ideas beside them (coregateway#255).
+    await quests(page).getByRole("button", { name: "Edit quests" }).click();
+    const manager = page.getByRole("dialog", { name: "Your quests" });
+    await across(manager.getByRole("region", { name: "Going now" }), manager.getByRole("region", { name: "Ideas" }));
+    await page.keyboard.press("Escape");
+    await expect(manager).toBeHidden();
+
     // Parts as cards, two across.
     await quests(page).getByRole("button", { name: "Open Move's parts" }).click();
     const sheet = page.getByRole("dialog", { name: "Move" });

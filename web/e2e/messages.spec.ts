@@ -123,8 +123,8 @@ test("Status draws the last 30 days, and each day can be read by tap or arrow ke
     await expect(sky).toHaveAttribute("aria-valuetext", /1 of 1 cleared/);
     await page.keyboard.press("Home");
     await expect(sky).toHaveAttribute("aria-valuetext", /0 of 1 cleared/);
-    await expect(page.getByRole("region", { name: "Streaks" })).toContainText("2 days");
-    await expect(page.getByRole("region", { name: "Last 30 days" })).toContainText("2 of 3 cleared");
+    await expect(page.getByRole("region", { name: "Each quest" })).toContainText("2 days");
+    await expect(page.getByRole("region", { name: "Balance" })).toContainText("2 of 3 cleared");
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   } finally {
     await page.request.delete(`${api}/api/coreban/quests/${id}`);

@@ -1,11 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, useMemo } from "react";
 import { useInView } from "motion/react";
 import { format } from "date-fns";
-import { type DayStar, fullMonth, nearest, starfield, starsOf } from "@/lib/constellation";
+import { useSize } from "@/hooks/use-size";
+import { type DayStar, fullMonth, nearest, starsOf } from "@/lib/constellation";
 import { NIGHT, SKY_TEXT, STAR } from "@/lib/sky-colors";
 import type { QuestSummary } from "@/types/quest";
+import { ChartSky } from "./chart-sky";
 
-const FIELD = starfield(130, "status");
 const DRAWS_IN = 1.6;
 
 const dayName = (date: string) => format(new Date(`${date}T12:00:00`), "EEE d MMM");
@@ -21,39 +22,39 @@ const glint = (r: number) => {
 // left to right, then twinkles; tapping it, or the arrow keys, says what a
 // day was. Its motion is CSS (app.css .sky-*), which stops while it is off
 // screen and never starts with reduced motion.
-export function Constellation({ days, children }: { days: QuestSummary["days"]; children?: React.ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+export function Constellation({
+  days,
+  picked,
+  onPick,
+  children,
+}: {
+  days: QuestSummary["days"];
+  // The day being read; the last one until another is picked.
+  picked: string | null;
+  onPick: (date: string) => void;
+  children?: React.ReactNode;
+}) {
+  const [box, { w, h }] = useSize<HTMLDivElement>(390, 352);
   const seen = useInView(box);
-  const [{ w, h }, setSize] = useState({ w: 390, h: 300 });
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => setSize({ w: el.clientWidth || 390, h: el.clientHeight || 300 });
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, []);
-
   const stars = useMemo(() => starsOf(days), [days]);
-  const [picked, setPicked] = useState<string | null>(null);
-  const at = Math.max(0, picked ? stars.findIndex((s) => s.date === picked) : stars.length - 1);
+  const found = picked ? stars.findIndex((s) => s.date === picked) : -1;
+  const at = found >= 0 ? found : Math.max(0, stars.length - 1);
   const star = stars[at] as DayStar | undefined;
   const whole = fullMonth(stars);
-  // The stars keep to the sky's lower part, under the words.
-  const top = children ? 96 : 0;
-  const px = (s: DayStar) => ({ x: s.x * w, y: top + s.y * (h - top - 44) });
+  // The stars keep under the words and over the ridge.
+  const top = 88;
+  const px = (s: DayStar) => ({ x: s.x * w, y: top + s.y * (h - top - 72) });
 
   const pick = (e: PointerEvent<HTMLDivElement>) => {
     if (stars.length === 0) return;
     const r = e.currentTarget.getBoundingClientRect();
-    setPicked(stars[nearest(stars, (e.clientX - r.left) / r.width)].date);
+    onPick(stars[nearest(stars, (e.clientX - r.left) / r.width)].date);
   };
   const key = (e: KeyboardEvent) => {
     const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, Home: 0, End: stars.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    setPicked(stars[Math.min(stars.length - 1, Math.max(0, to))].date);
+    onPick(stars[Math.min(stars.length - 1, Math.max(0, to))].date);
   };
 
   const line = stars.map((s, i) => `${i ? "L" : "M"}${px(s).x.toFixed(1)} ${px(s).y.toFixed(1)}`).join("");
@@ -62,7 +63,7 @@ export function Constellation({ days, children }: { days: QuestSummary["days"]; 
     <div
       ref={box}
       data-still={!seen || undefined}
-      className="sky relative isolate h-80 touch-pan-y overflow-hidden md:h-96"
+      className="sky relative isolate h-88 touch-pan-y overflow-hidden md:h-108"
       style={{ color: SKY_TEXT, background: `linear-gradient(${NIGHT.top}, ${NIGHT.middle} 55%, ${NIGHT.bottom})` }}
     >
       <svg viewBox={`0 0 ${w} ${h}`} className="absolute inset-0 size-full" aria-hidden>
@@ -73,20 +74,7 @@ export function Constellation({ days, children }: { days: QuestSummary["days"]; 
             <stop offset="1" stopColor={STAR.glow} stopOpacity="0" />
           </radialGradient>
         </defs>
-        {FIELD.map((f, i) => (
-          <circle
-            key={i}
-            className="sky-twinkle"
-            cx={f.x * w}
-            cy={f.y * h}
-            r={f.r}
-            fill={STAR.soft}
-            style={{ opacity: f.opacity, animationDelay: `${-f.delay}s`, animationDuration: `${f.beat}s` }}
-          />
-        ))}
-        <g className="sky-shooting">
-          <path d={`M${w * 0.72} ${h * 0.08}l70 -26`} stroke={STAR.bright} strokeWidth="1.4" strokeLinecap="round" />
-        </g>
+        <ChartSky w={w} h={h} date={days.at(-1)?.date ?? ""} />
         {stars.length > 1 && (
           <path
             key={`line-${stars.length}`}
@@ -124,6 +112,7 @@ export function Constellation({ days, children }: { days: QuestSummary["days"]; 
                   style={{ animationDelay: `${-s.delay}s`, animationDuration: `${s.beat}s` }}
                 />
               </g>
+              {star === s && <path d={`M0 ${s.size + 11}V${(h - 60 - y).toFixed(1)}`} stroke={STAR.bright} strokeOpacity="0.35" strokeDasharray="1 5" />}
               {star === s && <circle r={s.size + 7} fill="none" stroke={STAR.bright} strokeOpacity="0.85" strokeWidth="1.2" />}
             </g>
           );

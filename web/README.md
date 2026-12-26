@@ -222,9 +222,26 @@ The games' words and prompts are in `src/lib/speaking.ts`, and Describe
 anything's in `src/lib/describe.ts`. How quests are
 stored and counted: [coreban's README](../services/coreban/README.md#features).
 
-**Status** (from the quests' heading, the sidebar or More on a phone) shows the
-last 30 days as a constellation, each area of life, streaks and the latest
-messages.
+On a desktop **Your quests** (the list icon) lies across too: each quest with
+its area and its week, today marked, and the ideas as cards beside them
+(coregateway#255).
+
+**Status** (from the quests' heading, the sidebar or More on a phone) shows how
+the last 30 days went (coregateway#256), or since the first quest while that is
+less (two weeks at the fewest):
+
+- The sky has a star per day, higher the more was cleared; tap one, or use the
+  arrow keys, to read it. The rest of the sky is a drawing: tonight's moon, two
+  constellations of the season (`src/lib/star-figures.ts`), the Milky Way and a
+  stargazer.
+- Under it: today (with a link to what is left), the share cleared, full days
+  and the longest streak.
+- **Each quest** is a row of days, each filled as far as the quest got, a dot
+  where it wasn't due, and its streak. The day picked in the sky is outlined
+  here, and a tap on a day picks it. A past day goes by the quest's weekdays as
+  they are now.
+- **Balance** is the four areas as a four-pointed star, **By weekday** the share
+  cleared on each day of the week, then the latest messages.
 
 ## Home's sky
 
