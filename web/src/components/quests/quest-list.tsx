@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ChevronRight, ListChecks, Plus } from "lucide-react";
+import { AlertTriangle, ChevronRight, ListChecks, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EnterItem } from "@/components/ui/enter-item";
 import { useBackCloses } from "@/hooks/use-back-closes";
@@ -54,23 +54,31 @@ export function QuestList({ className, onAll }: { className?: string; onAll?: ()
   return (
     <section id={QUESTS} className={cn("scroll-mt-4", className)} aria-labelledby={title}>
       {tile ? (
-        <h2 id={title}>
-          <button type="button" onClick={onAll} aria-label="Daily quests" className="flex min-h-13 w-full items-center gap-3 px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            <span className="text-lg font-semibold tracking-tight">Daily quests</span>
-            {/* One piece a quest, filled as they are cleared. */}
-            <span className="flex flex-1 gap-1" aria-hidden>
-              {todays.map((q, i) => (
-                <span key={q.id} className={cn("h-1 flex-1 rounded-full transition-colors duration-300", i < cleared ? "bg-[var(--chart-2)]" : "bg-muted")} />
-              ))}
-            </span>
-            {todays.length > 0 && (
-              <span role="img" className="font-mono text-xs font-semibold tabular-nums" aria-label={`${cleared} of ${todays.length} cleared`}>
-                {cleared}/{todays.length}
+        <div className="flex items-center">
+          <h2 id={title} className="min-w-0 flex-1">
+            <button type="button" onClick={onAll} aria-label="Daily quests" className="flex min-h-13 w-full items-center gap-3 pr-2 pl-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <span className="text-lg font-semibold tracking-tight">Daily quests</span>
+              {/* One piece a quest, filled as they are cleared. */}
+              <span className="flex flex-1 gap-1" aria-hidden>
+                {todays.map((q, i) => (
+                  <span key={q.id} className={cn("h-1 flex-1 rounded-full transition-colors duration-300", i < cleared ? "bg-[var(--chart-2)]" : "bg-muted")} />
+                ))}
               </span>
-            )}
-            <ChevronRight className="-mr-1 size-3.5 text-muted-foreground" aria-hidden />
-          </button>
-        </h2>
+              {todays.length > 0 && (
+                <span role="img" className="font-mono text-xs font-semibold tabular-nums" aria-label={`${cleared} of ${todays.length} cleared`}>
+                  {cleared}/{todays.length}
+                </span>
+              )}
+              <ChevronRight className="-mr-1 size-3.5 text-muted-foreground" aria-hidden />
+            </button>
+          </h2>
+          {/* Status, one tap from Home (coregateway#257). */}
+          <Link to="/dashboard/status" aria-label="Status" className="group mr-1.5 grid size-11 shrink-0 place-items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <span className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary transition-transform group-active:scale-90">
+              <Sparkles className="size-4" aria-hidden />
+            </span>
+          </Link>
+        </div>
       ) : (
         <div className="flex min-h-11 items-center gap-3">
           <h2 id={title} className="flex-1 text-xl font-semibold tracking-tight">
@@ -86,7 +94,8 @@ export function QuestList({ className, onAll }: { className?: string; onAll?: ()
               <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label="Edit quests" onClick={() => setOpen({ what: "manage" })}>
                 <ListChecks className="h-4 w-4" aria-hidden />
               </Button>
-              <Link to="/dashboard/status" className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-medium text-primary">
+              <Link to="/dashboard/status" className="-mr-2 inline-flex min-h-11 items-center gap-1.5 px-2 text-sm font-medium text-primary">
+                <Sparkles className="size-4" aria-hidden />
                 Status
               </Link>
             </>

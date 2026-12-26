@@ -67,7 +67,8 @@ Under the sky, Home is what there is to do, then tiles (coregateway#238, #253,
 
 - **Nudges** about money, when there are any: each can be acted on or dismissed.
 - **Daily quests**, the full width, ticked right there. A tap on a quest opens
-  it; a tap on the heading opens all of them, to write and edit.
+  it; a tap on the heading opens all of them, to write and edit; the sparkles
+  icon beside it goes to **Status**.
 - **One thin row**: what is left of today's budget (or how far over it is), the
   same figure a wider screen shows, in whole pesos rounded down; it goes by your
   usual week, not by the day's income (see Money's Plan). Beside it, the next
@@ -226,7 +227,7 @@ On a desktop **Your quests** (the list icon) lies across too: each quest with
 its area and its week, today marked, and the ideas as cards beside them
 (coregateway#255).
 
-**Status** (from the quests' heading, the sidebar or More on a phone) shows how
+**Status** (the sparkles icon in the quests' heading, the sidebar or More on a phone) shows how
 the last 30 days went (coregateway#256), or since the first quest while that is
 less (two weeks at the fewest):
 

@@ -114,8 +114,8 @@ test("Status draws the last 30 days, and each day can be read by tap or arrow ke
   }
   try {
     await page.goto("/dashboard");
-    await page.getByRole("button", { name: /^Daily quests/ }).click();
-    await page.getByRole("dialog", { name: "All quests" }).getByRole("link", { name: "Status" }).click();
+    // One tap from Home, on a phone too (coregateway#257).
+    await page.getByRole("region", { name: "Daily quests" }).getByRole("link", { name: "Status" }).click();
     const sky = page.getByRole("slider", { name: "Day" });
     await expect(sky).toHaveAttribute("aria-valuetext", /0 of 1 cleared/);
     await sky.focus();
