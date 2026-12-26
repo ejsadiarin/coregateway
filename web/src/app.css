@@ -897,7 +897,7 @@ body:has(.status-window[data-state="open"]) .sky * {
 }
 @keyframes sky-bulb {
   50% {
-    opacity: 0.55;
+    opacity: 0.7;
   }
 }
 @keyframes sky-flag {
@@ -1131,4 +1131,17 @@ body:has(.status-window[data-state="open"]) .sky * {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* Today's sky (coregateway#254) is drawn in the theme's own colours: its sky
+   a tint of the signal colour, its moon and clouds the lightest thing the
+   theme has. */
+.today-sky {
+  --sky-top: color-mix(in oklab, var(--primary) 34%, var(--popover));
+  --sky-low: color-mix(in oklab, var(--primary) 8%, var(--popover));
+  --sky-ground: color-mix(in oklab, var(--foreground) 7%, var(--popover));
+  --sky-light: var(--foreground);
+}
+[data-theme="paper"] .today-sky {
+  --sky-light: var(--popover);
 }

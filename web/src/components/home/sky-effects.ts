@@ -443,7 +443,7 @@ export class SkyEffects {
       if (falling < count) times(count - falling, make);
     };
     if (effect === "snow") {
-      settle(Math.round(clamp(w / 6, 55, 170)), () => this.flake(Math.random() * w, Math.random() * h, true));
+      settle(Math.round(clamp(w / 11, 28, 90)), () => this.flake(Math.random() * w, Math.random() * h, true));
       return;
     }
     if (effect === "birthday") {
@@ -480,15 +480,17 @@ export class SkyEffects {
   }
 
   private flake(x: number, y: number, round: boolean, vx = 0, vy = 0) {
-    const r = between(0.9, 2.7);
+    // What falls by itself stays small and faint, so the sky and the words on
+    // it read through (coregateway#251); a flurry from a tap is brighter.
+    const r = round ? between(0.8, 2.1) : between(0.9, 2.5);
     this.bit({
-      shape: "dot", x, y, vx, vy, drag: 1.7, fall: 9 + r * 11, sway: between(5, 14), size: r, colour: SNOW, alpha: 0.55 + r * 0.14,
+      shape: "dot", x, y, vx, vy, drag: 1.7, fall: 9 + r * 11, sway: between(5, 14), size: r, colour: SNOW, alpha: round ? 0.32 + r * 0.14 : 0.5 + r * 0.14,
       light: true, round, lasts: round ? ONCE : between(7, 11),
     });
   }
 
   private flurry(x: number, y: number) {
-    times(34, () => {
+    times(22, () => {
       const a = Math.random() * TAU;
       const v = between(30, 230);
       this.flake(x, y, false, Math.cos(a) * v, Math.sin(a) * v - 30);

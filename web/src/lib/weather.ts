@@ -119,9 +119,13 @@ export interface Hour {
 export interface Weather {
   temperature: number;
   sky: Sky;
-  // The hours from this one on, for Today's sky; missing from an answer kept
-  // before they were asked for.
+  // The hours from this one on, for Today's sky; missing, as the three
+  // after them, from an answer kept before they were asked for.
   hours?: Hour[];
+  // What it feels like (°), the humidity (percent) and the wind (km/h).
+  feels?: number;
+  humidity?: number;
+  wind?: number;
 }
 
 // HOURS is how many hours of forecast are asked for: this one and the next
@@ -156,13 +160,21 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
   const query = new URLSearchParams({
     latitude: String(tenth(city.latitude)),
     longitude: String(tenth(city.longitude)),
-    current: "temperature_2m,weather_code,precipitation,cloud_cover",
+    current: "temperature_2m,weather_code,precipitation,cloud_cover,apparent_temperature,relative_humidity_2m,wind_speed_10m",
     hourly: "temperature_2m,precipitation_probability,weather_code",
     forecast_hours: String(HOURS),
     timeformat: "unixtime",
   });
   const { current, hourly } = await ask<{
-    current?: { temperature_2m?: number; weather_code?: number; precipitation?: number; cloud_cover?: number };
+    current?: {
+      temperature_2m?: number;
+      weather_code?: number;
+      precipitation?: number;
+      cloud_cover?: number;
+      apparent_temperature?: number;
+      relative_humidity_2m?: number;
+      wind_speed_10m?: number;
+    };
     hourly?: HourlyAnswer;
   }>(
     `https://api.open-meteo.com/v1/forecast?${query}`,
@@ -175,6 +187,9 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
     temperature: current.temperature_2m,
     sky: skyNow(current.weather_code, current.precipitation, current.cloud_cover),
     hours: hoursOf(hourly),
+    feels: current.apparent_temperature,
+    humidity: current.relative_humidity_2m,
+    wind: current.wind_speed_10m,
   };
 }
 

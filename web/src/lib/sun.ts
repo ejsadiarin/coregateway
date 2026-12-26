@@ -96,37 +96,3 @@ export function clockText(d: Date, timeZone?: string): string {
     return show();
   }
 }
-
-// daylightChange says how today's daylight compares with yesterday's: in
-// minutes, or in seconds near a solstice, when it hardly moves.
-export function daylightChange(today: SunDay, yesterday: SunDay | null): string | null {
-  if (!yesterday) return null;
-  const span = (d: SunDay) => d.set.getTime() - d.rise.getTime();
-  const diff = Math.round((span(today) - span(yesterday)) / 1000);
-  if (diff === 0) return "the same as yesterday";
-  const size = Math.abs(diff) < 60 ? `${Math.abs(diff)}s` : lengthText(Math.abs(diff) * 1000);
-  return `${size} ${diff > 0 ? "longer" : "shorter"} than yesterday`;
-}
-
-// SunMoment is one row of the sun's day: its name and when, or from and to.
-export interface SunMoment {
-  name: string;
-  at: Date;
-  until?: Date;
-}
-
-// sunMoments are the sun's day in order: first light, sunrise, the morning
-// golden hour, the evening one, sunset and last light (left out where the
-// twilight never ends).
-export function sunMoments(day: SunDay, light: SunDay | null): SunMoment[] {
-  const rise = day.rise.getTime();
-  const set = day.set.getTime();
-  return [
-    ...(light ? [{ name: "First light", at: light.rise }] : []),
-    { name: "Sunrise", at: day.rise },
-    { name: "Golden hour", at: day.rise, until: new Date(Math.min(rise + GOLDEN, set)) },
-    { name: "Golden hour", at: new Date(Math.max(set - GOLDEN, rise)), until: day.set },
-    { name: "Sunset", at: day.set },
-    ...(light ? [{ name: "Last light", at: light.set }] : []),
-  ];
-}

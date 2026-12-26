@@ -22,6 +22,3 @@ const WHOLE = new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP
 // wholePeso is an amount with no centavos, for a small tile. Rounded down,
 // so it never says there is more than there is.
 export const wholePeso = (n: number) => WHOLE.format(Math.floor(n));
-
-// figureSize fits a figure of this many characters across its tile, in cqw.
-export const figureSize = (characters: number) => Math.min(26, Math.floor(1200 / Math.max(1, characters)) / 10);

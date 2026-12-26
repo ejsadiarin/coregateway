@@ -329,11 +329,11 @@ const crossing = (from: number, to: number, seconds: number, share = 0) =>
 function Falling({ w, h, sky, rain }: { w: number; h: number; sky?: Sky; rain: Scene["rain"] }) {
   const snow = sky === "snow";
   const slant = snow ? 18 : rain === "slanting" ? -84 : rain === "drizzle" ? -8 : -26;
-  const count = Math.round((w / 390) * (snow ? 46 : rain === "drizzle" ? 26 : sky === "storm" ? 62 : 44));
+  const count = Math.round((w / 390) * (snow ? 28 : rain === "drizzle" ? 26 : sky === "storm" ? 62 : 44));
   const length = rain === "drizzle" ? 8 : rain === "slanting" ? 20 : 16;
   const layers = [
     { name: "far", share: 0.6, seconds: snow ? 14 : 1.5, opacity: 0.22 },
-    { name: "near", share: 0.4, seconds: snow ? 9 : 0.95, opacity: snow ? 0.7 : 0.42 },
+    { name: "near", share: 0.4, seconds: snow ? 9 : 0.95, opacity: snow ? 0.5 : 0.42 },
   ];
   return (
     <>

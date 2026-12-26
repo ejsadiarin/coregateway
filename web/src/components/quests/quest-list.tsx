@@ -35,7 +35,7 @@ function lineOf(q: Quest, date: string): string {
 }
 
 // QuestList is today's quests on Home, and everything a tap on one opens.
-// Given onAll it is Home's tile on a phone (coregateway#238): closer rows,
+// Given onAll it is Home's tile on a phone (coregateway#238, #253): closer rows,
 // and a heading that opens the whole list, where they are edited.
 export function QuestList({ className, onAll }: { className?: string; onAll?: () => void }) {
   const tile = onAll !== undefined;
@@ -55,8 +55,14 @@ export function QuestList({ className, onAll }: { className?: string; onAll?: ()
     <section id={QUESTS} className={cn("scroll-mt-4", className)} aria-labelledby={title}>
       {tile ? (
         <h2 id={title}>
-          <button type="button" onClick={onAll} aria-label="Daily quests" className="flex min-h-11 w-full items-center gap-2 px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-            <span className="flex-1 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Daily quests</span>
+          <button type="button" onClick={onAll} aria-label="Daily quests" className="flex min-h-13 w-full items-center gap-3 px-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            <span className="text-lg font-semibold tracking-tight">Daily quests</span>
+            {/* One piece a quest, filled as they are cleared. */}
+            <span className="flex flex-1 gap-1" aria-hidden>
+              {todays.map((q, i) => (
+                <span key={q.id} className={cn("h-1 flex-1 rounded-full transition-colors duration-300", i < cleared ? "bg-[var(--chart-2)]" : "bg-muted")} />
+              ))}
+            </span>
             {todays.length > 0 && (
               <span role="img" className="font-mono text-xs font-semibold tabular-nums" aria-label={`${cleared} of ${todays.length} cleared`}>
                 {cleared}/{todays.length}
@@ -129,10 +135,10 @@ export function QuestList({ className, onAll }: { className?: string; onAll?: ()
                   />
                   <button type="button" className={cn("flex min-w-0 flex-1 items-center text-left", tile ? "min-h-14 gap-2 py-1.5 pr-3" : "min-h-16 gap-3 py-2")} onClick={() => setOpen({ what: "quest", id: q.id })}>
                     <span className="min-w-0 flex-1">
-                      <span className={cn("block font-medium transition-colors wrap-anywhere", tile && "line-clamp-2 text-[0.9375rem] leading-tight", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
+                      <span className={cn("block font-medium transition-colors wrap-anywhere", tile && "line-clamp-2 leading-tight", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
                         {q.title}
                       </span>
-                      <span className={cn("leading-snug text-muted-foreground wrap-anywhere", tile ? "mt-0.5 line-clamp-2 text-xs" : "block text-sm")}>{lineOf(q, today)}</span>
+                      <span className={cn("leading-snug text-muted-foreground wrap-anywhere", tile ? "mt-0.5 line-clamp-2 text-[0.8125rem]" : "block text-sm")}>{lineOf(q, today)}</span>
                     </span>
                     {(!isTick(q) || streak > 1) && (
                       <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">

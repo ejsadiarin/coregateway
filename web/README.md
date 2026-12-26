@@ -47,10 +47,11 @@ addresses are still `/dashboard/budget`, and the command palette finds it by
 either name. The floating nav orb is gone (coregateway#222).
 
 **+**, the circle standing over the middle of the bar (coregateway#238), adds something from any
-page. **Expense** opens Money's own sheet and **Card** the New card composer
-(your default board, or pick another). **Note** is written in place and goes to
-the Feed through the Outbox, so it works offline; closed by accident, what you
-typed is still there.
+page. **Money** opens Money's own sheet, on an expense, with a switch to an
+income, and **Card** the New card composer (your default board, or pick
+another). **Note** opens the Feed with its chat box focused and the keyboard up
+(coregateway#252, `src/lib/compose-note.ts`); Back returns to the page you were
+on.
 
 **Back** closes the last thing opened (a sheet, the tray, More, **+**, all the
 quests) and then, from any tab, goes to Home. **A swipe down** anywhere closes
@@ -61,17 +62,17 @@ and `useSwipeDown` follows the finger.
 
 ## Home on a phone
 
-Under the sky, Home is tiles (coregateway#238, `src/components/home/phone-tiles.tsx`):
+Under the sky, Home is what there is to do, then tiles (coregateway#238, #253,
+`src/components/home/phone-tiles.tsx`):
 
-- **Daily quests**, on 70% of the width, ticked right there. A tap on a quest
-  opens it; a tap on the heading opens all of them, to write and edit.
-- **Left today**: what is left of today's budget, the same figure a wider screen
-  shows, in whole pesos rounded down. It goes by your usual week, not by the
-  day's income (see Money's Plan). The tile drains as it is spent, and turns to
-  **Over** when it is.
-- **Next event**: what comes next, with its date and time: an event, a reminder
-  or a due card. With nothing left today it is the first thing on the days
-  after (calendars are read 30 days ahead).
+- **Nudges** about money, when there are any: each can be acted on or dismissed.
+- **Daily quests**, the full width, ticked right there. A tap on a quest opens
+  it; a tap on the heading opens all of them, to write and edit.
+- **One thin row**: what is left of today's budget (or how far over it is), the
+  same figure a wider screen shows, in whole pesos rounded down; it goes by your
+  usual week, not by the day's income (see Money's Plan). Beside it, the next
+  event, reminder or due card and when it is. With nothing left today it is the
+  first thing on the days after (calendars are read 30 days ahead).
 - *Core reminds you*: a line a day, one of your own or a **work technique**
   (`src/lib/techniques.ts`): how to write an update, ask, push back or tell a
   story at work, with words to try. Settings → Home has your lines, and a
@@ -84,9 +85,9 @@ Under the sky, Home is tiles (coregateway#238, `src/components/home/phone-tiles.
 - **Calendar**: the month or week, as on the Calendar page; tap a day for what
   is on it. Then, for an admin, the services.
 
-If every quest is already cleared when Home opens, what's coming up takes the
-wide place instead. Each tile grows into its page where the browser has view
-transitions (`src/lib/grow-page.ts`). From 768px up Home keeps its cards.
+Each tile grows into its page where the browser has view transitions
+(`src/lib/grow-page.ts`). From 768px up Home keeps its cards, with the budget as
+one thin row under the quests (`src/components/home/budget-line.tsx`).
 
 ## Money on a phone
 
@@ -269,20 +270,26 @@ offline; the drawn sun rises and sets at them too.
 An open page reads the time every half minute and when the phone wakes, so
 it moves on without a reload.
 
-Tap the line under the sky for **Today's sky**: the
-next 12 hours (each hour's sky, temperature and chance of rain), the sun's
-day from first light to last light (civil twilight, the sun 6° down) with
-both golden hours, how long the daylight is and how that compares with
-yesterday, and **Change city**. A **Sun | Moon** switch beside the sun's
-heading shows the moon instead (it opens on the moon after dark): moonrise
-and moonset, its phase drawn and named with how much of it is lit, and the
-next full and new moons, worked out on the device too (`src/lib/moon.ts`,
-Meeus's low-precision series, within an hour of the almanac for the
-phases). Each row has its icon on the left, the next one in the reminder
-colour. On a desktop the sheet lays out across instead (coregateway#228):
-all 12 hours in one row without scrolling, and the sun and the moon side by
-side, so there is no switch. The refresh button beside **Next 12 hours**
-reads the weather again at once (it says when it last did); a failed refresh
+Tap the line under the sky for **Today's sky** (coregateway#254), drawn to be
+read at a glance:
+
+- **Now**: the temperature over a small drawn sky, what it feels
+  like, the humidity and the wind (`sky-now.tsx`).
+- **Next 12 hours**: the temperature as a curve that never goes past a forecast
+  value (`src/lib/curve.ts`), over the chance of rain in each hour. Slide along
+  it, or use the arrow keys, to read an hour (`hour-curve.tsx`).
+- **The sun**: its path from midnight to midnight and where it is on it, the
+  golden hours in bold, sunrise and sunset, the length of the daylight, and first
+  and last light (civil twilight, the sun 6° down).
+- **The moon** in its phase, how much of it is lit, its next rise and set, and the
+  next full and new moons, worked out on the device too (`src/lib/moon.ts`,
+  Meeus's low-precision series, within an hour of the almanac for the phases).
+  Both are in `sky-bodies.tsx`.
+
+It takes the colours of the theme you picked. A phone shows it in one column, a
+tablet with now and the moon side by side, and a desktop in two columns that grow
+with the window. The city at the top changes it. The refresh button beside
+**Next 12 hours** reads the weather again at once (it says when it last did); a failed refresh
 keeps what is shown and says so. With no city chosen there is no such
 line, and the date under the greeting opens the city search. With none, or when the weather can't be read, the sky shows the hour
 alone. The browser asks
@@ -326,7 +333,7 @@ gives something of the day:
 
 | When | By itself | On a tap |
 | --- | --- | --- |
-| Christmas, 1 to 30 December | snow a finger or the mouse stirs, a string of lights (tap them too), snow on the roofs | more snow, now and then a sleigh |
+| Christmas, 1 to 30 December | light snow a finger or the mouse stirs, a string of small dim lights (tap them too), snow on the roofs | more snow, now and then a sleigh |
 | New Year, 31 December and 1 January | a firework now and then, a volley as Home opens on 1 January | a firework there, in four kinds; every fifth or so spells the new year |
 | Valentine's, 10 to 14 February | hearts float up | hearts burst, or draw one big heart |
 | Halloween, 25 to 31 October | bats, and pumpkins in the village | more bats, or a ghost |

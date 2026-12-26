@@ -1,48 +1,43 @@
 import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, animate, motion, useMotionValue } from "motion/react";
-import { ArrowLeft, NotebookPen, Plus, SquareKanban, Wallet, type LucideIcon } from "lucide-react";
-import { useAuth } from "@/contexts/auth-context";
-import { useOutbox } from "@/contexts/outbox-context";
-import { useToast } from "@/components/ui/toast";
+import { NotebookPen, Plus, SquareKanban, Wallet, type LucideIcon } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { SheetsCloseOnBack } from "@/components/budget/ledger/use-sheet-close";
 import { useBackCloses } from "@/hooks/use-back-closes";
 import { useSwipeDown } from "@/hooks/use-swipe-down";
-import { feedKey, postNote } from "@/lib/feed";
+import { composeNote } from "@/lib/compose-note";
 import { lazyPart } from "@/lib/lazy-page";
-import { newId } from "@/lib/new-id";
-import { nextSeq, noteItem } from "@/lib/outbox-notes";
 import { cn } from "@/lib/utils";
 import { type Adding, AddingContext } from "./adding";
 
 // The app's own sheets, which come with the pages they belong to.
 const AddSheets = lazyPart(() => import("./add-sheets").then((m) => ({ default: m.AddSheets })));
 
-const CHOICES: { id: "expense" | "card" | "note"; label: string; hint: string; icon: LucideIcon; hue: string }[] = [
-  { id: "expense", label: "Expense", hint: "What you just spent", icon: Wallet, hue: "var(--chart-5)" },
+const CHOICES: { id: "money" | "card" | "note"; label: string; hint: string; icon: LucideIcon; hue: string }[] = [
+  { id: "money", label: "Money", hint: "What you spent or got", icon: Wallet, hue: "var(--chart-5)" },
   { id: "card", label: "Card", hint: "Something to do", icon: SquareKanban, hue: "var(--primary)" },
   { id: "note", label: "Note", hint: "Something to remember", icon: NotebookPen, hue: "var(--muted-foreground)" },
 ];
 
 // A circle standing over the bar's top edge (coregateway#240).
 const SMALL = 60;
+const FEED = "/dashboard/feed";
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 // QuickAdd is the + in the middle of the phone's bar (coregateway#238): it
-// opens, in place, into what can be added from any page. An expense and a
-// card go on in the sheets the app already has; a note is written here.
+// opens, in place, into what can be added from any page. Money and a card go
+// on in the sheets the app already has; a note in the Feed's own chat box
+// (coregateway#252).
 export function QuickAdd({ onOpen }: { onOpen: () => void }) {
-  const [step, setStep] = useState<"menu" | "note" | null>(null);
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState<Adding>(null);
-  const [text, setText] = useState(""); // kept if the panel is closed by accident
   const [size, setSize] = useState({ w: 366, h: 200 });
   const inner = useRef<HTMLDivElement>(null);
   const y = useMotionValue(0);
-  const open = step !== null;
-  const close = () => setStep(null);
+  const close = () => setOpen(false);
 
   useBackCloses(open, close);
-  useBackCloses(step === "note", () => setStep("menu"));
   useSwipeDown("screen", open, {
     move: (d) => y.set(d),
     end: (closes) => {
@@ -52,7 +47,7 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
   });
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setStep(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
@@ -68,7 +63,13 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
   }, [open]);
 
   const pick = (id: (typeof CHOICES)[number]["id"]) => {
-    if (id === "note") return setStep("note");
+    if (id === "note") {
+      composeNote();
+      // The Feed takes the open panel's place in history, so Back leaves it
+      // for the page + was opened on.
+      if (window.location.pathname !== FEED) navigate(FEED, { replace: true });
+      return close();
+    }
     close();
     setAdding(id);
   };
@@ -108,7 +109,7 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
           onClick={() => {
             onOpen();
             navigator.vibrate?.(6);
-            setStep("menu");
+            setOpen(true);
           }}
           className={cn(
             "absolute inset-0 grid place-items-center text-primary-foreground outline-none transition-[opacity,rotate] duration-200 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground",
@@ -130,27 +131,23 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
               transition={{ duration: 0.22, ease: EASE }}
             >
               <div ref={inner}>
-                {step === "note" ? (
-                  <NoteForm text={text} onText={setText} onBack={() => setStep("menu")} onSaved={close} />
-                ) : (
-                  <ul className="py-2">
-                    {CHOICES.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          onClick={() => pick(c.id)}
-                          className="flex min-h-16 w-full items-center gap-4 px-5 text-left outline-none transition-colors focus-visible:bg-muted active:bg-muted"
-                        >
-                          <c.icon className="size-5 shrink-0" style={{ color: c.hue }} aria-hidden />
-                          <span>
-                            <span className="block font-medium">{c.label}</span>
-                            <span className="block text-sm text-muted-foreground">{c.hint}</span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <ul className="py-2">
+                  {CHOICES.map((c) => (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        onClick={() => pick(c.id)}
+                        className="flex min-h-16 w-full items-center gap-4 px-5 text-left outline-none transition-colors focus-visible:bg-muted active:bg-muted"
+                      >
+                        <c.icon className="size-5 shrink-0" style={{ color: c.hue }} aria-hidden />
+                        <span>
+                          <span className="block font-medium">{c.label}</span>
+                          <span className="block text-sm text-muted-foreground">{c.hint}</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </motion.div>
           )}
@@ -166,72 +163,5 @@ export function QuickAdd({ onOpen }: { onOpen: () => void }) {
         </Suspense>
       )}
     </div>
-  );
-}
-
-function NoteForm({ text, onText, onBack, onSaved }: { text: string; onText: (t: string) => void; onBack: () => void; onSaved: () => void }) {
-  const { user } = useAuth();
-  const outbox = useOutbox();
-  const queryClient = useQueryClient();
-  const { showToast } = useToast();
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  const save = async () => {
-    const body = text.trim();
-    if (!body || saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      // The Feed's own way: the Outbox queue, or straight to coreban for a
-      // demo guest, who has none.
-      if (outbox.enabled && user) {
-        await outbox.enqueue(noteItem({ account: user.id, id: newId(), text: body, now: new Date(), seq: nextSeq(), queued: new Set() }));
-      } else {
-        await postNote({ text: body });
-      }
-      void queryClient.invalidateQueries({ queryKey: feedKey });
-      onText("");
-      showToast("Added to your Feed", "success");
-      onSaved();
-    } catch {
-      setError("Couldn't add this note. Try again.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form
-      className="p-3 pt-1.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
-      }}
-    >
-      <div className="flex items-center gap-1">
-        <button type="button" aria-label="Back" onClick={onBack} className="-ml-1 grid size-11 place-items-center rounded-lg text-muted-foreground active:bg-muted">
-          <ArrowLeft className="size-5" aria-hidden />
-        </button>
-        <h2 className="font-semibold">Note</h2>
-      </div>
-      <textarea
-        autoFocus
-        aria-label="Your note"
-        value={text}
-        rows={4}
-        onChange={(e) => onText(e.target.value)}
-        placeholder="What's on your mind?"
-        className="block w-full resize-none bg-transparent px-2 py-2 text-base outline-none placeholder:text-muted-foreground"
-      />
-      {error && (
-        <p role="alert" className="px-2 pb-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <button type="submit" disabled={!text.trim() || saving} className="h-12 w-full rounded-xl bg-primary font-semibold text-primary-foreground transition-[opacity,scale] active:scale-[0.98] disabled:opacity-40">
-        Add note
-      </button>
-    </form>
   );
 }

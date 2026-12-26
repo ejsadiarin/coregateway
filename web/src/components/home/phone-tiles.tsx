@@ -1,7 +1,6 @@
 import { Suspense, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNowStrict, parseISO } from "date-fns";
-import { motion } from "motion/react";
 import { Link, useNavigate } from "react-router-dom";
 import { NudgeBanner } from "@/components/budget/nudge-banner";
 import { WaitingLine } from "@/components/budget/waiting-line";
@@ -12,16 +11,15 @@ import { useOutbox } from "@/contexts/outbox-context";
 import { useComingUp, useNextAhead } from "@/hooks/use-coming-up";
 import { useDueToday, useLatestNotes } from "@/hooks/use-home";
 import { useOutlook } from "@/hooks/use-outlook";
-import { useQuests } from "@/hooks/use-quests";
 import { useToday } from "@/hooks/use-today";
 import { todayISODate } from "@/lib/budget-period";
-import { dayMoney, figureSize, wholePeso } from "@/lib/day-money";
+import { addDays } from "@/lib/daily";
+import { dayMoney, wholePeso } from "@/lib/day-money";
 import { clockLabel } from "@/lib/format";
 import { growPage } from "@/lib/grow-page";
 import { fetchKanbanBoard, fetchKanbanBoards } from "@/lib/kanban";
 import { formatDay } from "@/lib/kanban-schedule";
 import { lazyPart } from "@/lib/lazy-page";
-import { isCleared, questsOn } from "@/lib/quests";
 import { cn } from "@/lib/utils";
 import { defaultBoardOf } from "@/pages/dashboard/kanban/board-logic";
 import { withQueuedBoard, withQueuedBoards } from "@/pages/dashboard/kanban/kanban-outbox";
@@ -37,9 +35,9 @@ const CalendarTile = lazyPart(() => import("./calendar-card").then((m) => ({ def
 const TILE = "relative block overflow-hidden rounded-xl border border-border bg-card text-left outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const CAPS = "font-mono text-[10px] uppercase text-muted-foreground";
 
-const Label = ({ children, end, narrow }: { children: ReactNode; end?: ReactNode; narrow?: boolean }) => (
-  <span className={cn("flex items-baseline justify-between gap-2 leading-5", CAPS, narrow ? "tracking-[0.06em]" : "tracking-[0.12em]")}>
-    <span className={cn(narrow ? "leading-4" : "truncate")}>{children}</span>
+const Label = ({ children, end }: { children: ReactNode; end?: ReactNode }) => (
+  <span className={cn("flex items-baseline justify-between gap-2 leading-5 tracking-[0.12em]", CAPS)}>
+    <span className="truncate">{children}</span>
     {end}
   </span>
 );
@@ -60,47 +58,24 @@ function Tile({ to, label, className, children }: { to: string; label: string; c
   );
 }
 
-// PhoneTiles is Home under the sky on a phone (coregateway#238): the day's
-// quests, ticked on the tile, beside the day's money and the next event; then
-// Core's reminder, the cards due, the last note and the calendar.
+// PhoneTiles is Home under the sky on a phone (coregateway#238, #253): what
+// needs doing first, the nudges and the day's quests, ticked on the tile;
+// the day's money and the next event as one thin row under them; then Core's
+// reminder, the cards due, the last note and the calendar.
 export function PhoneTiles() {
   const { isAdmin } = useAuth();
-  const { quests, today } = useQuests();
-  const todays = questsOn(quests ?? [], today);
-  const cleared = todays.filter((q) => isCleared(q, today)).length;
-  const done = todays.length > 0 && cleared === todays.length;
-  // With every quest cleared as Home opens, what's coming up takes the wide
-  // place. Ticking the last one later never does it, so nothing moves under
-  // the finger. A quest still open always brings them back: the list Home
-  // opens on is the last one seen, which may be part of it (coregateway#245).
-  const [calm, setCalm] = useState<boolean | null>(null);
-  if (quests && (calm === null || (calm && !done))) setCalm(done);
   const [allQuests, setAllQuests] = useState(false);
   const questsTile = useRef<HTMLDivElement>(null);
-  const openQuests = () => setAllQuests(true);
 
   return (
     <div className="space-y-2 px-3 pt-3 pb-6">
       <NudgeBanner />
-      <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,3fr)] gap-2">
-        {calm && <NextTile wide />}
-        <div ref={questsTile} className={cn(calm ? "min-h-32" : "row-span-2", allQuests && "invisible")}>
-          {calm ? (
-            <button type="button" onClick={openQuests} aria-label={`Daily quests, ${cleared} of ${todays.length} cleared`} className={cn(TILE, "flex size-full flex-col px-3 py-3")}>
-              <Label narrow>Quests</Label>
-              <span className="mt-1 font-semibold leading-tight">{done ? "All cleared" : `${cleared} of ${todays.length}`}</span>
-              <span className="mt-auto flex gap-1" aria-hidden>
-                {todays.map((q) => (
-                  <span key={q.id} className={cn("h-1.5 flex-1 rounded-full", isCleared(q, today) ? "bg-[var(--chart-2)]" : "bg-muted")} />
-                ))}
-              </span>
-            </button>
-          ) : (
-            <QuestList onAll={openQuests} className={cn(TILE, "h-full")} />
-          )}
-        </div>
-        <MoneyTile />
-        {!calm && <NextTile />}
+      <div ref={questsTile} className={cn(allQuests && "invisible")}>
+        <QuestList onAll={() => setAllQuests(true)} className={TILE} />
+      </div>
+      <div className="flex items-stretch divide-x divide-border text-[0.8125rem]">
+        <MoneyLine />
+        <NextLine />
       </div>
       <DailyQuote className="px-1.5 py-3" />
       <BoardTile />
@@ -114,91 +89,73 @@ export function PhoneTiles() {
   );
 }
 
-function MoneyTile() {
+const LINE = "flex min-h-11 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted/60";
+
+// MoneyLine is what is left of today's budget, in a few characters.
+function MoneyLine() {
   const today = todayISODate();
   const { data, isLoading } = useOutlook();
   const money = data && dayMoney(data.today);
-  const figure = money ? wholePeso(money.amount) : "";
   return (
-    <Tile to={`/dashboard/budget?period=day&date=${today}`} label="Money today" className="min-h-32">
-      <span data-testid="money-tile" className="absolute inset-0" style={{ containerType: "size" }}>
-        {/* The day's money, which drains as it is spent. */}
-        {money && (
-          <motion.span
-            aria-hidden
-            className="absolute inset-0 border-t-2 border-primary bg-primary/20"
-            initial={false}
-            animate={{ y: `${(1 - money.share) * 100}%` }}
-            transition={{ type: "spring", duration: 0.9, bounce: 0.18 }}
-          />
-        )}
-        <span className="relative flex size-full flex-col px-3 py-3">
-          <Label narrow>{money?.over ? "Over" : "Left today"}</Label>
-          {money ? (
-            <>
-              <span
-                className={cn("mt-1 font-semibold leading-none tracking-tight tabular-nums", money.over && "text-destructive")}
-                style={{ fontSize: `min(2.25rem, ${figureSize(figure.length)}cqw)` }}
-              >
-                <Odometer value={Math.floor(money.amount)} format={wholePeso} />
-              </span>
-              <span className="mt-auto text-xs">{wholePeso(money.spent)} spent</span>
-              <WaitingLine from={today} to={today} className="text-[10px]" />
-            </>
-          ) : isLoading ? (
-            <Waiting />
-          ) : (
-            <span className="mt-1 text-xs text-muted-foreground">Couldn't load your money.</span>
-          )}
+    <Link
+      to={`/dashboard/budget?period=day&date=${today}`}
+      aria-label={money ? `Money today: ${wholePeso(money.amount)} ${money.over ? "over" : "left"}, ${wholePeso(money.spent)} spent` : "Money today"}
+      data-testid="money-line"
+      className={cn(LINE, "shrink-0 px-1.5 pr-3")}
+    >
+      {money ? (
+        <span>
+          <span className={cn("font-medium tabular-nums", money.over && "text-destructive")}>
+            <Odometer value={Math.floor(money.amount)} format={wholePeso} />
+          </span>{" "}
+          <span className="text-muted-foreground">{money.over ? "over" : "left"}</span>
+          <WaitingLine from={today} to={today} className="text-[10px]" />
         </span>
-      </span>
-    </Tile>
+      ) : isLoading ? (
+        <Waiting className="mt-0 h-4 w-16" />
+      ) : (
+        <span className="text-muted-foreground">Couldn't load money</span>
+      )}
+    </Link>
   );
 }
 
-// NextTile is the next event: the first thing still ahead today or, with
-// nothing left today, on the days after it (coregateway#240).
-function NextTile({ wide }: { wide?: boolean }) {
+// NextLine is the next event: the first thing still ahead today or, with
+// nothing left today, on the days after it (coregateway#240). A day within
+// the week is its weekday and time, a later one its date.
+function NextLine() {
   const today = useToday();
   const { rows, loading, missing } = useComingUp();
-  const left = rows.filter((r) => !r.warn);
-  const next = left[0];
+  const next = rows.find((r) => !r.warn);
   const ahead = useNextAhead(!loading && !next);
-  const year = Number(today.slice(0, 4));
   const waiting = !next && (loading || (ahead.loading && !ahead.next));
-  const shown = next
-    ? { title: next.title, day: `Today, ${formatDay(today, year).split(" ").slice(1).join(" ")}`, time: next.when === "Today" ? null : next.when }
-    : ahead.next && { title: ahead.next.title, day: formatDay(ahead.next.day, year), time: ahead.next.time && clockLabel(ahead.next.time) };
+  const year = Number(today.slice(0, 4));
+  let shown: { title: string; when: string; full: string } | undefined;
+  if (next) {
+    shown = { title: next.title, when: next.when, full: `${formatDay(today, year)}${next.when === "Today" ? "" : `, ${next.when}`}` };
+  } else if (ahead.next) {
+    const { title, day, time } = ahead.next;
+    const date = formatDay(day, year);
+    const clock = time && clockLabel(time);
+    shown = { title, when: clock && day < addDays(today, 7) ? `${date.split(" ")[0]} ${clock}` : date, full: clock ? `${date}, ${clock}` : date };
+  }
   return (
-    <Tile to="/dashboard/kanban/calendar" label="Next event" className={cn("flex flex-col", wide ? "row-span-2 min-h-68 px-3.5 py-3" : "min-h-32 px-3 py-3")}>
-      <Label narrow={!wide}>{wide && left.length > 1 ? "Coming up today" : "Next event"}</Label>
+    <Link
+      to="/dashboard/kanban/calendar"
+      aria-label={shown ? `Next event: ${shown.title}, ${shown.full}` : "Next event"}
+      className={cn(LINE, "min-w-0 flex-1 gap-2 pr-1.5 pl-3")}
+    >
       {waiting ? (
-        <Waiting className={wide ? "h-28" : "h-12"} />
-      ) : !shown ? (
-        <span className={cn("mt-1 leading-snug text-muted-foreground", !wide && "text-xs")}>
-          {missing.length > 0 || ahead.failed ? "Couldn't load your events." : "Nothing coming up."}
-        </span>
-      ) : wide && left.length > 1 ? (
-        <span className="mt-2.5 flex flex-col gap-3">
-          {left.slice(0, 4).map((r) => (
-            <span key={r.key}>
-              <span className="block font-mono text-[11px] tabular-nums text-muted-foreground">{r.when}</span>
-              <span className="line-clamp-2 font-medium leading-snug wrap-anywhere">{r.title}</span>
-            </span>
-          ))}
-          {left.length > 4 && <span className="text-sm text-muted-foreground">And {left.length - 4} more</span>}
-        </span>
-      ) : (
+        <Waiting className="mt-0 h-4 w-full" />
+      ) : shown ? (
         <>
-          <span className={cn("mt-1 line-clamp-4 font-medium wrap-anywhere", wide ? "text-lg leading-snug" : "text-[0.9375rem] leading-tight")}>{shown.title}</span>
-          <span className="mt-auto pt-2 font-mono text-[11px] leading-4 tabular-nums text-muted-foreground">
-            <span className="block text-foreground">{shown.day}</span>
-            {shown.time && <span className="block">{shown.time}</span>}
-            {left.length > 1 && <span className="block">+{left.length - 1} more</span>}
-          </span>
+          <span className="min-w-0 flex-1 truncate">{shown.title}</span>
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">{shown.when}</span>
         </>
+      ) : (
+        <span className="truncate text-muted-foreground">{missing.length > 0 || ahead.failed ? "Couldn't load your events." : "Nothing coming up."}</span>
       )}
-    </Tile>
+    </Link>
   );
 }
 

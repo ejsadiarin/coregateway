@@ -4,7 +4,7 @@ import { PhoneTiles } from "@/components/home/phone-tiles";
 import { LatestNotesCard } from "@/components/home/latest-notes-card";
 import { BoardOrCalendar } from "@/components/home/board-or-calendar";
 import { QuickCaptureCard } from "@/components/home/quick-capture-card";
-import { BudgetGlanceCard } from "@/components/home/budget-glance-card";
+import { BudgetLine } from "@/components/home/budget-line";
 import { ComingUp } from "@/components/home/coming-up";
 import { DailyQuote } from "@/components/home/daily-quote";
 import { HomeSky } from "@/components/home/home-sky";
@@ -61,7 +61,7 @@ export default function DashboardPage() {
             <DailyQuote />
           </div>
         </div>
-        <BudgetGlanceCard />
+        <BudgetLine />
         <QuickCaptureCard />
         <BoardOrCalendar />
         <LatestNotesCard />

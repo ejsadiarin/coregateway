@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TWILIGHT, dayLineOf, daylightChange, lengthText, sunMoments, sunOf } from "./sun";
+import { TWILIGHT, dayLineOf, lengthText, sunOf } from "./sun";
 
 const clock = (d: Date, timeZone: string) =>
   new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
@@ -69,26 +69,5 @@ describe("the day line", () => {
 
   it("reads lengths", () => {
     expect([30_000, 45 * 60_000, 2 * 3_600_000, 134 * 60_000].map(lengthText)).toEqual(["1m", "45m", "2h", "2h 14m"]);
-  });
-});
-
-describe("the sun's day", () => {
-  const day = { rise: new Date("2026-12-18T06:16:00+08:00"), set: new Date("2026-12-18T17:29:00+08:00") };
-  const light = { rise: new Date("2026-12-18T05:53:00+08:00"), set: new Date("2026-12-18T17:52:00+08:00") };
-
-  it("lists first light to last light, in order", () => {
-    const rows = sunMoments(day, light);
-    expect(rows.map((r) => r.name)).toEqual(["First light", "Sunrise", "Golden hour", "Golden hour", "Sunset", "Last light"]);
-    expect(rows[2].until).toEqual(new Date("2026-12-18T07:16:00+08:00"));
-    expect(rows[3].at).toEqual(new Date("2026-12-18T16:29:00+08:00"));
-    expect(sunMoments(day, null)).toHaveLength(4);
-  });
-
-  it("says how the daylight changed since yesterday", () => {
-    const less = (s: number) => ({ rise: day.rise, set: new Date(day.set.getTime() - s * 1000) });
-    expect(daylightChange(day, less(-18))).toBe("18s shorter than yesterday");
-    expect(daylightChange(day, less(150))).toBe("3m longer than yesterday");
-    expect(daylightChange(day, day)).toBe("the same as yesterday");
-    expect(daylightChange(day, null)).toBeNull();
   });
 });

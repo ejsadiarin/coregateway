@@ -8,7 +8,9 @@ import { CategoryChip, RuleChip, StatusChip, TagChip } from "@/components/budget
 import { FeedRail } from "./feed-rail";
 import { LinkPreviews } from "./link-previews";
 import { useDictation } from "@/hooks/use-dictation";
+import { flushSync } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { onComposeNote } from "@/lib/compose-note";
 import { useInfiniteQuery, useIsRestoring, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -939,8 +941,8 @@ export default function FeedPage() {
   // it, so it stays on the same note; null scrolls to the newest note.
   const keepFromBottom = useRef<number | null>(null);
   const toBottom = useRef(true);
-  // Held at the bottom after opening there, while budget records and images
-  // still load in and grow the Feed, until the reader scrolls or jumps.
+  // Held at the bottom, while budget records and images still load in and
+  // grow the Feed, until the reader scrolls up or jumps.
   const heldAtBottom = useRef(false);
 
   // All notes, only the owner's own (plain, reminder, card), only the
@@ -1129,6 +1131,9 @@ export default function FeedPage() {
   // older pages until its day is in, then flashing it (.feed-landed).
   const [landed, setLanded] = useState<string | null>(null);
   const [jumpNote, setJumpNote] = useState<{ id: string; day: string } | null>(null);
+  // On its way to a note, the Feed doesn't take hold of its bottom.
+  const landing = useRef(false);
+  landing.current = landed !== null || jumpNote !== null;
   const jumpToNote = (target: Note) => {
     const inView = days.some((d) => d.notes.some((n) => n.id === target.id));
     if (!inView) {
@@ -1190,34 +1195,54 @@ export default function FeedPage() {
   const fail = (fallback: string) => (err: unknown) =>
     setActionError(err instanceof Error ? err.message : fallback);
 
-  // Opens on the newest note; keeps the reader's place when older notes
-  // load above; follows a just-posted note to the bottom.
+  // Opens on the newest note and stays there, whatever loads, until the
+  // reader scrolls up; keeps the reader's place when older notes load above;
+  // follows a just-posted note to the bottom.
   const shownPages = useRef(0);
+  const fetchingOlder = useRef(false);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const olderLoaded = pageCount > shownPages.current;
     shownPages.current = pageCount;
-    // The anchor waits for the older page itself: the render that starts
-    // fetching it changes nothing above the reader yet.
-    if (keepFromBottom.current !== null) {
-      if (!olderLoaded) return;
-      el.scrollTop = el.scrollHeight - keepFromBottom.current;
-      keepFromBottom.current = null;
-    } else if (toBottom.current && notes.length > 0) {
+    const olderEnded = fetchingOlder.current && !isFetchingNextPage;
+    fetchingOlder.current = isFetchingNextPage;
+    // At the bottom there is no place to keep: an older page still on its
+    // way must not hold the Feed off its newest note (coregateway#250).
+    if (heldAtBottom.current || (toBottom.current && notes.length > 0)) {
       el.scrollTop = el.scrollHeight;
       toBottom.current = false;
       heldAtBottom.current = true;
-    } else if (heldAtBottom.current) {
-      el.scrollTop = el.scrollHeight;
+      // Let go of before that page comes, this is the place to keep.
+      keepFromBottom.current = isFetchingNextPage ? el.clientHeight : null;
+    } else if (keepFromBottom.current !== null) {
+      // The anchor waits for the older page itself: the render that starts
+      // fetching it changes nothing above the reader yet. A read that ended
+      // without one (a refresh cancels it) lets the anchor go.
+      if (olderLoaded) el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      if (olderLoaded || olderEnded) keepFromBottom.current = null;
     }
   });
 
-  // Content that grows without a render (an image loading) keeps a pinned
-  // Feed at the bottom too. The reader's own scroll lets go of it.
+  // What changes size without a render keeps a held Feed at the bottom too:
+  // its content (an image loading) and the list's own box, which the chat
+  // box, a banner or the phone's keyboard makes shorter. Scrolling up lets
+  // go of the bottom, and coming back to it takes hold again.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    const NEAR = 24;
+    let last = el.scrollTop;
+    const scrolled = () => {
+      const up = el.scrollTop < last;
+      last = el.scrollTop;
+      // Older notes on their way go above where the reader is by then.
+      if (keepFromBottom.current !== null) keepFromBottom.current = el.scrollHeight - el.scrollTop;
+      if (el.scrollHeight - el.clientHeight - el.scrollTop <= NEAR) heldAtBottom.current = !landing.current;
+      else if (up) heldAtBottom.current = false;
+    };
+    // Typing in a note, or opening something in one, may grow it: it stays
+    // where it is.
     const release = () => {
       heldAtBottom.current = false;
     };
@@ -1227,22 +1252,38 @@ export default function FeedPage() {
     const resized = new ResizeObserver(follow);
     const watch = () => {
       resized.disconnect();
+      resized.observe(el);
       for (const child of Array.from(el.children)) resized.observe(child);
     };
     watch();
     const added = new MutationObserver(watch);
     added.observe(el, { childList: true });
-    el.addEventListener("wheel", release, { passive: true });
-    el.addEventListener("touchmove", release, { passive: true });
+    el.addEventListener("scroll", scrolled, { passive: true });
+    el.addEventListener("click", release);
     el.addEventListener("keydown", release);
     return () => {
       resized.disconnect();
       added.disconnect();
-      el.removeEventListener("wheel", release);
-      el.removeEventListener("touchmove", release);
+      el.removeEventListener("scroll", scrolled);
+      el.removeEventListener("click", release);
       el.removeEventListener("keydown", release);
     };
   }, []);
+
+  // Note, in the phone's +, is written here: the search gives way to the
+  // chat box, which takes the focus (coregateway#252).
+  useEffect(
+    () =>
+      onComposeNote(() => {
+        toBottom.current = true;
+        flushSync(() => {
+          setQuery(null);
+          setLanded(null);
+        });
+        input.current?.focus();
+      }),
+    [],
+  );
 
   // A note just shared from another app (the share route passes its id):
   // once it shows, it is scrolled into view, even if a cached Feed opened
@@ -1352,6 +1393,7 @@ export default function FeedPage() {
     onSuccess: (note) => {
       setDraft("");
       setReplyingTo(null);
+      setLanded(null);
       toBottom.current = true;
       // A posted note isn't a budget note, nor pinned: those views don't show it.
       if (filter === "budget" || filter === "pinned") queryClient.invalidateQueries({ queryKey: feedKey });
@@ -1537,7 +1579,8 @@ export default function FeedPage() {
   });
 
   // landed is the note of a record just saved from the sheet: once it shows
-  // it is brought into view and flashes where it landed (.feed-landed).
+  // it is brought into view and flashes where it landed (.feed-landed), and
+  // again if the notes change under it. Sending a note ends it.
   useEffect(() => {
     if (!landed) return;
     const li = scroller.current?.querySelector(`[data-note-id="${CSS.escape(landed)}"]`);
@@ -1732,6 +1775,7 @@ export default function FeedPage() {
       setDraft("");
       setReplyingTo(null);
       setEditingQueued(null);
+      setLanded(null);
       toBottom.current = true;
       const queue = async () => {
         await outbox.enqueue(item);

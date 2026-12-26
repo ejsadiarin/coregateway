@@ -56,7 +56,7 @@ test("guest home is the personal summary and never calls the admin service endpo
   await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
-  const budgetCard = page.getByTestId("budget-glance-card");
+  const budgetCard = page.getByTestId("budget-line");
   await expect(budgetCard).toContainText(peso(Number(values.money.total_money)));
   const safe = Math.abs(values.budget.left);
   await expect(budgetCard).toContainText(peso(Number(safe)));
@@ -69,7 +69,7 @@ test("budget today matches corefinance and opens the budget page", async ({ page
   const values = await budgetValues(page);
   await page.goto("/dashboard");
 
-  const card = page.getByTestId("budget-glance-card");
+  const card = page.getByTestId("budget-line");
   await expect(card).toContainText(peso(Number(values.money.total_money)));
   const safe = Math.abs(values.budget.left);
   await expect(card).toContainText(peso(Number(safe)));
@@ -98,8 +98,8 @@ test("negative left is flagged on the home budget card", async ({ page }) => {
 
   try {
     await page.goto("/dashboard");
-    const card = page.getByTestId("budget-glance-card");
-    await expect(card).toContainText("Over today");
+    const card = page.getByTestId("budget-line");
+    await expect(card).toContainText("over today");
     await expect(card.locator(".text-destructive").first()).toBeVisible();
   } finally {
     await page.request.delete(`${api}/api/budget/expenses/${expenseId}`);
@@ -113,7 +113,7 @@ test("a corefinance outage only breaks the budget section", async ({ page }) => 
   );
   await page.goto("/dashboard");
 
-  await expect(page.getByTestId("budget-glance-card")).toContainText("Budget unavailable");
+  await expect(page.getByTestId("budget-line")).toContainText("Budget unavailable");
   await expect(page.getByText("Latest notes", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Coming up" })).toBeVisible();
   await expect(page.getByText("Quick capture", { exact: true })).toBeVisible();
@@ -194,7 +194,7 @@ test("home fits a phone width", async ({ page }) => {
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/dashboard");
-      await expect(page.getByTestId("money-tile")).toContainText("₱123,456 spent");
+      await expect(page.getByRole("link", { name: "Money today: ₱123,456 left" })).toBeVisible();
       await expect(page.getByText(longText.trim())).toBeVisible();
       await expect(page.getByText(/a_long_link_without_spaces/)).toBeVisible();
       // main scrolls on its own, so the page can fit while main overflows.
@@ -334,32 +334,53 @@ test("the row under the sky opens Today's sky and the cities, and the sky follow
   await expect(sheet).toBeVisible();
   // The sky goes on behind it.
   expect(await sky.locator(".sky-cross").first().evaluate((el) => getComputedStyle(el).animationPlayState)).toBe("running");
-  const hours = sheet.getByRole("region", { name: "Next 12 hours" }).getByRole("listitem");
+  const next = sheet.getByRole("region", { name: "Next 12 hours" });
+  const hours = next.getByRole("listitem");
   await expect(hours).toHaveCount(13);
-  await expect(hours.first()).toHaveAccessibleName(/^Now: 26°, cloudy, 10% chance of rain$/);
-  await expect(hours.nth(2)).toHaveAccessibleName(/, raining, 70% chance of rain$/);
-  // On a desktop it lays out across (coregateway#228): the hours fit with
-  // no scrolling, and the sun and the moon sit side by side with no switch
-  // (a phone switches between them; see "on a phone" below).
-  const row = sheet.getByRole("region", { name: "Next 12 hours" }).getByRole("list");
-  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  await expect(sheet.getByRole("radiogroup", { name: "Sun or moon" })).toBeHidden();
-  const sunBox = (await sheet.getByRole("region", { name: "The sun" }).boundingBox())!;
-  const moonBox = (await sheet.getByRole("region", { name: "The moon" }).boundingBox())!;
+  await expect(hours.first()).toHaveText(/^Now: 26°, cloudy, 10% chance of rain$/);
+  await expect(hours.nth(2)).toHaveText(/, raining, 70% chance of rain$/);
+  await expect(next).toContainText(/Rain likeliest at \d+ [AP]M, 70%/);
+  // The mouse, or the arrow keys, read an hour on the curve.
+  const read = next.getByTestId("hour-read");
+  await expect(read).toHaveText("Now26°10%");
+  const plot = (await next.getByTestId("hour-curve").boundingBox())!;
+  await page.mouse.move(plot.x + plot.width - 20, plot.y + 60);
+  await expect(read).toHaveText(/^\d+ [AP]M22°10%$/);
+  await page.mouse.move(plot.x, plot.y - 60);
+  await expect(read).toHaveText(/^Now/);
+  const slider = next.getByRole("slider", { name: "Hour" });
+  await slider.focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuetext", /raining, 70% chance of rain$/);
+  await expect(read).toHaveText(/70%$/);
+  // A desktop has two columns, now over the moon and the hours over the sun,
+  // all in view; a tablet now beside the moon, over the other two.
+  const [theSun, theMoon] = [sheet.getByRole("region", { name: "The sun" }), sheet.getByRole("region", { name: "The moon" })];
+  const boxes = async () => (await Promise.all([sheet.getByRole("region", { name: "Now" }), theMoon, next, theSun].map((l) => l.boundingBox()))).map((b) => b!);
+  let [nowBox, moonBox, hoursBox, sunBox] = await boxes();
+  expect(moonBox.x).toBe(nowBox.x);
+  expect(sunBox.x).toBe(hoursBox.x);
+  expect(hoursBox.x).toBeGreaterThan(nowBox.x + nowBox.width);
   expect(Math.abs(sunBox.y - moonBox.y)).toBeLessThan(2);
-  expect(moonBox.x).toBeGreaterThan(sunBox.x + sunBox.width);
-  const moonRows = sheet.getByRole("region", { name: "The moon" }).getByRole("listitem");
-  // Today's rise and set (and, once both have passed, tomorrow's first).
-  const todays = moonRows.filter({ hasNotText: "tomorrow" });
-  await expect(todays).toHaveCount(5);
-  await expect(todays.filter({ hasText: /Moonrise|moonrise/ })).toHaveCount(1);
-  await expect(todays.filter({ hasText: /Moonset|moonset/ })).toHaveCount(1);
-  await expect(moonRows.filter({ hasText: /\d+% lit$/ })).toHaveCount(1);
-  await expect(moonRows.filter({ hasText: /^Full moon.*\d:\d\d [AP]M$/ })).toHaveCount(1);
-  await expect(moonRows.filter({ hasText: /^New moon.*\d:\d\d [AP]M$/ })).toHaveCount(1);
-  const sunRows = sheet.getByRole("region", { name: "The sun" }).getByRole("listitem");
-  await expect(sunRows.filter({ hasNotText: "tomorrow" })).toHaveText([/^First light/, /^Sunrise/, /^Golden hour/, /^Golden hour/, /^Sunset/, /^Last light/]);
-  await expect(sheet).toContainText(/\d+h \d+m of daylight/);
+  expect(sunBox.y + sunBox.height).toBeLessThan(900);
+  await page.setViewportSize({ width: 820, height: 1180 });
+  [nowBox, moonBox, hoursBox, sunBox] = await boxes();
+  expect(Math.abs(moonBox.y - nowBox.y)).toBeLessThan(2);
+  expect(moonBox.x).toBeGreaterThan(nowBox.x + nowBox.width);
+  expect(hoursBox.y).toBeGreaterThan(nowBox.y + nowBox.height);
+  expect(sunBox.y).toBeGreaterThan(hoursBox.y + hoursBox.height);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(theMoon).toContainText(/\d+% lit/);
+  await expect(theMoon).toContainText(/Moonrise\s*\d+:\d\d [AP]M/);
+  await expect(theMoon).toContainText(/Moonset\s*\d+:\d\d [AP]M/);
+  await expect(theMoon.getByRole("listitem").filter({ hasText: /^Full moon\w{3} \d+ \w+$/ })).toHaveCount(1);
+  await expect(theMoon.getByRole("listitem").filter({ hasText: /^New moon\w{3} \d+ \w+$/ })).toHaveCount(1);
+  await expect(theSun).toContainText(/\d+h( \d+m)?of daylight/);
+  await expect(theSun).toContainText(/Sunrise\s*\d+:\d\d [AP]M/);
+  await expect(theSun).toContainText(/Sunset\s*\d+:\d\d [AP]M/);
+  await expect(theSun).toContainText("Golden hours");
+  await expect(theSun).toContainText("First and last light");
   // Refresh reads the weather again now, and the sky follows.
   await expect(sheet.getByRole("status").filter({ hasText: /^Updated / })).toBeVisible();
   const before = asked.length;
@@ -479,40 +500,41 @@ test("a phone's sky has the whole landscape, over the greeting", async ({ page }
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("Today's sky switches Sun and Moon with a slide across, never a dip (coregateway#226)", async ({ page }) => {
+  test("Today's sky fits a phone, the sun over the moon, and a finger reads the hours (coregateway#254)", async ({ page }) => {
     const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
     await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
-    await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 27, weather_code: 0 } } }));
+    const noon = new Date("2026-12-20T12:00:00+08:00").getTime();
+    const each = <T,>(of: (i: number) => T) => Array.from({ length: 13 }, (_, i) => of(i));
+    await page.route("https://api.open-meteo.com/**", (route) =>
+      route.fulfill({
+        json: {
+          current: { temperature_2m: 31, weather_code: 0, apparent_temperature: 35.4, relative_humidity_2m: 64, wind_speed_10m: 12 },
+          hourly: { time: each((i) => noon / 1000 + i * 3600), temperature_2m: each((i) => 31 - i * 0.5), precipitation_probability: each(() => 5), weather_code: each(() => 0) },
+        },
+      }),
+    );
     await login(page);
-    await page.clock.setFixedTime(new Date("2026-12-20T12:00:00+08:00"));
-    await page.goto("/dashboard");
-    await page.getByRole("button", { name: "Today's sky", exact: true }).click();
-    const sheet = page.getByRole("dialog", { name: "Today's sky" });
-    const group = sheet.getByRole("radiogroup", { name: "Sun or moon" });
-    await expect(group.getByRole("radio", { name: "Sun" })).toHaveAttribute("aria-checked", "true");
-    await page.waitForTimeout(700);
-
-    // Every frame of the glide to Moon: the fill moves across, its top and
-    // height steady against the switch it sits in.
-    for (const to of ["Moon", "Sun"]) {
-      const frames = group.evaluate(async (row) => {
-        const out: { dy: number; dh: number; x: number }[] = [];
-        const start = performance.now();
-        while (performance.now() - start < 600) {
-          const fill = row.querySelector<HTMLElement>("span[aria-hidden]")!.getBoundingClientRect();
-          const box = row.getBoundingClientRect();
-          out.push({ dy: fill.top - box.top, dh: fill.height, x: fill.left - box.left });
-          await new Promise(requestAnimationFrame);
-        }
-        return out;
-      });
-      await group.getByRole("radio", { name: to }).click();
-      const seen = await frames;
-      expect(Math.max(...seen.map((f) => f.dy)) - Math.min(...seen.map((f) => f.dy))).toBeLessThan(0.5);
-      expect(Math.max(...seen.map((f) => f.dh)) - Math.min(...seen.map((f) => f.dh))).toBeLessThan(0.5);
-      // It went somewhere, sideways.
-      expect(Math.abs(seen.at(-1)!.x - seen[0].x)).toBeGreaterThan(20);
-      await expect(sheet.getByRole("heading", { name: to === "Moon" ? "The moon" : "The sun" })).toBeVisible();
+    await page.clock.setFixedTime(new Date(noon));
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/dashboard");
+      await page.getByRole("button", { name: "Today's sky", exact: true }).click();
+      const sheet = page.getByRole("dialog", { name: "Today's sky" });
+      const now = sheet.getByRole("region", { name: "Now" });
+      await expect(now).toContainText("Feels like 35°");
+      await expect(now.getByRole("listitem", { name: "Humidity 64%" })).toBeVisible();
+      await expect(sheet).toContainText("Rain unlikely");
+      await page.waitForTimeout(600);
+      const [sun, moon] = [(await sheet.getByRole("region", { name: "The sun" }).boundingBox())!, (await sheet.getByRole("region", { name: "The moon" }).boundingBox())!];
+      expect(moon.y).toBeGreaterThan(sun.y + sun.height);
+      expect(moon.x + moon.width).toBeLessThanOrEqual(width);
+      expect(await sheet.evaluate((el) => [el, ...el.querySelectorAll("section")].filter((s) => s.scrollWidth > s.clientWidth + 1).length)).toBe(0);
+      // At noon the sun is over the horizon, near the middle.
+      const at = (await sheet.getByTestId("sun-now").boundingBox())!;
+      expect(Math.abs(at.x + at.width / 2 - (sun.x + sun.width / 2))).toBeLessThan(20);
+      const plot = (await sheet.getByTestId("hour-curve").boundingBox())!;
+      await page.touchscreen.tap(plot.x + plot.width / 2, plot.y + 70);
+      await expect(sheet.getByTestId("hour-read")).toHaveText("6 PM28°5%");
     }
   });
 });

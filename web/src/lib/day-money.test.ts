@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayMoney, figureSize, wholePeso } from "./day-money";
+import { dayMoney, wholePeso } from "./day-money";
 
 describe("dayMoney", () => {
   it("is what is left of the day's budget, and its share of it", () => {
@@ -16,12 +16,5 @@ describe("dayMoney", () => {
 describe("wholePeso", () => {
   it("rounds down and drops the centavos", () => {
     expect(wholePeso(1240.9)).toBe("₱1,240");
-  });
-});
-
-describe("figureSize", () => {
-  it("shrinks as the figure grows", () => {
-    expect(figureSize(4)).toBe(26);
-    expect(figureSize(8)).toBe(15);
   });
 });

@@ -38,7 +38,7 @@ it("asks Open-Meteo for the rounded place alone, with no cookies or referrer", a
   expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
     latitude: "14.6",
     longitude: "121",
-    current: "temperature_2m,weather_code,precipitation,cloud_cover",
+    current: "temperature_2m,weather_code,precipitation,cloud_cover,apparent_temperature,relative_humidity_2m,wind_speed_10m",
     hourly: "temperature_2m,precipitation_probability,weather_code",
     forecast_hours: "13",
     timeformat: "unixtime",
