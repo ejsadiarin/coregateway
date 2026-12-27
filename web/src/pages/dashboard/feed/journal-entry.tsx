@@ -470,7 +470,7 @@ export default function JournalEntryPage() {
 
       <MarkdownEditor
         ref={editor}
-        variant="plain"
+        variant="page"
         value={body}
         onChange={change}
         onBlur={flush}

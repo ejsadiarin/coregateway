@@ -592,6 +592,34 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true });
 
+  // The box is one line until it's written in, never a page's height, and
+  // stays whole above the bottom bar with the keyboard up.
+  test("the note box is one line at rest and fits above the bar while writing", async ({ page }) => {
+    const box = page.getByRole("textbox", { name: "New note" });
+    const text = async () => (await box.boundingBox())!;
+    expect((await text()).height).toBeLessThan(40);
+
+    // The placeholder stands where the text will.
+    const hint = (await page.getByText("Write a note", { exact: true }).boundingBox())!;
+    expect(Math.abs(hint.x - (await text()).x)).toBeLessThan(2);
+    expect(Math.abs(hint.y - (await text()).y)).toBeLessThan(4);
+
+    await box.click();
+    await page.setViewportSize({ width: 412, height: 520 });
+    const send = page.getByRole("main").getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    expect((await text()).height).toBeLessThan(40);
+    const bar = page.getByRole("navigation").filter({ has: page.getByRole("button", { name: "More" }) });
+    await expect
+      .poll(async () => (await bar.boundingBox())!.y - ((await send.boundingBox())!.y + (await send.boundingBox())!.height))
+      .toBeGreaterThanOrEqual(0);
+
+    // It grows with the note, then scrolls.
+    await box.fill(Array.from({ length: 4 }, (_, i) => `line ${i}`).join("\n"));
+    expect((await text()).height).toBeGreaterThan(90);
+    await box.fill("");
+  });
+
   // coregateway#237: the note being edited comes into view as its editor
   // opens, and stays there as the keyboard comes up and shrinks the Feed.
   test("a note's editor stays in view as the keyboard comes up", async ({ page }) => {

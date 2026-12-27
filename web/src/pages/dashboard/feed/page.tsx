@@ -2331,6 +2331,8 @@ export default function FeedPage() {
           transition={boxMotion}
           style={{ borderRadius: 24 }}
           onFocus={() => setBoxFocused(true)}
+          // A tap on any empty part of the box writes, as under a page's text.
+          onClick={(e) => e.target === e.currentTarget && input.current?.focus()}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setBoxFocused(false);
           }}

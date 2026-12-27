@@ -481,7 +481,7 @@ export default function NotePage() {
 
       <MarkdownEditor
         ref={editor}
-        variant="plain"
+        variant="page"
         value={body}
         onChange={(next) => change((t) => withBody(t, next))}
         onBlur={() => flush()}

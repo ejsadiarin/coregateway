@@ -78,10 +78,12 @@ interface Props {
   // Classes for the text area inside the frame (its height, mostly).
   contentClassName?: string;
   onPaste?: (e: ClipboardEvent) => void;
-  // plain: no frame, with space under the text to tap and write on, for a
-  // page (#137) or a journal entry (#177), whose titles have their own box.
-  // field (the default) looks like a text input.
-  variant?: "field" | "plain";
+  // page: no frame, with space under the text to tap and write on, and / to
+  // attach, for a page (#137) or a journal entry (#177), whose titles have
+  // their own box. plain: no frame and nothing else, as tall as its text, for
+  // a box that draws its own (the Feed's, which pads it px-3 py-2). field (the
+  // default) looks like a text input.
+  variant?: "field" | "plain" | "page";
   readOnly?: boolean;
   onBlur?: () => void;
   // Files pasted or dropped in, and where their lines go (coregateway#166):
@@ -236,7 +238,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           syntaxHighlighting(markdownStyle),
           livePreview,
           embedsExtension,
-          ...(variant === "plain"
+          ...(variant === "page"
             ? [
                 slashAttach(() => latest.current.onAttach),
                 // On click, after the browser's own tap has opened the
@@ -342,19 +344,25 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       {/* The placeholder sits over the text rather than in it, so an empty
           editor reads as empty. */}
       {!value && placeholder && (
-        <span aria-hidden className={cn(
+        <span
+          aria-hidden
+          className={cn(
             "pointer-events-none absolute text-muted-foreground",
-            variant === "field" ? "left-3 top-2" : "left-0 top-0",
-          )}>
+            { field: "left-3 top-2", plain: "left-3 top-2 md:top-1.5", page: "left-0 top-0" }[variant],
+          )}
+        >
           {placeholder}
         </span>
       )}
-      <div ref={host} className={cn(
+      <div
+        ref={host}
+        className={cn(
           "[&_.cm-editor]:h-full",
           // CodeMirror's own style sets no padding, unlayered: the ! wins.
-          variant === "plain" && "[&_.cm-content]:min-h-[75vh] [&_.cm-content]:pb-[50vh]!",
+          variant === "page" && "[&_.cm-content]:min-h-[75vh] [&_.cm-content]:pb-[50vh]!",
           contentClassName,
-        )} />
+        )}
+      />
     </div>
   );
 });
