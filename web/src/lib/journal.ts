@@ -1,3 +1,4 @@
+import { MAX_ADMIN_BYTES } from "@/lib/attachments";
 import { apiBaseUrl } from "@/lib/api";
 import { wallNowIn } from "@/lib/kanban-schedule";
 import { newId } from "@/lib/new-id";
@@ -125,6 +126,7 @@ export async function renameJournalEntry(from: string, to: string): Promise<Jour
 // uploadJournalAsset saves a file into the assets folder for entry, named
 // as Obsidian's rename plugin would, and answers that name.
 export async function uploadJournalAsset(entry: string, file: File): Promise<string> {
+  if (file.size > MAX_ADMIN_BYTES) throw new Error(`${file.name || "This file"} is too large: an attachment may be at most 100 MB.`);
   const ext = extOf(file.name) || extOfType(file.type);
   const res = await fetch(`${base}/assets?entry=${encodeURIComponent(entry)}&ext=${encodeURIComponent(ext)}`, {
     method: "POST",
@@ -146,12 +148,16 @@ const TYPE_EXT: Record<string, string> = {
   "video/mp4": ".mp4",
   "video/quicktime": ".mov",
   "video/webm": ".webm",
+  "video/x-m4v": ".m4v",
+  "video/x-matroska": ".mkv",
+  "video/3gpp": ".3gp",
+  "video/ogg": ".ogv",
   "application/pdf": ".pdf",
 };
 const extOfType = (t: string) => TYPE_EXT[t] ?? "";
 
 const IMAGE = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".heic", ".svg", ".bmp"]);
-const VIDEO = new Set([".mp4", ".mov", ".webm", ".m4v"]);
+const VIDEO = new Set([".mp4", ".mov", ".webm", ".m4v", ".mkv", ".3gp", ".ogv"]);
 
 // mediaKind is how a linked file shows in the editor, by its extension.
 export function mediaKind(file: string): "image" | "video" | null {

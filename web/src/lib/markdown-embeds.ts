@@ -220,7 +220,8 @@ export function startUpload(view: EditorView, pos: number, label: string): strin
 }
 
 // finishUpload takes a mark away and, given text, puts it on a line of
-// its own where the mark had moved to.
+// its own where the mark had moved to. On an empty line holding the cursor,
+// the cursor goes to a new line under it, to write on.
 export function finishUpload(view: EditorView, id: string, text: string | null) {
   let at: number | null = null;
   for (const cur = view.state.field(pendingField).iter(); cur.value; cur.next()) {
@@ -235,6 +236,11 @@ export function finishUpload(view: EditorView, id: string, text: string | null) 
     return;
   }
   const insert = insertion(view.state.doc.toString(), at, text);
+  const cursor = view.state.selection.main;
+  if (cursor.empty && cursor.head === at && view.state.doc.lineAt(at).length === 0) {
+    view.dispatch({ changes: { from: at, insert: `${insert}\n` }, selection: { anchor: at + insert.length + 1 }, effects });
+    return;
+  }
   view.dispatch({ changes: { from: at, insert }, effects });
 }
 
@@ -255,7 +261,9 @@ export const embedsExtension: Extension = [
     ".cm-embed-resize": {
       position: "absolute",
       top: "50%",
-      right: "-0.375rem",
+      // Inside the picture: past its edge, one as wide as the text would
+      // bring a horizontal scrollbar.
+      right: "0",
       width: "0.75rem",
       height: "3rem",
       transform: "translateY(-50%)",

@@ -4,6 +4,7 @@ import {
   checkPoster,
   fileSize,
   fitWithin,
+  MAX_ADMIN_BYTES,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   MAX_POSTER_BYTES,
@@ -73,6 +74,14 @@ describe("planFile", () => {
     expect(planFile(file("application/octet-stream", MB, "notes.md"))).toMatchObject({ contentType: "text/markdown" });
     expect(planFile(file("text/plain", MB, "rows.csv"))).toMatchObject({ contentType: "text/csv" });
     expect(planFile(file("application/x-zip-compressed", MB, "a.zip"))).toMatchObject({ contentType: "application/zip" });
+  });
+
+  it("gives an admin 100 MB for any of them", () => {
+    for (const [type, name] of [["video/mp4", "a.mp4"], ["application/pdf", "a.pdf"], ["image/gif", "a.gif"]]) {
+      expect(planFile(file(type, MAX_ADMIN_BYTES, name), true).action).toBe("keep");
+      const plan = planFile(file(type, MAX_ADMIN_BYTES + 1, name), true);
+      expect(plan.action === "refuse" && plan.reason).toMatch(/at most 100 MB/);
+    }
   });
 
   it("refuses a document over 25 MB, or with a name over 255 characters", () => {

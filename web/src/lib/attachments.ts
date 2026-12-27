@@ -9,6 +9,9 @@
 export const MAX_IMAGE_BYTES = 5 << 20;
 export const MAX_VIDEO_BYTES = 25 << 20;
 export const MAX_FILE_BYTES = 25 << 20;
+// An admin's limit for any of the three, and for a journal's attachments
+// (coregateway#258).
+export const MAX_ADMIN_BYTES = 100 << 20;
 // The longest name a file keeps.
 export const MAX_FILE_NAME = 255;
 export const MAX_POSTER_BYTES = 1 << 20;
@@ -93,11 +96,21 @@ const encodable = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 const extension = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
 
+// overSize is why a file of kind is too large to attach, or null.
+function overSize(kind: AttachmentKind, size: number, admin: boolean): string | null {
+  const most = admin
+    ? MAX_ADMIN_BYTES
+    : { image: MAX_IMAGE_BYTES, video: MAX_VIDEO_BYTES, file: MAX_FILE_BYTES }[kind];
+  const what = { image: "A GIF", video: "A video", file: "A file" }[kind];
+  return size > most ? `${what} may be at most ${most >> 20} MB.` : null;
+}
+
 // planFile decides what happens to a picked file: JPEG, PNG and WebP are
 // re-encoded to WebP (which also drops their location data), a GIF is kept
 // as it is so it stays animated, and a video or a document goes up as it
-// is. HEIC and anything else is refused, as is a file over its limit.
-export function planFile(f: { type: string; size: number; name: string }): Plan {
+// is. HEIC and anything else is refused, as is a file over its limit, which
+// is higher for an admin.
+export function planFile(f: { type: string; size: number; name: string }, admin = false): Plan {
   const ext = extension(f.name);
   const type = f.type.toLowerCase();
   if (f.size <= 0) return { action: "refuse", reason: `${f.name || "This file"} is empty.` };
@@ -109,19 +122,22 @@ export function planFile(f: { type: string; size: number; name: string }): Plan 
   }
   if (encodable.has(type)) return { action: "encode" };
   if (type === "image/gif") {
-    return f.size > MAX_IMAGE_BYTES
-      ? { action: "refuse", reason: "A GIF may be at most 5 MB." }
+    const reason = overSize("image", f.size, admin);
+    return reason
+      ? { action: "refuse", reason }
       : { action: "keep", kind: "image", contentType: "image/gif" };
   }
   const video = videoTypes[type] ?? (type === "" ? videoExtensions[ext] : undefined);
   if (video) {
-    return f.size > MAX_VIDEO_BYTES
-      ? { action: "refuse", reason: "A video may be at most 25 MB." }
+    const reason = overSize("video", f.size, admin);
+    return reason
+      ? { action: "refuse", reason }
       : { action: "keep", kind: "video", contentType: video };
   }
   const doc = fileType(type, ext);
   if (doc) {
-    if (f.size > MAX_FILE_BYTES) return { action: "refuse", reason: "A file may be at most 25 MB." };
+    const reason = overSize("file", f.size, admin);
+    if (reason) return { action: "refuse", reason };
     if (!fileNameOk(f.name)) return { action: "refuse", reason: "This file's name is too long; rename it to attach it." };
     return { action: "keep", kind: "file", contentType: doc };
   }
@@ -280,8 +296,8 @@ function videoPoster(file: File): Promise<{ poster?: Blob; width?: number; heigh
 }
 
 // prepare turns a picked file into what is uploaded, or throws why not.
-export async function prepare(file: File): Promise<Prepared> {
-  const plan = planFile(file);
+export async function prepare(file: File, admin = false): Promise<Prepared> {
+  const plan = planFile(file, admin);
   if (plan.action === "refuse") throw new Error(plan.reason);
   if (plan.action === "encode") return encodeImage(file);
   if (plan.kind === "file") return { kind: "file", blob: file, contentType: plan.contentType };

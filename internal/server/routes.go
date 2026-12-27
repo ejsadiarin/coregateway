@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -187,18 +188,48 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 	return r
 }
 
-// journalAssetTime gives a journal attachment (coregateway#177) longer than
-// the server's read and write timeouts: a phone's video takes a while to
-// upload, and a long one to stream back.
+// How long a journal upload may go without a byte arriving, and how long a
+// video may take to stream back.
+const (
+	uploadIdle   = 2 * time.Minute
+	downloadTime = 12 * time.Hour
+)
+
+// journalAssetTime lifts the server's read and write timeouts for a journal
+// attachment (coregateway#177), which may be up to 100 MB (coregateway#258): an
+// upload goes on for as long as bytes keep arriving, and a long video has
+// hours to stream back.
 func journalAssetTime(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/coreban/journal/assets") {
 			rc := http.NewResponseController(w)
-			_ = rc.SetReadDeadline(time.Now().Add(5 * time.Minute))
-			_ = rc.SetWriteDeadline(time.Now().Add(30 * time.Minute))
+			if r.Method == http.MethodPost {
+				r.Body = &movingBody{ReadCloser: r.Body, rc: rc, idle: uploadIdle}
+			} else {
+				// No body to wait for; a read deadline passing would
+				// cancel the request while it streams.
+				_ = rc.SetReadDeadline(time.Time{})
+				_ = rc.SetWriteDeadline(time.Now().Add(downloadTime))
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// movingBody moves the connection's deadlines on with every read, so only an
+// upload that has stalled is cut off.
+type movingBody struct {
+	io.ReadCloser
+	rc   *http.ResponseController
+	idle time.Duration
+}
+
+func (b *movingBody) Read(p []byte) (int, error) {
+	now := time.Now()
+	_ = b.rc.SetReadDeadline(now.Add(b.idle))
+	// The answer comes after the last byte, once the file is on the disk.
+	_ = b.rc.SetWriteDeadline(now.Add(2 * b.idle))
+	return b.ReadCloser.Read(p)
 }
 
 func healthCheck(w http.ResponseWriter, r *http.Request) {

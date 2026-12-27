@@ -14,8 +14,8 @@ Android sends the share as a multipart `POST /share`. The service worker
 (`public/sw.js`) takes it: it keeps the files on the phone (the
 `core-shared-files` cache) and opens `/share?title=…&text=…&url=…`, with
 `files=<id>` when files are waiting. The files then go through the same
-checks as the picker: WebP compression, HEIC refused, 25 MB per video, at
-most 10.
+checks as the picker: WebP compression, HEIC refused, 25 MB per video (100 MB
+for an admin), at most 10.
 
 Android only offers share targets for an app **installed over HTTPS**
 (the homelab domain), and the service worker only runs there too.
@@ -156,6 +156,21 @@ Settings section, page (by title) or Kanban or Draw board (by name), and
 runs a few actions such as New page. **Kanban → Default board** opens the
 default Kanban board directly; it is listed once a board is the default
 (or is the only one). Whatever is typed can also be searched in the Feed.
+
+**Attach a file with `/`.** In a page or a journal entry, type `/` at the start
+of a line or after a space and pick **Attach a file** (Enter, or a tap). The
+file goes where the cursor is, and the cursor to the line under it
+(coregateway#261, `src/lib/slash-attach.ts`). Pasting, dropping and the ⋯ menu
+work too. An admin may attach up to 100 MB each in the Feed, pages and the
+journal; anyone else 25 MB, in the Feed (coregateway#258). Pages take
+attachments from an admin only.
+
+**Writing in a page.** The title has its own box, and the content is written
+under it, in either order (coregateway#260, `src/lib/page-text.ts`); Enter goes
+from the title to the content. A page is still kept as one text whose first
+line is the title, "Untitled page" while it has none. In pages and journal
+entries, a tap anywhere under the text goes on writing at its end, on a new
+line if it ends in an image or video (coregateway#259).
 
 **Vim keys in pages and journal entries.** Turn them on per device in
 Settings → Pages, with mappings written as in a `.vimrc`

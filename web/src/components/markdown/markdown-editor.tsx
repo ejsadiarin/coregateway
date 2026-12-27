@@ -4,8 +4,10 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { editorTheme, livePreview, markdownStyle, titleLine } from "@/lib/markdown-live";
+import { editorTheme, livePreview, markdownStyle } from "@/lib/markdown-live";
 import { type Embed, embedsExtension, finishUpload, setEmbeds, startUpload } from "@/lib/markdown-embeds";
+import { embedOn } from "@/lib/page-attachments";
+import { slashAttach } from "@/lib/slash-attach";
 import { applyVimrc, vimExtension } from "@/lib/vim-mode";
 import { cn } from "@/lib/utils";
 
@@ -15,8 +17,8 @@ import { cn } from "@/lib/utils";
 
 export interface MarkdownEditorHandle {
   focus: () => void;
-  // Focuses the editor with all its text selected, to type over.
-  selectAll: () => void;
+  // Focuses the editor with the cursor before its first character.
+  focusStart: () => void;
   // Where a picked file's line goes: below the cursor's line, or on it
   // when it is empty.
   fileSpot: () => number;
@@ -45,6 +47,20 @@ function lineSpot(v: EditorView, pos: number): number {
   return line.length === 0 ? line.from : line.to;
 }
 
+// writeBelow puts the cursor at the end of the text, on a new line when the
+// last one is an image or video, for a tap in the space under it all
+// (coregateway#259).
+function writeBelow(v: EditorView) {
+  const end = v.state.doc.length;
+  const below = embedOn(v.state.doc.lineAt(end).text) !== null;
+  v.dispatch({
+    ...(below && { changes: { from: end, insert: "\n" }, userEvent: "input" }),
+    selection: { anchor: end + (below ? 1 : 0) },
+    scrollIntoView: true,
+  });
+  v.focus();
+}
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -62,16 +78,17 @@ interface Props {
   // Classes for the text area inside the frame (its height, mostly).
   contentClassName?: string;
   onPaste?: (e: ClipboardEvent) => void;
-  // page: no frame, the first line styled as the title, for a page edited
-  // in place (#137). plain: no frame and no title line, for a journal
-  // entry, whose title is its name (#177). field (the default) looks like a
-  // text input.
-  variant?: "field" | "page" | "plain";
+  // plain: no frame, with space under the text to tap and write on, for a
+  // page (#137) or a journal entry (#177), whose titles have their own box.
+  // field (the default) looks like a text input.
+  variant?: "field" | "plain";
   readOnly?: boolean;
   onBlur?: () => void;
   // Files pasted or dropped in, and where their lines go (coregateway#166):
   // at the cursor for a paste, on the line dropped on for a drop.
   onFiles?: (files: File[], at: number) => void;
+  // Opens a file picker: / in the text offers it (coregateway#261).
+  onAttach?: () => void;
   // The attachments an embed on a line of its own shows, by lowercased
   // file name.
   embeds?: Map<string, Embed>;
@@ -96,6 +113,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
     readOnly = false,
     onBlur,
     onFiles,
+    onAttach,
     embeds,
     vimKeys = false,
     vimrc = "",
@@ -105,9 +123,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // The latest callbacks, read by the editor made once.
-  const latest = useRef({ onChange, onKey, onPaste, onBlur, onFiles });
+  const latest = useRef({ onChange, onKey, onPaste, onBlur, onFiles, onAttach });
   useEffect(() => {
-    latest.current = { onChange, onKey, onPaste, onBlur, onFiles };
+    latest.current = { onChange, onKey, onPaste, onBlur, onFiles, onAttach };
   });
   const editable = useRef(new Compartment());
   const vimMode = useRef(new Compartment());
@@ -126,11 +144,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       v.focus();
       v.dispatch({ selection: { anchor: v.state.doc.length } });
     },
-    selectAll: () => {
+    focusStart: () => {
       const v = view.current;
       if (!v) return;
       v.focus();
-      v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
+      v.dispatch({ selection: { anchor: 0 } });
     },
     fileSpot: () => {
       const v = view.current;
@@ -218,7 +236,22 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
           syntaxHighlighting(markdownStyle),
           livePreview,
           embedsExtension,
-          ...(variant === "page" ? [titleLine] : []),
+          ...(variant === "plain"
+            ? [
+                slashAttach(() => latest.current.onAttach),
+                // On click, after the browser's own tap has opened the
+                // phone's keyboard. A drag that selected text is let be.
+                EditorView.domEventHandlers({
+                  click: (e, v) => {
+                    if (v.state.readOnly || e.shiftKey || !v.state.selection.main.empty) return false;
+                    const last = v.lineBlockAt(v.state.doc.length);
+                    if (e.clientY <= v.documentTop + last.bottom * v.scaleY) return false;
+                    writeBelow(v);
+                    return true;
+                  },
+                }),
+              ]
+            : []),
           editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           editorTheme,
           EditorView.lineWrapping,
@@ -309,11 +342,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       {/* The placeholder sits over the text rather than in it, so an empty
           editor reads as empty. */}
       {!value && placeholder && (
-        <span aria-hidden className="pointer-events-none absolute left-3 top-2 text-muted-foreground">
+        <span aria-hidden className={cn(
+            "pointer-events-none absolute text-muted-foreground",
+            variant === "field" ? "left-3 top-2" : "left-0 top-0",
+          )}>
           {placeholder}
         </span>
       )}
-      <div ref={host} className={cn("[&_.cm-editor]:h-full", contentClassName)} />
+      <div ref={host} className={cn(
+          "[&_.cm-editor]:h-full",
+          // CodeMirror's own style sets no padding, unlayered: the ! wins.
+          variant === "plain" && "[&_.cm-content]:min-h-[75vh] [&_.cm-content]:pb-[50vh]!",
+          contentClassName,
+        )} />
     </div>
   );
 });

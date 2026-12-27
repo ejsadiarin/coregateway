@@ -146,7 +146,7 @@ admin has no attachment quota. So the vault caps what it uploads:
 
 | Limit | Value | What happens past it |
 |---|---|---|
-| Size of one file | the Feed's own: images 5 MB, videos and files 25 MB | Refused by the file's size before a byte is read, and reported. |
+| Size of one file | 100 MB, an admin's limit in the Feed (coregateway#258) | Refused by the file's size before a byte is read, and reported. |
 | Uploaded in one pass | 256 MB (`MaxUploadPerPass`) | The rest wait for the next pass, 5 s later. A burst trickles in instead of flooding the bucket. |
 | The holder's attachments in all | 10 GB (`MaxVaultStorage`) | The vault stops uploading, and reports it. Attachments uploaded from the web aren't affected. |
 
@@ -356,5 +356,9 @@ same split runs on k3s, in `compose.yml` and in the browser tests.
   (named with the time if one of that name is already there); move it
   back to restore it. Its attachments stay.
 - Attachments are served only to the holder, from disk, never uploaded to
-  the bucket. nginx allows 30 MB bodies on `/api/coreban/journal/`, and the
-  gateway gives attachments longer read and write deadlines.
+  the bucket. One may be up to 100 MB (coregateway#258): coreban
+  streams it to a hidden `.syncthing.core-journal-*.tmp` file, a name Syncthing
+  never syncs and clears after a day if one is left behind, then renames it.
+  The gateway cuts off an upload only when it stalls for 2 minutes, nginx (on
+  Compose) allows 110 MB bodies on `/api/coreban/journal`, and on k3s
+  `route.yaml` gives `/api/coreban/journal/assets` no request timeout.

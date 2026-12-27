@@ -1,4 +1,4 @@
-import { readFile, readdir, rename, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
@@ -258,6 +258,53 @@ test("an entry deleted offline leaves the list at once and moves to the trash on
   const expected =
     /ERR_INTERNET_DISCONNECTED|Failed to fetch|\[vite\] failed to connect to websocket|access the `loopback` address space|more-private address space/;
   for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
+});
+
+// A phone's video, past the 25 MB the journal once took (#258), attached
+// from the text with / (#261), with room to write under it (#259).
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("an entry takes a large video at the cursor, and a tap below it writes on", async ({ page }) => {
+    expect((await page.request.put(`${api}/api/coreban/journal`, { data: { on: true } })).ok()).toBe(true);
+    const title = unique("Big video");
+    const name = `20240505 ${title}`;
+    const file = path.join(journal, `${name}.md`);
+    const image = `${name}-20240505090000000.png`;
+    await writeFile(path.join(assets, image), PNG);
+    await writeFile(file, `---\ndate: 2024-05-05T8:00\ntags: []\n---\n\nFilmed today\n![[${image}|2000]]`);
+    await page.goto(`/dashboard/feed/journal/${encodeURIComponent(name)}`);
+    await expect(page.locator(".cm-embed img")).toBeVisible();
+    // An image as wide as the text brings no sideways scrollbar.
+    expect(await page.locator(".cm-scroller").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+
+    // The entry ends in an image: a tap under it starts a line.
+    const tapBelow = async () => {
+      const end = page.locator(".cm-content > *").last();
+      await end.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      const last = (await end.boundingBox())!;
+      await page.touchscreen.tap(195, last.y + last.height + 40);
+    };
+    await tapBelow();
+    await page.keyboard.type("/");
+    await page.screenshot({ path: test.info().outputPath("slash-phone.png") });
+    const choosing = page.waitForEvent("filechooser");
+    await page.getByRole("option", { name: /Attach a file/ }).tap();
+    const video = test.info().outputPath("clip.mp4");
+    await writeFile(video, Buffer.alloc(60 << 20));
+    await (await choosing).setFiles(video);
+    await expect.poll(async () => readFile(file, "utf8"), { timeout: 40_000 }).toMatch(/\|2000\]\]\n!\[\[.+\.mp4\]\]\n$/);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    const saved = /!\[\[([^\]]+\.mp4)\]\]/.exec(await readFile(file, "utf8"))![1];
+    expect((await stat(path.join(assets, saved))).size).toBe(60 << 20);
+    expect((await readdir(assets)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+
+    await tapBelow();
+    await page.keyboard.type("Written under it");
+    await expect.poll(async () => readFile(file, "utf8"), { timeout: 15_000 }).toMatch(/\.mp4\]\]\nWritten under it$/);
+    await page.screenshot({ path: test.info().outputPath("below.png") });
+    await rm(path.join(assets, saved));
+  });
 });
 
 test("nobody but the holder reads the journal", async ({ page }) => {

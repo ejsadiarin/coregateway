@@ -15,7 +15,8 @@ import {
   setNotePage,
   type FeedData,
 } from "@/lib/feed";
-import { pageTitle } from "@/lib/note-page";
+import { NEW_PAGE_TEXT, pageTitle } from "@/lib/note-page";
+import { splitPage, withBody, withTitle } from "@/lib/page-text";
 import { ATTACH_ACCEPT, isMedia } from "@/lib/attachments";
 import type { Embed } from "@/lib/markdown-embeds";
 import { embedText, linkedNames } from "@/lib/page-attachments";
@@ -85,8 +86,8 @@ export default function NotePage() {
   // Where the reader came from, when it was the Feed or Pages: Back returns
   // there as it was. Opened by its link, Back goes to the Feed.
   const cameFrom = (location.state as { back?: "Feed" | "Pages" } | null)?.back;
-  // A page just started from Pages (#143) opens with its placeholder title
-  // selected, to type over.
+  // A page just started from Pages (#143) opens with the cursor in its
+  // empty title.
   const fresh = !!(location.state as { fresh?: boolean } | null)?.fresh;
   const editor = useRef<MarkdownEditorHandle>(null);
   const queryClient = useQueryClient();
@@ -129,9 +130,20 @@ export default function NotePage() {
     }
   }, [note, draft]);
   const text = draft ?? note?.text ?? "";
+  const { title, body } = useMemo(() => splitPage(text), [text]);
+  // The title as typed, while its box has the cursor: "Untitled page", or a
+  // heading's marks, would otherwise vanish halfway through typing them.
+  const [typedTitle, setTypedTitle] = useState<string | null>(null);
+  const titleBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = titleBox.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  });
   const shown = !!note && !note.link;
   useEffect(() => {
-    if (fresh && shown) editor.current?.selectAll();
+    if (fresh && shown) titleBox.current?.focus();
   }, [fresh, shown]);
   usePageTitle(note ? pageTitle(text) : undefined);
 
@@ -194,7 +206,11 @@ export default function NotePage() {
   }).current;
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const change = (next: string) => {
+  const change = (edit: (text: string) => string) => {
+    // From the newest text, not the one last drawn: the title and the
+    // content are typed in turn, and each keeps the other's.
+    const next = edit(latest.current.draft ?? latest.current.note?.text ?? "");
+    latest.current.draft = next;
     setDraft(next);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => flush(), SAVE_AFTER_MS);
@@ -296,7 +312,7 @@ export default function NotePage() {
         : "Saved";
 
   return (
-    <div className="mx-auto w-full max-w-[96rem] px-4 pb-32 pt-6 md:px-8 md:pt-8 lg:px-16">
+    <div className="mx-auto w-full max-w-[96rem] px-4 pt-6 md:px-8 md:pt-8 lg:px-16">
       <div className="flex items-center justify-between gap-2">
         <BackButton onClick={back} label={backLabel} />
         {/* Behind a menu, so a page isn't removed by a stray tap. */}
@@ -359,10 +375,41 @@ export default function NotePage() {
         </DropdownMenu>
       </div>
 
-      {/* The title is the editor's first line; the page's heading names it
-          for a screen reader. */}
+      {/* The title has its own box (coregateway#260); the page's heading
+          names it for a screen reader. */}
       <h1 className="sr-only">{pageTitle(text)}</h1>
-      <p className="mt-6 flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
+      <textarea
+        ref={titleBox}
+        rows={1}
+        value={typedTitle ?? title}
+        readOnly={archived}
+        placeholder={NEW_PAGE_TEXT}
+        aria-label="Page title"
+        enterKeyHint="next"
+        onFocus={() => setTypedTitle(title)}
+        onBlur={() => {
+          setTypedTitle(null);
+          flush();
+        }}
+        onChange={(e) => {
+          // Pasted lines: the first is the title, the rest goes on top of
+          // the content.
+          const [first, ...rest] = e.target.value.split(/\r?\n/);
+          setTypedTitle(first);
+          change((t) => {
+            const under = splitPage(t).body;
+            const titled = withTitle(t, first);
+            return rest.length ? withBody(titled, [...rest, ...(under ? [under] : [])].join("\n")) : titled;
+          });
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          editor.current?.focusStart();
+        }}
+        className="mt-4 block w-full resize-none overflow-hidden bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-3xl"
+      />
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
         <time dateTime={note.posted_at}>{format(posted, "MMM d, yyyy · h:mm a")}</time>
         {!archived && (
           <>
@@ -396,7 +443,7 @@ export default function NotePage() {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           e.target.value = "";
-          void attachFiles(files, editor.current?.fileSpot() ?? text.length);
+          void attachFiles(files, editor.current?.fileSpot() ?? body.length);
         }}
       />
       {loose.length ? (
@@ -434,18 +481,19 @@ export default function NotePage() {
 
       <MarkdownEditor
         ref={editor}
-        variant="page"
-        value={text}
-        onChange={change}
+        variant="plain"
+        value={body}
+        onChange={(next) => change((t) => withBody(t, next))}
         onBlur={() => flush()}
         readOnly={archived}
         onFiles={archived ? undefined : (files, at) => void attachFiles(files, at)}
+        onAttach={!archived && isAdmin ? () => filePicker.current?.click() : undefined}
+        placeholder={archived ? undefined : isAdmin ? "Write here, or type / to attach a file" : "Write here"}
         embeds={embeds}
         vimKeys={vimSettings.on}
         vimrc={vimSettings.vimrc}
         label="Page text"
         className="mt-4 text-base leading-7"
-        contentClassName="min-h-[60vh] [&_.cm-content]:min-h-[60vh] [&_.cm-content]:pb-24"
       />
     </div>
   );

@@ -26,8 +26,8 @@ let nextKey = 0;
 // useUploads holds the files picked for the next note and prepares each
 // (WebP, a poster frame) as soon as it is picked. One that couldn't be
 // prepared stays with Retry and Remove. Leaving the Feed frees every
-// preview.
-export function useUploads() {
+// preview. An admin may attach larger files.
+export function useUploads(admin: boolean) {
   const [files, setFiles] = useState<PendingFile[]>([]);
   // Keys still in the tray: a file removed while preparing stays out.
   const live = useRef(new Set<string>());
@@ -59,7 +59,7 @@ export function useUploads() {
   const start = useCallback(
     (f: PendingFile) => {
       patch(f.key, { status: "preparing", error: undefined });
-      prepare(f.file).then(
+      prepare(f.file, admin).then(
         (p) => {
           if (!live.current.has(f.key)) return;
           // The attachment's id is picked now, and kept through a resend.
@@ -73,7 +73,7 @@ export function useUploads() {
         },
       );
     },
-    [patch],
+    [patch, admin],
   );
 
   // add takes picked files, up to the note's limit; it says how many it
@@ -81,7 +81,7 @@ export function useUploads() {
   const add = (picked: File[]): number => {
     const { take, dropped } = roomFor(files.length, picked.length);
     const added = picked.slice(0, take).map((file): PendingFile => {
-      const plan = planFile(file);
+      const plan = planFile(file, admin);
       const kind: AttachmentKind =
         plan.action === "keep"
           ? plan.kind

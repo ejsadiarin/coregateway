@@ -54,7 +54,7 @@ test("a note made a page opens on its own, edits there, and goes back to a note"
   await card.getByRole("link", { name: `Open page: ${title}` }).click();
 
   // Edited in place, it saves by itself, and stays edited after a reload.
-  await box.fill(`${title}\n\nMeasure\n- top 20%`);
+  await box.fill("Measure\n- top 20%");
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
@@ -148,7 +148,7 @@ test("a long page saves past a note's length and can't be a note again", async (
   const box = page.getByRole("textbox", { name: "Page text" });
   await expect(box).toContainText("intro");
 
-  const long = `${title}\n${"lorem ipsum dolor sit amet ".repeat(250)}`;
+  const long = "lorem ipsum dolor sit amet ".repeat(250);
   await box.fill(long);
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.getByRole("button", { name: "Page actions" }).click();
@@ -212,12 +212,15 @@ test("New page on Pages starts a page that shows in the Feed", async ({ page }) 
   await page.getByRole("button", { name: "New page" }).click();
   await expect(page).toHaveURL(/\/dashboard\/feed\/pages\/[0-9a-f-]{36}$/);
   const box = page.getByRole("textbox", { name: "Page text" });
-  await expect(box).toContainText("Untitled page");
-  // The placeholder title is selected: typing replaces it.
+  const titleBox = page.getByRole("textbox", { name: "Page title" });
+  await expect(titleBox).toBeFocused();
+  await expect(titleBox).toHaveValue("");
+  // Enter goes from the title to the content.
   await page.keyboard.type(`${title}\nfirst thoughts`);
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
-  await expect(box).not.toContainText("Untitled page");
+  await expect(titleBox).toHaveValue(title);
+  await expect(box).toHaveText("first thoughts");
 
   await page.getByRole("button", { name: "Back to Pages" }).click();
   await expect(page.getByRole("list", { name: "Pages" }).getByRole("link", { name: new RegExp(title) })).toBeVisible();
@@ -225,6 +228,37 @@ test("New page on Pages starts a page that shows in the Feed", async ({ page }) 
   const card = noteItem(page, title);
   await expect(card.getByText("first thoughts")).toBeVisible();
   await expect(card.getByRole("img", { name: "Page" })).toBeVisible();
+});
+
+// The title and the content are apart (#260): either can be written first.
+test("a page takes content before it has a title", async ({ page }) => {
+  const words = unique("words first");
+  await page.goto("/dashboard/feed/pages");
+  await page.getByRole("button", { name: "New page" }).click();
+  const titleBox = page.getByRole("textbox", { name: "Page title" });
+  const box = page.getByRole("textbox", { name: "Page text" });
+  await expect(titleBox).toBeFocused();
+  const text = async () => {
+    const id = page.url().split("/").pop();
+    return ((await (await page.request.get(`${API_URL}/api/coreban/notes/${id}`)).json()) as { text: string }).text;
+  };
+
+  // A click well under the empty content is enough to write there.
+  const area = (await box.boundingBox())!;
+  await page.mouse.click(area.x + area.width / 2, area.y + 300);
+  await page.keyboard.type(words);
+  await expect.poll(text).toBe(`Untitled page\n${words}`);
+  await page.reload();
+  await expect(box).toHaveText(words);
+  await expect(titleBox).toHaveValue("");
+
+  // Titled later, renamed, and cleared: the content stays the content.
+  await titleBox.click();
+  await page.keyboard.type("Untitled page no more");
+  await expect.poll(text).toBe(`Untitled page no more\n${words}`);
+  await titleBox.fill("");
+  await expect.poll(text).toBe(`Untitled page\n${words}`);
+  await expect(box).toHaveText(words);
 });
 
 // Jump to Feed (#144): from a page to its note in the Feed, flashed there.

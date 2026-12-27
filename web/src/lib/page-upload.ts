@@ -46,7 +46,8 @@ async function put(link: { url: string; method: string; headers: Record<string, 
 }
 
 export async function attachToPage(noteId: string, file: File, title: string, now = new Date()): Promise<Attached> {
-  const p = await prepare(file);
+  // Only an admin's page takes attachments.
+  const p = await prepare(file, true);
   const name = await freeName(attachmentName({ kind: p.kind, contentType: p.contentType, name: file.name }, title, now));
 
   const reserved = await fetch(`${apiBaseUrl}${ATTACHMENTS_PATH}`, {

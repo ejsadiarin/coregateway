@@ -935,8 +935,8 @@ export default function FeedPage() {
   const top = useRef<HTMLDivElement>(null);
   const input = useRef<MarkdownEditorHandle>(null);
   const picker = useRef<HTMLInputElement>(null);
-  const { isGuest, user } = useAuth();
-  const uploads = useUploads();
+  const { isGuest, isAdmin, user } = useAuth();
+  const uploads = useUploads(isAdmin);
   // How far the view sat from the bottom before older notes loaded above
   // it, so it stays on the same note; null scrolls to the newest note.
   const keepFromBottom = useRef<number | null>(null);

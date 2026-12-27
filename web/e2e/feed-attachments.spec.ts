@@ -1,3 +1,4 @@
+import { truncate, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import type { Locator, Page } from "@playwright/test";
@@ -85,7 +86,7 @@ function pdfDoc(texts: string[]): Buffer {
 const image = (name: string, seed = 0) => ({ name, mimeType: "image/png", buffer: png(120, 80, seed) });
 const clip = { name: "clip.webm", mimeType: "video/webm", buffer: readFileSync(new URL("./assets/clip.webm", import.meta.url)) };
 
-async function attach(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
+async function attach(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[] | string) {
   await page.getByRole("button", { name: "Add photos, videos or files" }).click();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("menuitem", { name: "Files" }).click();
@@ -397,10 +398,13 @@ test.describe("as the owner", () => {
   });
 
   test("an over-size file is refused before it uploads, and can be removed", async ({ page }) => {
-    const big = { name: "huge.mp4", mimeType: "video/mp4", buffer: Buffer.alloc(25 * 1024 * 1024 + 1) };
-    await attach(page, [big]);
+    // Past what Playwright takes from memory, so from a (sparse) file.
+    const big = test.info().outputPath("huge.mp4");
+    await writeFile(big, "");
+    await truncate(big, 100 * 1024 * 1024 + 1);
+    await attach(page, big);
     const item = tray(page).getByRole("listitem", { name: "huge.mp4" });
-    await expect(item.getByRole("alert")).toHaveText("A video may be at most 25 MB.");
+    await expect(item.getByRole("alert")).toHaveText("A video may be at most 100 MB.");
     await expect(item.getByRole("button", { name: /Retry/ })).toHaveCount(0);
     await expect(send(page)).toBeDisabled();
 

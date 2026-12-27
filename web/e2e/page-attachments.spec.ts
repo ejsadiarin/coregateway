@@ -181,3 +181,32 @@ test("an image dragged narrower keeps its width in the embed, as Obsidian does",
   await page.locator(".cm-embed-resize").dblclick();
   await expect.poll(() => pageText(page, id), { timeout: 20_000 }).toContain(`\nAbove\n![](attachments/${escaped}`);
 });
+
+test("typing / offers to attach a file, and puts it at the cursor", async ({ page }) => {
+  const title = `Slash test ${Date.now().toString(36)}`;
+  const pdf = `slash-${Date.now().toString(36)}.pdf`;
+  const id = await newPage(page, `${title}\nAbove\n\nBelow`);
+  await page.goto(`/dashboard/feed/pages/${id}`);
+  const editor = page.getByRole("textbox", { name: "Page text" });
+  await editor.getByText("Above", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("ArrowDown");
+  const menu = page.getByRole("option", { name: /Attach a file/ });
+
+  // Not inside a word, and gone once it is something else.
+  await page.keyboard.type("and/or /etc");
+  await expect(menu).toHaveCount(0);
+  for (let i = 0; i < 11; i++) await page.keyboard.press("Backspace");
+
+  await page.keyboard.type("/");
+  await expect(menu).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("slash.png") });
+  await page.keyboard.type("att");
+  await expect(menu).toBeVisible();
+  const choosing = page.waitForEvent("filechooser");
+  await menu.click();
+  await (await choosing).setFiles({ name: pdf, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n%%EOF\n") });
+  await expect
+    .poll(() => pageText(page, id), { timeout: 20_000 })
+    .toMatch(new RegExp(`^${title}\\nAbove\\n\\[${pdf}\\]\\(attachments/${pdf}\\)\\n+Below$`));
+});

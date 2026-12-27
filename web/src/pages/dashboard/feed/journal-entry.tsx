@@ -289,6 +289,13 @@ export default function JournalEntryPage() {
     return out;
   }, [body]);
 
+  // linkAtEnd puts a file's link at the end of the entry as coreban has it.
+  const linkAtEnd = async (file: string) => {
+    const { text } = await fetchJournalEntry(name);
+    const done = await writeJournalEntry(name, `${text.replace(/\n*$/, "")}\n![[${file}]]\n`, text);
+    queryClient.setQueryData(journalKeys.entry(name), done.entry);
+  };
+
   const attachFiles = async (files: File[], at: number) => {
     const ed = editor.current;
     if (!ed || files.length === 0) return;
@@ -297,7 +304,10 @@ export default function JournalEntryPage() {
     for (const [i, f] of files.entries()) {
       try {
         const saved = await uploadJournalAsset(name, f);
-        ed.finishUpload(marks[i], `![[${saved}]]`);
+        // Left while it uploaded, as a long video may be: the entry's file
+        // gets the link instead.
+        if (editor.current) ed.finishUpload(marks[i], `![[${saved}]]`);
+        else await linkAtEnd(saved);
       } catch (e) {
         ed.finishUpload(marks[i], null);
         setError(e instanceof Error && e.message ? e.message : `Couldn't attach ${f.name}`);
@@ -331,7 +341,7 @@ export default function JournalEntryPage() {
   const status = draft !== null && draft !== saved.current ? "Saving…" : stillQueued ? "Waiting to send" : "Saved";
 
   return (
-    <div className="mx-auto w-full max-w-[96rem] px-4 pb-32 pt-6 md:px-8 md:pt-8 lg:px-16">
+    <div className="mx-auto w-full max-w-[96rem] px-4 pt-6 md:px-8 md:pt-8 lg:px-16">
       <div className="flex items-center justify-between gap-2">
         {backButton}
         {/* Behind a menu, so an entry isn't deleted by a stray tap. */}
@@ -465,12 +475,13 @@ export default function JournalEntryPage() {
         onChange={change}
         onBlur={flush}
         onFiles={(files, at) => void attachFiles(files, at)}
+        onAttach={() => filePicker.current?.click()}
+        placeholder="Write here, or type / to attach a file"
         embeds={embeds}
         vimKeys={vimSettings.on}
         vimrc={vimSettings.vimrc}
         label="Entry text"
         className="mt-6 text-base leading-7"
-        contentClassName="min-h-[60vh] [&_.cm-content]:min-h-[60vh] [&_.cm-content]:pb-24"
       />
     </div>
   );
