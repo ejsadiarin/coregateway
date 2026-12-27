@@ -571,8 +571,15 @@ test("the daily line comes from the list in Settings", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByText("Drink water.")).toBeVisible();
 
+  // The + on Home adds to the list, and Settings shows what it added.
+  await page.getByRole("button", { name: "Add a reminder line" }).click();
+  await page.getByLabel("What should Core remind you of?").fill("Stretch.");
+  await page.getByRole("button", { name: "Add line" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
   // With no lines of their own, the day's is a technique.
   await page.goto("/dashboard/settings#home");
+  await expect(page.getByLabel("Core reminds you")).toHaveValue("Drink water.\nStretch.");
   await page.getByRole("switch", { name: "Work techniques" }).click();
   await page.getByLabel("Core reminds you").fill("");
   await page.getByRole("button", { name: "Save lines" }).click();

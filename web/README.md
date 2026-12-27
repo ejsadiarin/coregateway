@@ -76,8 +76,9 @@ Under the sky, Home is what there is to do, then tiles (coregateway#238, #253,
   first thing on the days after (calendars are read 30 days ahead).
 - *Core reminds you*: a line a day, one of your own or a **work technique**
   (`src/lib/techniques.ts`): how to write an update, ask, push back or tell a
-  story at work, with words to try. Settings → Home has your lines, and a
-  switch for the techniques.
+  story at work, with words to try, and a few habits of successful people. The
+  **+** beside it adds lines of your own; Settings → Home edits and removes them,
+  and has a switch for the techniques. Your lines stay on that device.
 - **Due today**: the cards due, how the default board stands, and from Friday
   the cards that will slip when a weekly board's week ends.
 - **Last note**: the last plain note or page. Notes standing for an expense,

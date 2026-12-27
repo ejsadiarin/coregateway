@@ -33,16 +33,23 @@ function read(): string[] {
 export const linesOf = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
 // saveQuotes keeps the list; with an empty one, only the techniques show.
-export function saveQuotes(text: string): void {
+// It says whether the list was kept: a browser can block storage.
+export function saveQuotes(text: string): boolean {
   const lines = linesOf(text);
   try {
     if (lines.join("\n") === STARTING_QUOTES.join("\n")) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, lines.join("\n"));
   } catch {
     // Storage blocked: the list stays as it was.
+    return false;
   }
   listeners.forEach((l) => l());
+  return true;
 }
+
+// addQuotes puts what was typed, one a line, after the lines already there,
+// skipping any the list has.
+export const addQuotes = (text: string): boolean => saveQuotes([...new Set([...read(), ...linesOf(text)])].join("\n"));
 
 export function useQuotes(): string[] {
   return useSyncExternalStore((onChange) => {

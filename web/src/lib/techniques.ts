@@ -1,6 +1,6 @@
 // Work techniques Core reminds of (Home, "Core reminds you"): how to write,
-// ask, answer and tell a story at work, each with words to use. They take
-// turns with the owner's own lines (lib/quotes.ts).
+// ask, answer and tell a story at work, most with words to use, and a few
+// habits. They take turns with the owner's own lines (lib/quotes.ts).
 
 export interface Technique {
   do: string;
@@ -63,4 +63,11 @@ export const TECHNIQUES: Technique[] = [
   { do: "Start with one person, then the numbers.", say: "A customer tried to pay three times last night. She was one of 400." },
   { do: "Say what's at stake before you say the plan.", say: "If we do nothing, the sale weekend is at risk. Here's the plan." },
   { do: "Make it like something they already know.", say: "A backup you've never tested is a spare tyre you've never checked." },
+
+  // Habits of successful people
+  { do: "Never talk yourself down.", not: "I'm bad at this", say: "I'm still learning this" },
+  { do: "Make decisions quickly. You can correct a decision, but not a delay." },
+  { do: "Be disciplined. Don't let your emotions take over." },
+  { do: "Price yourself at what you're worth." },
+  { do: "Make your own decisions, whatever other people believe." },
 ];

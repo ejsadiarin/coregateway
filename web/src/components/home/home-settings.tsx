@@ -77,7 +77,7 @@ export function HomeSettings() {
       </div>
       <div className="max-w-xl">
         <SwitchRow id="techniques" label="Work techniques" on={techniques} onToggle={() => saveTechniques(!techniques)}>
-          Mixes in ways to write, ask, push back and tell a story at work, each with words to use.
+          Mixes in ways to write, ask, push back and tell a story at work, with words to use, and habits of successful people.
         </SwitchRow>
       </div>
       <div className="max-w-xl">
