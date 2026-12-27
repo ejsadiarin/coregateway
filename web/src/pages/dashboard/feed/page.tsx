@@ -168,8 +168,11 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { newId } from "@/lib/new-id";
 
 
-// A note's text as it reads: its markdown rendered, links opening in a
-// new tab, never fetched to preview them (#136).
+// hasFocus is whether that note editor is the one being written in. Focus on
+// the page itself counts: it rests there as the note's menu closes.
+const hasFocus = (editor: Element) =>
+  editor.contains(document.activeElement) || document.activeElement === document.body;
+
 // useKeepInView scrolls a note's editor into view as it opens, and again
 // as the phone's keyboard comes up and shrinks the Feed under it
 // (coregateway#237): the page is laid out with interactive-widget=
@@ -180,7 +183,7 @@ function useKeepInView(ref: React.RefObject<HTMLElement | null>, active: boolean
     if (!active) return;
     const show = () => {
       const el = ref.current;
-      if (!el || !(el.contains(document.activeElement) || document.activeElement === document.body)) return;
+      if (!el || !hasFocus(el)) return;
       // Whole if it fits where the Feed scrolls; else its start at the top,
       // where the text begins ("nearest" does nothing for a taller one).
       let box: Element | null = el.parentElement;
@@ -200,6 +203,8 @@ function useKeepInView(ref: React.RefObject<HTMLElement | null>, active: boolean
   }, [ref, active]);
 }
 
+// A note's text as it reads: its markdown rendered, links opening in a
+// new tab, never fetched to preview them (#136).
 function NoteText({ text, className }: { text: string; className?: string }) {
   return <NoteMarkdown text={text} className={className} />;
 }
@@ -656,7 +661,7 @@ function LiveNote({
 
   if (draft !== null) {
     return (
-      <div ref={editorRef} className="ml-auto grid w-full max-w-[85%] scroll-mb-3 scroll-mt-3 gap-2">
+      <div ref={editorRef} data-note-editor className="ml-auto grid w-full max-w-[85%] scroll-mb-3 scroll-mt-3 gap-2">
         <MarkdownEditor
           value={draft}
           onChange={setDraft}
@@ -1197,6 +1202,13 @@ export default function FeedPage() {
   const fail = (fallback: string) => (err: unknown) =>
     setActionError(err instanceof Error ? err.message : fallback);
 
+  // A note being edited keeps itself in view (useKeepInView), so the Feed
+  // lets go of its bottom meanwhile (coregateway#265).
+  const letGoToEdit = () => {
+    const editor = scroller.current?.querySelector("[data-note-editor]");
+    if (editor && hasFocus(editor)) heldAtBottom.current = false;
+  };
+
   // Opens on the newest note and stays there, whatever loads, until the
   // reader scrolls up; keeps the reader's place when older notes load above;
   // follows a just-posted note to the bottom.
@@ -1209,6 +1221,7 @@ export default function FeedPage() {
     shownPages.current = pageCount;
     const olderEnded = fetchingOlder.current && !isFetchingNextPage;
     fetchingOlder.current = isFetchingNextPage;
+    letGoToEdit();
     // At the bottom there is no place to keep: an older page still on its
     // way must not hold the Feed off its newest note (coregateway#250).
     if (heldAtBottom.current || (toBottom.current && notes.length > 0)) {
@@ -1242,6 +1255,7 @@ export default function FeedPage() {
       if (keepFromBottom.current !== null) keepFromBottom.current = el.scrollHeight - el.scrollTop;
       if (el.scrollHeight - el.clientHeight - el.scrollTop <= NEAR) heldAtBottom.current = !landing.current;
       else if (up) heldAtBottom.current = false;
+      letGoToEdit();
     };
     // Typing in a note, or opening something in one, may grow it: it stays
     // where it is.
@@ -1249,6 +1263,7 @@ export default function FeedPage() {
       heldAtBottom.current = false;
     };
     const follow = () => {
+      letGoToEdit();
       if (heldAtBottom.current) el.scrollTop = el.scrollHeight;
     };
     const resized = new ResizeObserver(follow);
