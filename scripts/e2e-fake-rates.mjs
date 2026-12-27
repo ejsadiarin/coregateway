@@ -27,6 +27,15 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // The live source (corefinance ADR-0006), as Coinbase answers it: units of
+  // each currency per one USD.
+  if (url.pathname === "/live") {
+    res.writeHead(200, { "content-type": "application/json" });
+    const perUSD = Object.entries(rates).map(([code, php]) => [code, String(rates.USD / php)]);
+    res.end(JSON.stringify({ data: { currency: "USD", rates: Object.fromEntries(perUSD) } }));
+    return;
+  }
+
   const date = url.pathname.slice(1);
   const base = (url.searchParams.get("base") || "").toUpperCase();
   const symbols = (url.searchParams.get("symbols") || "").toUpperCase().split(",");

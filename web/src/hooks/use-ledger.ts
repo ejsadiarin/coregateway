@@ -40,6 +40,7 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useToast } from "@/components/ui/toast";
 import type { Category, Expense, Income, Tag } from "@/types/api";
 import { newId } from "@/lib/new-id";
+import { holdDelete, releaseDelete, useHeldDeletes } from "@/lib/held-deletes";
 
 // The data behind the Expenses and Incomes pages: every entry of one kind,
 // its rules (paused ones too), its categories and the tags on each entry.
@@ -56,11 +57,14 @@ export function useEntries(kind: LedgerKind) {
   const q = useServedEntries(kind);
   const { items } = useOutbox();
   const waiting = useMemo(() => waitingEntries(items, kind), [items, kind]);
+  // Deleted, but still able to be undone: already out of every list.
+  const held = useHeldDeletes();
   // Shares ticked while their tick waits to send show ticked.
   const data = useMemo(() => {
     const all = q.data ? withWaiting(q.data, waiting) : waiting.length > 0 ? waiting : undefined;
-    return all && withQueuedEntryShares(all, items);
-  }, [q.data, waiting, items]);
+    const kept = held.size > 0 ? all?.filter((e) => !held.has(e.id)) : all;
+    return kept && withQueuedEntryShares(kept, items);
+  }, [q.data, waiting, items, held]);
   // Waiting entries with nothing else to show (offline, nothing loaded
   // here yet) are the list, not a list still loading or failing.
   const shown = !q.data && waiting.length > 0;
@@ -485,6 +489,24 @@ export function useDeleteEntry(kind: LedgerKind) {
       invalidateMoneyReads(qc);
     },
   });
+}
+
+// useDeleteWithUndo deletes an entry without asking first: it goes at once,
+// and the toast's Undo brings it back as it was (lib/held-deletes).
+export function useDeleteWithUndo(kind: LedgerKind) {
+  const { isGuest } = useAuth();
+  const { showToast } = useToast();
+  const { mutateAsync } = useDeleteEntry(kind);
+  return (entry: Pick<Entry, "id" | "description">) => {
+    if (isGuest) {
+      showToast(new GuestBlockedError().message, "error");
+      return;
+    }
+    holdDelete(entry.id, () =>
+      mutateAsync(entry.id).catch((e: Error) => showToast(`Couldn't delete “${entry.description}”: ${e.message}`, "error")),
+    );
+    showToast(`Deleted “${entry.description || "(no description)"}”`, "success", { label: "Undo", onClick: () => releaseDelete(entry.id) });
+  };
 }
 
 // useSaveRule creates a rule or replaces one (edit, pause, resume, end).

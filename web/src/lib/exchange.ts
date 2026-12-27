@@ -1,9 +1,11 @@
 import { format, subDays } from "date-fns";
+import { apiBaseUrl } from "@/lib/api";
 
-// Exchange rates for the comparison page and the Feed's quick popup. Same
-// ECB reference rates corefinance fixes records at (corefinance ADR-0003),
-// read straight from the browser: frankfurter.dev needs no key and allows
-// any origin. Published once per business day, so nothing here is live.
+// Exchange rates for the comparison page, the Feed's quick popup and every
+// peso estimate. The latest rates are corefinance's live ones, the same it
+// fixes today's records at (corefinance ADR-0006). The 30 days behind them are
+// the ECB's, read straight from the browser: frankfurter.dev needs no key and
+// allows any origin.
 export const RATES_URL = "https://api.frankfurter.dev/v1";
 
 export const DEFAULT_BASE = "PHP";
@@ -14,9 +16,9 @@ export const DEFAULT_TARGETS = ["EUR", "SGD", "AUD"];
 // How far back the trend column looks.
 export const TREND_DAYS = 30;
 
-// How long fetched rates count as fresh. ECB publishes about 16:00 CET on
-// business days, so an hourly check is at most an hour behind it.
-export const FRESH_MS = 1000 * 60 * 60;
+// How long fetched rates count as fresh. corefinance fetches live ones every
+// hour; asking it every 15 minutes keeps this device close behind.
+export const FRESH_MS = 1000 * 60 * 15;
 
 // A time series as the provider answers it: date → code → units of the
 // code per one unit of base. Every currency is in it, so any pair is a cross
@@ -24,6 +26,15 @@ export const FRESH_MS = 1000 * 60 * 60;
 export interface RateSeries {
   base: string;
   rates: Record<string, Record<string, number>>;
+  // When the latest date's rates were fetched live (RFC 3339); absent when
+  // they are the ECB's.
+  liveAt?: string;
+}
+
+// LiveRates is corefinance's answer: PHP per one unit of each currency.
+export interface LiveRates {
+  rates: Record<string, string | number>;
+  fetched_at: string;
 }
 
 export interface ComparisonRow {
@@ -55,6 +66,45 @@ function crossRate(series: RateSeries, date: string, base: string, code: string)
   if (!from || !to) return null;
   const rate = to / from;
   return Number.isFinite(rate) && rate > 0 ? rate : null;
+}
+
+// pesoRate is PHP per one unit of currency on date (YYYY-MM-DD), or at the
+// last published date before it, as corefinance picks it; the latest without
+// a date. Undefined for a date before the series starts.
+export function pesoRate(currency: string, series: RateSeries | undefined, date?: string): number | undefined {
+  if (currency === "PHP") return 1;
+  if (!series) return undefined;
+  const dates = Object.keys(series.rates).sort().reverse();
+  for (const d of dates) {
+    if (date && d > date) continue;
+    const rate = crossRate(series, d, currency, "PHP");
+    if (rate) return rate;
+  }
+  return undefined;
+}
+
+// withLive puts live rates over a series as its latest date. Only currencies
+// the live answer has PHP rates for are in it; the rest keep their last date.
+export function withLive(series: RateSeries, live: LiveRates): RateSeries {
+  const php = (code: string) => (code === "PHP" ? 1 : Number(live.rates[code]));
+  const base = php(series.base);
+  const date = live.fetched_at.slice(0, 10);
+  if (!(base > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return series;
+  const day: Record<string, number> = {};
+  for (const code of ["PHP", ...Object.keys(live.rates)]) {
+    const units = base / php(code);
+    if (code !== series.base && Number.isFinite(units) && units > 0) day[code] = units;
+  }
+  return { ...series, rates: { ...series.rates, [date]: day }, liveAt: live.fetched_at };
+}
+
+// keepLive carries the live day of the last saved series over to a newer ECB
+// one when the live rates can't be had, unless the ECB has caught up.
+export function keepLive(series: RateSeries, last: RateSeries | undefined): RateSeries {
+  const date = last?.liveAt?.slice(0, 10);
+  const latest = Object.keys(series.rates).sort().at(-1) ?? "";
+  if (!last || !date || !last.rates[date] || last.base !== series.base || date <= latest) return series;
+  return { ...series, rates: { ...series.rates, [date]: last.rates[date] }, liveAt: last.liveAt };
 }
 
 // compareRates turns a series into one row per target, in target order.
@@ -149,6 +199,25 @@ export async function fetchSeries(today = new Date(), signal?: AbortSignal): Pro
   const res = await fetch(`${RATES_URL}/${from}..`, { signal, cache: "no-cache" });
   if (!res.ok) throw new Error(`Rates request failed (${res.status})`);
   return (await res.json()) as RateSeries;
+}
+
+async function liveRates(path: string, init: RequestInit): Promise<LiveRates> {
+  const res = await fetch(`${apiBaseUrl}/api/budget/rates${path}`, { credentials: "include", ...init });
+  if (!res.ok) throw new Error(`Live rates request failed (${res.status})`);
+  return (await res.json()) as LiveRates;
+}
+
+// refreshLive has corefinance fetch the live rates now.
+export const refreshLive = () => liveRates("/refresh", { method: "POST" });
+
+// fetchRates reads the ECB's days and the live rates over them. Either can
+// fail alone: without the live ones (signed out, or the source down) the last
+// saved or the ECB's stand; without the ECB's, the saved days do.
+export async function fetchRates(saved: RateSeries | undefined, signal?: AbortSignal): Promise<RateSeries> {
+  const [ecb, live] = await Promise.allSettled([fetchSeries(new Date(), signal), liveRates("", { signal })]);
+  if (ecb.status === "rejected" && live.status === "rejected") throw ecb.reason;
+  const days = ecb.status === "fulfilled" ? ecb.value : (saved ?? { base: "EUR", rates: {} });
+  return live.status === "fulfilled" ? withLive(days, live.value) : keepLive(days, saved);
 }
 
 // The last series fetched on this device, kept until a newer one replaces it

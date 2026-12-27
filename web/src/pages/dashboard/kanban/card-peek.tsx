@@ -11,7 +11,8 @@ import { statusLabel } from "@/lib/kanban-columns";
 import { carriedOver } from "@/lib/weeks";
 import type { KanbanCard } from "@/types/kanban";
 import type { DueLabel } from "./board-logic";
-import { CardChips, Kbd, StatusIcon } from "./kanban-ui";
+import { CardChips, StatusIcon } from "./kanban-ui";
+import { Kbd } from "@/components/ui/kbd";
 
 // Peek: a card's light, read-only preview over the board, as in a modern
 // tracker. Space on a focused card or a double tap opens it; Space, Escape

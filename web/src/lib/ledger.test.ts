@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyFilter,
   byCategory,
   byMonth,
   cadencePhrase,
@@ -412,10 +411,10 @@ describe("filters and groups", () => {
   const skipped = entry({ date: "2026-11-12", status: "skipped", amount: 999 });
   const ahead = entry({ date: "2026-12-15", status: "pending" });
 
-  it("filters by who made an entry and by category", () => {
-    expect(applyFilter([made, hand], { source: "rule" })).toEqual([made]);
-    expect(applyFilter([made, hand], { source: "hand" })).toEqual([hand]);
-    expect(applyFilter([made, hand], { source: "all", categoryId: "subs" })).toEqual([made]);
+  it("groups oldest first when asked", () => {
+    const months = byMonth([hand2, made, hand], true);
+    expect(months.map((m) => m.key)).toEqual(["2026-10", "2026-11"]);
+    expect(months[1].days[0].entries).toEqual([hand, hand2]);
   });
 
   it("holds entries dated after today apart, soonest first", () => {

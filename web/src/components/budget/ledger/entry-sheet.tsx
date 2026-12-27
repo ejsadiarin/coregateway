@@ -1,3 +1,6 @@
+import { InPesos } from "@/components/budget/in-pesos";
+import { pesoRate } from "@/lib/exchange";
+import { useExchangeRates } from "@/hooks/use-exchange-rates";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { format, parseISO, subDays } from "date-fns";
 import { CalendarDays, Check, Clock, Plus, Repeat, Tags, Users, X } from "lucide-react";
@@ -165,6 +168,12 @@ function EntryForm({
 
   const isNew = target.mode === "new";
   const value = Number(amount.replace(/,/g, ""));
+  // What it comes to in pesos: at the rate the entry already has while its
+  // currency and date stay (ADR-0003), else at the date's rate, or the live one.
+  const { data: series } = useExchangeRates();
+  const fixed = entry?.conversion && entry.currency === currency && entry.date === date ? entry.conversion.exchangeRate : undefined;
+  const rate = fixed ?? pesoRate(currency, series, repeat ? undefined : date);
+  const pesos = rate === undefined ? undefined : value * rate;
   const expense = kind === "expense";
   const sharesTotal = shares.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
   const anyPaidShare = shares.some((s) => s.paid);
@@ -444,6 +453,7 @@ function EntryForm({
               </option>
             ))}
           </select>
+          {value > 0 && <InPesos currency={currency} php={pesos} approx={!fixed} className="text-center text-xs" />}
           {entry?.ruleId && (
             <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">
               Made by a rule. Changes here apply to this entry only; the rule keeps its own amount and schedule. To drop just this date,

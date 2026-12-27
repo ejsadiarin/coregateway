@@ -51,7 +51,7 @@ test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test("PHP-only rule projections keep one line", async ({ page }) => {
+test("the Recurring view totals peso rules exactly", async ({ page }) => {
   const created: Rule[] = [];
   try {
     created.push(await createRule(page, "income", 1000, "PHP"));
@@ -62,15 +62,14 @@ test("PHP-only rule projections keep one line", async ({ page }) => {
       }),
     );
 
-    await page.goto("/dashboard/budget/incomes");
-    const rulesAside = page.getByRole("complementary", { name: "Rules and what's coming" });
-    await expect(rulesAside.getByText("₱1,000/mo", { exact: true })).toBeVisible();
+    await page.goto("/dashboard/budget/incomes?view=recurring");
+    await expect(page.getByRole("region", { name: "What they come to" })).toContainText("₱1,000 a month");
   } finally {
     for (const rule of created) await removeRule(page, rule);
   }
 });
 
-test("rule projections show one subtotal per currency when mixed", async ({ page }) => {
+test("the Recurring view totals mixed currencies in pesos, at the live rate", async ({ page }) => {
   const created: Rule[] = [];
   try {
     created.push(await createRule(page, "income", 1000, "PHP"));
@@ -89,10 +88,11 @@ test("rule projections show one subtotal per currency when mixed", async ({ page
       }),
     );
 
-    await page.goto("/dashboard/budget/incomes");
+    await page.goto("/dashboard/budget/incomes?view=recurring");
     await expect(page.getByRole("heading", { level: 1, name: "Incomes" })).toBeVisible();
-    const rulesAside = page.getByRole("complementary", { name: "Rules and what's coming" });
-    await expect(rulesAside.getByText("₱1,000/mo + ¥3,000/mo + $5/mo", { exact: true })).toBeVisible();
+    // ₱1,000 + $5 at 61.573 + ¥3,000 at 0.39884
+    await expect(page.getByRole("region", { name: "What they come to" })).toContainText("≈ ₱2,504 a month");
+    await expect(page.getByRole("button", { name: /USD income rule/ })).toContainText("$5≈ ₱307.8");
   } finally {
     for (const rule of created) await removeRule(page, rule);
   }

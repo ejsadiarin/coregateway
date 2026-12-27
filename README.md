@@ -149,6 +149,8 @@ role and migrations in the shared database
   `ADMIN_EMAIL` and `ADMIN_PASSWORD` create the first admin.
 - **web:** nothing. It needs the gateway.
 - **corefinance:** nothing. Run one worker beside the API; the stack does.
+  Both need outbound HTTPS to `api.coinbase.com` and `api.frankfurter.dev` for
+  [exchange rates](services/corefinance/README.md#currencies).
 - **coreban:** three optional parts:
   - How hard reminders alert you, quiet hours, and setting up an Android
     phone for Emergency: [Alert levels](services/coreban/README.md#alert-levels).

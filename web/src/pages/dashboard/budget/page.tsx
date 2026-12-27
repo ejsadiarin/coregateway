@@ -1,3 +1,4 @@
+import { InPesos } from "@/components/budget/in-pesos";
 import { useWeekStart } from '@/lib/week-start';
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
@@ -368,6 +369,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
                       <div className="text-right ml-4">
                         <p className={`font-semibold font-mono tabular-nums shrink-0 ${skipped ? 'text-red-600' : 'text-green-600'}`}>
                           {skipped ? formatPeso(Math.abs(Number(income.amount)), income.currency) : formatSigned(income.amount, "income", income.currency)}
+                          <InPesos currency={income.currency} php={income.amount_php} />
                         </p>
                       </div>
                     </div>
@@ -459,6 +461,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
                     <div className="text-right ml-4">
                       <p className="font-semibold font-mono tabular-nums shrink-0 text-expense">
                         {formatSigned(expense.amount, "expense", expense.currency)}
+                        <InPesos currency={expense.currency} php={expense.amount_php} />
                       </p>
                     </div>
                   </EnterItem>

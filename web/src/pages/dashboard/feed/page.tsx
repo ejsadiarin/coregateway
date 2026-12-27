@@ -1,3 +1,4 @@
+import { InPesos } from "@/components/budget/in-pesos";
 import { type DragEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
 import { canSkip, entryOf, sharesOf, shareTotals } from "@/lib/ledger";
@@ -353,6 +354,7 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
           )}
           {income ? "+" : "−"}
           {formatPeso(paidBack > 0 ? ownerCost : r.amount, r.currency)}
+          {paidBack === 0 && <InPesos currency={r.currency} php={r.amount_php} />}
         </span>
       </span>
       {(chips.category || chips.rule || chips.tags.length > 0 || chips.status) && (

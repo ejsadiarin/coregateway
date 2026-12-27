@@ -16,7 +16,8 @@ import {
   togglePin,
   type ComparisonRow,
 } from "@/lib/exchange";
-import { useExchangeRates } from "@/hooks/use-exchange-rates";
+import { useExchangeRates, useRefreshRates } from "@/hooks/use-exchange-rates";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -199,6 +200,14 @@ export function ExchangeCompare({ compact = false }: { compact?: boolean }) {
   const value = parseAmount(amount);
 
   const rates = useExchangeRates();
+  const refresh = useRefreshRates();
+  const { showToast } = useToast();
+  const refreshing = refresh.isPending || rates.isFetching;
+  const refreshNow = () =>
+    refresh.mutate(undefined, {
+      onSuccess: () => showToast("Rates updated", "success"),
+      onError: () => showToast("Couldn't get live rates. Showing the last ones.", "error"),
+    });
   const codes = useMemo(() => (rates.data ? seriesCodes(rates.data) : [base]), [rates.data, base]);
   const choices = groupCodes(codes, pins);
   // Saved setups from before pinning may name a pinned currency.
@@ -327,10 +336,24 @@ export function ExchangeCompare({ compact = false }: { compact?: boolean }) {
           </SelectContent>
         </Select>
         {date && (
-          <p className="text-xs text-muted-foreground">
-            ECB reference rates · {format(parseISO(date), "MMM d, yyyy")}
-            {!compact && ` · trend over ${TREND_DAYS} days`}
-          </p>
+          <div className="flex items-center gap-1">
+            <p className="text-xs text-muted-foreground">
+              {rates.data?.liveAt
+                ? `Live rates · ${format(new Date(rates.data.liveAt), "MMM d, h:mm a")}`
+                : `ECB reference rates · ${format(parseISO(date), "MMM d, yyyy")}`}
+              {!compact && ` · trend over ${TREND_DAYS} days`}
+            </p>
+            <button
+              type="button"
+              onClick={refreshNow}
+              disabled={refreshing}
+              aria-label="Refresh rates"
+              title="Refresh rates"
+              className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 md:size-8"
+            >
+              <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin motion-reduce:animate-none")} aria-hidden />
+            </button>
+          </div>
         )}
       </div>
     </div>

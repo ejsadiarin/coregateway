@@ -76,7 +76,8 @@ import {
 import { BoardColumns } from "./columns";
 import { fullIndex, moveCard } from "./drop";
 import { withQueuedBacklog, withQueuedBoard, withQueuedBoards, withQueuedLabels, type KanbanShows } from "./kanban-outbox";
-import { BoardMark, Kbd, LabelDot, StatusIcon } from "./kanban-ui";
+import { BoardMark, LabelDot, StatusIcon } from "./kanban-ui";
+import { Kbd } from "@/components/ui/kbd";
 import { CardPeek } from "./card-peek";
 import { BoardList } from "./list-view";
 import { DueCalendar } from "./calendar";

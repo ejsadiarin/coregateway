@@ -326,6 +326,9 @@ export interface MonthlyProjection {
   cadence: Cadence;
 }
 
+// monthlyAmount is what a rule comes to in a month, in its own currency.
+export const monthlyAmount = (rule: Pick<Rule, "amount" | "cadence">) => rule.amount * MONTHLY_FACTOR[rule.cadence];
+
 // monthlyTotals converts each rule to a monthly equivalent before adding it,
 // one currency at a time.
 export function monthlyTotals(rules: MonthlyProjection[]): CurrencyTotal[] {
@@ -369,21 +372,6 @@ export function ruleTotalsText(totals: RuleTotals): string {
     })
     .map((t) => `${money(t.amount, t.currency)}${t.suffix}`)
     .join(" + ");
-}
-
-export type Source = "all" | "rule" | "hand";
-
-export interface Filter {
-  source: Source;
-  categoryId?: string;
-}
-
-export function applyFilter(entries: Entry[], f: Filter): Entry[] {
-  return entries.filter(
-    (e) =>
-      (f.source === "all" || (f.source === "rule") === !!e.ruleId) &&
-      (!f.categoryId || e.categoryId === f.categoryId),
-  );
 }
 
 // upcoming are the entries dated after today; the rest are history.
@@ -443,9 +431,9 @@ export function newestFirst(a: Entry, b: Entry): number {
 }
 
 // byMonth groups entries newest first: months, then days, then within a day
-// as newestFirst orders them.
-export function byMonth(entries: Entry[]): MonthGroup[] {
-  const sorted = [...entries].sort(newestFirst);
+// as newestFirst orders them; oldest turns all of it round.
+export function byMonth(entries: Entry[], oldest = false): MonthGroup[] {
+  const sorted = [...entries].sort(oldest ? (a, b) => newestFirst(b, a) : newestFirst);
   const months: MonthGroup[] = [];
   for (const e of sorted) {
     const key = e.date.slice(0, 7);

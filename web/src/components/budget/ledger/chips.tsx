@@ -49,7 +49,7 @@ export const hueClasses = (category?: Category) => {
 // The icon a category gets from its name.
 const ICONS: [RegExp, LucideIcon][] = [
   [/food|meal|grocer|coffee|drink|snack|dining/i, Utensils],
-  [/transport|commute|ride|fare|gas|fuel|car/i, Bus],
+  [/transport|commute|ride|fare|gas|fuel|\bcar\b/i, Bus],
   [/subscri/i, CreditCard],
   [/bill|install|utilit|loan|debt/i, Receipt],
   [/shop|cloth|gadget/i, ShoppingBag],
@@ -58,7 +58,7 @@ const ICONS: [RegExp, LucideIcon][] = [
   [/gift/i, Gift],
   [/freelance|commission|side/i, Laptop],
   [/school|tuition|educ|univ/i, GraduationCap],
-  [/health|medic|pharm/i, HeartPulse],
+  [/health|medic|pharm|care/i, HeartPulse],
   [/rent|house|home/i, House],
   [/travel|trip|flight/i, Plane],
   [/saving|invest/i, PiggyBank],
@@ -71,7 +71,7 @@ export function categoryIcon(category?: Pick<Category, "name">): LucideIcon {
   return ICONS.find(([re]) => re.test(category.name))?.[1] ?? TagIcon;
 }
 
-const CHIP = "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium leading-none";
+const CHIP = "inline-flex h-[18px] items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-medium leading-none";
 
 // CategoryChip names a category in its colour, with its icon when asked.
 export function CategoryChip({ category, icon = false }: { category?: Category; icon?: boolean }) {
@@ -86,7 +86,7 @@ export function CategoryChip({ category, icon = false }: { category?: Category; 
 }
 
 export function TagChip({ tag }: { tag: Tag }) {
-  return <span className={cn(CHIP, "border border-pink-300/35 px-2 text-pink-200")}>#{tag.name}</span>;
+  return <span className={cn(CHIP, "border border-pink-300/35 px-1.5 text-pink-200")}>#{tag.name}</span>;
 }
 
 // PriorityChip names any priority: Need, Want or Savings.

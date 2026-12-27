@@ -119,6 +119,44 @@ glyph in its corner (`src/components/budget/money-tiles.tsx`).
   what is planned and how long the money lasts. It is read only when opened,
   and stays open or shut on that device.
 
+## Expenses and Incomes
+
+`/dashboard/budget/expenses` and `/incomes` (coregateway#263,
+`src/components/budget/ledger/`) have two views over one row of search,
+filters and sort. What they match is in `src/lib/ledger-filter.ts`.
+
+- **Timeline**: every entry by month and day, the date beside its entries and
+  each month's total in its heading, which folds it. More loads as you scroll.
+  *Upcoming* and *New from your rules* are one line each until opened. On a
+  desktop, this month by category is beside it; a tap filters.
+- **Recurring** (`?view=recurring`): subscriptions, bills and regular incomes,
+  with what the active ones come to a month and a year in pesos. Paused and
+  ended ones are below.
+- **Search** (`/`) reads the name, notes, category, tags, rule, amount and
+  currency; every word has to match.
+- **Filters**: price range, recurring or one-off, dates, categories and tags
+  (Recurring has price and categories). Prices are compared in pesos,
+  whatever the currency. Each one on is a chip that a tap removes, beside how
+  many entries match and their total.
+- **Sort**: newest, oldest, highest or lowest price; Recurring by next due,
+  price or name.
+- **Deleting** doesn't ask first. The entry leaves every list and a toast offers
+  Undo for 6 seconds; only then is the delete sent (`src/lib/held-deletes.ts`),
+  so an undo brings back the same record, its rate included. Leaving the app
+  sends it at once. Skipping a date has Undo too.
+- **Pesos under other currencies**: a saved entry shows the peso amount fixed
+  when it was saved. `≈` marks one at the latest rate, which can still move: a
+  rule, an entry not sent yet, or the amount being typed in the sheet.
+
+## Exchange rates
+
+The latest rates are corefinance's live ones (`GET /api/budget/rates`), the
+same a save today uses; the 30 days behind them are the ECB's, read from
+frankfurter.dev (`src/lib/exchange.ts`). corefinance fetches live rates every
+hour and an open page asks it every 15 minutes. **Refresh** on the Exchange page
+has corefinance fetch them now. Without a connection the last saved rates
+stand, and without the live source the ECB's do.
+
 ## Money's Plan
 
 **Plan**, beside Spending, looks ahead (coregateway#242,

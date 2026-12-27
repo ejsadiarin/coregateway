@@ -44,7 +44,6 @@ test("entry details show a non-PHP record's fixed PHP conversion", async ({ page
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const at = new Date(`${today}T00:00:00`);
-  const rateDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(at);
   const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(at);
   const dayLabel = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric" }).format(at);
   // The ledger totals only entries dated today or earlier.
@@ -73,7 +72,9 @@ test("entry details show a non-PHP record's fixed PHP conversion", async ({ page
     const usd = await usdCreated.json();
     created.push(usd.id);
     expect(usd.exchange_rate).toBe("61.573");
-    expect(usd.rate_date).toBe(today);
+    // A live rate's date is the UTC date it was fetched (corefinance ADR-0006).
+    expect(usd.rate_date).toBe(new Date().toISOString().slice(0, 10));
+    const rateDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(new Date(`${usd.rate_date}T00:00:00`));
 
     const phpCreated = await page.request.post(`${api}/api/budget/incomes`, {
       data: {
@@ -96,9 +97,9 @@ test("entry details show a non-PHP record's fixed PHP conversion", async ({ page
     const monthSection = page.getByRole("region", { name: monthLabel });
     await expect(monthSection).toBeVisible();
     await expect(monthSection.getByRole("button").first()).toContainText(`+${peso(expectedMonth)}`);
-    await expect(monthSection.getByText(dayLabel, { exact: true }).locator("..")).toContainText(
-      `+${peso(expectedDay)}`,
-    );
+    await expect(monthSection.getByRole("group", { name: dayLabel }).getByTitle("Total for the day")).toHaveText(`+${peso(expectedDay)}`);
+    // The peso amount shows in the list too, under the dollars.
+    await expect(monthSection.getByRole("button", { name: new RegExp(usdDescription) })).toContainText("+$100₱6,157.30");
 
     await page.getByText(usdDescription, { exact: true }).click();
     const usdDialog = page.getByRole("dialog", { name: usdDescription });

@@ -17,7 +17,7 @@
 #                                the journal to it, as on k3s (coreban#71)
 #   corefinance 127.0.0.1:16969 (the Feed's expense and income notes)
 #   coredraw  127.0.0.1:16971   (the Draw editor's board storage)
-#   rates      127.0.0.1:16970   fake ECB rates for corefinance (corefinance ADR-0003)
+#   rates      127.0.0.1:16970   fake ECB and live rates for corefinance (its ADR-0003 and ADR-0006)
 #   S3        127.0.0.1:19070   versitygw: coreban's attachment bucket,
 #                                CORS open to the web's origins
 #   web       http://localhost:3001  (VITE_API_URL -> :18080)
@@ -190,7 +190,7 @@ wait_for coreban 30 curl -sf http://localhost:16972/health
 log "starting corefinance :16969"
 env -i PATH="$PATH" HOME="$HOME" PORT=16969 ENV=development \
   DATABASE_URL="postgresql://corefinance_role:cfpw@localhost:55432/coredb?sslmode=disable" \
-  RATE_URL=http://localhost:16970 \
+  RATE_URL=http://localhost:16970 LIVE_RATE_URL=http://localhost:16970/live \
   JWT_ISSUER=https://gateway.internal JWT_AUDIENCE=corefinance \
   JWT_JWKS_URL=http://localhost:18080/.well-known/jwks.json \
   "$E2E/bin/corefinance" > "$E2E/corefinance.log" 2>&1 &

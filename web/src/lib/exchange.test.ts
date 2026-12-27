@@ -4,10 +4,13 @@ import {
   compareRates,
   formatMoney,
   groupCodes,
+  keepLive,
   parseAmount,
   parseSavedRates,
+  pesoRate,
   seriesCodes,
   togglePin,
+  withLive,
 } from "./exchange";
 
 const series = {
@@ -116,5 +119,39 @@ describe("formatMoney", () => {
   it("adds decimals only for tiny values", () => {
     expect(formatMoney(1234.5, "USD")).toBe("$1,234.50");
     expect(formatMoney(0.0157, "USD")).toBe("$0.0157");
+  });
+});
+
+describe("live rates", () => {
+  const live = { rates: { USD: "64", EUR: "70", JPY: "0.4", PHP: "1" }, fetched_at: "2026-11-22T06:15:00Z" };
+  const merged = withLive(series, live);
+
+  it("become the latest date, crossed through the series' base", () => {
+    const c = compareRates(merged, "USD", ["PHP", "EUR"], 1);
+    expect(c.date).toBe("2026-11-22");
+    expect(c.rows[0].converted).toBeCloseTo(64);
+    expect(c.rows[1].converted).toBeCloseTo(64 / 70);
+    expect(merged.liveAt).toBe(live.fetched_at);
+  });
+
+  it("give way to the series when they lack its base", () => {
+    expect(withLive(series, { ...live, rates: { USD: "64" } })).toBe(series);
+  });
+
+  it("stay over a newer series until the ECB catches up", () => {
+    expect(keepLive(series, merged).liveAt).toBe(live.fetched_at);
+    const later = { base: "EUR", rates: { ...series.rates, "2026-11-23": { USD: 1.1, PHP: 66 } } };
+    expect(keepLive(later, merged)).toBe(later);
+    expect(keepLive(series, undefined)).toBe(series);
+  });
+});
+
+describe("pesoRate", () => {
+  it("takes the date's rate or the last one before it", () => {
+    expect(pesoRate("PHP", undefined)).toBe(1);
+    expect(pesoRate("USD", series)).toBeCloseTo(60);
+    expect(pesoRate("USD", series, "2026-11-05")).toBeCloseTo(65 / 1.17);
+    expect(pesoRate("USD", series, "2026-01-01")).toBeUndefined();
+    expect(pesoRate("XYZ", series)).toBeUndefined();
   });
 });

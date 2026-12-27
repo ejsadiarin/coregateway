@@ -407,6 +407,39 @@
   animation: scan-line 8s linear infinite;
 }
 
+/* A button gives a little while it is pressed: every one in a sheet or inside
+   .press, but not a row the width of its list, which would pull away from the
+   edges. The scale property leaves a transform or a motion of its own alone. */
+.press-self, :is(.press, .bottom-sheet) :is(button, a):not(li button, .w-full.sticky) {
+  transition-property: color, background-color, border-color, opacity, scale;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+.press-self:active, :is(.press, .bottom-sheet) :is(button, a):not(li button, .w-full.sticky, :disabled):active { scale: 0.97; }
+@media (prefers-reduced-motion: reduce) {
+  .press-self:active, :is(.press, .bottom-sheet) :is(button, a):active { scale: none; }
+}
+
+/* The end of a scrolling list fades while there is more below it, and is clear
+   once it is reached. A box that doesn't scroll has no timeline, so no fade;
+   nor does a browser without scroll timelines. */
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@supports (animation-timeline: scroll()) {
+  .fade-end {
+    mask-image: linear-gradient(to top, transparent, #000 var(--fade-end));
+    animation: fade-end linear both;
+    animation-timeline: scroll(self);
+  }
+  @keyframes fade-end {
+    0%, 85% { --fade-end: 2.5rem; }
+    100% { --fade-end: 0px; }
+  }
+}
+
 /* BottomSheet (ledger/bottom-sheet.tsx), a vaul drawer. The class is
    doubled to outrank vaul's injected [data-vaul-drawer] rules. */
 .bottom-sheet-handle.bottom-sheet-handle[data-vaul-handle] {

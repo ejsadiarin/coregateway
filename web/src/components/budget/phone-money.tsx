@@ -1,3 +1,4 @@
+import { InPesos } from "@/components/budget/in-pesos";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { format, parseISO } from "date-fns";
 import {
@@ -367,7 +368,10 @@ function Row({ entry: e, category, choices, onOpen }: { entry: Entry; category?:
         ) : (
           e.queued && <Clock role="img" aria-label="Waiting to send" className="size-3.5 shrink-0 text-muted-foreground" />
         )}
-        <span className={cn("shrink-0 font-mono text-[15px] tabular-nums", e.kind === "income" ? "text-[var(--chart-2)]" : "text-expense", skipped && "line-through")}>{signed(e.kind, e.amount, e.currency)}</span>
+        <span className={cn("shrink-0 font-mono text-[15px] tabular-nums", e.kind === "income" ? "text-[var(--chart-2)]" : "text-expense", skipped && "line-through")}>
+          {signed(e.kind, e.amount, e.currency)}
+          <InPesos currency={e.currency} php={e.amountPHP} approx={e.estimated} />
+        </span>
       </button>
       <AnimatePresence initial={false}>
         {asks && asking && (

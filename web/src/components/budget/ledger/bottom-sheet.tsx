@@ -107,11 +107,23 @@ export function BottomSheet({
               <X className="h-4 w-4" aria-hidden />
             </button>
           )}
-          <div className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-4", wide && "lg:px-6")}>{children}</div>
+          <div className={cn("fade-end flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 pt-1.5 pb-4", wide && "lg:px-6")}>{children}</div>
           {footer && <div className={cn("bottom-sheet-footer border-t border-border px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4", wide && "lg:px-6")}>{footer}</div>}
         </Drawer.Content>
       </Drawer.Portal>
     </Drawer.Root>
+  );
+}
+
+// SheetColumns lays a sheet's body out two across from lg up, where there is
+// room, and one under the other on a phone, in the same order. Use it with
+// wide="desktop"; className can set the columns' shares.
+export function SheetColumns({ left, right, className }: { left: ReactNode; right: ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-8", className)}>
+      <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5 lg:empty:hidden">{left}</div>
+      <div className="contents lg:flex lg:min-w-0 lg:flex-col lg:gap-5 lg:empty:hidden">{right}</div>
+    </div>
   );
 }
 
