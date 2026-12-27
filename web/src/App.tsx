@@ -17,6 +17,7 @@ const LoginPage = lazyPage("/login", () => import("@/pages/login"));
 const RegisterPage = lazyPage("/register", () => import("@/pages/register"));
 const StatusPage = lazyPage("/dashboard/status", () => import("@/pages/dashboard/status/page"));
 const MessagesPage = lazyPage("/dashboard/status/messages", () => import("@/pages/dashboard/status/messages"));
+const RemindsYouPage = lazyPage("/dashboard/reminds-you", () => import("@/pages/dashboard/reminds-you"));
 const ServicesPage = lazyPage("/dashboard/services", () => import("@/pages/dashboard/services"));
 const BudgetPage = lazyPage("/dashboard/budget", () => import("@/pages/dashboard/budget/page"));
 const ExpensesPage = lazyPage("/dashboard/budget/expenses", () => import("@/pages/dashboard/budget/expenses"));
@@ -119,6 +120,7 @@ export default function App() {
         />
         <Route path="kanban" element={<KanbanBoardsPage />} />
         <Route path="kanban/settings" element={<Navigate to="/dashboard/settings#reminders" replace />} />
+        <Route path="reminds-you" element={<RemindsYouPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="kanban/reminders" element={<KanbanRemindersPage />} />
         <Route path="kanban/this-week" element={<KanbanThisWeekPage />} />

@@ -52,6 +52,7 @@ function useBreadcrumbs() {
     // find matching nav item for a human-readable label
     const navItem = navItems.find((item) => item.path === accumulated);
     let label = navItem ? navItem.label : segment.charAt(0).toUpperCase() + segment.slice(1);
+    if (accumulated === "/dashboard/reminds-you") label = "Core reminds you";
     if (isId(segment)) label = (idx === segments.length - 1 && pageTitle) || "…";
     // A journal entry (#177) is named, not numbered: its title, and the
     // journal is a view of Pages rather than a page of its own.

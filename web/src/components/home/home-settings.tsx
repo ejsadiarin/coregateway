@@ -1,8 +1,6 @@
-import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { saveBirthday, saveHolidayEffects, useBirthday, useHolidayEffects } from "@/lib/holiday";
-import { linesOf, saveQuotes, saveTechniques, useQuotes, useTechniques } from "@/lib/quotes";
 import { useCities } from "@/lib/weather";
 import { SwitchRow } from "@/pages/dashboard/kanban/kanban-settings";
 import { CityPicker } from "./city-picker";
@@ -39,14 +37,10 @@ function Birthday() {
   );
 }
 
-// Settings → Home (coregateway#210): the weather's city and the daily line.
+// Settings → Home (coregateway#210): the weather's city, the daily line's page and the holidays.
 export function HomeSettings() {
   const { current } = useCities();
-  const quotes = useQuotes();
-  const techniques = useTechniques();
   const festive = useHolidayEffects();
-  const [text, setText] = useState(() => quotes.join("\n"));
-  const changed = linesOf(text).join("\n") !== quotes.join("\n");
   return (
     <div className="space-y-8">
       <div className="max-w-xl">
@@ -57,28 +51,11 @@ export function HomeSettings() {
         <CityPicker />
       </div>
       <div className="max-w-xl">
-        <label htmlFor="quotes" className="text-sm font-medium">
-          Core reminds you
-        </label>
-        <p id="quotes-hint" className="mt-1 text-sm text-muted-foreground">
-          Your own lines, one a line. Home shows a different one each day.
-        </p>
-        <Textarea
-          id="quotes"
-          aria-describedby="quotes-hint"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={6}
-          className="mt-3 text-base leading-relaxed"
-        />
-        <Button className="mt-3 min-h-11" disabled={!changed} onClick={() => saveQuotes(text)}>
-          {changed ? "Save lines" : "Saved"}
+        <h3 className="text-sm font-medium">Core reminds you</h3>
+        <p className="mb-3 mt-1 text-sm text-muted-foreground">One line a day on Home, from yours and the built-in ones.</p>
+        <Button asChild variant="outline" className="min-h-11">
+          <Link to="/dashboard/reminds-you">Add or edit lines</Link>
         </Button>
-      </div>
-      <div className="max-w-xl">
-        <SwitchRow id="techniques" label="Work techniques" on={techniques} onToggle={() => saveTechniques(!techniques)}>
-          Mixes in ways to write, ask, push back and tell a story at work, with words to use, and habits of successful people.
-        </SwitchRow>
       </div>
       <div className="max-w-xl">
         <SwitchRow id="holidays" label="Holiday effects" on={festive} onToggle={() => saveHolidayEffects(!festive)}>

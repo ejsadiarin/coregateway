@@ -1,48 +1,69 @@
-import { useState } from "react";
+import type { MouseEvent } from "react";
 import { Plus } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { useIsPhone } from "@/hooks/use-is-phone";
 import { useToday } from "@/hooks/use-today";
-import { reminderOf, useQuotes, useTechniques } from "@/lib/quotes";
-import { AddReminder } from "./add-reminder";
+import { growPage } from "@/lib/grow-page";
+import { useReminder } from "@/lib/quotes";
+import type { Technique } from "@/lib/techniques";
+import { cn } from "@/lib/utils";
 
-// DailyQuote is Core's reminder for the day: a line from the owner's own
-// list, or a work technique with the words to use (Settings → Home). The +
-// adds a line to the list.
+const PAGE = "/dashboard/reminds-you";
+const LINK = "inline-flex min-h-11 items-center rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+// DailyQuote is Core's reminder for the day: a line of the owner's own, or a
+// built-in one with the words to use. + and All open its page, which on a
+// phone grows out of the tile.
 export function DailyQuote({ className }: { className?: string }) {
-  const line = reminderOf(useQuotes(), useTechniques(), useToday());
-  const [adding, setAdding] = useState(false);
-  if (!line) return null;
+  const line = useReminder(useToday());
+  const phone = useIsPhone();
+  const navigate = useNavigate();
+  const open = (to: string) => (e: MouseEvent<HTMLAnchorElement>) => {
+    const tile = e.currentTarget.closest("figure");
+    if (!phone || !tile || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    growPage(tile, () => void navigate(to));
+  };
   return (
     <figure className={className}>
-      <div className="flex items-center justify-between gap-3">
-        <figcaption className="text-sm text-muted-foreground">Core reminds you</figcaption>
-        <button
-          type="button"
-          aria-label="Add a reminder line"
-          title="Add a line"
-          onClick={() => setAdding(true)}
-          className="-my-3 -mr-1.5 grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
+      <div className="-my-2.5 flex items-center gap-1">
+        <figcaption className="flex-1 text-sm text-muted-foreground">Core reminds you</figcaption>
+        <Link to={`${PAGE}#add`} onClick={open(`${PAGE}#add`)} aria-label="Add a reminder line" className={cn(LINK, "w-11 justify-center text-muted-foreground hover:text-foreground")}>
           <Plus className="size-4" aria-hidden />
-        </button>
+        </Link>
+        <Link to={PAGE} onClick={open(PAGE)} aria-label="All reminder lines" className={cn(LINK, "-mr-2 px-2 font-medium text-primary")}>
+          All
+        </Link>
       </div>
-      <blockquote className="mt-1 max-w-[34ch] text-balance text-lg font-medium leading-snug tracking-tight">{line.do}</blockquote>
-      {(line.not || line.say) && (
-        <dl className="mt-2.5 grid max-w-[48ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 leading-snug">
-          {line.not && (
-            <>
-              <dt className="text-muted-foreground">Not</dt>
-              <dd className="text-muted-foreground">“{line.not}”</dd>
-            </>
-          )}
-          {line.say && (
-            <>
-              <dt className="text-muted-foreground">Try</dt>
-              <dd>“{line.say}”</dd>
-            </>
-          )}
-        </dl>
+      {line ? (
+        <>
+          <blockquote className="mt-1 max-w-[34ch] text-balance text-lg font-medium leading-snug tracking-tight">{line.do}</blockquote>
+          <WordsToUse line={line} className="mt-2.5" />
+        </>
+      ) : (
+        <p className="mt-1 text-muted-foreground">No lines yet. Add one to see it here.</p>
       )}
-      {adding && <AddReminder onClose={() => setAdding(false)} />}
     </figure>
+  );
+}
+
+// WordsToUse is what a line replaces, and what to say in its place.
+export function WordsToUse({ line, className }: { line: Technique; className?: string }) {
+  if (!line.not && !line.say) return null;
+  return (
+    <dl className={cn("grid max-w-[48ch] grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 leading-snug", className)}>
+      {line.not && (
+        <>
+          <dt className="text-muted-foreground">Not</dt>
+          <dd className="text-muted-foreground">“{line.not}”</dd>
+        </>
+      )}
+      {line.say && (
+        <>
+          <dt className="text-muted-foreground">Try</dt>
+          <dd>“{line.say}”</dd>
+        </>
+      )}
+    </dl>
   );
 }

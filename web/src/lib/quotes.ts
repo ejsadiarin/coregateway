@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { pickOfDay } from "@/lib/daily";
-import { deviceSwitch } from "@/lib/device-switch";
+import { deviceSwitch, deviceValue } from "@/lib/device-switch";
 import { TECHNIQUES, type Technique } from "@/lib/techniques";
 
 // "Core reminds you" (coregateway#210): one line a day on Home, from a list
-// the owner keeps in Settings, on this device, taking turns with the work
+// the owner keeps on its own page, on this device, taking turns with the work
 // techniques (lib/techniques.ts) unless they are switched off. It starts with the ones in
 // PERSONAL_NOTE.md.
 export const STARTING_QUOTES = [
@@ -29,13 +29,12 @@ function read(): string[] {
   return cached.value;
 }
 
-// linesOf is a list as typed, one a line.
+// linesOf is what was typed or pasted, one a line.
 export const linesOf = (text: string): string[] => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
 // saveQuotes keeps the list; with an empty one, only the techniques show.
 // It says whether the list was kept: a browser can block storage.
-export function saveQuotes(text: string): boolean {
-  const lines = linesOf(text);
+export function saveQuotes(lines: string[]): boolean {
   try {
     if (lines.join("\n") === STARTING_QUOTES.join("\n")) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, lines.join("\n"));
@@ -49,7 +48,7 @@ export function saveQuotes(text: string): boolean {
 
 // addQuotes puts what was typed, one a line, after the lines already there,
 // skipping any the list has.
-export const addQuotes = (text: string): boolean => saveQuotes([...new Set([...read(), ...linesOf(text)])].join("\n"));
+export const addQuotes = (text: string): boolean => saveQuotes([...new Set([...read(), ...linesOf(text)])]);
 
 export function useQuotes(): string[] {
   return useSyncExternalStore((onChange) => {
@@ -63,8 +62,16 @@ const techniquesSwitch = deviceSwitch("home:techniques-off");
 export const useTechniques = techniquesSwitch.use;
 export const saveTechniques = techniquesSwitch.save;
 
-// reminderOf is a date's line: one of the owner's, or a technique.
-export function reminderOf(quotes: string[], techniques: boolean, date: string): Technique | undefined {
+// The day's line stays put while the list changes: adding one would
+// otherwise deal the days out again, today's included.
+const held = deviceValue("home:quote-today");
+export const holdLine = (date: string, line: string): void => held.save(`${date}\n${line}`);
+
+// reminderOf is a date's line: one of the owner's, or a technique. One held
+// for that date wins, while it is still in the list.
+export function reminderOf(quotes: string[], techniques: boolean, date: string, kept?: string | null): Technique | undefined {
   const all = [...quotes.map((q): Technique => ({ do: q })), ...(techniques ? TECHNIQUES : [])];
-  return all[pickOfDay(date, all.length, "quote")];
+  return all.find((t) => kept === `${date}\n${t.do}`) ?? all[pickOfDay(date, all.length, "quote")];
 }
+
+export const useReminder = (date: string): Technique | undefined => reminderOf(useQuotes(), useTechniques(), date, held.use());

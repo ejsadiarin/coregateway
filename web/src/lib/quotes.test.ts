@@ -30,7 +30,7 @@ it("adds lines after the ones already there, none twice, and says when it couldn
   });
   expect(addQuotes("Drink water.\n\n Stretch. ")).toBe(true);
   expect(kept.get("home:quotes")).toBe([...STARTING_QUOTES, "Drink water.", "Stretch."].join("\n"));
-  saveQuotes("Stretch.");
+  saveQuotes(["Stretch."]);
   addQuotes("Stretch.\nSleep.");
   expect(kept.get("home:quotes")).toBe("Stretch.\nSleep.");
   vi.stubGlobal("localStorage", {
@@ -41,4 +41,12 @@ it("adds lines after the ones already there, none twice, and says when it couldn
   });
   expect(addQuotes("Walk.")).toBe(false);
   vi.unstubAllGlobals();
+});
+
+it("keeps the day's line while the list changes, until that line goes or the day does", () => {
+  const day = "2026-12-24";
+  const kept = `${day}\nStretch.`;
+  for (const more of [["a"], ["a", "b"], ["a", "b", "c"]]) expect(reminderOf([...more, "Stretch."], true, day, kept)!.do).toBe("Stretch.");
+  expect(reminderOf(["a"], false, day, kept)!.do).toBe("a");
+  expect(reminderOf(["a", "b", "Stretch."], false, "2026-12-25", kept)).toEqual(reminderOf(["a", "b", "Stretch."], false, "2026-12-25"));
 });

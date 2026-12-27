@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import { TECHNIQUES } from "../src/lib/techniques";
 import { allGreetings } from "../src/lib/sky";
 import { API_URL as api, addCard, deleteBoard, expect, login, outlookToday, newBoard, test } from "./fixtures";
 
@@ -558,34 +557,61 @@ test("every greeting fits two lines on a small phone, clear of the village", asy
   expect(tooBig).toEqual([]);
 });
 
-test("the daily line comes from the list in Settings", async ({ page }) => {
+test("Core reminds you has a page: add, change, remove and undo, with today's line kept", async ({ page }) => {
   await login(page);
-  await page.goto("/dashboard/settings#home");
-  await page.getByLabel("Core reminds you").fill("Drink water.\n\n  ");
-  await page.getByRole("button", { name: "Save lines" }).click();
-  // Without the techniques, only the owner's own lines take turns.
-  const techniques = page.getByRole("switch", { name: "Work techniques" });
-  await expect(techniques).toBeChecked();
-  await techniques.click();
-  await expect(techniques).not.toBeChecked();
+  await page.goto("/dashboard");
+  const home = page.locator("figure", { hasText: "Core reminds you" }).locator("blockquote");
+  const line = (await home.textContent())!;
+  await page.getByRole("link", { name: "Add a reminder line" }).click();
+  const field = page.getByLabel("Add your own");
+  await expect(field).toBeFocused();
+  await field.fill("Drink water.\nStretch.");
+  await field.press("Enter");
+  await expect(field).toHaveValue("");
+  const yours = page.getByRole("region", { name: "Yours" });
+  await expect(yours.getByRole("listitem")).toHaveCount(6);
+  await expect(page.getByTestId("todays-line")).toHaveText(line);
+
+  // A tap changes a line in place.
+  await yours.getByRole("button", { name: "Edit: Stretch." }).click();
+  await yours.getByRole("textbox").fill("Stretch every hour.");
+  await yours.getByRole("textbox").press("Enter");
+  await expect(yours.getByText("Stretch every hour.")).toBeVisible();
+
+  await yours.getByRole("button", { name: "Remove: Drink water." }).click();
+  await expect(yours.getByText("Drink water.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(yours.getByText("Drink water.")).toBeVisible();
+
+  // One topic at a time, or without the built-in ones.
+  await page.getByRole("button", { name: /^Telling the story/ }).click();
+  await expect(yours).toHaveCount(0);
+  await page.getByRole("button", { name: /^All/ }).click();
+  await page.getByRole("switch", { name: "Built-in lines" }).click();
+  await expect(page.getByRole("region", { name: "Telling the story" })).toHaveCount(0);
+  await expect(yours).toBeVisible();
+
+  // Kept over a reload, with nothing left over the edge at any width.
+  for (const width of [360, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.reload();
+    await expect(yours.getByText("Stretch every hour.")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  }
+});
+
+test("with no lines at all, Home still offers to add one", async ({ page }) => {
+  await login(page);
+  await page.evaluate(() => {
+    localStorage.setItem("home:quotes", "");
+    localStorage.setItem("home:techniques-off", "1");
+  });
+  await page.goto("/dashboard");
+  await page.getByRole("link", { name: "Add a reminder line" }).click();
+  await page.getByLabel("Add your own").fill("Drink water.");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
   await page.goto("/dashboard");
   await expect(page.getByText("Drink water.")).toBeVisible();
-
-  // The + on Home adds to the list, and Settings shows what it added.
-  await page.getByRole("button", { name: "Add a reminder line" }).click();
-  await page.getByLabel("What should Core remind you of?").fill("Stretch.");
-  await page.getByRole("button", { name: "Add line" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-
-  // With no lines of their own, the day's is a technique.
-  await page.goto("/dashboard/settings#home");
-  await expect(page.getByLabel("Core reminds you")).toHaveValue("Drink water.\nStretch.");
-  await page.getByRole("switch", { name: "Work techniques" }).click();
-  await page.getByLabel("Core reminds you").fill("");
-  await page.getByRole("button", { name: "Save lines" }).click();
-  await page.goto("/dashboard");
-  const line = await page.locator("figure", { hasText: "Core reminds you" }).locator("blockquote").textContent();
-  expect(TECHNIQUES.map((t) => t.do)).toContain(line);
 });
 
 // Home's sky on a given day and hour (coregateway#246, #248), whatever now is.

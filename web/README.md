@@ -74,11 +74,10 @@ Under the sky, Home is what there is to do, then tiles (coregateway#238, #253,
   usual week, not by the day's income (see Money's Plan). Beside it, the next
   event, reminder or due card and when it is. With nothing left today it is the
   first thing on the days after (calendars are read 30 days ahead).
-- *Core reminds you*: a line a day, one of your own or a **work technique**
+- *Core reminds you*: a line a day, one of your own or a built-in one
   (`src/lib/techniques.ts`): how to write an update, ask, push back or tell a
-  story at work, with words to try, and a few habits of successful people. The
-  **+** beside it adds lines of your own; Settings → Home edits and removes them,
-  and has a switch for the techniques. Your lines stay on that device.
+  story at work, and a few habits, most with words to try. **+** and **All**
+  open its page (below).
 - **Due today**: the cards due, how the default board stands, and from Friday
   the cards that will slip when a weekly board's week ends.
 - **Last note**: the last plain note or page. Notes standing for an expense,
@@ -90,6 +89,16 @@ Under the sky, Home is what there is to do, then tiles (coregateway#238, #253,
 Each tile grows into its page where the browser has view transitions
 (`src/lib/grow-page.ts`). From 768px up Home keeps its cards, with the budget as
 one thin row under the quests (`src/components/home/budget-line.tsx`).
+
+## Core reminds you
+
+`/dashboard/reminds-you` (`src/pages/dashboard/reminds-you.tsx`), opened from
+Home or Settings → Home: today's line, a field to add your own (Enter adds; a
+pasted list adds one a line), and every line there is, by topic. Tap one of
+yours to change it; the bin removes it, with Undo. A switch leaves out the
+built-in ones. Changing the list never changes today's line, unless that is the
+one you remove. Your lines stay on that device. From 1024px today's line and the
+field stay on the left while the list scrolls.
 
 ## Money on a phone
 
@@ -369,8 +378,8 @@ alone. The browser asks
 most every 15 minutes, sending only the city's position rounded to 0.1 degrees
 and the search you type. Add the province to find a small town ("San Juan La
 Union"). It is a forecast model's estimate for the area, not a reading, so a
-local shower can be missed; a trace of rain too light to notice is left out. The city and the list behind **Core reminds you** are in
-Settings → Home and stay on that device.
+local shower can be missed; a trace of rain too light to notice is left out. The city is in
+Settings → Home and stays on that device.
 
 Under the quests, on a wider screen, **Coming up** lists what is left of today: calendar events,
 reminders and due cards. Reminders of one name, and a due card of that name,
