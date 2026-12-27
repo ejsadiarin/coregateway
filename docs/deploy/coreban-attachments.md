@@ -268,11 +268,11 @@ A row with many `attempts` and a `last_error` means R2 keeps refusing that
 delete. The cleaner backs off up to an hour between tries and never gives
 up.
 
-**Backups**: attachments still have no copy outside R2. A note's text survives
-with `coredb`; its files do not. To do, after the k3s migration (decided
-2026-12-23): a nightly copy to B2 with rclone. Use `rclone copy`, or `sync`
-with `--backup-dir`: a plain `sync` repeats a deletion in the copy, so it
-would not protect against one.
+**Backups**: every night at 04:00, `backup-feed` on `sirius` copies the bucket
+with its own read-only token, and restic takes that copy to B2. How it works,
+how to replace its token, and how to put lost files back:
+[`homelab-backup-restore.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-backup-restore.md)
+section 2.6.
 
 **Turning attachments off**: remove `S3_ENDPOINT` from the Secret. New
 uploads are refused with the "not set up" message. Notes still load with
