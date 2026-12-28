@@ -93,6 +93,13 @@ Go on when the last line starts with "no migrations", when the files listed are
 only queries (`internal/db/queries/`), or after section 4.
 On "STOP", fix what it names and run it again: it doesn't mean there are none.
 
+**The order, when a service and the web both changed:** deploy the service,
+wait until its rollout has finished (step 6), then deploy the web. Never both in one
+commit when the web sends something new. An older service ignores a field it
+doesn't know and still answers "saved", so the app drops its copy and what was
+typed is lost (coregateway#272). The same goes for two services, when one sends the other
+something new: the one that receives it goes first.
+
 **4. Change the tag in `core-infra`.** This moves every image of that repo to
 its newest commit on `main`:
 
@@ -172,6 +179,10 @@ cd ~/personal/core-infra && git log --oneline -5 -- apps/coregateway
 git revert --no-edit <the deploy commit> && git push
 flux reconcile kustomization apps --with-source      # orion only
 ```
+
+Go back in the opposite order of the deploy: the web first, and once its rollout
+has finished, the service (section 3, "The order"). Open tabs keep the newer
+web until they are reloaded, so don't add anything meanwhile.
 
 This does not undo a migration, which is why they stay backward compatible.
 `kubectl rollout undo` works for a minute at most: Flux puts Git's version back.
