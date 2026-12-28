@@ -43,7 +43,7 @@ alias kc='kubectl -n coregateway'        # used below
 | App (`-l app=…`) | Repo | Image | Manifest |
 |---|---|---|---|
 | `coregateway-api`, `web`, `coremcp` | coregateway | `coregateway-api`, `coregateway-web`, `coremcp` | One file each |
-| `corefinance-api`, `corefinance-worker` (nightly at 00:05) | corefinance | `corefinance-api`, `corefinance-cron-worker` | One file each |
+| `corefinance-api`, `corefinance-worker` (hourly at :05) | corefinance | `corefinance-api`, `corefinance-cron-worker` | One file each |
 | `coredraw-api` | coredraw | `coredraw-api` | `coredraw-api.yaml` |
 | `coreban-api`, `coreban-journal`, `coreban-vault-worker` | coreban | `coreban-api`, all three | Three files, **always the same tag** |
 | `coredb`, `coredb-pooler-rw` | – | CloudNativePG | `coredb.yaml`, `coredb-pooler.yaml` |
@@ -128,6 +128,11 @@ Kubernetes kills the pod after 30 (`terminationGracePeriodSeconds`), so keep the
 wait below that. A request that needs longer, such as a large upload or
 export, can still be cut by a deploy: do it again.
 
+After deploying corefinance, look again once the clock has passed five past the
+hour: `corefinance-worker` is a CronJob, so the rollouts above don't cover it.
+Its "last run" in `,core-status` must be from this hour, with the new tag. A
+run that can't start is ended after 15 minutes, and the next hour tries again.
+
 A bad image does not take CORE down where two pods run, or one is replaced
 only once the new one is ready: the old pods keep serving and `rollout
 status` times out. Go to section 5 or 7.
@@ -199,7 +204,7 @@ By hand:
 | Is traffic blocked? | `https://hubble.lab.ejsadiarin.com`, namespace `coregateway` |
 | The database | `kubectl cnpg status coredb -n coregateway` |
 | A SQL prompt | `kubectl cnpg psql coredb -n coregateway -- -d coredb` (as the superuser: read only, unless you mean it) |
-| Last night's money job | `,core-status corefinance-worker` |
+| The last recurring-entries job | `,core-status corefinance-worker` |
 | Restart one app | `kc rollout restart deploy/<app>` |
 
 **Agents:** `coreban-journal`'s log, and any line about the journal in other
