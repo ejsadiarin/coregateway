@@ -487,6 +487,20 @@ not. Set how hard each kind alerts your phone, and
 when quests arrive, in Settings → Reminders; see
 [Alert levels](../services/coreban/README.md#alert-levels).
 
+## When CORE doesn't answer
+
+A page shows what this device last saved when it can't load. The header says so:
+**Offline** when the device has no connection, **Can't reach CORE** when it has
+one but the server or its database doesn't answer. Tap either for what it means.
+
+`src/lib/reach.ts` watches every read of the API. A service whose reads get no
+answer or a 5xx for 3 seconds shows the mark. The failed read is then asked
+again every 15 seconds while the page is in view; once it is answered, the mark
+goes and what failed is loaded again. Every page notices within about a minute,
+because the bell reads that often. Not counted: writes (the Outbox queue shows
+those), reads that depend on another site (link previews, exchange rates), and a
+503 in JSON, which is how CORE says one feature is off.
+
 ## Loading
 
 What a phone downloads to open Core is kept small:

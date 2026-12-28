@@ -130,6 +130,10 @@ _Avoid_: pending, unsynced, draft, failed
 What each page last loaded, saved on the device so the page shows it offline. Replaced whenever the page loads fresh; cleared on sign-out.
 _Avoid_: cache, offline copy, snapshot
 
+**Can't reach CORE**:
+The header's mark while the device is online but the server or its database doesn't answer, so pages show last-seen data. Told apart from **Offline**, which is the device having no connection.
+_Avoid_: server error, disconnected, down
+
 **Edit time**:
 When a field of a record was last changed, by the device that changed it, capped at the service's clock. A change applies only to fields where it is newer, so the latest edit of each field wins.
 _Avoid_: updated at, timestamp, version

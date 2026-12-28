@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "@/contexts/auth-context";
 import { ToastProvider } from "@/components/ui/toast";
+import { watchReach } from "@/hooks/use-reach";
 import { fetchPage, fetchPagesLater } from "@/lib/lazy-page";
 import App from "./App";
 import { PageErrorBoundary } from "@/components/layout/page-error-boundary";
@@ -23,6 +24,9 @@ if (import.meta.env.PROD && navigator.storage?.persist) {
     .then((kept) => kept || navigator.storage.persist())
     .catch(() => {});
 }
+
+// Before the first read, so the header can say when CORE stops answering.
+watchReach();
 
 // The page being opened is fetched now, beside the session check rather than
 // after it; the others once this one is up.
