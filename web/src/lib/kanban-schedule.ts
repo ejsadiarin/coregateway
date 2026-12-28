@@ -128,16 +128,10 @@ export function queuedReminderNote(r: KanbanReminder, now = Date.now()): Reminde
   if (!r.next_fire_at) return { tone: "pending", text: "Waiting to send." };
   const at = Date.parse(r.next_fire_at);
   if (at > now) return { tone: "pending", text: "Waiting to send." };
-  // Only a new reminder sends late; an edit whose time passed is saved
-  // without sending that time (coreban ADR-0007).
-  if (r.queued.edit) {
-    return {
-      tone: "warning",
-      text:
-        r.schedule.kind === "once"
-          ? "Waiting to send; its time has passed, so it won't send."
-          : "Waiting to send; its time has passed, so it won't send then. Its next time will.",
-    };
+  // A one-off sends late whether it is new or was moved; a recurring one
+  // only when it is new (coreban ADR-0007).
+  if (r.queued.edit && r.schedule.kind !== "once") {
+    return { tone: "warning", text: "Waiting to send; its time has passed, so it won't send then. Its next time will." };
   }
   if (now - at <= 24 * 60 * 60 * 1000) {
     return { tone: "warning", text: "Waiting to send; its time passed, so it will send late." };
@@ -168,10 +162,13 @@ export function reminderStatus(r: KanbanReminder, currentYear: number): Reminder
       const { tone, text } = pausedReason[r.paused];
       return { tone, text: `Set for ${at} · ${text}` };
     }
+    // Past, with an error: no target could take it, and coreban is trying again.
+    if (r.last_delivery?.error && Date.parse(r.next_fire_at) <= Date.now()) return deliveryNote(r.last_delivery);
     return { tone: "pending", text: `Next: ${at}` };
   }
   const d = r.last_delivery;
   if (!d) return { tone: "done", text: "Nothing left to send" };
+  if (d.error?.startsWith(UNSURE)) return deliveryNote(d);
   if (d.error) return { tone: "error", text: `Couldn't send ${wall(d.at)}: ${d.error}` };
   return { tone: "done", text: `Sent${d.late ? " late," : ""} ${wall(d.at)}` };
 }
@@ -194,8 +191,13 @@ export function pausedNote(r: KanbanReminder): ReminderStatus | null {
   return { tone, text: text[0].toUpperCase() + text.slice(1) };
 }
 
+// UNSURE starts coreban's words for a reminder claimed and never heard of
+// again (reminder.MayNotHaveSent): nobody knows whether it rang.
+const UNSURE = "it may not have been sent";
+
 // deliveryNote says how a send went, without its time.
 export function deliveryNote(d: NonNullable<KanbanReminder["last_delivery"]>): ReminderStatus {
+  if (d.error?.startsWith(UNSURE)) return { tone: "error", text: `May not have been sent${d.error.slice(UNSURE.length)}` };
   if (d.error) return { tone: "error", text: `Couldn't send: ${d.error}` };
   return { tone: "done", text: d.late ? "Sent late" : "Sent" };
 }

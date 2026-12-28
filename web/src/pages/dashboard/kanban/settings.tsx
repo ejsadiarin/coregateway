@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { useUserTimezone, userTimezoneKey } from "@/hooks/use-user-timezone";
 import { saveUserTimezone, type UserTimezone } from "@/lib/user-timezone";
 import { zoneLabel } from "@/lib/kanban-schedule";
-import { pushAvailability, registerDevice, thisDevice, turnOffPush, turnOnPush } from "@/lib/web-push";
+import { pushAvailability, registerDevice, rememberPush, thisDevice, turnOffPush, turnOnPush } from "@/lib/web-push";
 import { AlertSettings } from "./alert-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -249,6 +249,7 @@ type DeviceState = "loading" | "on" | "off" | "install-first" | "blocked" | "uns
 // here as CORE notifications (coreban#56). It renews the device with
 // coreban whenever it finds it on, in case coreban forgot it.
 function ThisDevice() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const [state, setState] = useState<DeviceState>("loading");
   const [error, setError] = useState("");
@@ -282,6 +283,7 @@ function ThisDevice() {
         setState("off");
       } else {
         await turnOnPush();
+        rememberPush(user?.id ?? null);
         setState("on");
       }
     } catch (err) {

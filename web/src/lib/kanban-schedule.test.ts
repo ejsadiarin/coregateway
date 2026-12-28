@@ -103,10 +103,22 @@ describe("a reminder still waiting to send", () => {
     expect(queuedReminderNote(stale, now)?.text).toMatch(/won't send/);
   });
 
-  it("never promises a late send for an edit of a reminder coreban has", () => {
-    const edited = reminder({ next_fire_at: "2026-11-29T11:00:00Z", queued: { state: "waiting", edit: true } });
-    expect(queuedReminderNote(edited, now)?.text).toMatch(/won't send/);
-    expect(queuedReminderNote(edited, now)?.text).not.toMatch(/late/);
+  it("sends a moved one-off late too, but not a changed recurring one", () => {
+    const moved = reminder({ next_fire_at: "2026-11-29T11:00:00Z", queued: { state: "waiting", edit: true } });
+    expect(queuedReminderNote(moved, now)?.text).toMatch(/will send late/);
+    const daily = { ...moved, schedule: { kind: "daily" as const, time: "11:00" } };
+    expect(queuedReminderNote(daily, now)?.text).toMatch(/won't send then/);
+  });
+
+  it("says when one may not have gone out, and when it is being tried again", () => {
+    const at = "2026-11-29T11:00:00Z";
+    const unsure = { at, late: false, error: "it may not have been sent: Core stopped while sending it" };
+    expect(reminderStatus({ ...reminder({ last_delivery: unsure }), queued: undefined }, 2026)).toEqual({
+      tone: "error",
+      text: "May not have been sent: Core stopped while sending it",
+    });
+    const trying = { ...reminder({ next_fire_at: "2026-01-02T11:00:00Z", last_delivery: { at, late: false, error: "ntfy unreachable" } }), queued: undefined };
+    expect(reminderStatus(trying, 2026)).toEqual({ tone: "error", text: "Couldn't send: ntfy unreachable" });
   });
 
   it("says why a refused one couldn't send, and leaves a sent one alone", () => {

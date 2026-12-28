@@ -243,7 +243,7 @@ export function withQueuedReminders(
   if (writes.length === 0) return reminders;
   let list = [...(reminders ?? [])];
   // Reminders still waiting to be created: an edit to one is part of a new
-  // reminder, which sends late; an edit to one coreban has does not.
+  // reminder, so a recurring one sends late too (queuedReminderNote).
   const creating = new Set(
     writes.filter((i) => i.kind === "kanban-reminder").map((i) => (i.shows as ReminderShows).reminder.id),
   );

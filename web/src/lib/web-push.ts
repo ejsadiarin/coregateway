@@ -81,6 +81,12 @@ export async function turnOnPush(): Promise<PushSubscription> {
   if (!reg) throw new Error("This browser can't take notifications from CORE.");
   const permission = await Notification.requestPermission();
   if (permission !== "granted") throw new Error("Notifications weren't allowed. Allow them for CORE in the browser's settings.");
+  return subscribe();
+}
+
+async function subscribe(): Promise<PushSubscription> {
+  const reg = await registration();
+  if (!reg) throw new Error("This browser can't take notifications from CORE.");
   const key = fromBase64Url(await publicKey());
   let sub = await reg.pushManager.getSubscription();
   if (sub && !sameKey(sub.options.applicationServerKey, key)) {
@@ -92,21 +98,78 @@ export async function turnOnPush(): Promise<PushSubscription> {
   return sub;
 }
 
+// PUSH_FOR is the account push is on for in this browser. A browser can lose
+// its subscription, and coreban can forget it, without anyone being told
+// (coregateway#278); this is how CORE knows to put it back.
+const PUSH_FOR = "push:on-for";
+
+const pushFor = () => {
+  try {
+    return localStorage.getItem(PUSH_FOR);
+  } catch {
+    return null;
+  }
+};
+
+export function rememberPush(userId: string | null) {
+  try {
+    if (userId) localStorage.setItem(PUSH_FOR, userId);
+    else localStorage.removeItem(PUSH_FOR);
+  } catch {
+    // Private browsing: opening Settings still renews it.
+  }
+}
+
+// renewPush makes sure coreban still knows this device, each time CORE opens
+// signed in as userId. It never asks for anything: only a device where push is
+// already on for this account, and allowed, is renewed. A subscription from
+// before accounts were remembered counts as this one's, as in Settings.
+export async function renewPush(userId: string): Promise<void> {
+  const on = pushFor();
+  if (on !== null && on !== userId) return;
+  if ((await pushAvailability()) !== "ready" || Notification.permission !== "granted") return;
+  const sub = await thisDevice();
+  if (!sub && on === null) return;
+  await (sub ? registerDevice(sub) : subscribe());
+  rememberPush(userId);
+}
+
 function sameKey(a: ArrayBuffer | null, b: Uint8Array): boolean {
   if (!a || a.byteLength !== b.byteLength) return false;
   const view = new Uint8Array(a);
   return view.every((v, i) => v === b[i]);
 }
 
-// turnOffPush stops reminders reaching this device: coreban forgets it,
-// then the browser drops the subscription. Signing out calls it too, while
-// the session still works, so the next account here doesn't get them.
-export async function turnOffPush(): Promise<void> {
-  const sub = await thisDevice();
-  if (!sub) return;
+async function forgetDevice(sub: PushSubscription): Promise<void> {
   await fetch(`${pushUrl}/devices?endpoint=${encodeURIComponent(sub.endpoint)}`, {
     method: "DELETE",
     credentials: "include",
   }).catch(() => {});
+}
+
+// turnOffPush stops reminders reaching this device: coreban forgets it,
+// then the browser drops the subscription.
+export async function turnOffPush(): Promise<void> {
+  rememberPush(null);
+  const sub = await thisDevice();
+  if (!sub) return;
+  await forgetDevice(sub);
   await sub.unsubscribe();
+}
+
+// signOutOfPush runs signOut and stops this account's reminders on this
+// device, so the next account here doesn't get them. coreban is told first,
+// while the session still works; if signing out then fails, the owner is
+// still signed in and gets their reminders back (coregateway#278).
+export async function signOutOfPush(signOut: () => Promise<void>): Promise<void> {
+  const sub = await thisDevice().catch(() => null);
+  if (sub) await forgetDevice(sub);
+  try {
+    await signOut();
+  } catch (e) {
+    if (sub) await registerDevice(sub).catch(() => {});
+    throw e;
+  }
+  rememberPush(null);
+  await sub?.unsubscribe().catch(() => false);
 }

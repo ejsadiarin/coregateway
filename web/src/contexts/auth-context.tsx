@@ -11,7 +11,7 @@ import {
     signedInOnDevice,
 } from "@/lib/last-seen";
 import { forgetLastSeen, queryClient, setAsideLastSeen } from "@/contexts/query-context";
-import { turnOffPush } from "@/lib/web-push";
+import { renewPush, signOutOfPush } from "@/lib/web-push";
 
 interface AuthContextType {
     user: User | null;
@@ -61,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             owner.current = u.id;
             rememberSignedIn(u);
             rememberLastAccount(u.id);
+            void renewPush(u.id).catch(() => {}); // offline: the next open tries again
         } else {
             forgetSignedIn();
         }
@@ -104,8 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // session can still say so), ends the session, then clears this
     // account's last-seen data from the device and from memory.
     const logout = async (): Promise<void> => {
-        await turnOffPush().catch(() => {});
-        await api.logout();
+        await signOutOfPush(api.logout);
         const id = user?.id ?? owner.current;
         forgetSignedIn();
         forgetLastAccount();
