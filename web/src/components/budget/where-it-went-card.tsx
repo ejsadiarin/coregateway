@@ -2,7 +2,7 @@ import { useWeekStart } from '@/lib/week-start';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FillBar } from '@/components/ui/fill-bar';
 import { useCategoryBreakdown, useFiftyThirtyTwenty } from '@/hooks/use-budget';
-import { budgetPeriodBounds, previousBudgetPeriod } from '@/lib/budget-period';
+import { budgetPeriodBounds, previousBudgetPeriod, todayISODate } from '@/lib/budget-period';
 import { formatPeso, formatRate } from '@/lib/format';
 import { compareCategories, needsWantsSplit } from '@/lib/where-it-went';
 import { WaitingLine } from './waiting-line';
@@ -18,12 +18,13 @@ export function WhereItWentCard({ period, date, className }: WhereItWentCardProp
   const weekStart = useWeekStart();
   const current = budgetPeriodBounds(period, date, weekStart);
   const previous = previousBudgetPeriod(period, date, weekStart);
-  const { data: currentRows, isLoading, error } = useCategoryBreakdown(
-    current.start_date,
-    current.end_date,
-  );
+  // Through today, as Money out: what is only planned hasn't gone anywhere
+  // yet (coregateway#282). A period still ahead has no days to ask for.
+  const today = todayISODate();
+  const through = current.end_date < today ? current.end_date : today;
+  const { data: currentRows, isLoading, error } = useCategoryBreakdown(current.start_date, through);
   const { data: previousRows } = useCategoryBreakdown(previous.start_date, previous.end_date);
-  const { data: split } = useFiftyThirtyTwenty(current.start_date, current.end_date);
+  const { data: split } = useFiftyThirtyTwenty(current.start_date, through);
 
   const changes = compareCategories(currentRows ?? [], previousRows ?? []);
   const priorities = needsWantsSplit(
@@ -31,6 +32,8 @@ export function WhereItWentCard({ period, date, className }: WhereItWentCardProp
     Number(split?.wants) || 0,
     Number(split?.savings) || 0,
   );
+
+  const paidBack = Number(split?.total_reimbursements) || 0;
 
   return (
     <Card className={className} data-testid="where-it-went-card">
@@ -117,11 +120,17 @@ export function WhereItWentCard({ period, date, className }: WhereItWentCardProp
                   <span className="text-sm font-semibold font-mono tabular-nums">{formatPeso(priorities.savings)}</span>
                 </p>
               )}
+              {paidBack > 0 && (
+                <p className="flex items-baseline gap-2">
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">Paid back</span>
+                  <span className="text-sm font-semibold font-mono tabular-nums">{`\u2212${formatPeso(paidBack)}`}</span>
+                </p>
+              )}
               <p className="flex items-baseline gap-2">
                 <span className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground font-mono">
                   Total spent
                 </span>
-                <span className="text-sm font-semibold font-mono tabular-nums">{formatPeso(priorities.total)}</span>
+                <span className="text-sm font-semibold font-mono tabular-nums">{formatPeso(priorities.total - paidBack)}</span>
               </p>
             </div>
           </>

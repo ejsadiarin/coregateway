@@ -129,6 +129,21 @@ glyph in its corner (`src/components/budget/money-tiles.tsx`).
   what is planned and how long the money lasts. It is read only when opened,
   and stays open or shut on that device.
 
+### One figure, everywhere
+
+The same question has one answer on every screen (coregateway#269, #270, #282):
+
+- **Today and this week**: what is left goes by your usual week, on Home, a
+  phone and a wide screen. A month, and any other period, is money in less
+  spending and bills.
+- **A shared bill** counts as what it cost you: the bill less the shares paid
+  back (`costPHP` in `src/lib/ledger.ts`). Money paid back is not income.
+- **Where it went** stops at today, as Money out does, and has a row for
+  spending without a category.
+- **Lasts N days** leaves savings and investments out.
+- **The Feed's "This month"** is Money's month.
+- **Pending** means dated after today, whatever was stored when it was saved.
+
 ## Expenses and Incomes
 
 `/dashboard/budget/expenses` and `/incomes` (coregateway#263,

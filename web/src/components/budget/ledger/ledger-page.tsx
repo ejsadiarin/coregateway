@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { useTags } from "@/hooks/use-budget";
 import { useExchangeRates } from "@/hooks/use-exchange-rates";
 import { tagsOf, useEntries, useEntryTags, useKindCategories, useRules } from "@/hooks/use-ledger";
-import { byCategory, byMonth, counted, money, nextDue, phpTotal, signed, splitUpcoming, type Entry, type LedgerKind, type Rule } from "@/lib/ledger";
+import { REIMBURSEMENT, byCategory, byMonth, counted, money, nextDue, phpTotal, signed, splitUpcoming, type Entry, type LedgerKind, type Rule } from "@/lib/ledger";
 import {
   NO_FILTER,
   activeCount,
@@ -568,6 +568,9 @@ function MonthBreakdown({
           );
         })}
       </ul>
+      {kind === "income" && entries.some((e) => e.categoryId === REIMBURSEMENT && counted(e) && e.date.startsWith(month)) && (
+        <p className="text-xs text-muted-foreground">Money paid back isn't counted as income, here or in Money.</p>
+      )}
     </section>
   );
 }

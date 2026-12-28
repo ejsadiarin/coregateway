@@ -35,6 +35,7 @@ describe("monthDays", () => {
     status: "posted" | "skipped" | "pending" = "posted",
     currency = "PHP",
   ) => ({
+    id: `${kind}-${date}`,
     date,
     kind,
     amount,
@@ -130,22 +131,23 @@ describe("comingUp", () => {
 
 describe("monthSummary", () => {
   it("says what was spent, received and is left, and how much of the income is gone", () => {
-    expect(monthSummary({ total_income: 9500, total_expense: 6842, remaining: 2658 })).toEqual({
+    expect(monthSummary({ funded: 9500, spent: 6842, bills_still_due: 500, left: 2158 })).toEqual({
       spent: 6842,
       received: 9500,
-      left: 2658,
+      bills: 500,
+      left: 2158,
       pct: 72,
     });
   });
 
   it("has no share when nothing came in, and caps it when spending passed income", () => {
-    expect(monthSummary({ total_income: 0, total_expense: 300, remaining: -300 })?.pct).toBeUndefined();
-    expect(monthSummary({ total_income: 100, total_expense: 250, remaining: -150 })?.pct).toBe(100);
+    expect(monthSummary({ funded: 0, spent: 300, bills_still_due: 0, left: -300 })?.pct).toBeUndefined();
+    expect(monthSummary({ funded: 100, spent: 250, bills_still_due: 0, left: -150 })?.pct).toBe(100);
   });
 
   it("reads decimal strings, and makes no summary of amounts that aren't numbers", () => {
-    expect(monthSummary({ total_income: "1000.50", total_expense: "250", remaining: "750.50" })?.left).toBe(750.5);
-    expect(monthSummary({ total_income: "n/a", total_expense: 0, remaining: 0 })).toBeUndefined();
+    expect(monthSummary({ funded: "1000.50", spent: "250", bills_still_due: "0", left: "750.50" })?.left).toBe(750.5);
+    expect(monthSummary({ funded: "n/a", spent: 0, bills_still_due: 0, left: 0 })).toBeUndefined();
   });
 });
 

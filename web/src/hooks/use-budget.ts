@@ -18,7 +18,6 @@ import {
   createIncome,
   updateIncome,
   deleteIncome,
-  fetchBudgetRemaining,
   fetchCategoryBreakdown,
   fetchFiftyThirtyTwenty,
   fetchCurrentTotalMoney,
@@ -36,7 +35,6 @@ import type {
   Income,
   CreateIncomeRequest,
   UpdateIncomeRequest,
-  BudgetRemainingResponse,
   CategoryBreakdown,
   PaginatedResponse,
   FiftyThirtyTwentyResponse,
@@ -86,7 +84,6 @@ export const budgetKeys = {
   recurringIncomes: () => [...budgetKeys.all, 'recurringIncomes'] as const,
   recurringExpenses: () => [...budgetKeys.all, 'recurringExpenses'] as const,
 
-  budgetRemainingRoot: () => [...budgetKeys.all, 'budgetRemaining'] as const,
 
   stats: () => [...budgetKeys.all, 'stats'] as const,
 
@@ -114,7 +111,6 @@ export function invalidateMoneyReads(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: budgetKeys.periodBudgetRoot() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.outlookRoot() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.cashFlowRoot() });
-  queryClient.invalidateQueries({ queryKey: budgetKeys.budgetRemainingRoot() });
   queryClient.invalidateQueries({ queryKey: budgetKeys.stats() });
 }
 
@@ -346,14 +342,6 @@ export function useDeleteIncome() {
       queryClient.invalidateQueries({ queryKey: budgetKeys.incomes() });
       invalidateMoneyReads(queryClient);
     }
-  });
-}
-
-export function useBudgetRemaining() {
-  return useQuery<BudgetRemainingResponse>({
-    queryKey: budgetKeys.budgetRemainingRoot(),
-    queryFn: fetchBudgetRemaining,
-    staleTime: 0
   });
 }
 

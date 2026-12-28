@@ -5,7 +5,7 @@
 import { addDays, format, getDay, getDaysInMonth, parseISO } from "date-fns";
 import { CLOCK, phpAmount } from "@/lib/format";
 import { dayInWeek, type WeekStart } from "@/lib/week-start";
-import { cadenceLabel, ruleLabel, type Cadence, type Entry, type LedgerKind } from "@/lib/ledger";
+import { cadenceLabel, costPHP, paidShareIncomes, ruleLabel, type Cadence, type Entry, type LedgerKind } from "@/lib/ledger";
 
 type Status = Entry["status"];
 
@@ -61,16 +61,17 @@ export interface DayCell {
 // blanks (null) before its first day, then each day.
 export function monthDays(
   month: string,
-  entries: Pick<Entry, "date" | "kind" | "amount" | "currency" | "status" | "conversion">[],
+  entries: Pick<Entry, "id" | "date" | "kind" | "amount" | "currency" | "status" | "conversion" | "shares">[],
   noteDays: Set<string>,
   today: string,
   start: WeekStart,
 ): (DayCell | null)[] {
   const first = parseISO(`${month}-01`);
   const nets = new Map<string, number>();
+  const paidBack = paidShareIncomes(entries as Entry[]);
   for (const e of entries) {
-    if (e.status !== "posted" || !e.date.startsWith(month)) continue;
-    const amount = phpAmount(e);
+    if (e.status !== "posted" || !e.date.startsWith(month) || paidBack.has(e.id)) continue;
+    const amount = e.kind === "income" ? phpAmount(e) : costPHP(e, e.shares);
     nets.set(e.date, (nets.get(e.date) ?? 0) + (e.kind === "income" ? amount : -amount));
   }
   const cells: (DayCell | null)[] = Array.from({ length: dayInWeek(getDay(first), start) }, () => null);
@@ -150,22 +151,25 @@ export function comingUp(
 export interface MonthSummary {
   spent: number;
   received: number;
+  bills: number;
   left: number;
   pct: number | undefined;
 }
 
-// monthSummary reads corefinance's remaining-budget answer for the month.
+// monthSummary reads the month's period budget, the one Money shows too
+// (coregateway#270). bills are the ones still due, already taken off left.
 // Amounts may come as decimal strings; one that isn't a number at all makes
 // no summary, rather than a row of dashes.
 export function monthSummary(r: {
-  total_income: number | string;
-  total_expense: number | string;
-  remaining: number | string;
+  funded: number | string;
+  spent: number | string;
+  bills_still_due: number | string;
+  left: number | string;
 }): MonthSummary | undefined {
-  const [received, spent, left] = [r.total_income, r.total_expense, r.remaining].map(Number);
-  if (![received, spent, left].every(Number.isFinite)) return undefined;
+  const [received, spent, bills, left] = [r.funded, r.spent, r.bills_still_due, r.left].map(Number);
+  if (![received, spent, bills, left].every(Number.isFinite)) return undefined;
   const pct = received > 0 ? Math.min(100, Math.round((spent / received) * 100)) : undefined;
-  return { spent, received, left, pct };
+  return { spent, received, bills, left, pct };
 }
 
 // shortNet is a day's net as a calendar cell fits it: "+500", "−1.3k",

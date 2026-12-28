@@ -451,9 +451,9 @@ describe("feedDays", () => {
   });
 
   it("nets a day's live, posted budget records", () => {
-    const exp = { amount: 150, status: "posted" } as unknown as Expense;
-    const inc = { amount: 500, status: "posted" } as unknown as Income;
-    const skipped = { amount: 500, status: "skipped" } as unknown as Income;
+    const exp = { amount: 150, status: "posted", expense_date: "2026-11-13" } as unknown as Expense;
+    const inc = { amount: 500, status: "posted", date: "2026-11-13" } as unknown as Income;
+    const skipped = { amount: 500, status: "skipped", date: "2026-11-13" } as unknown as Income;
     const notes = [
       at("e", "2026-11-13T09:00:00", { kind: "expense", deleted: false, record_id: "e", expense: exp }),
       at("i", "2026-11-13T09:00:00", { kind: "income", deleted: false, record_id: "i", income: inc }),
@@ -465,8 +465,8 @@ describe("feedDays", () => {
   });
 
   it("nets live posted records at their fixed PHP amount, keeping deleted snapshots out", () => {
-    const exp = { amount: 100, currency: "USD", amount_php: "6157.30", status: "posted" } as unknown as Expense;
-    const inc = { amount: 500, currency: "PHP", amount_php: "500", status: "posted" } as unknown as Income;
+    const exp = { amount: 100, currency: "USD", amount_php: "6157.30", status: "posted", expense_date: "2026-11-13" } as unknown as Expense;
+    const inc = { amount: 500, currency: "PHP", amount_php: "500", status: "posted", date: "2026-11-13" } as unknown as Income;
     const notes = [
       at("e", "2026-11-13T09:00:00", { kind: "expense", deleted: false, record_id: "e", expense: exp }),
       at("i", "2026-11-13T09:00:00", { kind: "income", deleted: false, record_id: "i", income: inc }),

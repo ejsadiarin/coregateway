@@ -458,12 +458,14 @@ function Glance({ budget, period, back }: { budget?: PeriodBudgetResponse; perio
 
 function Figures({ budget, period, date, back, onDay }: { budget?: PeriodBudgetResponse; period: BudgetPeriod; date: string; back: number; onDay: (date: string) => void }) {
   const { data: hand } = useCurrentTotalMoney();
+  // The Plan tab's figure, so "Lasts" means one thing.
+  const lasts = useOutlook().data?.money.lasts_days ?? null;
   const card = "rounded-xl shadow-none";
   return (
     <div className="space-y-2 pb-2">
       <Tiles>
         {hand && <Tile icon={CalendarClock} label="Planned" value={wholePeso(Number(hand.committed))} note="Dated after today." />}
-        {hand && hand.runway_days !== null && <Tile icon={Hourglass} label="Lasts" value={`${hand.runway_days} ${hand.runway_days === 1 ? "day" : "days"}`} note="At your usual pace." />}
+        {lasts !== null && <Tile icon={Hourglass} label="Lasts" value={`${lasts} ${lasts === 1 ? "day" : "days"}`} note="At your usual pace, savings aside." />}
         {budget && back === 0 && (
           <Tile icon={History} label={period === "day" ? "This time yesterday" : `Same point last ${period}`} value={wholePeso(Number(budget.previous_spent_to_point))} note="Spent by then." />
         )}

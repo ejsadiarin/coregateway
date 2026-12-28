@@ -25,7 +25,6 @@ import type {
   UpdateIncomeRequest,
   RecurringIncomeWithNextDate,
   RecurringExpenseRule,
-  BudgetRemainingResponse,
   PaginatedResponse,
   PaginationParams,
   SavingsRateResponse,
@@ -879,16 +878,6 @@ export async function skipExpense(data: SkipExpenseRequest): Promise<{ status: s
   if (!res.ok) {
     const error = await res.json().catch(() => ({ error: 'Failed to skip expense occurrence' }));
     throw new Error(error.error || 'Failed to skip expense occurrence');
-  }
-  return res.json();
-}
-
-export async function fetchBudgetRemaining(): Promise<BudgetRemainingResponse> {
-  const res = await fetch(url + '/api/budget/remaining', {
-    credentials: 'include'
-  });
-  if (!res.ok) {
-    throw new Error(`Error fetching budget remaining: ${res.status}`);
   }
   return res.json();
 }

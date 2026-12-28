@@ -1,7 +1,7 @@
 import { InPesos } from "@/components/budget/in-pesos";
 import { type DragEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
-import { canSkip, entryOf, sharesOf, shareTotals } from "@/lib/ledger";
+import { useEntries, useEntryTags, useKindCategories, useRules, useToggleSkip } from "@/hooks/use-ledger";
+import { canSkip, entryOf, paidShareIncomes, sharesOf, shareTotals } from "@/lib/ledger";
 import { SharesChecklist } from "@/components/budget/ledger/shares-checklist";
 import { withQueuedShares } from "@/lib/outbox-shares";
 import { budgetChips } from "@/lib/feed-rail";
@@ -53,6 +53,7 @@ import {
   copyText,
   dayKey,
   dayNet,
+  recordStatus,
   deleteRecordPrompt,
   feedDays,
   deleteNote,
@@ -328,10 +329,10 @@ function BudgetLine({ link, categoryName }: { link: NoteLink; categoryName?: Cat
     [rules, categories, tags, tagIds],
   );
   if (!r) return <LinkLine link={link} categoryName={categoryName} />;
-  const chips = budgetChips(r, ctx);
+  const status = recordStatus(r);
+  const chips = budgetChips({ ...r, status }, ctx);
   const income = link.kind === "income";
   const Icon = linkIcons[link.kind];
-  const status = r.status ?? "posted";
   const muted = status !== "posted";
   // A fronted bill reads as what it cost the owner: the bill less the
   // shares paid back, with the bill beside it once any are (corefinance#35).
@@ -1092,6 +1093,8 @@ export default function FeedPage() {
     [notes, showArchived, filter],
   );
   const days = feedDays(shown);
+  const bills = useEntries("expense").data;
+  const paidBack = useMemo(() => paidShareIncomes(bills ?? []), [bills]);
   // Each note's place counted from the newest, so the bottom of the Feed,
   // where it opens, arrives first.
   const fromNewest = useMemo(() => {
@@ -2169,7 +2172,7 @@ export default function FeedPage() {
         {shown.length > 0 && (
           <div className="grid grid-cols-1 gap-3">
             {days.map((day) => {
-              const { net, any } = dayNet(day.notes);
+              const { net, any } = dayNet(day.notes, paidBack);
               return (
                 <section key={day.key} id={`feed-day-${day.key}`} aria-label={day.label} className="grid scroll-mt-4 grid-cols-1 gap-3">
                   <div className="flex items-center gap-3 py-1">

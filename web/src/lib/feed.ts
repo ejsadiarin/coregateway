@@ -8,6 +8,7 @@ import { columnOption } from "@/lib/kanban-columns";
 import { CLOCK, formatPeso, phpAmount } from "@/lib/format";
 import { apiBaseUrl } from "@/lib/api";
 import type { RecordRef } from "@/lib/feed-search";
+import { costPHP, sharesOf, statusOf } from "@/lib/ledger";
 
 const notesUrl = `${apiBaseUrl}/api/coreban/notes`;
 
@@ -321,18 +322,22 @@ export function feedDays(notes: Note[], now: Date = new Date()): FeedDay[] {
   return days;
 }
 
+// recordStatus is a budget record's status for its date (statusOf).
+export const recordStatus = (r: Expense | Income) => statusOf(r.status, ("expense_date" in r ? r.expense_date : r.date).slice(0, 10));
+
 // dayNet is a day's income less its spending, over the live, posted budget
-// records its notes show.
-export function dayNet(notes: Note[]): { net: number; any: boolean } {
+// records its notes show: an expense at the owner's cost, so paidBack, the
+// incomes that paid a share of one (paidShareIncomes), are left out.
+export function dayNet(notes: Note[], paidBack: Set<string> = new Set()): { net: number; any: boolean } {
   let net = 0;
   let any = false;
   for (const n of notes) {
     const l = n.link;
     if (!isBudgetLink(l) || l.deleted) continue;
     const r = budgetRecordOf(l);
-    if (!r || (r.status ?? "posted") !== "posted") continue;
+    if (!r || paidBack.has(r.id) || recordStatus(r) !== "posted") continue;
     any = true;
-    net += (l.kind === "income" ? 1 : -1) * phpAmount(r);
+    net += "expense_date" in r ? -costPHP(r, sharesOf(r)) : phpAmount(r);
   }
   return { net, any };
 }

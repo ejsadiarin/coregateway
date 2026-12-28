@@ -1,5 +1,5 @@
 import { addDays, addMonths, addYears, format, getDate, getDaysInMonth, parseISO, setDate } from "date-fns";
-import { addCurrencyAmount, currencyTotals, phpAmount, type CurrencyTotal } from "./format";
+import { addCurrencyAmount, currencyTotals, phpAmount, type CurrencyTotal, type PHPAmountSource } from "./format";
 import type { Category, Expense, Income } from "@/types/api";
 
 // The Expenses and Incomes pages share one layout: the rules on top, the
@@ -89,6 +89,18 @@ export interface Rule {
   active: boolean;
 }
 
+// statusOf is a record's status for its date: "pending" means dated after
+// today. The stored word was right when it was saved, and nothing changes it
+// when the date comes (coregateway#269).
+export function statusOf(stored: Entry["status"] | undefined, date: string, now: string = today()): Entry["status"] {
+  if (stored === "skipped") return "skipped";
+  return date > now ? "pending" : "posted";
+}
+
+// REIMBURSEMENT is corefinance's income category for money paid back to the
+// owner. Its ids are fixed (corefinance ADR-0002).
+export const REIMBURSEMENT = "00000000-0000-4000-8000-000000000204";
+
 const day = (s: string | undefined | null) => (s ? s.slice(0, 10) : "");
 
 // cleanNotes hides the marker the November backfill left on the entries it
@@ -142,7 +154,7 @@ export function entryOf(kind: LedgerKind, r: Expense | Income): Entry {
     notes: cleanNotes(r.notes),
     marker: r.notes?.match(/\[backfill:[^\]]*\]/)?.[0],
     priority: (r.priority as Priority) || "want",
-    status: r.status || "posted",
+    status: statusOf(r.status, day("expense_date" in r ? r.expense_date : r.date)),
     ruleId: r.source_rule_id || undefined,
     createdAt: r.created_at,
     ...totals,
@@ -168,6 +180,31 @@ export function shareTotals(amount: number, shares: Share[]): { paidBack: number
   const paidBack = shares.filter((s) => s.paid).reduce((sum, s) => sum + s.amount, 0);
   const stillOwed = shares.filter((s) => !s.paid).reduce((sum, s) => sum + s.amount, 0);
   return { paidBack, stillOwed, ownerCost: amount - paidBack };
+}
+
+// costPHP is what an expense cost the owner in pesos: the bill less the shares
+// paid back, at the bill's own rate, as corefinance's reports count it
+// (its ADR-0005 and expense_owner_costs view).
+export function costPHP(record: PHPAmountSource, shares: Share[] | undefined): number {
+  const php = phpAmount(record);
+  const amount = Number(record.amount);
+  const { paidBack } = shareTotals(amount, shares ?? []);
+  if (paidBack === 0) return php;
+  return paidBack >= amount ? 0 : Math.round((php - paidBack * (php / amount)) * 100) / 100;
+}
+
+// totalPHP is what an entry adds to a total: an expense at the owner's cost,
+// and an income unless it is money paid back, which Money doesn't count as
+// income either (coregateway#282).
+export function totalPHP(e: Entry): number {
+  if (e.kind === "expense") return costPHP(e, e.shares);
+  return e.categoryId === REIMBURSEMENT ? 0 : phpAmount(e);
+}
+
+// paidShareIncomes are the incomes that paid a share. Its bill is counted at
+// the owner's cost, so a day that adds up both would count the money twice.
+export function paidShareIncomes(expenses: Entry[]): Set<string> {
+  return new Set(expenses.flatMap((e) => (e.shares ?? []).flatMap((s) => (s.paid && s.incomeId ? [s.incomeId] : []))));
 }
 
 // RawRule is a rule as corefinance lists it.
@@ -387,10 +424,10 @@ export function splitUpcoming(entries: Entry[], from: string = today()): { upcom
 // one corefinance refused (it never reached the budget).
 export const counted = (e: Entry) => e.status !== "skipped" && e.queued?.state !== "refused";
 
-// phpTotal adds what the counted entries come to in PHP.
+// phpTotal adds what the counted entries come to in PHP (totalPHP).
 export function phpTotal(entries: Entry[]): number {
   let total = 0;
-  for (const e of entries) if (counted(e)) total += phpAmount(e);
+  for (const e of entries) if (counted(e)) total += totalPHP(e);
   return total;
 }
 
@@ -443,7 +480,7 @@ export function byMonth(entries: Entry[], oldest = false): MonthGroup[] {
     if (!d || d.date !== e.date) m.days.push((d = { date: e.date, total: 0, entries: [] }));
     d.entries.push(e);
     if (counted(e)) {
-      const amount = phpAmount(e);
+      const amount = totalPHP(e);
       d.total += amount;
       m.total += amount;
       m.count++;
@@ -464,10 +501,11 @@ export function byCategory(entries: Entry[], month: string): CategoryTotal[] {
   for (const e of entries) {
     if (!counted(e) || !e.date.startsWith(month)) continue;
     const key = e.categoryId ?? "";
-    by.set(key, (by.get(key) ?? 0) + phpAmount(e));
+    by.set(key, (by.get(key) ?? 0) + totalPHP(e));
   }
   return [...by.entries()]
     .map(([id, total]) => ({ categoryId: id || undefined, total }))
+    .filter((row) => row.total !== 0)
     .sort((a, b) => b.total - a.total);
 }
 

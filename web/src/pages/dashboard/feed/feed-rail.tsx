@@ -3,7 +3,8 @@ import { useMemo, useState } from "react";
 import { addDays, addMonths, endOfMonth, format, parseISO } from "date-fns";
 import { BellRing, ChevronLeft, ChevronRight, Pin, Repeat } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useBudgetRemaining } from "@/hooks/use-budget";
+import { usePeriodBudget } from "@/hooks/use-budget";
+import { useToday } from "@/hooks/use-today";
 import { useEntries, useRules } from "@/hooks/use-ledger";
 import { comingUp, monthDays, monthSummary, noteDaysFor, shortNet } from "@/lib/feed-rail";
 import { feedKey, fetchNoteDays, notePreview } from "@/lib/feed";
@@ -42,7 +43,7 @@ export function FeedRail({
   const expenseRules = useRules("expense").data ?? NONE;
   const incomeRules = useRules("income").data ?? NONE;
   const reminders = useQuery({ queryKey: remindersKey, queryFn: () => fetchKanbanReminders(), staleTime: 60000 }).data ?? NONE;
-  const remaining = useBudgetRemaining().data;
+  const budget = usePeriodBudget("month", useToday()).data;
   // Every day this month with a note, from coreban; until it answers (or
   // if it is an older coreban without the route), the days the Feed has
   // loaded. Under feedKey, so a posted or archived note refreshes it.
@@ -64,7 +65,7 @@ export function FeedRail({
     () => comingUp(reminders, [...withDates(expenseRules, expenses), ...withDates(incomeRules, incomes)], new Date()),
     [reminders, expenseRules, incomeRules, expenses, incomes],
   );
-  const summary = remaining ? monthSummary(remaining) : undefined;
+  const summary = budget ? monthSummary(budget) : undefined;
 
   return (
     <aside aria-label="Feed side panel" className="hidden min-w-[300px] max-w-[420px] flex-1 flex-col gap-4 overflow-y-auto py-6 lg:flex">
@@ -195,7 +196,7 @@ export function FeedRail({
               <span className="font-mono text-[15px]">{money(summary.spent)}</span>
             </div>
             <div className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">Received</span>
+              <span className="text-xs text-muted-foreground">Money in</span>
               <span className="font-mono text-[15px] text-emerald-400">{money(summary.received)}</span>
             </div>
             <div className="flex flex-col gap-1">
@@ -203,6 +204,7 @@ export function FeedRail({
               <span className={cn("font-mono text-[15px]", summary.left < 0 ? "text-destructive" : "text-[#f4a084]")}>{money(summary.left)}</span>
             </div>
           </div>
+          {summary.bills > 0 && <p className="text-xs text-muted-foreground">After {money(summary.bills)} in bills still due.</p>}
           {summary.pct !== undefined && (
             <>
               <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>

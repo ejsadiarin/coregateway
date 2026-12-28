@@ -78,7 +78,7 @@ test("a trip over its budget says so on Home and in the messages, and is dismiss
     await nudges(page).getByRole("button", { name: `Dismiss: ${name} is over its budget` }).tap();
     await expect(page.getByText(`${name} is over its budget`)).toHaveCount(0);
     await page.reload();
-    await expect(page.getByTestId("money-tile")).toContainText("spent");
+    await expect(page.getByRole("link", { name: /^Money today:/ })).toBeVisible();
     await expect(page.getByText(`${name} is over its budget`)).toHaveCount(0);
   } finally {
     const { trips } = (await outlook(page)) as unknown as { trips: { id: string; name: string }[] };

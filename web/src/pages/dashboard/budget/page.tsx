@@ -35,6 +35,7 @@ import {
   todayISODate,
 } from "@/lib/budget-period";
 import { GuestBlockedError } from "@/hooks/use-budget";
+import { useOutlook } from "@/hooks/use-outlook";
 import { Button } from "@/components/ui/button";
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Banknote, ChartNoAxesColumn, Plus, ReceiptText, Target } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -108,6 +109,9 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
   const bounds = budgetPeriodBounds(period, anchor, weekStart);
   const today = todayISODate();
   const { data: periodBudget, isLoading: periodBudgetLoading } = usePeriodBudget(period, anchor);
+  // Today and this week are read from the outlook, as on Home and a phone.
+  const byOutlook = period !== "month" && bounds.start_date <= today && today <= bounds.end_date;
+  const { data: outlook, isLoading: outlookLoading } = useOutlook();
 
   const { data: expensesData, isLoading: expensesLoading } = useExpenses(
     { start_date: bounds.start_date, end_date: bounds.end_date },
@@ -270,7 +274,8 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
         <PeriodBudgetCard
           className="xl:col-span-8"
           data={periodBudget}
-          isLoading={periodBudgetLoading}
+          isLoading={periodBudgetLoading || (byOutlook && outlookLoading)}
+          outlook={byOutlook ? outlook : undefined}
           isPast={(periodBudget?.end_date ?? bounds.end_date) < today}
         />
         <MoneyOnHandCard className="xl:col-span-4" />

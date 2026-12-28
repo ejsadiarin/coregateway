@@ -277,14 +277,6 @@ export interface UpdateIncomeRequest {
     source_rule_id?: string;
 }
 
-export interface BudgetRemainingResponse {
-    period_start: string;
-    period_end: string;
-    total_income: number;
-    total_expense: number;
-    remaining: number;
-}
-
 export interface SummaryStats {
     total_incomes: number;
     total_reimbursements: number;

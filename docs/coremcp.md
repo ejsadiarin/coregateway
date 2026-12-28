@@ -502,7 +502,7 @@ budget, and the bills coming up. The three parts are corefinance's answers
   "money_on_hand": {"total_money": "20000", "committed": "5000", "average_daily_spend": "800", "runway_days": 25},
   "period": {"period": "month", "start_date": "2026-12-01", "end_date": "2026-12-31",
              "funded": "30000", "projected_income": "0", "spent": "12000", "bills_still_due": "1500",
-             "left": "18000", "safe_to_spend_per_day": "1125",
+             "left": "16500", "safe_to_spend_per_day": "1031.25",
              "previous_period_start": "2026-11-01", "previous_period_end": "2026-11-30",
              "previous_spent_to_point": "11000", "previous_spent_total": "32000.5"},
   "upcoming_bills": [{"description": "Internet", "amount": "1500", "next_date": "2026-12-20"}]

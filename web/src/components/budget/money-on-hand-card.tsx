@@ -1,6 +1,7 @@
 import { CalendarClock, Hourglass, Wallet } from 'lucide-react';
 import { Odometer } from '@/components/ui/odometer';
 import { useCurrentTotalMoney } from '@/hooks/use-budget';
+import { useOutlook } from '@/hooks/use-outlook';
 import { todayISODate } from '@/lib/budget-period';
 import { formatPeso } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -11,6 +12,9 @@ import { WaitingLine } from './waiting-line';
 export function MoneyOnHandCard({ className }: { className?: string }) {
   const { data, isLoading, error } = useCurrentTotalMoney();
   const total = Number(data?.total_money ?? 0);
+  // The Plan tab's figure, so "Lasts" means one thing: savings kept out of it.
+  const outlook = useOutlook().data;
+  const lasts = outlook?.money.lasts_days ?? null;
   return (
     <div className={cn('grid grid-cols-4 gap-3 xl:grid-cols-2', className)} data-testid="money-on-hand-card">
       {isLoading ? (
@@ -30,8 +34,8 @@ export function MoneyOnHandCard({ className }: { className?: string }) {
           <Tile
             icon={Hourglass}
             label="Lasts"
-            value={data.runway_days === null ? '—' : `${data.runway_days} ${data.runway_days === 1 ? 'day' : 'days'}`}
-            note={Number(data.average_daily_spend) > 0 ? `At ${formatPeso(data.average_daily_spend)} a day.` : 'No spending in the last 30 days'}
+            value={lasts === null ? '—' : `${lasts} ${lasts === 1 ? 'day' : 'days'}`}
+            note={lasts !== null ? 'At your usual pace, savings aside.' : outlook ? 'Not enough spending to go by yet.' : undefined}
           />
         </>
       )}

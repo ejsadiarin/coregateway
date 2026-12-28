@@ -20,29 +20,31 @@ const peso = (value: number) =>
 const periodCard = (page: import("@playwright/test").Page) =>
   page.getByTestId("period-budget-card");
 
+const outlookOf = async (page: import("@playwright/test").Page) => {
+  const res = await page.request.get(`${api}/api/budget/outlook?week_start=sunday`);
+  expect(res.ok()).toBe(true);
+  return (await res.json()) as { money: { lasts_days: number | null }; today: { left: number; budget: number } };
+};
+
 test.beforeEach(async ({ page }) => {
   await login(page);
 });
 
-test("headline shows money on hand, committed and runway", async ({ page }) => {
+test("headline shows money on hand, committed and how long it lasts", async ({ page }) => {
   const res = await page.request.get(`${api}/api/budget/current-total-money`);
   expect(res.ok()).toBe(true);
   const money = (await res.json()) as {
     total_money: number;
     committed: number;
-    average_daily_spend: number;
-    runway_days: number | null;
   };
+  // The Plan tab's figure, not all the money over 30 days (coregateway#282).
+  const lasts = (await outlookOf(page)).money.lasts_days;
 
   await page.goto(`/dashboard/budget?period=day&date=${today()}`);
   const card = page.getByTestId("money-on-hand-card");
   await expect(card).toContainText(peso(Number(money.total_money)));
   await expect(card).toContainText(peso(Number(money.committed)));
-  if (money.runway_days === null) {
-    await expect(card).toContainText("No spending in the last 30 days");
-  } else {
-    await expect(card).toContainText(`${money.runway_days} days`);
-  }
+  await expect(card).toContainText(lasts === null ? "Not enough spending to go by yet." : `${lasts} day`);
 });
 
 test("period budget matches the read and the selector survives a reload", async ({ page }) => {
@@ -84,13 +86,19 @@ test("period budget matches the read and the selector survives a reload", async 
       `${api}/api/budget/period-budget?period=day&date=${date}`,
     );
     expect(budgetRes.ok()).toBe(true);
-    const budget = (await budgetRes.json()) as { funded: number; spent: number; left: number };
+    const budget = (await budgetRes.json()) as { funded: number; spent: number };
+    const { left } = (await outlookOf(page)).today;
+
+    // Home and the page it opens say the same about today (coregateway#282).
+    await page.goto("/dashboard");
+    await expect(page.getByTestId("budget-line")).toContainText(peso(Math.abs(left)));
 
     await page.goto(`/dashboard/budget?period=day&date=${date}`);
     const card = periodCard(page);
     await expect(card).toContainText(peso(Number(budget.funded)));
     await expect(card).toContainText(peso(Number(budget.spent)));
-    await expect(card).toContainText(peso(Number(budget.left)));
+    await expect(card).toContainText(left < 0 ? "Over today" : "Left today");
+    await expect(card).toContainText(peso(Math.abs(left)));
     await expect(card).toContainText("by this time yesterday");
     await expect(page.getByText(incomeDescription, { exact: true })).toBeVisible();
     await expect(page.getByText(expenseDescription, { exact: true })).toBeVisible();

@@ -96,7 +96,7 @@ type Expense struct {
 	Original    string `json:"original_amount,omitempty" jsonschema:"the whole bill in the currency it was paid in, when not PHP"`
 	Category    string `json:"category,omitempty"`
 	Priority    string `json:"priority,omitempty" jsonschema:"need, want or savings"`
-	Status      string `json:"status,omitempty" jsonschema:"posted, pending (planned, from a recurring rule) or skipped"`
+	Status      string `json:"status,omitempty" jsonschema:"posted, pending (it was dated ahead when it was saved; go by its date) or skipped"`
 	Notes       string `json:"notes,omitempty"`
 	StillOwed   string `json:"still_owed,omitempty" jsonschema:"what others still owe the owner for it, in PHP; counted in amount until it is paid"`
 }
