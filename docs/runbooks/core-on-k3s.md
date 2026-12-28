@@ -173,6 +173,15 @@ deploying, or a missing migration shows as nothing pending; the block stops if
 it isn't at the newest `main`. If it stops with "lost connection to pod", run `migrate-status`
 before anything else.
 
+A service whose newest migration has not run refuses to start, so a deploy that
+got ahead of its migration stops at the first new pod: it shows
+`CrashLoopBackOff`, its log names the migration, and the old pods keep serving.
+Run the block above and the pod starts by itself within a few minutes. Two are
+not covered by an old pod meanwhile: `coreban-vault-worker`, which has one pod
+and stops before the new one starts, and `corefinance-worker`, whose hourly run
+fails. Both catch up afterwards. A database that is ahead, as after section 5,
+is fine.
+
 ## 5. Go back
 
 ```sh
@@ -233,7 +242,7 @@ log is gone with it.
 | You see | Likely cause | Do |
 |---|---|---|
 | `ImagePullBackOff` | The tag does not exist: the build failed or is still running, or a typo | `gh run list -R ejsadiarin/<repo> -w image`; fix the tag |
-| `CrashLoopBackOff` right after a deploy | A bad setting, or a missing migration | `kc logs <pod> --previous`; section 4 or 5 |
+| `CrashLoopBackOff` right after a deploy | A bad setting, or a migration that has not run (the log says which) | `kc logs <pod> --previous`; section 4 or 5 |
 | Services restart two or three times when everything starts at once | They wait for the gateway's keys | Nothing: it settles in a minute |
 | A pod stays `Pending` | No node can take it: one pod per node is a rule for some, and the journal and vault worker need `sirius` | `kc describe pod <pod>`; `kubectl get nodes` |
 | `flux get kustomization apps` is not Ready | A manifest does not validate, or another Kustomization is still working | Its message; `flux events --for Kustomization/apps` |

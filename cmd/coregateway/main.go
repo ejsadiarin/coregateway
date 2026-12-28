@@ -33,6 +33,9 @@ func main() {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer pool.Close()
+	if err := dbpkg.CheckVersion(context.Background(), pool); err != nil {
+		log.Fatalf("Not starting: %v", err)
+	}
 
 	queries := sqlc.New(pool)
 

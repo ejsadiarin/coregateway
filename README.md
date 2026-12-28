@@ -213,7 +213,8 @@ stock Postgres 18 on port 5433
 that one back from a backup, follow
 [the Compose database's page](https://github.com/ejsadiarin/core-infra/blob/main/docs/archive/coredb-local-postgres.md)
 section 5 instead of the steps below. These are for a brand-new, empty
-database. Do this once per environment. Nothing migrates when a service starts.
+database. Do this once per environment. Nothing migrates when a service starts;
+one whose newest migration has not run exits and says which.
 
 1. **Create the cluster** (that page's section 5, step 1).
    The owner role is `neondb_owner`, a name kept from Neon, and the database
