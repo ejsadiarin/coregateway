@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,10 +38,12 @@ func (b badFile) Error() string { return b.msg }
 // mediaFile is a file a part refers to. Name is what its service calls it
 // ("<id>", or "<id>.poster"); File is its name under media/ in a zip, with
 // the extension of its type ("<id>.webp", "<id>.poster.webp"), so it opens
-// from the zip; Size is its size as the part gives it.
+// from the zip; Size is its size as the part gives it; About says which one
+// it is to a person.
 type mediaFile struct {
 	Name, File string
 	Size       int64
+	About      string
 }
 
 // zipNames is the names a file may have in a zip: with its extension, and
@@ -65,7 +68,10 @@ func kanbanFiles(part json.RawMessage) ([]mediaFile, error) {
 	var p struct {
 		Data struct {
 			Notes []struct {
+				CreatedAt   time.Time `json:"created_at"`
 				Attachments []struct {
+					Kind        string `json:"kind"`
+					Name        string `json:"name"`
 					ID          string `json:"id"`
 					ContentType string `json:"content_type"`
 					SizeBytes   int64  `json:"size_bytes"`
@@ -80,19 +86,48 @@ func kanbanFiles(part json.RawMessage) ([]mediaFile, error) {
 	var files []mediaFile
 	for _, n := range p.Data.Notes {
 		for _, a := range n.Attachments {
-			files = append(files, mediaFile{Name: a.ID, File: a.ID + extensions[a.ContentType], Size: a.SizeBytes})
+			about := aboutFile(a.Kind, a.Name, n.CreatedAt)
+			files = append(files, mediaFile{Name: a.ID, File: a.ID + extensions[a.ContentType], Size: a.SizeBytes, About: about})
 			if a.PosterBytes != nil {
-				files = append(files, mediaFile{Name: a.ID + ".poster", File: a.ID + ".poster.webp", Size: *a.PosterBytes})
+				files = append(files, mediaFile{Name: a.ID + ".poster", File: a.ID + ".poster.webp", Size: *a.PosterBytes,
+					About: "the still picture of " + about})
 			}
 		}
 	}
 	return files, nil
 }
 
+// aboutFile is "a photo (beach.webp) in a note of 2026-11-27".
+func aboutFile(kind, name string, noted time.Time) string {
+	about := "a file"
+	switch kind {
+	case "image":
+		about = "a photo"
+	case "video":
+		about = "a video"
+	}
+	if name != "" {
+		about += " (" + name + ")"
+	}
+	if !noted.IsZero() {
+		about += " in a note of " + noted.Format(time.DateOnly)
+	}
+	return about
+}
+
+// missingEntry is the zip's last entry when files were left out: which ones.
+const missingEntry = "missing.txt"
+
+// retryFileAfter is the wait before asking again for a file its service
+// failed to give, so a restart of the service doesn't fail a long export.
+var retryFileAfter = 2 * time.Second
+
 // exportZip writes the export file and every file its parts refer to as a
 // zip, each file streamed from its service into the zip as it arrives. A
-// file its service can't give is left out, as an import would leave out
-// one it can't find; the import then reports it.
+// file that isn't in storage is left out and listed in missing.txt. One that
+// breaks off, or that its service fails to give twice, cuts the connection:
+// the download then fails where the person sees it, rather than ending as a
+// zip that can't be imported (coregateway#280).
 func (h *Handler) exportZip(w http.ResponseWriter, r *http.Request, name string, body any, parts []Part, files map[string]json.RawMessage, passphrase string) {
 	file, err := json.Marshal(body)
 	if err != nil {
@@ -113,33 +148,28 @@ func (h *Handler) exportZip(w http.ResponseWriter, r *http.Request, name string,
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.WriteHeader(http.StatusOK)
+	closeAll := func() error { return nil }
 	if passphrase != "" {
 		enc, err := encrypter(w, passphrase)
 		if err != nil {
-			slog.Warn("export: encryption failed", "error", err)
-			return
+			cutExport("encryption failed", "error", err)
 		}
 		out = enc
-		defer func() {
-			if err := enc.Close(); err != nil {
-				slog.Warn("export: encrypted zip close failed", "error", err)
-			}
-		}()
+		closeAll = enc.Close
 	}
 	zw := zip.NewWriter(out)
 	modified := h.now().UTC()
 	if err := writeEntry(zw, zipEntry, zip.Deflate, modified, file); err != nil {
-		slog.Warn("export: zip write stopped", "error", err)
-		return
+		cutExport("zip write stopped", "error", err)
 	}
+	var missing []mediaFile
 	for _, p := range parts {
 		if p.Files == nil || files[p.Name] == nil {
 			continue
 		}
 		names, err := p.Files(files[p.Name])
 		if err != nil {
-			slog.Warn("export: listing a part's files failed", "part", p.Name, "error", err)
-			continue
+			cutExport("listing a part's files failed", "part", p.Name, "error", err)
 		}
 		for _, f := range names {
 			n := f.File
@@ -148,23 +178,58 @@ func (h *Handler) exportZip(w http.ResponseWriter, r *http.Request, name string,
 			if poster {
 				query.Set("poster", "true")
 			}
-			entry := &entryWriter{open: func() (io.Writer, error) {
-				// Photos and videos are compressed already.
-				return zw.CreateHeader(&zip.FileHeader{Name: "media/" + n, Method: zip.Store, Modified: modified})
-			}}
-			h.serve(entry, r, http.MethodGet, p.MediaPath+id, query, nil, "")
-			if entry.err != nil {
-				slog.Warn("export: zip write stopped", "file", n, "error", entry.err)
-				return
+			fetch := func() *entryWriter {
+				entry := &entryWriter{want: f.Size, open: func() (io.Writer, error) {
+					// Photos and videos are compressed already.
+					return zw.CreateHeader(&zip.FileHeader{Name: "media/" + n, Method: zip.Store, Modified: modified})
+				}}
+				h.serve(entry, r, http.MethodGet, p.MediaPath+id, query, nil, "")
+				return entry
 			}
-			if entry.status != http.StatusOK {
-				slog.Warn("export: file left out", "part", p.Name, "file", n, "status", entry.status)
+			entry := fetch()
+			if entry.failed() {
+				select {
+				case <-r.Context().Done():
+				case <-time.After(retryFileAfter):
+				}
+				entry = fetch()
+			}
+			switch {
+			case entry.err != nil:
+				cutExport("zip write stopped", "file", n, "error", entry.err)
+			case entry.absent():
+				slog.Warn("export: file left out", "part", p.Name, "file", n, "status", entry.status, "other_size", entry.otherSize)
+				missing = append(missing, f)
+			case entry.status != http.StatusOK || entry.n != f.Size:
+				cutExport("a file broke off", "part", p.Name, "file", n, "status", entry.status, "bytes", entry.n, "want", f.Size)
 			}
 		}
 	}
-	if err := zw.Close(); err != nil {
-		slog.Warn("export: zip close failed", "error", err)
+	if len(missing) > 0 {
+		if err := writeEntry(zw, missingEntry, zip.Deflate, modified, missingText(missing)); err != nil {
+			cutExport("zip write stopped", "error", err)
+		}
 	}
+	if err := errors.Join(zw.Close(), closeAll()); err != nil {
+		cutExport("zip close failed", "error", err)
+	}
+}
+
+// cutExport drops the connection, the only way left to say an export failed
+// once its download has begun.
+func cutExport(why string, args ...any) {
+	slog.Warn("export: cut short, "+why, args...)
+	panic(http.ErrAbortHandler)
+}
+
+func missingText(files []mediaFile) []byte {
+	var b strings.Builder
+	b.WriteString("These files are not in CORE's storage, so this export does not have them.\n" +
+		"Everything else is here, and the export can be imported.\n\n")
+	for _, f := range files {
+		b.WriteString("media/" + f.File + ": " + f.About + "\n")
+	}
+	return []byte(b.String())
 }
 
 func writeEntry(zw *zip.Writer, name string, method uint16, modified time.Time, body []byte) error {
@@ -177,13 +242,27 @@ func writeEntry(zw *zip.Writer, name string, method uint16, modified time.Time, 
 }
 
 // entryWriter takes a file request's response: a 200's body goes into a
-// zip entry opened on its first byte, anything else is dropped.
+// zip entry opened on its first byte, anything else is dropped. So is a 200
+// that announces another size than the part gives the file: an import reads
+// the entry by that size, and would take the zip for damaged.
 type entryWriter struct {
-	header http.Header
-	status int
-	open   func() (io.Writer, error)
-	w      io.Writer
-	err    error
+	header    http.Header
+	status    int
+	want      int64 // the size the part gives
+	n         int64 // bytes written
+	otherSize bool
+	open      func() (io.Writer, error)
+	w         io.Writer
+	err       error
+}
+
+// absent is a file that isn't there to export, now or on another try.
+func (e *entryWriter) absent() bool { return e.status == http.StatusNotFound || e.otherSize }
+
+// failed is a file its service couldn't give before any of it was written, so
+// asking again is safe.
+func (e *entryWriter) failed() bool {
+	return e.err == nil && e.w == nil && !e.absent() && e.status != http.StatusOK
 }
 
 func (e *entryWriter) Header() http.Header {
@@ -210,11 +289,20 @@ func (e *entryWriter) Write(p []byte) (int, error) {
 		return 0, e.err
 	}
 	if e.w == nil {
+		if size := e.Header().Get("Content-Length"); size != "" && size != strconv.FormatInt(e.want, 10) {
+			e.otherSize = true
+		}
+	}
+	if e.otherSize {
+		return len(p), nil
+	}
+	if e.w == nil {
 		if e.w, e.err = e.open(); e.err != nil {
 			return 0, e.err
 		}
 	}
 	n, err := e.w.Write(p)
+	e.n += int64(n)
 	if err != nil {
 		e.err = err
 	}

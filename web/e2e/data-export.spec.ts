@@ -148,6 +148,25 @@ test("a zip export with photos restores a deleted photo note", async ({ page }) 
   expect(restored!.attachments?.[0]?.url).toBeTruthy();
 });
 
+// The zip downloads outside the page, so the page asks which files it lacks.
+test("a zip export names the files that aren't in storage", async ({ page }) => {
+  const noted = "2026-11-27T12:00:00Z";
+  await page.route("**/api/coreban/export/missing", (r) =>
+    r.fulfill({
+      json: { missing: [{ id: randomUUID(), kind: "video", name: "beach.mp4", note_date: noted }, { id: randomUUID(), kind: "image", note_date: noted }] },
+      headers: { "access-control-allow-origin": new URL(page.url()).origin, "access-control-allow-credentials": "true" },
+    }),
+  );
+  await page.goto("/dashboard/settings#data");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await downloading;
+  const left = page.getByRole("alert").filter({ hasText: "in storage" });
+  await expect(left).toContainText("2 files aren't in storage, so the zip leaves them out");
+  await expect(left).toContainText("beach.mp4, in a note of Nov 27, 2026");
+  await expect(left).toContainText("A photo, in a note of Nov 27, 2026");
+});
+
 // A zip export the gateway refuses before it starts shows an error on the
 // page instead of downloading.
 test("a failed zip export shows its error", async ({ page }) => {

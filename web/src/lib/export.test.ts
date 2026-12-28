@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ExportFileError, isExportOnly, readExportFile } from "./export";
+import { ExportFileError, isExportOnly, missingLabel, readExportFile } from "./export";
 
 describe("readExportFile", () => {
   it("lists a bundle's parts, known ones first", () => {
@@ -59,5 +59,13 @@ describe("openExportFile", () => {
     expect(readExportFile(JSON.stringify({ format: "coregateway.preferences", version: 1, data: {} }))).toEqual([
       { name: "preferences", format: "coregateway.preferences", version: 1, known: true },
     ]);
+  });
+});
+
+describe("missingLabel", () => {
+  it("names a file by its name, or its kind, and its note's day", () => {
+    const note_date = "2026-11-27T12:00:00Z";
+    expect(missingLabel({ id: "1", kind: "video", name: "beach.mp4", note_date })).toBe("beach.mp4, in a note of Nov 27, 2026");
+    expect(missingLabel({ id: "1", kind: "image", note_date })).toBe("A photo, in a note of Nov 27, 2026");
   });
 });

@@ -95,6 +95,28 @@ export async function downloadExport({ parts, passphrase = "" }: { parts: string
   return name;
 }
 
+// MissingFile is a photo or video whose file isn't in storage, so a zip
+// leaves it out (and lists it in missing.txt).
+export interface MissingFile {
+  id: string;
+  kind: string;
+  name?: string;
+  note_date: string;
+}
+
+export async function fetchMissingFiles(): Promise<MissingFile[]> {
+  const res = await fetch(`${url}/api/coreban/export/missing`, { credentials: "include" });
+  if (!res.ok) await failure(res, "Couldn't check your photos and videos");
+  return ((await res.json()) as { missing: MissingFile[] }).missing;
+}
+
+// missingLabel is "beach.mp4, in a note of Nov 27, 2026".
+export function missingLabel(f: MissingFile): string {
+  const what = f.name || (f.kind === "video" ? "A video" : f.kind === "image" ? "A photo" : "A file");
+  const day = new Date(f.note_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return `${what}, in a note of ${day}`;
+}
+
 // startMediaExport downloads the chosen parts with their photos and videos
 // as a zip, which may be many gigabytes. A hidden iframe hands the request
 // to the browser's own download manager, which streams the zip to disk as

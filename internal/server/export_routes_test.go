@@ -35,7 +35,8 @@ const testGuestKeyPlaintext = "cgk_guest_export_test_key_0000000000000000"
 // import answers with a part result, failing a body that says "refuse" and
 // erroring on one that says "explode".
 type fakeBudget struct {
-	missing string // a path answered 404, as by a service without its part
+	photo   func(http.ResponseWriter) // how the photo answers, if not whole
+	missing string                    // a path answered 404, as by a service without its part
 	mu      sync.Mutex
 	imports []string
 	query   []string
@@ -75,13 +76,17 @@ func (f *fakeBudget) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"part": "draw", "status": "imported", "dry_run": r.URL.Query().Get("dry_run") == "true"})
 	case "/api/coreban/export":
 		_, _ = io.WriteString(w, `{"format":"coregateway.kanban","version":1,"exported_at":"2026-11-27T00:00:00Z","data":{"boards":[],"notes":[`+
-			`{"id":"33333333-3333-4333-8333-333333333333","attachments":[{"id":"`+fakePhoto+`","content_type":"image/webp","size_bytes":11,"poster_bytes":null},{"id":"`+fakeVideo+`","content_type":"video/mp4","size_bytes":5,"poster_bytes":3}]}]}}`)
+			`{"id":"33333333-3333-4333-8333-333333333333","created_at":"2026-11-27T00:00:00Z","attachments":[{"id":"`+fakePhoto+`","kind":"image","content_type":"image/webp","size_bytes":11,"poster_bytes":null},{"id":"`+fakeVideo+`","kind":"video","name":"beach.mp4","content_type":"video/mp4","size_bytes":5,"poster_bytes":3}]}]}}`)
 	case "/api/coreban/export/media/" + fakePhoto:
 		if r.URL.Query().Get("poster") != "" {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "image/webp")
+		if f.photo != nil {
+			f.photo(w)
+			return
+		}
 		_, _ = io.WriteString(w, "photo-bytes")
 	case "/api/coreban/export/media/" + fakeVideo:
 		if r.URL.Query().Get("poster") != "true" {

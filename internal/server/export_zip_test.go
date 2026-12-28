@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -93,6 +94,100 @@ func TestExportZip(t *testing.T) {
 		rec := doKeyRequest(t, h, testAdminKeyPlaintext, http.MethodGet, "/api/export?media=true&user_id=00000000-0000-4000-8000-000000000000", "")
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("status = %d", rec.Code)
+		}
+	})
+}
+
+// download exports over a real connection, as a browser does, and returns
+// the error the reader sees.
+func download(t *testing.T, h http.Handler, body string) ([]byte, error) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/export?media=true", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+testAdminKeyPlaintext)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		return nil, err // cut before anything of a small export was sent
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", res.StatusCode)
+	}
+	return io.ReadAll(res.Body)
+}
+
+func TestExportZipFilesThatFail(t *testing.T) {
+	half := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Length", "11")
+		_, _ = io.WriteString(w, "photo")
+	}
+	for name, body := range map[string]string{"plain": `{}`, "encrypted": `{"passphrase":"correct horse"}`} {
+		t.Run("a photo that breaks off fails the download, "+name, func(t *testing.T) {
+			h, fake, _ := exportSetup(t)
+			fake.photo = half
+			if _, err := download(t, h, body); err == nil {
+				t.Fatal("the download ended as if it were whole")
+			}
+		})
+	}
+
+	t.Run("a photo its service can't give fails the download, after another try", func(t *testing.T) {
+		h, fake, _ := exportSetup(t)
+		tries := 0
+		fake.photo = func(w http.ResponseWriter) { tries++; w.WriteHeader(http.StatusBadGateway) }
+		if _, err := download(t, h, `{}`); err == nil {
+			t.Fatal("the download ended as if it were whole")
+		}
+		if tries != 2 {
+			t.Errorf("tries = %d, want 2", tries)
+		}
+	})
+
+	t.Run("a service back by the second try loses nothing", func(t *testing.T) {
+		h, fake, _ := exportSetup(t)
+		first := true
+		fake.photo = func(w http.ResponseWriter) {
+			if first {
+				first = false
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			_, _ = io.WriteString(w, "photo-bytes")
+		}
+		body, err := download(t, h, `{}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(unzip(t, body)["media/"+fakePhoto+".webp"]); got != "photo-bytes" {
+			t.Errorf("photo = %q", got)
+		}
+	})
+
+	t.Run("files that aren't there are named, and the rest still imports", func(t *testing.T) {
+		h, fake, _ := exportSetup(t)
+		fake.photo = func(w http.ResponseWriter) { _, _ = io.WriteString(w, "another size") }
+		body, err := download(t, h, `{}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := unzip(t, body)
+		if files["media/"+fakePhoto+".webp"] != nil {
+			t.Error("a photo of another size is in the zip: an import would call it damaged")
+		}
+		missing := string(files["missing.txt"])
+		for _, want := range []string{
+			"media/" + fakePhoto + ".webp: a photo in a note of 2026-11-27",
+			"media/" + fakeVideo + ".mp4: a video (beach.mp4) in a note of 2026-11-27",
+		} {
+			if !strings.Contains(missing, want) {
+				t.Errorf("missing.txt lacks %q:\n%s", want, missing)
+			}
+		}
+		rec := doKeyRequest(t, h, testAdminKeyPlaintext, http.MethodPost, "/api/import?parts=kanban", string(body))
+		if !strings.Contains(rec.Body.String(), `"part":"kanban","status":"imported"`) {
+			t.Errorf("import = %s", rec.Body)
 		}
 	})
 }

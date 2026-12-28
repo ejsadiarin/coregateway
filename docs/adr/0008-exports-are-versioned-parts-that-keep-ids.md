@@ -45,3 +45,12 @@ Two things the first version left out now travel, each under its own rule:
 ## Amendment (2026-12-23): the budget part carries the money plan and trips
 
 The budget part gained three optional fields (#243): `plan` (savings and investments balances, and the salary split), `trips` (with only the expenses put in or left out by hand) and `dismissed_nudges`. The version stays 1, since a file without them is still valid. An older corefinance ignores them. A plan has no id: the owner's own plan stays as it is, and a file's plan is only added where there is none. A dismissed nudge's key can hold an id (a salary's income, a trip), so a copy derives the ids inside keys too.
+
+## Amendment (2026-12-29): a zip that lacks a file says so, or fails (#280)
+
+A file that failed or broke off during a zip export used to leave a download that looked finished. A short file made the import read into the next entry and refuse the whole kanban part. Now the gateway compares each file's bytes with the size its part gives:
+
+- **Not in storage** (404), or stored at another size: left out, and listed in `missing.txt`, the zip's last entry. The export still imports. The Data page names these files too, from `GET /api/coreban/export/missing`, because a zip downloads outside the page.
+- **Anything else** (a file that breaks off, a service that fails twice, two seconds apart): the gateway cuts the connection, so the browser shows a failed download. Doing it again can work, and a zip that looks whole is whole.
+
+**Considered options**: leaving out a file that broke off and going on (rejected: its first bytes are already in the zip, and the file does exist); holding each file until it is whole (rejected: a video can be hundreds of megabytes).

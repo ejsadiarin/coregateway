@@ -13,11 +13,14 @@ import {
   MIN_PASSPHRASE,
   PREFERENCES_PART,
   downloadExport,
+  fetchMissingFiles,
   importExport,
   isExportOnly,
+  missingLabel,
   openExportFile,
   startMediaExport,
   type ExportFile,
+  type MissingFile,
 } from "@/lib/export";
 import { applyPreferences } from "@/lib/preferences";
 import type { FilePart, ImportResponse, PartResult } from "@/types/export";
@@ -83,6 +86,31 @@ function toggle(list: string[], name: string, on: boolean): string[] {
   return on ? [...new Set([...list, name])] : list.filter((n) => n !== name);
 }
 
+const MISSING_SHOWN = 10;
+
+// MissingFiles names what the zip leaves out, because it isn't in storage.
+function MissingFiles({ files }: { files: MissingFile[] }) {
+  const more = files.length - MISSING_SHOWN;
+  return (
+    <div role="alert" className="mt-3 max-w-[65ch] border-l-2 border-destructive pl-3 text-sm">
+      <p className="font-medium">
+        {files.length === 1 ? "1 file isn't" : `${files.length} files aren't`} in storage, so the zip leaves{" "}
+        {files.length === 1 ? "it" : "them"} out
+      </p>
+      <ul className="mt-1 text-muted-foreground">
+        {files.slice(0, MISSING_SHOWN).map((f) => (
+          <li key={f.id} className="break-words">
+            {missingLabel(f)}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-muted-foreground">
+        {more > 0 && `And ${more} more. `}Everything else is in it. missing.txt in the zip has the full list.
+      </p>
+    </div>
+  );
+}
+
 function ExportPanel() {
   const [chosen, setChosen] = useState<string[]>(EXPORT_PARTS.map((p) => p.name));
   const [media, setMedia] = useState(true);
@@ -102,11 +130,15 @@ function ExportPanel() {
   // A zip is the browser's own download: the page knows only that it
   // started, or the error if it never did.
   const [zip, setZip] = useState<{ state: "started" } | { state: "failed"; message: string } | null>(null);
+  // What the zip will leave out: the page can't see into the download itself.
+  const missing = useMutation({ mutationFn: fetchMissingFiles });
   const start = () => {
     exporting.reset();
+    missing.reset();
     setZip(null);
     if (canMedia && media) {
       setZip({ state: "started" });
+      missing.mutate();
       startMediaExport(chosen, secret, (message) => setZip({ state: "failed", message }));
     } else {
       exporting.mutate({ parts: chosen, passphrase: secret });
@@ -191,11 +223,20 @@ function ExportPanel() {
       <p className="mt-2 min-h-5 text-sm" aria-live="polite">
         {exporting.isSuccess && <span className="text-muted-foreground">Saved {exporting.data}</span>}
         {zip?.state === "started" && (
-          <span className="text-muted-foreground">Your browser is downloading the zip; its downloads show the progress.</span>
+          <span className="text-muted-foreground">
+            Your browser is downloading the zip; its downloads show the progress. If it fails there, the zip isn't
+            complete: export again.
+          </span>
         )}
         {zip?.state === "failed" && <span className="text-destructive">{zip.message}</span>}
         {exporting.isError && <span className="text-destructive">{exporting.error.message}</span>}
       </p>
+      {zip?.state === "started" && missing.isError && (
+        <p role="status" className="mt-2 max-w-[65ch] text-sm text-muted-foreground">
+          Couldn't check whether every photo and video is in storage. If some aren't, missing.txt in the zip lists them.
+        </p>
+      )}
+      {zip?.state === "started" && !!missing.data?.length && <MissingFiles files={missing.data} />}
     </div>
   );
 }
