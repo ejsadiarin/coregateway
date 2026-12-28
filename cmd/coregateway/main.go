@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"log"
-	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
@@ -44,10 +43,17 @@ func main() {
 
 	statuses := monitor.NewStatuses()
 	healthChecker := monitor.NewHealthChecker(queries, statuses)
-	checkerCtx, stopChecker := context.WithCancel(context.Background())
+	// Ends on SIGTERM (a rollout) or Ctrl+C; a second Ctrl+C then kills at once.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, func() {
+		log.Println("shutting down gracefully, press Ctrl+C again to force")
+		stop()
+	})
+
 	checkerDone := make(chan struct{})
 	go func() {
-		healthChecker.Run(checkerCtx)
+		healthChecker.Run(ctx)
 		close(checkerDone)
 	}()
 
@@ -58,38 +64,13 @@ func main() {
 
 	go startSessionCleanup(queries)
 
-	done := make(chan bool, 1)
-	go gracefulShutdown(srv, done)
-
 	log.Println("Starting coregateway...")
-	if err := srv.ListenAndServe(); err != nil {
+	if err := server.Serve(ctx, srv, server.ShutdownGrace); err != nil {
 		log.Fatalf("Server error: %v", err)
 	}
 
-	<-done
-	stopChecker()
 	<-checkerDone
 	log.Println("Graceful shutdown complete")
-}
-
-func gracefulShutdown(srv *http.Server, done chan bool) {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
-	<-ctx.Done()
-
-	log.Println("shutting down gracefully, press Ctrl+C again to force")
-	stop()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	if err := srv.Shutdown(ctx); err != nil {
-		log.Printf("Server forced to shutdown with error: %v", err)
-	}
-
-	log.Println("Server exiting")
-	done <- true
 }
 
 func startSessionCleanup(queries *sqlc.Queries) {

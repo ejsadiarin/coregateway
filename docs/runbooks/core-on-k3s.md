@@ -107,6 +107,12 @@ for d in $(kc get deploy -o name | grep -v pooler); do kc rollout status "$d" --
 ~/personal/core-infra/scripts/,core-status
 ```
 
+A pod being replaced stops taking requests on SIGTERM and lets those under way
+finish, for up to 20 seconds (25 for coremcp, 5 for corefinance).
+Kubernetes kills the pod after 30 (`terminationGracePeriodSeconds`), so keep the
+wait below that. A request that needs longer, such as a large upload or
+export, can still be cut by a deploy: do it again.
+
 A bad image does not take CORE down where two pods run, or one is replaced
 only once the new one is ready: the old pods keep serving and `rollout
 status` times out. Go to section 5 or 7.
