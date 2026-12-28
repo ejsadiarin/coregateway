@@ -72,11 +72,26 @@ Look at every commit since the version that is running, not only your own:
 earlier pushes may never have been deployed.
 
 ```sh
-repo=coreban
-case $repo in coregateway) dir=~/personal/coregateway;; *) dir=~/personal/coregateway/services/$repo;; esac
-live=$(grep -rhoE "ejsadiarin/$repo-api:sha-[0-9a-f]+" ~/personal/core-infra/apps/coregateway | head -1 | sed 's/.*sha-//')
-git -C "$dir" fetch -q && git -C "$dir" diff --name-only "$live" origin/main | grep -E '\.sql$|(^|/)migrations?/' || echo "no migrations since $live"
+(
+  repo=coreban
+  case $repo in coregateway) dir=~/personal/coregateway;; *) dir=~/personal/coregateway/services/$repo;; esac
+  stop() { echo "STOP, nothing was checked: $1"; exit 1; }
+  git -C ~/personal/core-infra fetch -q origin || stop "could not fetch core-infra"
+  git -C "$dir" fetch -q origin || stop "could not fetch $repo"
+  live=$(git -C ~/personal/core-infra grep -hoE "ejsadiarin/$repo-api:sha-[0-9a-f]+" origin/main -- apps/coregateway | head -1 | sed 's/.*sha-//')
+  [ -n "$live" ] || stop "no running version of $repo found in core-infra"
+  files=$(git -C "$dir" diff --name-only "$live" origin/main) || stop "could not compare $live with main"
+  if echo "$files" | grep -E '\.sql$|(^|/)migrations?/'; then
+    echo "SQL changed since $live (listed above): for a migration, section 4 before the tag"
+  else
+    echo "no migrations since $live"
+  fi
+)
 ```
+
+Go on when the last line starts with "no migrations", when the files listed are
+only queries (`internal/db/queries/`), or after section 4.
+On "STOP", fix what it names and run it again: it doesn't mean there are none.
 
 **4. Change the tag in `core-infra`.** This moves every image of that repo to
 its newest commit on `main`:
@@ -128,6 +143,8 @@ Take a backup first (`,backup-now --no-restic` in `core-infra/scripts`).
   svc=coreban            # coregateway, corefinance, coredraw or coreban
   cmd=migrate-status     # look first; then the same block with migrate-up
   case $svc in coregateway) dir=~/personal/coregateway;; *) dir=~/personal/coregateway/services/$svc;; esac
+  git -C "$dir" fetch -q origin || { echo "STOP: could not fetch $svc"; exit 1; }
+  [ "$(git -C "$dir" rev-parse HEAD)" = "$(git -C "$dir" rev-parse origin/main)" ] || { echo "STOP: $dir is not at the newest main"; exit 1; }
   export KUBECONFIG=~/.kube/homelab.yaml PATH=$PATH:~/go/bin
   url=$(sops -d --extract '["stringData"]["MIGRATION_URL"]' ~/personal/core-infra/apps/coregateway/coregateway-api.sops.yaml) || exit 1
   url="$(printf '%s' "$url" | sed 's#@[^/]*/#@127.0.0.1:5434/#')?options=-c%20search_path%3D$svc"
@@ -139,7 +156,8 @@ Take a backup first (`,backup-now --no-restic` in `core-infra/scripts`).
 
 It runs as the database owner, straight to the primary (never the pooler: goose
 holds a lock for its whole session). The checkout must be at the commit you are
-deploying. If it stops with "lost connection to pod", run `migrate-status`
+deploying, or a missing migration shows as nothing pending; the block stops if
+it isn't at the newest `main`. If it stops with "lost connection to pod", run `migrate-status`
 before anything else.
 
 ## 5. Go back
