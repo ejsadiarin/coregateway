@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useReducedMotion } from "motion/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
@@ -10,8 +11,10 @@ import { DayLine } from "./day-line";
 import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
+import { dealVisit, rememberVisit } from "@/lib/sky-visit";
 import { WEATHER_LASTS, fetchWeather, keepWeather, lastWeather, useCities } from "@/lib/weather";
 import { holidayGreeting, holidayOf, isBirthday, useBirthday, useHolidayEffects } from "@/lib/holiday";
+import { type Orb, OrbFlight } from "./orb-flight";
 import { SkyScene } from "./sky-scene";
 import { SkySheet } from "./sky-sheet";
 
@@ -19,8 +22,9 @@ const longDay = (date: string) =>
   new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 
 // HomeSky is the top of Home: the sky as it is now, a greeting, and the
-// weather. The sky answers a tap by itself (sky-play.tsx); only the day line
-// under it opens Today's sky, which also changes the city. With no day line,
+// weather. The sky answers a tap by itself (sky-play.tsx). The day line under
+// it opens Today's sky, which also changes the city; so does a tap on the sun
+// or moon, which flies there and puts its own card near the top. With no day line,
 // the line under the greeting does, on choosing a city.
 export function HomeSky({ demo }: { demo?: boolean }) {
   const { quests, today } = useQuests();
@@ -32,6 +36,16 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const sunTomorrow = city ? sunOf(addDays(today, 1), city.latitude, city.longitude) : null;
   const sunYesterday = city ? sunOf(addDays(today, -1), city.latitude, city.longitude) : null;
   const [open, setOpen] = useState(false);
+  const still = useReducedMotion();
+  // The sun or moon that opened it, and whether it is still on its way.
+  const [orb, setOrb] = useState<Orb | null>(null);
+  const [flying, setFlying] = useState(false);
+  const openWith = (tapped: Orb) => {
+    setOrb(tapped);
+    setFlying(!still);
+    setOpen(true);
+  };
+  const landed = useCallback(() => setFlying(false), []);
   const festive = useHolidayEffects();
   const birthday = useBirthday();
   const holiday = festive ? holidayOf(today, birthday) : undefined;
@@ -73,6 +87,13 @@ export function HomeSky({ demo }: { demo?: boolean }) {
     }
   };
 
+  // A new scene each time Home is opened, the same one while it stays open.
+  const [visit] = useState(() => dealVisit());
+  useEffect(() => rememberVisit(visit), [visit]);
+  const scene = useMemo(() => sceneOf(visit, time, now?.sky), [visit, time, now?.sky]);
+
+  const moon = { phase: moonLightAt(new Date()).phase, south: (city?.latitude ?? 0) < 0 };
+
   const todays = questsOn(quests ?? [], today);
   const cleared = todays.filter((q) => isCleared(q, today)).length;
   const bodyLeft = todays.some((q) => q.area === "body" && !isCleared(q, today));
@@ -97,13 +118,15 @@ export function HomeSky({ demo }: { demo?: boolean }) {
             </div>
           )
         }
-        moon={{ phase: moonLightAt(new Date()).phase, south: (city?.latitude ?? 0) < 0 }}
+        moon={moon}
         sky={now?.sky}
-        scene={sceneOf(today, time, now?.sky)}
+        scene={scene}
         lit={litWindows(cleared, todays.length)}
         cleared={todays.length > 0 && cleared === todays.length}
         date={today}
         holiday={holiday}
+        onOrb={city ? openWith : undefined}
+        away={open && orb !== null && !still}
       >
         {/* Taps on the words reach the sky beneath. */}
         <header className="pointer-events-none relative px-4 pb-3 md:px-6 md:pb-4">
@@ -129,6 +152,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           )}
         </header>
       </SkyScene>
+      {open && orb && flying && <OrbFlight orb={orb} phase={moon.phase} south={moon.south} onLanded={landed} />}
       {open && (
         <SkySheet
           city={city}
@@ -139,6 +163,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           yesterday={sunYesterday}
           timeZone={timezone}
           today={today}
+          first={orb?.what}
           updatedAt={now ? dataUpdatedAt : undefined}
           onRefresh={refresh}
           refreshing={refreshing}
@@ -146,6 +171,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           onClose={() => {
             setRefreshFailed(false);
             setOpen(false);
+            setOrb(null);
+            setFlying(false);
           }}
         />
       )}

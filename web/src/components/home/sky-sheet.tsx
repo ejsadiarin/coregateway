@@ -13,7 +13,8 @@ import { SkyNow } from "./sky-now";
 // SkySheet is Today's sky (coregateway#218, #254), opened by a tap on Home's
 // day line. It is drawn, to be read at a glance: the weather now, the next
 // twelve hours as a curve, the sun's day as its arc and the moon as it looks.
-// With no city yet it opens on choosing one.
+// With no city yet it opens on choosing one. Opened from the sun or moon, a
+// phone puts that one's card right under the weather.
 export function SkySheet({
   city,
   weather,
@@ -23,6 +24,7 @@ export function SkySheet({
   yesterday,
   timeZone,
   today,
+  first,
   updatedAt,
   onRefresh,
   refreshing = false,
@@ -39,6 +41,8 @@ export function SkySheet({
   timeZone?: string;
   // Today's date (YYYY-MM-DD) in timeZone, for the moon's day.
   today: string;
+  // The sun or moon that was tapped to open it.
+  first?: "sun" | "moon";
   // When the weather shown was read (ms), and reading it again now.
   updatedAt?: number;
   onRefresh?: () => void;
@@ -109,10 +113,10 @@ export function SkySheet({
               weather && "lg:h-[min(680px,calc(100dvh-12.5rem))] lg:min-h-min lg:grid-rows-[minmax(min-content,1fr)_minmax(min-content,1fr)]",
             )}
           >
-            {weather && city && <SkyNow weather={weather} city={city} now={now} sun={sun} className="h-44 md:h-auto md:min-h-56 lg:order-1" />}
+            {weather && city && <SkyNow weather={weather} city={city} now={now} sun={sun} className="h-44 max-md:order-1 md:h-auto md:min-h-56 lg:order-1" />}
             <section
               aria-labelledby="sky-hours"
-              className={cn(CARD, "max-md:rounded-none max-md:border-0 max-md:px-0 max-md:py-2 md:order-3 md:col-span-2 lg:order-2", weather && "lg:col-span-1")}
+              className={cn(CARD, "max-md:order-3 max-md:rounded-none max-md:border-0 max-md:px-0 max-md:py-2 md:order-3 md:col-span-2 lg:order-2", weather && "lg:col-span-1")}
             >
               <div className="flex items-center gap-1">
                 <h3 id="sky-hours" className="text-sm font-medium">
@@ -149,10 +153,10 @@ export function SkySheet({
                 yesterday={yesterday}
                 now={now}
                 timeZone={timeZone}
-                className={cn("md:order-4 lg:order-4", weather ? "md:col-span-2 lg:col-span-1" : "md:max-lg:order-2")}
+                className={cn("md:order-4 lg:order-4", first === "sun" ? "max-md:order-2" : "max-md:order-4", weather ? "md:col-span-2 lg:col-span-1" : "md:max-lg:order-2")}
               />
             )}
-            {city && <MoonCard city={city} today={today} now={now} timeZone={timeZone} className="md:order-2 lg:order-3" />}
+            {city && <MoonCard city={city} today={today} now={now} timeZone={timeZone} className={cn("md:order-2 lg:order-3", first === "moon" ? "max-md:order-2" : "max-md:order-5")} />}
           </div>
           <p className="text-[11px] text-muted-foreground">
             Forecast from{" "}

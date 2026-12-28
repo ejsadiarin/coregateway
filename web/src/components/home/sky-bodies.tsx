@@ -99,10 +99,10 @@ export function SunCard({
           {day ? (
             <g fill="var(--primary)">
               <circle data-testid="sun-now" cx={x(at)} cy={y(at)} r="13" opacity="0.22" />
-              <circle cx={x(at)} cy={y(at)} r="7" stroke="var(--popover)" strokeWidth="2" />
+              <circle data-orb="sun" cx={x(at)} cy={y(at)} r="7" stroke="var(--popover)" strokeWidth="2" />
             </g>
           ) : (
-            <circle data-testid="sun-now" cx={x(at)} cy={y(at)} r="5" fill="var(--popover)" stroke="var(--primary)" strokeWidth="2" />
+            <circle data-testid="sun-now" data-orb="sun" cx={x(at)} cy={y(at)} r="5" fill="var(--popover)" stroke="var(--primary)" strokeWidth="2" />
           )}
         </svg>
         <p className="absolute inset-x-0 text-center leading-tight" style={{ top: horizon - Math.max(42, over * 0.5) }}>
@@ -190,7 +190,7 @@ export function MoonCard({ city, today, now, timeZone, className }: { city: City
           {STARS.map(([x, y, r]) => (
             <circle key={x} cx={x} cy={y} r={r} fill="var(--sky-light)" opacity="0.7" />
           ))}
-          <g transform="translate(50 50) scale(1.1)">
+          <g data-orb="moon" transform="translate(50 50) scale(1.1)">
             <BigMoon phase={phase} south={south} colour="var(--sky-light)" />
           </g>
         </svg>

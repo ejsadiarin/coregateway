@@ -1,30 +1,69 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays } from "./daily";
-import { allGreetings, greetingOf, litWindows, orbAt, sceneOf, skyOf, timeOfDay, weatherText } from "./sky";
+import { LANDS, type Sky, type TimeOfDay, allGreetings, greetingOf, litWindows, orbAt, sceneOf, skyOf, timeOfDay, weatherText } from "./sky";
 import { SKY, skyAt } from "./sky-colors";
+import { APART, dealVisit, rememberVisit } from "./sky-visit";
 
 const year = Array.from({ length: 366 }, (_, i) => addDays("2026-12-17", i));
 
 describe("the scene", () => {
-  it("is never the same two days running, whatever the weather, and stays all day", () => {
-    for (const sky of [undefined, "clear", "rain", "storm"] as const) {
-      const scenes = year.map((d) => sceneOf(d, "night", sky));
-      expect(scenes.some((s, i) => i > 0 && s.land === scenes[i - 1].land)).toBe(false);
+  const every = LANDS.flatMap((land) => Array.from({ length: 60 }, (_, seed) => ({ land, seed })));
+  const shown = (time: TimeOfDay, sky?: Sky) => every.map((v) => sceneOf(v, time, sky));
+
+  it("is the same for one visit, and differs between visits to one land", () => {
+    expect(sceneOf({ land: "city", seed: 7 }, "night", "rain")).toEqual(sceneOf({ land: "city", seed: 7 }, "night", "rain"));
+    for (const time of ["midday", "night"] as const) {
+      const looks = new Set(every.filter((v) => v.land === "city").map((v) => JSON.stringify({ ...sceneOf(v, time, "clear"), seed: 0 })));
+      expect(looks.size).toBeGreaterThan(40);
     }
-    expect(sceneOf("2026-12-17", "night", "rain")).toEqual(sceneOf("2026-12-17", "night", "rain"));
   });
 
   it("has only details that belong", () => {
-    for (const date of year) {
-      expect(sceneOf(date, "morning", "clear").detail).not.toMatch(/fireflies|lightning/);
-      expect(sceneOf(date, "night", "rain").detail).not.toMatch(/fireflies|birds/);
-      expect(sceneOf(date, "midday", "rain").detail).not.toMatch(/kite|plane/);
-      expect(sceneOf(date, "night", "clear").detail).not.toMatch(/kite|plane/);
-      if (sceneOf(date, "midday", "clear").detail === "kite") expect(sceneOf(date, "midday", "clear").land).not.toBe("sea");
-      const { land, detail } = sceneOf(date, "night", "clear");
-      if (detail === "boat") expect(land).toBe("sea");
-      if (detail === "train") expect(land).not.toBe("sea");
+    const all = (time: TimeOfDay, sky?: Sky) => shown(time, sky).flatMap((s) => s.details).join();
+    expect(all("morning", "clear")).not.toMatch(/fireflies|lightning|comet|satellite|ufo/);
+    expect(all("night", "clear")).not.toMatch(/kite|balloons|birds|geese|glider/);
+    expect(all("night", "cloud")).not.toMatch(/comet|satellite|ufo/);
+    expect(all("midday", "rain")).not.toMatch(/kite|plane|balloons|helicopter|lanterns/);
+    expect(all("midday", "storm")).toMatch(/^(lightning,?)+$/);
+    for (const { land, details } of [...shown("midday", "clear"), ...shown("night", "clear")]) {
+      const water = land === "sea" || land === "bay";
+      expect(/boat|ferry|whale/.test(details.join())).toBe(water);
+      if (water) expect(details.join()).not.toMatch(/train|steam|cablecar|caravan|kite/);
     }
+  });
+
+  it("shows every detail to someone, two in the air on a dry day", () => {
+    const seen = new Set([...shown("midday", "clear"), ...shown("dusk", "clear"), ...shown("night", "clear")].flatMap((s) => s.details));
+    expect(seen.size).toBe(21);
+    for (const s of shown("midday", "clear")) expect(s.details).toHaveLength(3);
+  });
+});
+
+describe("the visit", () => {
+  beforeEach(() => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("deals no land again within the next few openings", () => {
+    const lands = Array.from({ length: 200 }, () => {
+      const visit = dealVisit("");
+      rememberVisit(visit);
+      rememberVisit(visit);
+      return visit.land;
+    });
+    lands.forEach((land, i) => expect(lands.slice(Math.max(0, i - APART), i)).not.toContain(land));
+    expect(new Set(lands).size).toBe(LANDS.length);
+  });
+
+  it("gives the scene the address asks for, and survives bad storage", () => {
+    expect(dealVisit("?sky=city-7")).toEqual({ land: "city", seed: 7 });
+    expect(dealVisit("?sky=bay").land).toBe("bay");
+    localStorage.setItem("core:home-sky", '{"no":1}');
+    expect(LANDS).toContain(dealVisit("?sky=atlantis").land);
+    localStorage.setItem("core:home-sky", "not json");
+    expect(LANDS).toContain(dealVisit("").land);
   });
 });
 

@@ -1,6 +1,6 @@
 import type { Effect } from "@/lib/holiday";
-import type { Land, Sky, TimeOfDay } from "@/lib/sky";
-import { FESTIVE, HEARTS, LEAVES, LIGHT, NEAR, SNOW, SPOOKY, STAR } from "@/lib/sky-colors";
+import { type Land, type Sky, type TimeOfDay, hasWater } from "@/lib/sky";
+import { FESTIVE, HEARTS, LAVA, LEAVES, LIGHT, NEAR, SNOW, SPOOKY, STAR } from "@/lib/sky-colors";
 
 // What moves over Home's sky (coregateway#246, #248): what a holiday brings
 // by itself, and what a tap sets off. Drawn on one canvas by sky-play.tsx.
@@ -312,7 +312,7 @@ export class SkyEffects {
         return "confetti";
     }
     const floor = this.at.ground(x);
-    if (land === "sea" && floor > this.h * 0.585 && y > this.h * 0.585 && y < Math.max(floor, this.h * 0.69) + 4) {
+    if (hasWater(land) && floor > this.h * 0.585 && y > this.h * 0.585 && y < Math.max(floor, this.h * 0.69) + 4) {
       this.fish(x, clamp(y, this.h * 0.6, this.h * 0.67));
       return "fish";
     }
@@ -389,6 +389,27 @@ export class SkyEffects {
     times(9, (i) =>
       this.bit({ shape: "puff", x: x + between(-2, 2), y, vy: -26, vx: -8 - i, drag: 0.5, size: between(2.5, 4), grow: 7, colour: STAR.soft, alpha: 0.7, wait: i * 0.13, lasts: 1.5 }),
     );
+  }
+
+  // A volcano coughs: a few sparks and a cloud, nothing more.
+  erupt(x: number, y: number) {
+    times(34, (i) => {
+      const a = between(-Math.PI * 0.78, -Math.PI * 0.22);
+      const v = between(70, 190);
+      this.bit({ shape: "streak", x: x + between(-6, 6), y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 0.7, gravity: 130, size: between(1.4, 2.6), colour: pick(LAVA), wait: i * 0.03, lasts: between(1.1, 2), bold: true });
+    });
+    times(12, (i) =>
+      this.bit({ shape: "puff", x: x + between(-7, 7), y: y - 4, vx: between(4, 20), vy: between(-46, -24), drag: 0.6, size: between(8, 14), grow: 11, colour: STAR.soft, alpha: 0.3, wait: i * 0.1, lasts: between(1.8, 2.8) }),
+    );
+  }
+
+  // Water thrown up, by a whale.
+  spout(x: number, y: number) {
+    times(26, () => {
+      const a = between(-Math.PI * 0.68, -Math.PI * 0.32);
+      const v = between(60, 170);
+      this.bit({ shape: "dot", x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 0.5, gravity: 190, size: between(0.9, 2.1), colour: LIGHT.water, lasts: between(0.9, 1.5), bold: true });
+    });
   }
 
   ripple(x: number, y: number, wait = 0) {

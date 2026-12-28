@@ -88,7 +88,7 @@ function Picture({ sky, dark, phase, south }: { sky: Sky; dark: boolean; phase: 
         <>
           <circle r="46" fill="var(--primary)" opacity="0.12" />
           <circle r="34" fill="var(--primary)" opacity="0.2" />
-          <circle r="24" fill="var(--primary)" />
+          <circle data-orb="sun" r="24" fill="var(--primary)" />
         </>
       )}
     </g>

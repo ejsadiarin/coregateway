@@ -324,14 +324,14 @@ less (two weeks at the fewest):
 
 ## Home's sky
 
-Home opens with the sky as it is now: the hour, the weather, a land the date
-picks (hills, sea, rice terraces or rooftops, never the same two days running)
-and what belongs there at that hour moving in it. The village's windows light as the day's
+Home opens with the sky as it is now: the hour, the weather, and a scene dealt
+anew each time Home is opened, with what belongs there at that hour moving in
+it. The village's windows light as the day's
 quests are cleared. The greeting goes by fixed rules, not AI. All of it is in
 `src/lib/sky.ts`.
 
 The day has six parts: late (until 05:00), morning, midday (10:00 to 14:00:
-a high sun with rays, and a kite or a plane on clear days), afternoon, dusk
+a high sun with rays), afternoon, dusk
 (17:00) and night (19:00). The sun and moon cross the sky by the minute,
 left to right, and each part's colours turn into the next over the hour
 around its start.
@@ -349,12 +349,35 @@ glides to its place (at once with reduced motion).
 The land (`src/components/home/sky-land.ts` its shape,
 `src/components/home/sky-village.tsx` what stands on it) is one landscape at
 every width: five houses along a rise, each its own shape, among trees and
-over a road with street lamps and a jeepney now and then. On a phone or a
+over a road with street lamps and traffic. On a phone or a
 tablet the rise is over the greeting and everything on it smaller; from 760px
-of sky it starts past the greeting. Each land has something of its own:
-a lighthouse and outriggers at sea, windmills on the hills, a carabao in the
-terraces, a lit town and a radio mast behind the rooftops. At Christmas
-each house has a parol. The moon is drawn in its phase.
+of sky it starts past the greeting. At Christmas each house has a parol. The moon
+is drawn in its phase.
+
+There are nine lands, and none comes back within five openings on the same
+device (`src/lib/sky-visit.ts`, `localStorage` `core:home-sky`):
+
+| Land | The five homes | Of its own |
+| --- | --- | --- |
+| `hills` | houses | wind turbines, sheep or a dog |
+| `sea` | houses | a lighthouse, islands, outriggers, a whale now and then |
+| `terraces` | houses | paddies, a carabao with an egret on its back |
+| `rooftops` | houses on roofs | a lit town, a radio mast, a cat |
+| `city` | towers | a tall skyline, a radio mast, a dog or a cat |
+| `peaks` | cabins | snowy mountains, a cable car, a deer |
+| `volcano` | houses | a smoking cone that glows at night, a carabao or sheep |
+| `bay` | walk-ups and towers | a long bridge with cars on it, a Ferris wheel |
+| `desert` | adobe | pyramids or tables of rock, cacti, camels |
+
+The visit's seed settles the rest (`sceneOf` in `src/lib/sky.ts`): one train or
+boat going by, two things in the air (birds, geese, a kite, a plane, hot-air
+balloons, a blimp, a helicopter or a paraglider by day; lanterns, a satellite, a comet and,
+rarely, a flying saucer by night), three of nine kinds of vehicle, and which
+home stands where. `?sky=city` on Home's address asks for a land, and
+`?sky=city-7` for one exact scene; the scene shown is in `data-land` and
+`data-seed`. To add a land, name it in `LANDS`, then draw it in
+`sky-places.tsx` and, if its homes differ, `sky-houses.tsx`. The rest is in
+`sky-aloft.tsx` (the air) and `sky-traffic.tsx` (the road).
 
 From 760px the day line runs from edge to edge under the sky, with the sun or moon
 right below the one in the sky, the hours marked along it, and the forecast
@@ -366,8 +389,10 @@ offline; the drawn sun rises and sets at them too.
 An open page reads the time every half minute and when the phone wakes, so
 it moves on without a reload.
 
-Tap the line under the sky for **Today's sky** (coregateway#254), drawn to be
-read at a glance:
+Tap the line under the sky for **Today's sky** (coregateway#254), or tap the
+sun or moon itself: it flies from the sky into its place there
+(`orb-flight.tsx`), and on a phone its card then comes right under the weather.
+It is drawn to be read at a glance:
 
 - **Now**: the temperature over a small drawn sky, what it feels
   like, the humidity and the wind (`sky-now.tsx`).
@@ -403,13 +428,17 @@ a weekly board's week ends.
 
 ### Tapping the sky
 
-The sky answers a tap (coregateway#248), and never opens anything:
+The sky answers a tap (coregateway#248). Only the sun and moon open something:
 
+- **The sun or moon** goes to Today's sky (above). With no city chosen there is
+  nothing to show there, so the sun flares and the moon rocks and glitters.
 - **A house** turns its light on or off, until you leave Home or clear a
   quest: the windows count quests again then.
-- **A cloud** poofs and drifts back later. The sun flares, the moon rocks and
-  glitters, the kite and the plane loop, the birds scatter, the boat rocks
-  and the train lets off steam. The jeepney hops.
+- **A cloud** poofs and drifts back later. The kite and the plane loop, the
+  birds scatter, the boat rocks and the train lets off steam. Vehicles and
+  animals hop, the egret flies off and comes back, the volcano coughs sparks,
+  the Ferris wheel and the turbines spin, the whale spouts, and the saucer is
+  gone before you can point at it.
 - **Open sky** gives a shooting star by night (every fifth tap a shower),
   lanterns at dusk, and birds, dandelion seeds or a hot-air balloon by day.
   Rain splashes, a storm throws a bolt (one at a time, never a strobe), snow
@@ -419,8 +448,8 @@ The sky answers a tap (coregateway#248), and never opens anything:
 
 What is drawn there carries `data-touch`, which `sky-play.tsx` looks for under
 the finger; the rest is drawn on one canvas by `sky-effects.ts`, which asks
-for no frames while nothing moves. With reduced motion only the houses (and
-the cake) answer.
+for no frames while nothing moves. With reduced motion only the houses,
+the cake and the sun or moon answer, and Today's sky opens without the flight.
 
 ### Holidays
 

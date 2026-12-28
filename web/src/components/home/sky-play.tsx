@@ -1,13 +1,15 @@
 import { type MouseEvent, useEffect, useRef } from "react";
 import { useReducedMotion } from "motion/react";
+import type { Orb } from "./orb-flight";
 import { type Setting, SkyEffects } from "./sky-effects";
 
 // SkyPlay makes Home's sky answer a tap (coregateway#248). What is drawn
 // there is found by its data-touch: a house or the cake is handed to
-// onTouch, and the rest moves by itself. Anywhere else, the sky or the
+// onTouch, the sun or moon to onOrb, and the rest moves by itself. Anywhere else, the sky or the
 // ground gives something of its own (sky-effects.ts). Frames are drawn only
 // while something moves, and none off screen, in a hidden tab or behind the
-// Status window; behind a sheet the sky goes on. With reduced motion only the houses and the cake answer.
+// Status window; behind a sheet the sky goes on. With reduced motion only the houses, the
+// cake and the sun or moon answer.
 
 // How far from a drawn thing a tap still means it: they are small.
 const NEAR = 9;
@@ -42,14 +44,57 @@ const MOVES: Record<string, [Keyframe[], KeyframeAnimationOptions]> = {
     [{ transform: "rotate(0)" }, { transform: "rotate(-13deg)" }, { transform: "rotate(11deg)" }, { transform: "rotate(-6deg)" }, { transform: "rotate(0)" }],
     { duration: 1900, easing: "ease-in-out" },
   ],
-  // Hops over a bump.
-  jeepney: [[{ transform: "translateY(0)" }, { transform: "translateY(-9px) rotate(5deg)" }, { transform: "translateY(0) rotate(-2deg)" }, { transform: "translateY(-3px)" }, { transform: "translateY(0)" }], { duration: 620, easing: "ease-out" }],
+  // Hops over a bump: what drives by, and the animals.
+  hop: [[{ transform: "translateY(0)" }, { transform: "translateY(-9px) rotate(5deg)" }, { transform: "translateY(0) rotate(-2deg)" }, { transform: "translateY(-3px)" }, { transform: "translateY(0)" }], { duration: 620, easing: "ease-out" }],
+  // Up on its burner, and slowly down again.
+  balloon: [[{ transform: "translateY(0)" }, { transform: "translateY(-34px)", offset: 0.4 }, { transform: "translateY(0)" }], { duration: 5200, easing: "ease-in-out" }],
+  lantern: [[{ transform: "translateY(0)" }, { transform: "translateY(-30px) rotate(9deg)", offset: 0.35 }, { transform: "translateY(0)" }], { duration: 4200, easing: "ease-in-out" }],
+  blimp: [[{ transform: "rotate(0)" }, { transform: "rotate(-9deg)" }, { transform: "rotate(7deg)" }, { transform: "rotate(0)" }], { duration: 2600, easing: "ease-in-out" }],
+  // Noses down and dashes ahead.
+  helicopter: [[{ transform: "rotate(0)" }, { transform: "translateX(-46px) rotate(-14deg)", offset: 0.35 }, { transform: "translateX(-40px) rotate(8deg)", offset: 0.6 }, { transform: "rotate(0)" }], { duration: 2600, easing: "ease-in-out" }],
+  glider: [[{ transform: "rotate(0)" }, { transform: "rotate(360deg)" }], { duration: 1900, easing: "cubic-bezier(0.4, 0, 0.3, 1)" }],
+  satellite: [[{ transform: "rotate(-18deg)" }, { transform: "rotate(342deg)" }], { duration: 2200, easing: "ease-in-out" }],
+  comet: [[{ transform: "scale(1)" }, { transform: "scale(1.35)", offset: 0.3 }, { transform: "scale(1)" }], { duration: 1500, easing: "ease-out" }],
+  // Gone before you can point at it, and back as if nothing happened.
+  ufo: [
+    [
+      { opacity: 1, transform: "translate(0, 0)" },
+      { opacity: 1, transform: "translate(-14px, 5px) rotate(-10deg)", offset: 0.04 },
+      { opacity: 0, transform: "translate(240px, -120px) scale(0.2)", offset: 0.09 },
+      { opacity: 0, transform: "translate(0, -30px) scale(0.6)", offset: 0.75 },
+      { opacity: 1, transform: "translate(0, 0)" },
+    ],
+    { duration: 8000 },
+  ],
+  volcano: [[{ transform: "translateX(0)" }, { transform: "translateX(-2px)" }, { transform: "translateX(2px)" }, { transform: "translateX(0)" }], { duration: 300, iterations: 3 }],
+  wheel: [[{ transform: "rotate(0)" }, { transform: "rotate(720deg)" }], { duration: 4200, easing: "cubic-bezier(0.3, 0, 0.2, 1)" }],
+  windmill: [[{ transform: "rotate(0)" }, { transform: "rotate(1080deg)" }], { duration: 4200, easing: "cubic-bezier(0.3, 0, 0.2, 1)" }],
+  cablecar: [[{ transform: "rotate(0)" }, { transform: "rotate(13deg)" }, { transform: "rotate(-10deg)" }, { transform: "rotate(5deg)" }, { transform: "rotate(0)" }], { duration: 2200, easing: "ease-in-out" }],
+  whale: [[{ transform: "rotate(0)" }, { transform: "translateY(-16px) rotate(-12deg)" }, { transform: "rotate(0)" }], { duration: 1300, easing: "ease-in-out" }],
+  // Off the carabao's back, and home again.
+  egret: [
+    [
+      { opacity: 1, transform: "translate(0, 0)" },
+      { opacity: 1, transform: "translate(-16px, -34px) rotate(-8deg)", offset: 0.12 },
+      { opacity: 0, transform: "translate(-70px, -80px) rotate(-12deg)", offset: 0.26 },
+      { opacity: 0, transform: "translate(50px, -60px)", offset: 0.7 },
+      { opacity: 1, transform: "translate(0, 0)" },
+    ],
+    { duration: 8000, easing: "ease-in-out" },
+  ],
   train: [[{ transform: "translateY(0)" }, { transform: "translateY(-3px)" }, { transform: "translateY(0)" }, { transform: "translateY(-2px)" }, { transform: "translateY(0)" }], { duration: 520 }],
 };
 
 // touched is the drawn thing at a place on the screen, the nearest if a few
 // are close.
 function touched(sky: Element, x: number, y: number): SVGElement | null {
+  // The sun and moon open Today's sky, so a passing cloud or bird doesn't
+  // take their tap.
+  const orb = sky.querySelector<SVGElement>('[data-touch="sun"], [data-touch="moon"]');
+  if (orb) {
+    const r = orb.getBoundingClientRect();
+    if (Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) <= r.width / 2 + NEAR) return orb;
+  }
   let best: SVGElement | null = null;
   let least = NEAR;
   for (const el of sky.querySelectorAll<SVGElement>("[data-touch]")) {
@@ -65,7 +110,16 @@ function touched(sky: Element, x: number, y: number): SVGElement | null {
   return best;
 }
 
-export function SkyPlay({ setting, onTouch }: { setting: Setting; onTouch: (what: "house" | "cake", index: number) => void }) {
+export function SkyPlay({
+  setting,
+  onTouch,
+  onOrb,
+}: {
+  setting: Setting;
+  onTouch: (what: "house" | "cake", index: number) => void;
+  // Left out when there is nothing to open: the sun and moon then only play.
+  onOrb?: (orb: Orb) => void;
+}) {
   const still = useReducedMotion();
   const canvas = useRef<HTMLCanvasElement>(null);
   const effects = useRef<SkyEffects>(null);
@@ -167,6 +221,11 @@ export function SkyPlay({ setting, onTouch }: { setting: Setting; onTouch: (what
 
     const thing = byHand ? touched(sky, e.clientX, e.clientY) : null;
     const what = thing?.dataset.touch;
+    if (thing && onOrb && (what === "sun" || what === "moon")) {
+      const r = thing.getBoundingClientRect();
+      el.dataset.did = what;
+      return onOrb({ what, from: { x: r.left + r.width / 2, y: r.top + r.height / 2, size: r.width } });
+    }
     let did = what;
     if (what === "house" || what === "cake") {
       onTouch(what, Number(thing!.dataset.index ?? 0));
@@ -179,11 +238,18 @@ export function SkyPlay({ setting, onTouch }: { setting: Setting; onTouch: (what
         const r = thing.getBoundingClientRect();
         const [cx, cy] = [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top];
         if (thing.getAnimations().length === 0) {
-          const [keyframes, options] = MOVES[what];
+          const [keyframes, options] = MOVES[what] ?? MOVES.hop;
           thing.animate(keyframes, options);
           if (what === "cloud") fx.poof(cx, cy, r.width);
           if (what === "sun" || what === "moon") fx.shine(cx, cy, what === "sun");
           if (what === "boat") [-16, 14].forEach((dx, i) => fx.ripple(cx + dx, cy + 12, i * 0.3));
+          if (what === "volcano") fx.erupt(cx, r.top - box.top + 3);
+          if (what === "whale") {
+            fx.spout(cx - 12, r.top - box.top + 8);
+            fx.ripple(cx, r.bottom - box.top - 6);
+          }
+          if (what === "comet" || what === "ufo" || what === "satellite") fx.shine(cx, cy, false);
+          if ("vehicle" in thing.dataset && what !== "bicycle") fx.steam(r.right - box.left, r.bottom - box.top - 4);
           if (what === "train") fx.steam(r.right - box.left - 8, r.top - box.top - 2);
         }
         // On a holiday the sky gives its own as well.

@@ -43,6 +43,14 @@ export const CAKE = { sponge: "#f2d3b0", icing: "#ffb3c7", plate: "#dfe9ff" };
 // The jeepney on a wide screen's road; its red is the lighthouse's too.
 export const JEEP = { body: "#46506f", roof: "#7480a3", stripe: "#d9534f" };
 
+// What drives by, its paint a little faded so the words stay the brightest.
+export const PAINT = ["#b5524e", "#4678a3", "#4c8a76", "#c3c8d6", "#7d6099", "#c98549"];
+export const TAXI = "#e3b040";
+// The animals: dark hides light enough to tell from the ground at night.
+export const HIDE = { carabao: "#565c74", horn: "#c9c6bd", deer: "#94704f", camel: "#b08d63", wool: "#d9dbe4", cat: "#c98549", dog: "#a98a68" };
+export const LAVA = ["#ff6a3d", "#ffb35c", "#ffd98a"];
+export const UFO = { hull: "#9aa3c4", dome: "#a8f0d8", beam: "#b8ffe6" };
+
 const mix = (a: string, b: string, t: number) => {
   const at = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
   return `#${[0, 1, 2].map((i) => Math.round(at(a, i) + (at(b, i) - at(a, i)) * t).toString(16).padStart(2, "0")).join("")}`;

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { allGreetings } from "../src/lib/sky";
+import { LANDS, allGreetings } from "../src/lib/sky";
 import { API_URL as api, addCard, deleteBoard, expect, login, outlookToday, newBoard, test } from "./fixtures";
 
 const today = () => {
@@ -442,6 +442,8 @@ test("the day line follows the sun by day and the moon by night (coregateway#226
 });
 
 test("a wide screen spreads the village out, over a day line from edge to edge", async ({ page }) => {
+  // It opens Home eleven times.
+  test.slow();
   const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
   await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
   await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 27, weather_code: 0 } } }));
@@ -454,9 +456,11 @@ test("a wide screen spreads the village out, over a day line from edge to edge",
   };
   await page.clock.setFixedTime(new Date("2027-01-14T11:00:00+08:00"));
 
-  for (const width of [1024, 1440, 1920]) {
+  // Every land at the narrowest, where it is tightest.
+  for (const [width, land] of [...LANDS.map((l) => [1024, l] as const), [1440, "city"] as const, [1920, "bay"] as const]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto("/dashboard");
+    await page.goto(`/dashboard?sky=${land}`);
+    await expect(sky).toHaveAttribute("data-land", land);
     await expect(line.getByTestId("day-line-hour").first()).toBeVisible();
     const box = (await sky.boundingBox())!;
     const houses = await sky.locator("[data-house]").evaluateAll((all) => all.map((h) => h.getBoundingClientRect().x));
@@ -481,18 +485,19 @@ test("a wide screen spreads the village out, over a day line from edge to edge",
 test("a phone's sky has the whole landscape, over the greeting", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
-  // Two lines of greeting, the tallest there is, in each of the four lands.
-  for (const day of ["2027-01-13", "2027-01-14", "2027-01-15", "2027-01-16"]) {
-    await page.clock.setFixedTime(new Date(`${day}T20:00:00+08:00`));
-    await page.goto("/dashboard");
+  // Two lines of greeting, the tallest there is, in each land.
+  await page.clock.setFixedTime(new Date("2027-01-13T20:00:00+08:00"));
+  for (const land of LANDS) {
+    await page.goto(`/dashboard?sky=${land}`);
     const sky = page.getByTestId("home-sky");
     await expect(sky.locator("[data-house]")).toHaveCount(5);
     const words = await sky.getByRole("heading", { level: 1 }).evaluate((h1) => {
       h1.textContent = "A clear night to wind down";
       return h1.getBoundingClientRect().top;
     });
-    const jeepney = (await sky.locator('[data-touch="jeepney"]').boundingBox())!;
-    expect(jeepney.y + jeepney.height).toBeLessThanOrEqual(words + 1);
+    const wheels = await sky.locator("[data-vehicle]").evaluateAll((all) => all.map((v) => v.getBoundingClientRect().bottom));
+    expect(wheels).toHaveLength(2);
+    expect(Math.max(...wheels)).toBeLessThanOrEqual(words + 1);
   }
 });
 
@@ -615,7 +620,7 @@ test("with no lines at all, Home still offers to add one", async ({ page }) => {
 });
 
 // Home's sky on a given day and hour (coregateway#246, #248), whatever now is.
-const visitOn = async (page: Page, date: string, hour = "12:00") => {
+const visitOn = async (page: Page, date: string, hour = "12:00", scene = "") => {
   await page.addInitScript((day) => {
     const Real = Date;
     const ahead = Real.parse(day) - Real.now();
@@ -626,7 +631,7 @@ const visitOn = async (page: Page, date: string, hour = "12:00") => {
       static now = () => Real.now() + ahead;
     } as DateConstructor;
   }, `${date}T${hour}:00`);
-  await page.goto("/dashboard");
+  await page.goto(`/dashboard${scene && `?sky=${scene}`}`);
 };
 const inked = (page: Page) =>
   page.getByTestId("sky-play").evaluate((el) => {
@@ -636,7 +641,7 @@ const inked = (page: Page) =>
 
 test("the sky answers a tap, and rests when nothing moves", async ({ page }) => {
   await login(page);
-  await visitOn(page, "2027-03-09", "22:00");
+  await visitOn(page, "2027-03-09", "22:00", "hills-2");
   const sky = page.getByTestId("home-sky");
   const play = page.getByTestId("sky-play");
   await expect(sky).toHaveAttribute("data-time", "night");
@@ -658,6 +663,62 @@ test("the sky answers a tap, and rests when nothing moves", async ({ page }) => 
   await tap();
   await expect(house).toHaveAttribute("data-on", "false");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("each opening of Home has a new scene, and it holds while Home is open", async ({ page }) => {
+  await login(page);
+  const sky = page.getByTestId("home-sky");
+  const lands: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    await page.goto("/dashboard");
+    await expect(sky).toBeVisible();
+    lands.push((await sky.getAttribute("data-land"))!);
+  }
+  expect(new Set(lands).size).toBe(5);
+  const seed = await sky.getAttribute("data-seed");
+  await sky.click({ position: { x: 30, y: 200 } });
+  await expect(sky).toHaveAttribute("data-seed", seed!);
+});
+
+test("a tap on the moon or the sun takes it to Today's sky", async ({ page }) => {
+  const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+  await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
+  await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 28, weather_code: 0, apparent_temperature: 31 } } }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  const sheet = page.getByRole("dialog", { name: "Today's sky" });
+  const flight = page.getByTestId("orb-flight");
+  const top = async (name: string) => (await sheet.getByRole("region", { name }).boundingBox())!.y;
+  const tap = async (what: string) => {
+    const at = (await page.locator(`.sky [data-touch="${what}"]`).boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  };
+
+  for (const [what, hour, card, other] of [["moon", "21:00", "The moon", "The sun"], ["sun", "11:00", "The sun", "The moon"]] as const) {
+    await page.clock.setFixedTime(new Date(`2027-03-26T${hour}:00+08:00`));
+    await page.goto("/dashboard?sky=sea-1");
+    // The sun and moon glide to their place once.
+    await page.waitForTimeout(300);
+    await tap(what);
+    await expect(flight).toHaveCount(1);
+    await expect(sheet.getByRole("region", { name: "Now" })).toContainText("Feels like 31°");
+    // It lands, and what it landed on takes over.
+    await expect(flight).toHaveCount(0);
+    await expect(sheet.locator(`[data-orb="${what}"]`).first()).toHaveCSS("opacity", "1");
+    expect(await top("Now")).toBeLessThan(await top(card));
+    expect(await top(card)).toBeLessThan(await top(other));
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator(".sky-away")).toHaveCSS("opacity", "1");
+  }
+
+  // With reduced motion it opens without the flight.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(page.locator('.sky [data-touch="sun"]')).toBeVisible();
+  await tap("sun");
+  await expect(sheet).toBeVisible();
+  await expect(flight).toHaveCount(0);
 });
 
 test("Christmas brings snow and lights to the sky, and Settings can switch them off", async ({ page }) => {

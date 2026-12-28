@@ -226,7 +226,12 @@ test("the next event says its date, today or on a day to come", async ({ page })
     const d = new Date(Date.now() + n * 86_400_000);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
-  const label = (n: number) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(Date.now() + n * 86_400_000));
+  const label = (n: number) => {
+    const d = new Date(Date.now() + n * 86_400_000);
+    // Another year is named: in the last days of December this one is.
+    const year = d.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year }).format(d);
+  };
   const event = (title: string, n: number) => ({ feed_id: "f", uid: title, title, location: "", description: "", all_day: false, start: `${day(n)}T09:30:00+00:00`, end: `${day(n)}T10:30:00+00:00` });
   await page.route(/\/api\/coreban\/boards$/, (route) => route.fulfill({ json: [] }));
   await page.route(/\/api\/coreban\/reminders(\?.*)?$/, (route) => route.fulfill({ json: [] }));

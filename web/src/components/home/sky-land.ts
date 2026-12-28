@@ -47,8 +47,9 @@ export function ground(land: Land, x: number, w: number, h: number): number {
   const up = smooth((x - shoreOf(w)) / climb);
   const rise = up * (1 - 0.4 * smooth((x - w * 0.92) / (w * 0.08)));
   if (land === "terraces") return low - (Math.round(rise * steps) / steps) * (low - high);
-  const roll = Math.sin(x / 83) * 5 + Math.sin(x / 31) * 1.6;
-  return low - rise * (low - high) + roll * (land === "hills" ? 1 : up);
+  if (land === "city") return low - rise * (low - high);
+  const roll = land === "desert" ? Math.sin(x / 118) * 8 : Math.sin(x / 83) * 5 + Math.sin(x / 31) * 1.6;
+  return low - rise * (low - high) + roll * (land === "hills" || land === "peaks" || land === "desert" ? 1 : up);
 }
 
 export const along = (w: number, step: number, y: (x: number) => number, h: number) => {
@@ -69,15 +70,20 @@ export function ridge(w: number, h: number, seed: number, step: number, [top, fo
   };
 }
 
-// skyline is a far city's blocks across the sky.
-export function skyline(w: number, h: number, seed: number): { x: number; wide: number; y: number }[] {
+// peaksOf is the ridge of the high peaks, with how far apart they stand: the
+// snow on them is laid by it.
+export const peaksOf = (w: number, h: number, seed: number) => ({ step: isWide(w) ? 150 : 84, at: ridge(w, h, seed, isWide(w) ? 150 : 84, [0.15, 0.5], true) });
+
+// skyline is a far city's blocks across the sky, tall adding to how high
+// they go.
+export function skyline(w: number, h: number, seed: number, tall = 0): { x: number; wide: number; y: number }[] {
   const random = seeded(seed);
   const blocks = [];
   for (let x = 0; x < w; ) {
     const wide = 18 + random() * 34;
     // Taller towards the middle of town.
     const town = Math.exp(-(((x / w - 0.34) / 0.2) ** 2)) * 0.13;
-    blocks.push({ x, wide, y: h * (0.6 - random() * 0.12 - town) });
+    blocks.push({ x, wide, y: h * (0.6 - random() * (0.12 + tall) - town * (1 + tall * 3)) });
     x += wide;
   }
   return blocks;
