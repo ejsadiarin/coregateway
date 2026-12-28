@@ -63,6 +63,10 @@ func (h *Handler) Trigger(w http.ResponseWriter, r *http.Request) {
 		helper.RespondErrorJSON(w, http.StatusConflict, err.Error())
 		return
 	}
+	if errors.Is(err, ErrClosed) {
+		helper.RespondErrorJSON(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
 	if err != nil {
 		slog.Error("backup.Handler.Trigger: failed to start", "error", err)
 		// Admin-only, and never carries credentials: the real cause helps.

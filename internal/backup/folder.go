@@ -70,10 +70,44 @@ type Folder struct {
 	// failure is shown even when the folder itself cannot be written.
 	mu     sync.Mutex
 	failed *Failure
+
+	// What Close waits for, and how it cuts a run short.
+	runsMu  sync.Mutex
+	closed  bool
+	runs    sync.WaitGroup
+	quit    context.Context
+	cutRuns context.CancelFunc
 }
 
 func NewFolder(dir string, dump DumpFunc, major MajorFunc, now func() time.Time) *Folder {
-	return &Folder{dir: dir, dump: dump, major: major, now: now}
+	quit, cutRuns := context.WithCancel(context.Background())
+	return &Folder{dir: dir, dump: dump, major: major, now: now, quit: quit, cutRuns: cutRuns}
+}
+
+// ErrClosed means the gateway is stopping, so no backup may start.
+var ErrClosed = errors.New("the gateway is restarting: try again in a minute")
+
+// Close refuses new backups and waits for a running one, nightly or manual,
+// to end and release its lock. When ctx ends first, the backup is cut short:
+// it leaves no file, no lock and no failure, and the next gateway to start
+// takes the night's again.
+func (f *Folder) Close(ctx context.Context) {
+	f.runsMu.Lock()
+	f.closed = true
+	f.runsMu.Unlock()
+	defer context.AfterFunc(ctx, f.cutRuns)()
+	f.runs.Wait()
+}
+
+// begin counts a run for Close to wait for, or refuses it after Close.
+func (f *Folder) begin() error {
+	f.runsMu.Lock()
+	defer f.runsMu.Unlock()
+	if f.closed {
+		return ErrClosed
+	}
+	f.runs.Add(1)
+	return nil
 }
 
 func fileName(kind Kind, at time.Time, major int) string {
@@ -105,16 +139,23 @@ func (f *Folder) Start(ctx context.Context, kind Kind) (done <-chan error, err e
 // start takes the lock, then runs check (if any) while holding it, so the
 // check and the backup cannot interleave with another replica's run.
 func (f *Folder) start(ctx context.Context, kind Kind, check func() error) (<-chan error, error) {
-	token, err := f.lockAndCheck(check)
-	if isSkip(err) {
+	if err := f.begin(); err != nil {
 		return nil, err
 	}
+	token, err := f.lockAndCheck(check)
 	if err != nil {
-		f.record(kind, err)
+		defer f.runs.Done()
+		if !isSkip(err) {
+			f.record(kind, err)
+		}
 		return nil, err
 	}
 	ch := make(chan error, 1)
 	go func() {
+		defer f.runs.Done()
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(f.quit, cancel)()
 		stop := make(chan struct{})
 		beat := make(chan struct{})
 		go func() { f.heartbeat(token, stop); close(beat) }()
@@ -133,9 +174,10 @@ func (f *Folder) start(ctx context.Context, kind Kind, check func() error) (<-ch
 }
 
 // isSkip reports whether a backup did not start because it was not needed
-// (another is running, or today's nightly exists): a skip, not a failure.
+// (another is running, or today's nightly exists) or the gateway is stopping:
+// a skip, not a failure.
 func isSkip(err error) bool {
-	return errors.Is(err, ErrRunning) || errors.Is(err, ErrNightlyTaken)
+	return errors.Is(err, ErrRunning) || errors.Is(err, ErrNightlyTaken) || errors.Is(err, ErrClosed)
 }
 
 // lockAndCheck prepares the folder, takes the lock and runs check while

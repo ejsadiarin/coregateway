@@ -130,7 +130,8 @@ for d in $(kc get deploy -o name | grep -v pooler); do kc rollout status "$d" --
 ```
 
 A pod being replaced stops taking requests on SIGTERM and lets those under way
-finish, for up to 20 seconds (25 for coremcp, 5 for corefinance).
+finish, for up to 20 seconds (25 for coremcp, 5 for corefinance). The gateway
+gives a running database backup the same 20 seconds.
 Kubernetes kills the pod after 30 (`terminationGracePeriodSeconds`), so keep the
 wait below that. A request that needs longer, such as a large upload or
 export, can still be cut by a deploy: do it again.

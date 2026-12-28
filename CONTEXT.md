@@ -105,7 +105,7 @@ _Avoid_: internal service, default service
 ### Backups
 
 **Backup**:
-A point-in-time copy of the shared database — every service's data, not only the gateway's — kept on the homelab, outside the database host. It guards against losing the host or a mistake older than the host's own restore window. Attachment files are not part of it. A backup is either **nightly** (on the schedule) or **manual** (an admin asked for one now); both count toward the same retention, and only one runs at a time.
+A point-in-time copy of the shared database — every service's data, not only the gateway's — kept on the homelab, outside the database host. It guards against losing the host or a mistake older than the host's own restore window. Attachment files are not part of it. A backup is either **nightly** (on the schedule, tried again later the same day if it was missed) or **manual** (an admin asked for one now); both count toward the same retention, and only one runs at a time.
 _Avoid_: snapshot, dump, export, branch
 
 **Retention**:

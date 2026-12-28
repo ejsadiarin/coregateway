@@ -57,7 +57,7 @@ func main() {
 		close(checkerDone)
 	}()
 
-	srv, err := server.New(cfg, pool, queries, statuses)
+	srv, stopBackups, err := server.New(cfg, pool, queries, statuses)
 	if err != nil {
 		log.Fatalf("Failed to initialize server: %v", err)
 	}
@@ -65,7 +65,7 @@ func main() {
 	go startSessionCleanup(queries)
 
 	log.Println("Starting coregateway...")
-	if err := server.Serve(ctx, srv, server.ShutdownGrace); err != nil {
+	if err := server.Serve(ctx, srv, server.ShutdownGrace, stopBackups); err != nil {
 		log.Fatalf("Server error: %v", err)
 	}
 

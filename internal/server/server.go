@@ -42,8 +42,8 @@ type Server struct {
 
 // New builds the server. It fails closed when internal JWT identity cannot
 // be established: without key material the gateway refuses to start rather
-// than run unable to create tokens.
-func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *monitor.Statuses) (*http.Server, error) {
+// than run unable to create tokens. stop ends the backups: pass it to Serve.
+func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *monitor.Statuses) (srv *http.Server, stop func(context.Context), err error) {
 	issuer, err := token.NewIssuerFromPEM(
 		cfg.JWTPrivateKeyPEM,
 		cfg.JWTKID,
@@ -54,14 +54,14 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 		time.Duration(cfg.JWTTTLSeconds)*time.Second,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("internal JWT identity: %w", err)
+		return nil, nil, fmt.Errorf("internal JWT identity: %w", err)
 	}
 	slog.Info("internal JWT identity ready", "kid", cfg.JWTKID, "issuer", cfg.JWTIssuer, "key_source", cfg.JWTKeySource)
 
 	// SeedUsers is idempotent: existing demo/admin rows are left alone.
 	// Failure is fatal — a gateway that cannot read/write users cannot serve.
 	if err := auth.SeedUsers(context.Background(), queries, cfg.AdminEmail, cfg.AdminPass); err != nil {
-		return nil, fmt.Errorf("seed users: %w", err)
+		return nil, nil, fmt.Errorf("seed users: %w", err)
 	}
 
 	s := &Server{
@@ -96,21 +96,24 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 	s.CoredrawClient = coredraw.New(cfg.CoredrawURL)
 	s.TokenIssuer = issuer
 
-	srv := &http.Server{
+	srv = &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.Port),
 		Handler:      s.RegisterRoutes(cfg),
 		IdleTimeout:  time.Minute,
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 	}
+	stop = func(context.Context) {}
 	if folder != nil {
-		// Nightly backup at 02:00 Manila, stopped when the server shuts down.
 		nightlyCtx, stopNightly := context.WithCancel(context.Background())
-		srv.RegisterOnShutdown(stopNightly)
+		stop = func(ctx context.Context) {
+			stopNightly()
+			folder.Close(ctx)
+		}
 		go folder.RunNightly(nightlyCtx)
 		slog.Info("nightly database backup scheduled", "hour", backup.NightlyHour, "zone", backup.NightlyZone)
 	}
-	return srv, nil
+	return srv, stop, nil
 }
 
 // backupFolder is nil, turning backups off, unless the owner connection

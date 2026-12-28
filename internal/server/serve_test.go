@@ -108,3 +108,22 @@ func TestServe_ReportsAPortInUse(t *testing.T) {
 		t.Error("Serve = nil on a port in use, want an error")
 	}
 }
+
+func TestServe_ReturnsOnlyOnceBackgroundWorkHasStopped(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	release, served := make(chan struct{}), make(chan error, 1)
+	stopping := make(chan struct{})
+	stop := func(context.Context) { close(stopping); <-release }
+	go func() { served <- server.Serve(ctx, &http.Server{Addr: freeAddr(t)}, 5*time.Second, stop) }()
+	cancel()
+	<-stopping
+	select {
+	case err := <-served:
+		t.Fatalf("Serve returned (%v) before the work had stopped", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		t.Errorf("Serve = %v, want nil", err)
+	}
+}

@@ -35,7 +35,7 @@ and password `owner`.
 
 | | |
 |---|---|
-| Nightly | 02:00 Asia/Manila, by the gateway itself |
+| Nightly | 02:00 Asia/Manila, by the gateway itself. If that fails or is cut short, again each hour until noon; if the gateway was down, when it starts |
 | Manual | **Back up now** on the admin **Backups** page |
 | Kept | The three newest successful backups, nightly and manual together; a failed run deletes nothing |
 | Format | `pg_dump --format=custom`, one file per backup, mode `0600` |
@@ -49,6 +49,16 @@ and password `owner`.
 
 The folder also holds `.lock` while a backup runs and `last-failure.json`
 after a failed one. Neither is a backup.
+
+A gateway that stops lets a running backup finish, within the 20 seconds
+requests get. A longer one is cut short: it leaves no file and no lock, and the
+next try takes it again. A gateway killed mid-backup leaves its `.lock`, which
+others take over once it is an hour old.
+
+Every morning `backup-check` on `sirius` alerts when the newest dump is over 26
+hours old
+([core-infra `homelab-backup-restore.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-backup-restore.md)
+2.3). A failure also shows on the **Backups** page.
 
 The name's `pg<major>` is the **server's** major version when the backup was
 taken. The files themselves are written by the gateway image's `pg_dump` 18
