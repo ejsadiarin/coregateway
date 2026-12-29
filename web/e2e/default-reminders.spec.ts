@@ -20,10 +20,10 @@ test("New card picks reminders for its date, and they follow it until changed by
   await main.getByRole("button", { name: "New card" }).click();
   const composer = page.getByRole("dialog", { name: "New card" });
   await composer.getByRole("textbox", { name: "Title" }).fill("Renew the passport");
-  const chip = (text: string) => composer.getByRole("button", { name: `Remove “${text}”` });
+  const chip = (text: string) => composer.getByRole("button", { name: new RegExp(`^Reminders: .*${text}`) });
 
   // A day: 08:00 on it.
-  await composer.getByRole("button", { name: "Add a date" }).click();
+  await composer.getByRole("button", { name: "Date", exact: true }).click();
   await composer.getByLabel("Due", { exact: true }).fill(daysOn(10));
   await expect(chip("On the day at 08:00")).toBeVisible();
 
@@ -40,6 +40,9 @@ test("New card picks reminders for its date, and they follow it until changed by
 
   // Removed by hand, a default stays removed.
   await chip("At due").click();
+  await composer.getByRole("button", { name: "Remove “At due”" }).click();
+  await page.keyboard.press("Escape");
+  await composer.getByRole("button", { name: /^Date: / }).click();
   await composer.getByRole("switch", { name: "Time" }).click();
   await expect(chip("When it starts, at 08:00")).toBeVisible();
   await expect(chip("On the day at 08:00")).toHaveCount(0);
@@ -65,7 +68,7 @@ test("a card given its first date in the editor takes the default reminder", asy
 
   await main.getByRole("button", { name: /^Book the dentist/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
   await editor.getByLabel("Due", { exact: true }).fill(daysOn(5));
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();

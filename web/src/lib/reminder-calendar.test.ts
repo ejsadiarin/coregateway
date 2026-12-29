@@ -22,21 +22,26 @@ const days = (rs: KanbanReminder[], month: string) =>
   [...occurrencesInMonth(rs, month)].map(([day, os]) => [day, os.map((o) => `${o.reminder.id}@${o.at.slice(11)}`)]);
 
 describe("monthGrid", () => {
-  it("lays a month out Monday first, padding both ends to whole weeks", () => {
+  it("lays a month out Monday first, in whole weeks that run into the months beside it", () => {
     const grid = monthGrid("2026-11", 1);
     // 1 Nov 2026 is a Sunday.
-    expect(grid.slice(0, 7)).toEqual([null, null, null, null, null, null, "2026-11-01"]);
-    expect(grid.at(-1)).toBeNull();
+    expect(grid[0]).toBe("2026-10-26");
+    expect(grid[6]).toBe("2026-11-01");
+    expect(grid.at(-1)).toBe("2026-12-06");
     expect(grid.length % 7).toBe(0);
-    expect(grid.filter(Boolean)).toHaveLength(30);
+    expect(grid.filter((d) => d.startsWith("2026-11"))).toHaveLength(30);
+  });
+
+  it("shows January's first days after December's last", () => {
+    expect(monthGrid("2026-12", 0).slice(-3)).toEqual(["2026-12-31", "2027-01-01", "2027-01-02"]);
   });
 
   it("starts a Sunday month with no padding when weeks start on Sunday", () => {
     const grid = monthGrid("2026-11", 0);
     expect(grid[0]).toBe("2026-11-01");
     expect(grid.length % 7).toBe(0);
-    // 1 Dec 2026 is a Tuesday: Sunday and Monday blank.
-    expect(monthGrid("2026-12", 0).slice(0, 3)).toEqual([null, null, "2026-12-01"]);
+    // 1 Dec 2026 is a Tuesday.
+    expect(monthGrid("2026-12", 0).slice(0, 3)).toEqual(["2026-11-29", "2026-11-30", "2026-12-01"]);
   });
 });
 

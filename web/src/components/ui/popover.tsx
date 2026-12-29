@@ -11,14 +11,16 @@ export const PopoverAnchor = PopoverPrimitive.Anchor;
 export const PopoverClose = PopoverPrimitive.Close;
 
 // portal false keeps it inside its trigger's dialog or sheet (focus stays
-// in there, and so do the dialog's own queries).
+// in there, and so do the dialog's own queries). container puts it straight
+// under that element: a dialog's own box, clear of the part that scrolls.
 export function PopoverContent({
   className,
   align = "start",
   sideOffset = 6,
   portal = true,
+  container,
   ...props
-}: ComponentProps<typeof PopoverPrimitive.Content> & { portal?: boolean }) {
+}: ComponentProps<typeof PopoverPrimitive.Content> & { portal?: boolean; container?: HTMLElement | null }) {
   const content = (
       <PopoverPrimitive.Content
         align={align}
@@ -32,5 +34,5 @@ export function PopoverContent({
         {...props}
       />
   );
-  return portal ? <PopoverPrimitive.Portal>{content}</PopoverPrimitive.Portal> : content;
+  return portal ? <PopoverPrimitive.Portal container={container}>{content}</PopoverPrimitive.Portal> : content;
 }

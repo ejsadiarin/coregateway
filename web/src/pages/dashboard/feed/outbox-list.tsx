@@ -74,6 +74,7 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "kanban-label-edit") return `Label renamed to #${k?.label?.name || ""}`;
   if (item.kind === "kanban-label-delete") return "Deleted a label";
   if (item.kind === "kanban-card-label") return `${k?.on ? "Applied" : "Removed"} label #${k?.label?.name || ""}`;
+  if (item.kind === "kanban-card-blocker") return `${k?.on ? "Blocked by" : "No longer blocked by"}: ${k?.card?.title || ""}`;
   if (item.kind === "kanban-reminder") return `New reminder: ${k?.reminder?.message || ""}`;
   if (item.kind === "kanban-reminder-edit") return `Edited reminder: ${k?.reminder?.message || ""}`;
   if (item.kind === "kanban-reminder-delete") return "Deleted a reminder";

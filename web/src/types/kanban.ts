@@ -34,6 +34,11 @@ export interface KanbanCard {
   parent_id?: string | null;
   parent?: KanbanCardRef;
   subtasks?: KanbanSubtask[];
+  // The cards on the board this one waits for, and those that wait for it
+  // (coreban#77). Absent from a coreban that doesn't have them yet: the web
+  // then leaves dependencies out.
+  blocked_by?: KanbanLinkedCard[];
+  blocks?: KanbanLinkedCard[];
   // Set when the card was queued under a parent that was gone (or became a
   // subtask) by the time it synced: it was made a plain card instead.
   parent_gone?: boolean;
@@ -44,6 +49,15 @@ export interface KanbanCardRef {
   id: string;
   title: string;
   archived?: boolean;
+}
+
+// KanbanLinkedCard is the card at the other end of a block. It is in the
+// way until it is done or archived.
+export interface KanbanLinkedCard {
+  id: string;
+  title: string;
+  status: KanbanStatus;
+  archived: boolean;
 }
 
 // KanbanSubtask is one of a card's subtasks as its parent shows it.

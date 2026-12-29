@@ -18,6 +18,7 @@ import {
   editKanbanLabel,
   setKanbanBoardCadence,
   setKanbanBoardDefault,
+  setKanbanCardBlocker,
   setKanbanCardLabel,
   type FeedNote,
 } from "@/lib/kanban";
@@ -42,6 +43,7 @@ import {
   kanbanBoardCreateItem,
   kanbanBoardDeleteItem,
   kanbanBoardTitleItem,
+  kanbanCardBlockerItem,
   kanbanCardCreateItem,
   kanbanCardDeleteItem,
   kanbanCardEditItem,
@@ -101,6 +103,8 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
         archived_at: null,
         created_at: made.toISOString(),
         updated_at: made.toISOString(),
+        blocked_by: [],
+        blocks: [],
         ...(week !== undefined && { week, weeks: week ? [week] : [] }),
         ...(parent && { parent_id: parent.id, parent: { id: parent.id, title: parent.title } }),
       };
@@ -249,6 +253,14 @@ export function useKanbanQueue(boardId: string, columns: KanbanColumn[]) {
       if (!enabled) return setKanbanCardLabel(boardId, card.id, label.id, on);
       await send(
         kanbanCardLabelItem({ account: account!, boardId, cardId: card.id, label, on, now: now(), seq: nextSeq() }),
+      );
+    },
+
+    // setBlocker makes card wait for blocker (on), or no longer.
+    async setBlocker(cardId: string, blocker: KanbanCard, on: boolean): Promise<void> {
+      if (!enabled) return setKanbanCardBlocker(boardId, cardId, blocker.id, on);
+      await send(
+        kanbanCardBlockerItem({ account: account!, boardId, cardId, blocker, on, now: now(), seq: nextSeq() }),
       );
     },
   };

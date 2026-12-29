@@ -26,6 +26,19 @@ const groups: { title: string; rows: [keys: string[], what: string][] }[] = [
     ],
   },
   {
+    title: "Card and New card",
+    rows: [
+      [["Alt", "S"], "Status, or the column in New card"],
+      [["Alt", "D"], "Date"],
+      [["Alt", "R"], "Reminder"],
+      [["Alt", "L"], "Labels"],
+      [["Alt", "P"], "Parent"],
+      [["Alt", "B"], "What it waits for, and what waits for it"],
+      [["Alt", "T"], "Template, in New card"],
+      [["Alt", "W"], "Week, on a weekly board"],
+    ],
+  },
+  {
     title: "Calendar",
     rows: [
       [["T"], "Today"],
@@ -52,7 +65,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
-            Single keys work while no field has focus. Ctrl stands in for ⌘ off a Mac.
+            Single keys work while no field has focus; in an open card, its Alt letters then work without Alt. Ctrl stands in for ⌘ off a Mac.
           </DialogDescription>
         </DialogHeader>
         {groups.map((g) => (

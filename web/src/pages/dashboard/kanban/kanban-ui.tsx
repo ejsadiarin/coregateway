@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { AlignLeft, CalendarDays, CornerLeftUp, ListChecks, Plus, Repeat2, TriangleAlert } from "lucide-react";
+import { AlignLeft, CalendarDays, CornerLeftUp, ListChecks, OctagonPause, Plus, Repeat2, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { statusLabel } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanStatus } from "@/types/kanban";
-import { isAlarmLabel, labelColor, statusColor } from "./board-logic";
+import { isAlarmLabel, labelColor, openBlockers, statusColor } from "./board-logic";
 
 // The Kanban views' small shared marks: a status icon, label pills, a due
 // chip, progress, and keyboard hints. Colours come from the theme's
@@ -174,6 +174,22 @@ export function SubtasksChip({ card }: { card: KanbanCard }) {
   );
 }
 
+// BlockedIcon marks a card that waits for another.
+export function BlockedIcon({ className }: { className?: string }) {
+  return <OctagonPause className={cn("h-3.5 w-3.5", className)} aria-hidden />;
+}
+
+// BlockedChip says a card still waits for others, and for which.
+export function BlockedChip({ card }: { card: KanbanCard }) {
+  const open = openBlockers(card);
+  if (open.length === 0) return null;
+  return (
+    <MetaChip icon={<BlockedIcon className="h-3 w-3" />} tone="danger" title={`Blocked by ${open.map((b) => b.title).join(", ")}`}>
+      {open.length > 1 ? open.length : null}
+    </MetaChip>
+  );
+}
+
 // ParentChip names the card a subtask sits under.
 export function ParentChip({ title }: { title: string }) {
   return (
@@ -262,9 +278,11 @@ export function CardChips({
   const shown = labels && card.labels.length > 0;
   const subtasks = (card.subtasks?.length ?? 0) > 0;
   const parent = card.parent_id && card.parent ? card.parent.title : "";
-  if (!due && carried === 0 && !notes && !card.column_gone && !shown && !subtasks && !parent) return null;
+  const blocked = openBlockers(card).length > 0;
+  if (!due && !blocked && carried === 0 && !notes && !card.column_gone && !shown && !subtasks && !parent) return null;
   return (
     <span className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", className)} aria-hidden>
+      {blocked && <BlockedChip card={card} />}
       {parent && <ParentChip title={parent} />}
       {shown && card.labels.map((l) => <LabelPill key={l.id} label={l} outlined />)}
       {subtasks && <SubtasksChip card={card} />}

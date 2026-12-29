@@ -15,7 +15,7 @@ test("the Calendar shows a card on its due day and opens it on its board", async
   // Give the first card a due today.
   await main.getByRole("button", { name: /^File the taxes/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   await editor.getByLabel("Due", { exact: true }).fill(today);
   await editor.getByRole("button", { name: "Close", exact: true }).click();
@@ -58,7 +58,7 @@ test("a board shows its cards in a Calendar view", async ({ page, consoleErrors 
   await addCard(page, "Water the plants");
   await main.getByRole("button", { name: /^Water the plants/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   await editor.getByLabel("Due", { exact: true }).fill(today);
   await editor.getByRole("button", { name: "Close", exact: true }).click();
@@ -125,7 +125,7 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
 
   await main.getByRole("button", { name: /^La Union trip/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
   await editor.getByLabel("Due", { exact: true }).fill(tue);
   // A range starts on the day picked and ends the day after: Start and
   // End, no Due.
@@ -133,7 +133,7 @@ test("a card with a start runs as one bar from its start to its due", async ({ p
   await expect(editor.getByLabel("Start", { exact: true })).toHaveValue(tue);
   await expect(editor.getByLabel("End", { exact: true })).toHaveValue(wed);
   await expect(editor.getByLabel("Due", { exact: true })).toHaveCount(0);
-  await expect(editor).toContainText("· 2 days");
+  await expect(editor.getByRole("button", { name: /^Date: .*2 days/ })).toBeVisible();
   // The days keep in order: a start past the end takes the end with it.
   await editor.getByLabel("Start", { exact: true }).fill(thu);
   await expect(editor.getByLabel("End", { exact: true })).toHaveValue(thu);

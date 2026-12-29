@@ -202,15 +202,17 @@ export function CalendarGrid({
     after(landMs, land);
   };
 
-  const day = (date: string) => ({
+  // month: the page's own (null for a week); a day of another is dimmed.
+  const day = (month: string | null) => (date: string) => ({
+    outside: month !== null && !date.startsWith(month),
     today: date === today,
     past: date < today,
     selected: date === nav.selected,
     label: `${formatDay(date, year)}${describe(date)}`,
-    onSelect: () => nav.setSelected(date),
+    onSelect: () => nav.pick(date),
     onDrop: onDropCard && ((id: string) => onDropCard(date, id)),
   });
-  const pageProps = { week, chips, day };
+  const pageProps = { week, chips };
   return (
     <div
       className={cn("mt-2 touch-pan-y overflow-clip [overflow-clip-margin:4px]", loading && "animate-pulse")}
@@ -244,7 +246,7 @@ export function CalendarGrid({
             page.dir === -1 && "slide-in-from-left-8",
           )}
         >
-          <Page grid={nav.grid} {...pageProps} />
+          <Page grid={nav.grid} day={day(nav.month)} {...pageProps} />
         </div>
         {peek &&
           ([-1, 1] as const).map((dir) => (
@@ -255,7 +257,7 @@ export function CalendarGrid({
               className="absolute top-0 w-full"
               style={{ left: `calc(${dir * 100}% + ${dir * pageGap}px)` }}
             >
-              <Page grid={nav.gridAt(dir)} {...pageProps} />
+              <Page grid={nav.gridAt(dir)} day={day(nav.monthAt(dir))} {...pageProps} />
             </div>
           ))}
       </div>
@@ -278,27 +280,25 @@ function Page({
   chips,
   day,
 }: {
-  grid: (string | null)[];
+  grid: string[];
   week: boolean;
   chips: DayChip[];
   day: (date: string) => DayState;
 }) {
-  const rows: (string | null)[][] = [];
+  const rows: string[][] = [];
   for (let i = 0; i < grid.length; i += 7) rows.push(grid.slice(i, i + 7));
   return (
     <>
       <div className={cn("flex flex-col gap-0.5 md:gap-1", week && "hidden md:flex")}>
         {rows.map((row) => (
-          <WeekRow key={row.find(Boolean)} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
+          <WeekRow key={row[0]} days={row} chips={chips} lanes={week ? Infinity : monthLanes} tall={week} day={day} />
         ))}
       </div>
       {week && (
         <div className="flex flex-col gap-0.5 md:hidden">
-          {grid
-            .filter((d): d is string => d !== null)
-            .map((date) => (
-              <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
-            ))}
+          {grid.map((date) => (
+            <DayRow key={date} date={date} chips={chips.filter((c) => covers(c, date))} {...day(date)} />
+          ))}
         </div>
       )}
     </>
@@ -306,6 +306,8 @@ function Page({
 }
 
 type DayState = {
+  // A day of the month before or after, filling the first or last week.
+  outside: boolean;
   today: boolean;
   past: boolean;
   selected: boolean;
@@ -340,6 +342,7 @@ const cellClass = (d: DayState) =>
   cn(
     "rounded-md border border-border/60 font-mono text-sm tabular-nums transition-colors hover:bg-muted md:rounded-lg",
     d.past && "text-muted-foreground",
+    d.outside && "border-border/25",
     d.selected && "bg-muted/60 ring-1 ring-foreground/25 hover:bg-muted",
     "data-[over]:bg-primary/15 data-[over]:ring-2 data-[over]:ring-primary",
   );
@@ -353,7 +356,7 @@ function WeekRow({
   tall,
   day,
 }: {
-  days: (string | null)[];
+  days: string[];
   chips: DayChip[];
   lanes: number;
   tall: boolean;
@@ -370,52 +373,49 @@ function WeekRow({
       className={cn("grid grid-cols-7 gap-x-0.5 gap-y-px md:gap-x-1 md:gap-y-0.5", tall ? "min-h-48" : "min-h-20 md:min-h-24")}
       style={{ gridTemplateRows: `repeat(${rows}, auto) 1fr` }}
     >
-      {days.map((date, i) =>
-        date ? (
-          <button
-            key={date}
-            type="button"
-            aria-pressed={day(date).selected}
-            aria-label={day(date).label}
-            onClick={day(date).onSelect}
-            {...dropProps(day(date))}
-            className={cellClass(day(date))}
-            style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
-          />
-        ) : (
-          <div key={`pad-${i}`} aria-hidden style={{ gridColumn: i + 1, gridRow: "1 / -1" }} />
-        ),
-      )}
-      {days.map(
-        (date, i) =>
-          date && (
-            <span
-              key={`n-${date}`}
-              aria-hidden
-              className={cn(
-                "pointer-events-none px-1 pt-0.5 text-center font-mono text-xs tabular-nums md:px-1.5 md:pt-1 md:text-left",
-                day(date).past && "text-muted-foreground",
-              )}
-              style={{ gridColumn: i + 1, gridRow: 1 }}
-            >
-              {/* Today is a filled disc, as in any calendar: found at a glance. */}
-              <span
-                className={cn(
-                  "inline-grid h-5 min-w-5 place-items-center rounded-full px-1",
-                  day(date).today && "bg-primary font-semibold text-primary-foreground",
-                )}
-              >
-                {Number(date.slice(8))}
-              </span>
-            </span>
-          ),
-      )}
+      {days.map((date, i) => (
+        <button
+          key={date}
+          type="button"
+          aria-pressed={day(date).selected}
+          aria-label={day(date).label}
+          onClick={day(date).onSelect}
+          {...dropProps(day(date))}
+          className={cellClass(day(date))}
+          style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
+        />
+      ))}
+      {days.map((date, i) => (
+        <span
+          key={`n-${date}`}
+          aria-hidden
+          className={cn(
+            "pointer-events-none px-1 pt-0.5 text-center font-mono text-xs tabular-nums md:px-1.5 md:pt-1 md:text-left",
+            day(date).past && "text-muted-foreground",
+            day(date).outside && "text-muted-foreground opacity-60",
+          )}
+          style={{ gridColumn: i + 1, gridRow: 1 }}
+        >
+          {/* Today is a filled disc, as in any calendar: found at a glance.
+              The 1st of the month beside it names that month. */}
+          <span
+            className={cn(
+              "inline-grid h-5 min-w-5 place-items-center whitespace-nowrap rounded-full px-1",
+              day(date).today && "bg-primary font-semibold text-primary-foreground",
+            )}
+          >
+            {day(date).outside && date.endsWith("-01") ? formatDay(date, Number(date.slice(0, 4))).slice(4) : Number(date.slice(8))}
+          </span>
+        </span>
+      ))}
       {segs
         .filter((s) => s.lane < lanes)
         .map((s) => (
           <Chip
             key={s.item.key}
             chip={s.item}
+            // Dimmed when every day it covers here is another month's.
+            dim={days.slice(s.col, s.col + s.span).every((d) => day(d).outside)}
             wrap={false}
             startsHere={s.startsHere}
             endsHere={s.endsHere}
@@ -476,12 +476,14 @@ function DayRow({ date, chips, ...d }: DayState & { date: string; chips: DayChip
 // days; a chip that carries on past its row runs square to the edge.
 function Chip({
   chip: c,
+  dim = false,
   wrap,
   startsHere,
   endsHere,
   style,
 }: {
   chip: DayChip;
+  dim?: boolean;
   wrap: boolean;
   startsHere: boolean;
   endsHere: boolean;
@@ -495,6 +497,7 @@ function Chip({
         !wrap && (startsHere ? "ml-0.5 rounded-l-sm md:ml-1 md:rounded-l" : "-ml-px"),
         !wrap && (endsHere ? "mr-0.5 rounded-r-sm md:mr-1 md:rounded-r" : "-mr-px"),
         wrap && "rounded-sm",
+        dim && "opacity-50",
         c.late && "text-destructive",
         c.quiet && !c.late && "text-muted-foreground",
         c.struck && "line-through",

@@ -206,7 +206,8 @@ function WeekBoardSection({
         </div>
       ) : list ? (
         <BoardList
-          className="mt-3"
+          boardId={board.id}
+          className="mt-1"
           columnHeading="h3"
           columns={columns}
           dueLabel={(card) => cardDueLabel(card, new Date(), timezoneQuery.data?.timezone)}

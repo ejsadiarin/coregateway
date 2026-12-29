@@ -150,7 +150,7 @@ function DefaultBoard({ id, name }: { id: string; name: string }) {
             {kanbanErrorText(boardQuery.error, "Couldn't load this board.")}
           </p>
         ) : list ? (
-          <BoardList {...shared} />
+          <BoardList boardId={board?.id ?? ""} {...shared} />
         ) : (
           <BoardColumns {...shared} />
         )}

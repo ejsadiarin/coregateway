@@ -31,7 +31,7 @@ export function RemindersCalendar({
   const year = Number(today.slice(0, 4));
   // A week can straddle two months.
   const byDay = new Map(
-    [...new Set(nav.days.map((d) => d.slice(0, 7)))].flatMap((m) => [...occurrencesInMonth(reminders, m)]),
+    [...new Set(nav.grid.map((d) => d.slice(0, 7)))].flatMap((m) => [...occurrencesInMonth(reminders, m)]),
   );
   const chosen = byDay.get(selected) ?? [];
 

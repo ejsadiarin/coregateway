@@ -117,7 +117,7 @@ function FeedCardComposer({
         Board
       </Label>
       <Select value={boardId} onValueChange={setBoardId} disabled={boards.length === 0}>
-        <SelectTrigger id="feed-card-board" className="h-11 w-auto max-w-56 gap-2 rounded-full px-2 text-xs md:h-8">
+        <SelectTrigger id="feed-card-board" className="h-9 w-auto max-w-56 gap-2 rounded-full px-2 text-[13px] md:h-8 md:text-xs">
           <SelectValue placeholder="Loading boards…" />
         </SelectTrigger>
         <SelectContent>
@@ -143,6 +143,8 @@ function FeedCardComposer({
         columns={columns}
         labels={labels}
         initialTitle={state.text}
+        // Text from a note is safe in the note.
+        draftKey={state.text ? undefined : "feed"}
         note={state.note}
         boardPicker={boardPicker}
         allowMore={false}

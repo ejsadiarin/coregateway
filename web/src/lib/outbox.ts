@@ -94,6 +94,7 @@ export type ItemKind =
   | "kanban-label-edit"
   | "kanban-label-delete"
   | "kanban-card-label"
+  | "kanban-card-blocker"
   | "kanban-reminder"
   | "kanban-reminder-edit"
   | "kanban-reminder-delete"
@@ -261,6 +262,7 @@ const FOLLOWERS = new Set<ItemKind>([
   "kanban-label-edit",
   "kanban-label-delete",
   "kanban-card-label",
+  "kanban-card-blocker",
   "kanban-reminder",
   "kanban-reminder-edit",
   "kanban-reminder-delete",

@@ -10,6 +10,7 @@ import type {
   KanbanSubtask,
   KanbanLabel,
   KanbanLabelEdit,
+  KanbanLinkedCard,
   KanbanStatus,
 } from "@/types/kanban";
 import { moveCard } from "./drop";
@@ -730,6 +731,41 @@ export function kanbanCardLabelItem({
   });
 }
 
+// kanbanCardBlockerItem makes cardId wait for blocker, or no longer
+// (coreban#77).
+export function kanbanCardBlockerItem({
+  account,
+  boardId,
+  cardId,
+  blocker,
+  on,
+  now,
+  seq,
+}: {
+  account: string;
+  boardId: string;
+  cardId: string;
+  blocker: KanbanCard;
+  on: boolean;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  return write({
+    account,
+    recordId: `${cardId}:blocker:${blocker.id}:${seq}:${newId()}`,
+    op: on ? "block" : "unblock",
+    kind: "kanban-card-blocker",
+    method: on ? "PUT" : "DELETE",
+    path: `${BOARDS_PATH}/${boardId}/cards/${cardId}/blockers/${blocker.id}`,
+    body: { edited_at: at(now) },
+    // card is the blocker: what the queue's list names.
+    shows: { board_id: boardId, card_id: cardId, card: blocker, on },
+    after: [cardId, blocker.id, boardId],
+    now,
+    seq,
+  });
+}
+
 // applies says whether a queued write still shapes the view: a refused
 // edit or move did not happen, and is only kept in the queue for a copy. A
 // delete that found the record gone (404) still removes it; it is gone
@@ -973,10 +1009,14 @@ export function withQueuedBoard(
           return { ...k, labels };
         }),
       }));
+    } else if (item.kind === "kanban-card-blocker") {
+      const blocker = shows.card;
+      if (!blocker || !shows.card_id) continue;
+      next.columns = linkBlocker(next.columns, shows.card_id, blocker, !!shows.on);
     }
   }
   next.columns?.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-  next.columns = syncSubtasks(next.columns);
+  next.columns = syncBlocks(syncSubtasks(next.columns));
   // A weekly board shows one week: a card queued into another week, or the
   // Backlog, leaves it (coreban ADR-0008).
   if (next.cadence === "weekly" && next.week) {
@@ -1025,6 +1065,48 @@ function linkSubtask(
       }
       return next;
     }),
+  }));
+}
+
+// linkBlocker adds or takes off one block at both of its ends.
+function linkBlocker(
+  columns: KanbanColumn[] | undefined,
+  cardId: string,
+  blocker: KanbanCard,
+  on: boolean,
+): KanbanColumn[] | undefined {
+  const waiting = columns?.flatMap((c) => c.cards ?? []).find((k) => k.id === cardId);
+  const ref = (k: KanbanCard): KanbanLinkedCard => ({ id: k.id, title: k.title, status: k.status, archived: !!k.archived_at });
+  const set = (list: KanbanLinkedCard[] | undefined, k: KanbanLinkedCard) => {
+    const rest = (list ?? []).filter((x) => x.id !== k.id);
+    return on ? [...rest, k] : rest;
+  };
+  return columns?.map((c) => ({
+    ...c,
+    cards: (c.cards ?? []).map((k) => {
+      if (k.id === cardId) return { ...k, blocked_by: set(k.blocked_by, ref(blocker)) };
+      if (k.id === blocker.id && waiting) return { ...k, blocks: set(k.blocks, ref(waiting)) };
+      return k;
+    }),
+  }));
+}
+
+// syncBlocks shows the cards at the other end of each block as the board has
+// them after queued edits and moves; one not on the board as coreban last
+// said.
+function syncBlocks(columns: KanbanColumn[] | undefined): KanbanColumn[] | undefined {
+  if (!columns?.some((c) => c.cards?.some((k) => k.blocked_by?.length || k.blocks?.length))) return columns;
+  const cards = new Map(columns.flatMap((c) => c.cards ?? []).map((k) => [k.id, k]));
+  const sync = (list: KanbanLinkedCard[] | undefined) =>
+    list?.map((l) => {
+      const on = cards.get(l.id);
+      return on ? { ...l, title: on.title, status: on.status } : l;
+    });
+  return columns.map((c) => ({
+    ...c,
+    cards: (c.cards ?? []).map((k) =>
+      k.blocked_by?.length || k.blocks?.length ? { ...k, blocked_by: sync(k.blocked_by), blocks: sync(k.blocks) } : k,
+    ),
   }));
 }
 

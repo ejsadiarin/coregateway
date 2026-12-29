@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KanbanCard } from "@/types/kanban";
 
-import { autoLabelColor, defaultBoardOf, isAlarmLabel, defaultFirst, horizonOf, initialView, opensDefault, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
+import { autoLabelColor, defaultBoardOf, isAlarmLabel, defaultFirst, initialView, openBlockers, opensDefault, waitsFor, labelColor, progressOf, progressText, timeAgo } from "./board-logic";
 
 describe("progressOf", () => {
   it("counts done and in progress among the cards", () => {
@@ -107,18 +107,20 @@ describe("opensDefault", () => {
   });
 });
 
-describe("horizonOf", () => {
-  const today = "2026-12-15";
-  const card = (due: KanbanCard["due"], status: KanbanCard["status"] = "todo") => ({ due, status });
-  it("buckets a card by how soon it's due", () => {
-    expect(horizonOf(card({ date: "2026-12-14" }), today)).toBe("overdue");
-    expect(horizonOf(card({ at: "2026-12-15T17:30:00+08:00" }), today)).toBe("today");
-    expect(horizonOf(card({ date: "2026-12-22" }), today)).toBe("week");
-    expect(horizonOf(card({ date: "2026-12-23" }), today)).toBe("later");
-    expect(horizonOf(card(null), today)).toBe("none");
+describe("dependencies", () => {
+  const link = (id: string, status: "todo" | "done" = "todo", archived = false) => ({ id, title: id, status, archived });
+  const card = (id: string, blockedBy: ReturnType<typeof link>[] = [], status = "todo") =>
+    ({ id, status, blocked_by: blockedBy }) as unknown as KanbanCard;
+
+  it("counts only the blockers still in the way", () => {
+    expect(openBlockers(card("x", [link("a"), link("b", "done"), link("c", "todo", true)])).map((b) => b.id)).toEqual(["a"]);
+    expect(openBlockers(card("x", [link("a")], "done"))).toEqual([]);
   });
-  it("never calls a done card overdue", () => {
-    expect(horizonOf(card({ date: "2026-12-01" }, "done"), today)).toBe("earlier");
+
+  it("follows a chain, and only one way", () => {
+    const cards = [card("a"), card("b", [link("a")]), card("c", [link("b")])];
+    expect(waitsFor("c", "a", cards)).toBe(true);
+    expect(waitsFor("a", "c", cards)).toBe(false);
   });
 });
 

@@ -365,9 +365,10 @@ describe("shortDue", () => {
     expect(shortDue({ date: "2026-12-14" }, today)).toBe("Yesterday");
     expect(shortDue({ date: "2026-12-18" }, today)).toBe("Fri");
   });
-  it("gives the date beyond the coming week, and the year when it differs", () => {
+  it("gives the date beyond the coming week, and the year once it is half a year off", () => {
     expect(shortDue({ date: "2026-12-23" }, today)).toBe("Wed 23 Dec");
-    expect(shortDue({ date: "2027-01-04" }, today)).toBe("Mon 4 Jan 2027");
+    expect(shortDue({ date: "2027-01-04" }, today)).toBe("Mon 4 Jan");
+    expect(shortDue({ date: "2027-08-02" }, today)).toBe("Mon 2 Aug 2027");
   });
   it("keeps a moment's time and a range's start", () => {
     expect(shortDue({ at: "2026-12-15T17:30:00+08:00" }, today)).toBe("Today, 5:30 PM");

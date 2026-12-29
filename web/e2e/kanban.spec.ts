@@ -1,6 +1,6 @@
 import type { Locator } from "@playwright/test";
 
-import { addCard, boardMark, boardOption, column, columnAction, deleteBoard, drag, expect, login, newBoard, test } from "./fixtures";
+import { addCard, boardMark, boardOption, column, columnAction, deleteBoard, drag, expect, login, newBoard, pick, test } from "./fixtures";
 
 // Card titles in a column, top to bottom.
 const titles = (col: Locator) =>
@@ -41,7 +41,7 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
   const editor = page.getByRole("dialog", { name: "Edit card" });
   await editor.getByRole("textbox", { name: "Title" }).fill("Renew TLS cert for gateway");
   await editor.getByRole("textbox", { name: "Description" }).fill("check expiry: `openssl x509 -enddate -noout`");
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
   await editor.getByRole("switch", { name: "Time" }).click();
   await editor.getByLabel("Due", { exact: true }).fill("2026-12-01");
   await editor.getByLabel("At (due time, in your timezone)").fill("09:30");
@@ -78,8 +78,8 @@ test("the New card dialog creates a card in the column that opened it", async ({
   await main.getByRole("button", { name: "New card" }).click();
   await dialog.getByRole("button", { name: "Create" }).click();
   await expect(dialog).toContainText("Give the card a title first.");
-  await expect(dialog.getByRole("combobox", { name: "Column" })).toHaveText("Todo");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog.getByRole("button", { name: "Column: Todo" })).toHaveText("Todo");
+  await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
 
   // A column's + starts the card there.
@@ -213,8 +213,8 @@ test("the List view groups cards by column and the filter narrows both views", a
   await page.keyboard.press("Escape");
   await main.getByText("Patch the router", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "infra", exact: true }).click();
-  await expect(editor.getByRole("button", { name: "infra", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await pick(editor, "Labels", "infra");
+  await expect(editor.getByRole("button", { name: "Labels: infra" })).toBeVisible();
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 
@@ -222,12 +222,12 @@ test("the List view groups cards by column and the filter narrows both views", a
   await page.keyboard.press("c");
   const composer = page.getByRole("dialog", { name: "New card" });
   await composer.getByRole("textbox", { name: "Title" }).fill("Order cables");
-  await composer.getByRole("button", { name: "Add a date" }).click();
+  await composer.getByRole("button", { name: "Date", exact: true }).click();
   await composer.getByLabel("Due", { exact: true }).fill("2030-12-24");
-  await composer.getByRole("button", { name: "Labels" }).click();
-  await page.getByRole("menuitemcheckbox", { name: "infra" }).click();
   await page.keyboard.press("Escape");
-  await expect(composer.getByRole("button", { name: "infra" })).toBeVisible();
+  await pick(composer, "Labels", "infra");
+  await page.keyboard.press("Escape");
+  await expect(composer.getByRole("button", { name: "Labels: infra" })).toBeVisible();
   await composer.getByRole("button", { name: "Create" }).click();
   await expect(composer).toHaveCount(0);
   await expect(main.getByRole("button", { name: /^Order cables, Todo, Due Tue 24 Dec 2030, labels infra$/ })).toBeVisible();
@@ -316,11 +316,15 @@ test.describe("on a phone", () => {
   // coregateway#131: a phone opens boards as a list; a choice made stays.
   test("a board opens in the List view on a phone", async ({ page }) => {
     const name = await newBoard(page, "Phone list");
-    const view = page.getByRole("main").getByRole("group", { name: "View" });
-    await expect(view.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true");
-    await view.getByRole("button", { name: "Board" }).click();
+    const open = page.getByRole("main").getByRole("button", { name: "Display" });
+    const view = (v: string) => page.getByRole("menuitemradio", { name: v });
+    await open.click();
+    await expect(view("List")).toBeChecked();
+    await view("Board").click();
     await page.reload();
-    await expect(view.getByRole("button", { name: "Board" })).toHaveAttribute("aria-pressed", "true");
+    await open.click();
+    await expect(view("Board")).toBeChecked();
+    await page.keyboard.press("Escape");
     await deleteBoard(page, name);
   });
 
@@ -328,7 +332,6 @@ test.describe("on a phone", () => {
     const name = await newBoard(page, "List touch");
     await addCard(page, "Hold me");
     const main = page.getByRole("main");
-    await main.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();
     const done = column(page, "Done", "Done");
 
     const from = (await main.locator("li[data-card-id]").filter({ hasText: "Hold me" }).boundingBox())!;

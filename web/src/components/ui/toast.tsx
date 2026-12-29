@@ -53,7 +53,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 md:inset-x-auto md:right-4 md:bottom-4 md:items-end">
+      {/* Over an open sheet, whose own writes toast too, and live, so the
+          sheet doesn't hide it from a screen reader. */}
+      <div
+        data-toasts=""
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-4 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 md:inset-x-auto md:right-4 md:bottom-4 md:items-end"
+      >
         <AnimatePresence>
           {toasts.map((toast) => (
             <motion.div

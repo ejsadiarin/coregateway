@@ -1,182 +1,325 @@
-import { useId, useRef, useState, type ReactNode } from "react";
-import { CalendarDays, X } from "lucide-react";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
+import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { summary, type CardDates } from "@/lib/card-dates";
-import { addDays } from "@/lib/kanban-schedule";
+import { clockLabel } from "@/lib/format";
+import { addDays, formatDay, relativeDay } from "@/lib/kanban-schedule";
+import { monthGrid, shiftMonth } from "@/lib/reminder-calendar";
 import { cn } from "@/lib/utils";
+import { inWeekOrder, useWeekStart } from "@/lib/week-start";
+import { PropButton, PropPopover, type PropLayout } from "./card-props";
 
 // A new time starts at 09:00, as a reminder's does.
 const defaultTime = "09:00";
 
-// CardDatesField edits a card's dates: Add a date fills in today, then a
-// Due day (and a time, with Time on), or a Start and an End with Date range
-// on (the end is the card's due). The days keep in order as they change: a
-// start moved past the end moves the end with it, and the reverse.
-export function CardDatesField({
+// shortDates is a card's dates as its button shows them: "Tomorrow",
+// "Fri, 5:00 PM", "Today – Fri".
+const shortDates = (d: CardDates, today: string) =>
+  `${d.start && d.start < d.due ? `${relativeDay(d.start, today)} – ` : ""}${relativeDay(d.due, today)}${d.time ? `, ${clockLabel(d.time)}` : ""}`;
+
+// DateProp is a card's dates as one property: its button, and a panel with
+// quick days, a month to tap a day in, a time and a range. Picking a day
+// that is all there is to pick closes it. onDone runs as the panel closes:
+// the card saves its dates then, not on every tweak.
+export function DateProp({
+  value,
+  onChange,
+  onDone,
+  today,
+  layout,
+}: {
+  value: CardDates | null;
+  onChange: (d: CardDates | null) => void;
+  onDone?: (d: CardDates | null) => void;
+  today: string;
+  layout: PropLayout;
+}) {
+  const [open, setOpen] = useState(false);
+  const latest = useRef(value);
+  latest.current = value;
+  const set = (d: CardDates | null) => {
+    latest.current = d;
+    onChange(d);
+  };
+  const change = (o: boolean) => {
+    setOpen(o);
+    if (!o) onDone?.(latest.current);
+  };
+  return (
+    <PropPopover
+      label="Date"
+      open={open}
+      onOpenChange={change}
+      className="w-[min(18.5rem,calc(100vw-1rem))] p-2.5"
+      trigger={
+        <PropButton
+          icon={<CalendarDays />}
+          label={value ? `Date: ${summary(value, today)}` : "Date"}
+          value={value ? shortDates(value, today) : undefined}
+          layout={layout}
+          hotkey="D"
+          className={value && value.due < today ? "text-destructive" : undefined}
+        />
+      }
+    >
+      {(close) => <DatePanel value={value} onChange={set} today={today} close={close} />}
+    </PropPopover>
+  );
+}
+
+function DatePanel({
   value,
   onChange,
   today,
-  className,
+  close,
 }: {
   value: CardDates | null;
   onChange: (d: CardDates | null) => void;
   today: string;
-  className?: string;
+  close: () => void;
 }) {
   const id = useId();
-  if (!value) {
-    return (
-      <Button
-        type="button"
-        variant="outline"
-        className={cn("h-11 gap-1.5 rounded-full px-3 text-xs font-normal text-muted-foreground hover:text-foreground md:h-8", className)}
-        onClick={() => onChange({ due: today, time: "", start: null })}
-      >
-        <CalendarDays className="h-3.5 w-3.5" aria-hidden />
-        Add a date
-      </Button>
-    );
-  }
-  const range = value.start !== null;
-  const input =
-    "h-11 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2.5 font-mono text-sm tabular-nums outline-none [color-scheme:inherit] focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:text-xs";
-  const label = "w-12 shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground";
+  const range = !!value && value.start !== null;
+  const base: CardDates = value ?? { due: today, time: "", start: null };
+  // Which end of a range a tap in the month sets next.
+  const [end, setEnd] = useState<"start" | "due">("start");
+  // The days keep in order as they change: a start moved past the end
+  // moves the end with it, and the reverse.
   const setDue = (due: string) =>
-    due && onChange({ ...value, due, start: value.start !== null && value.start > due ? due : value.start });
-  // One-tap days for a single due, from today.
+    due && onChange({ ...base, due, start: base.start !== null && base.start > due ? due : base.start });
+  const setStart = (start: string) => start && onChange({ ...base, start, due: start > base.due ? start : base.due });
+  const pick = (day: string) => {
+    if (range) {
+      if (end === "start") setStart(day);
+      else setDue(day);
+      setEnd(end === "start" ? "due" : "start");
+      return;
+    }
+    setDue(day);
+    if (!base.time) close();
+  };
+  // Arrows go along the quick days, and down into the month.
+  const month = useRef<HTMLDivElement>(null);
+  const onQuickKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const at = e.currentTarget;
+    const to =
+      e.key === "ArrowRight"
+        ? at.nextElementSibling
+        : e.key === "ArrowLeft"
+          ? at.previousElementSibling
+          : e.key === "ArrowDown"
+            ? (month.current?.querySelector("[aria-pressed=true]") ??
+              month.current?.querySelector(`[data-day="${today}"]`) ??
+              month.current?.querySelector("[data-day]"))
+            : null;
+    if (!to) return;
+    e.preventDefault();
+    (to as HTMLElement).focus();
+  };
   const picks = [
     { label: "Today", day: today },
     { label: "Tomorrow", day: addDays(today, 1) },
-    { label: "In a week", day: addDays(today, 7) },
+    { label: "Next week", day: addDays(today, 7) },
   ];
+  const input =
+    "h-10 min-w-0 flex-1 rounded-md border border-border bg-transparent px-2 font-mono text-[13px] tabular-nums outline-none [color-scheme:inherit] focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:text-xs";
   return (
-    <div className={cn("grid gap-2", className)}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <Switch
-          on={range}
-          label="Date range"
-          onChange={(on) =>
-            onChange(
-              on
-                ? // The day picked becomes the start, and it ends the day after.
-                  { ...value, start: value.due, due: addDays(value.due, 1) }
-                : // Back to one day: the end stays as the due.
-                  { ...value, start: null },
-            )
-          }
-        />
-        <Switch on={value.time !== ""} label="Time" onChange={(on) => onChange({ ...value, time: on ? defaultTime : "" })} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="ml-auto h-11 w-11 text-muted-foreground hover:text-foreground md:h-8 md:w-8"
-          aria-label="Remove the date"
-          onClick={() => onChange(null)}
-        >
-          <X className="h-4 w-4" aria-hidden />
-        </Button>
+    <div className="grid gap-2">
+      <div className="flex items-end gap-1.5">
+        {range ? (
+          <>
+            <Field id={`${id}-start`} label="Start">
+              <input id={`${id}-start`} type="date" value={base.start ?? ""} onChange={(e) => setStart(e.target.value)} className={input} />
+            </Field>
+            <Field id={`${id}-end`} label="End">
+              <input
+                id={`${id}-end`}
+                type="date"
+                min={base.start ?? undefined}
+                value={base.due}
+                onChange={(e) => setDue(e.target.value)}
+                className={input}
+              />
+            </Field>
+          </>
+        ) : (
+          <input
+            type="date"
+            aria-label="Due"
+            value={value?.due ?? ""}
+            onChange={(e) => setDue(e.target.value)}
+            className={cn(input, !value && "text-muted-foreground")}
+          />
+        )}
+        {value && (
+          <button
+            type="button"
+            aria-label="Remove the date"
+            title="Remove the date"
+            onClick={() => {
+              onChange(null);
+              close();
+            }}
+            className="grid h-10 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        )}
       </div>
 
-      {range ? (
-        <>
-          <Row id={`${id}-start`} label="Start" labelClass={label}>
-            <input
-              id={`${id}-start`}
-              type="date"
-              required
-              value={value.start ?? ""}
-              onChange={(e) => {
-                const start = e.target.value;
-                if (start) onChange({ ...value, start, due: start > value.due ? start : value.due });
-              }}
-              className={input}
-            />
-          </Row>
-          <Row id={`${id}-end`} label="End" labelClass={label}>
-            <input
-              id={`${id}-end`}
-              type="date"
-              required
-              min={value.start ?? undefined}
-              value={value.due}
-              onChange={(e) => setDue(e.target.value)}
-              className={input}
-            />
-          </Row>
-        </>
-      ) : (
-        <>
-          <Row id={`${id}-due`} label="Due" labelClass={label}>
-            <input
-              id={`${id}-due`}
-              type="date"
-              required
-              value={value.due}
-              onChange={(e) => setDue(e.target.value)}
-              className={input}
-            />
-          </Row>
-          <div className="flex flex-wrap gap-1.5 pl-14" role="group" aria-label="Quick days">
-            {picks.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                aria-pressed={value.due === p.day}
-                onClick={() => setDue(p.day)}
-                className={cn(
-                  "min-h-9 rounded-full border border-border px-3 text-xs text-muted-foreground transition-colors hover:text-foreground md:min-h-7",
-                  value.due === p.day && "border-primary/60 bg-primary/10 text-foreground",
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </>
+      {!range && (
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Quick days">
+          {picks.map((p, i) => (
+            <button
+              key={p.label}
+              type="button"
+              data-first={i === 0 ? "" : undefined}
+              onKeyDown={onQuickKey}
+              aria-pressed={value?.due === p.day}
+              onClick={() => pick(p.day)}
+              className={cn(
+                "min-h-10 rounded-md bg-muted/50 px-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground md:min-h-7",
+                value?.due === p.day && "bg-primary/15 text-foreground",
+              )}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
       )}
 
-      {value.time !== "" && (
-        <Row id={`${id}-time`} label="At" srLabel={range ? " (end time, in your timezone)" : " (due time, in your timezone)"} labelClass={label}>
-          <input
-            id={`${id}-time`}
-            type="time"
-            required
-            value={value.time}
-            onChange={(e) => e.target.value && onChange({ ...value, time: e.target.value })}
-            className={input}
+      <Month box={month} value={value} today={today} onPick={pick} />
+
+      <div className="flex min-h-10 flex-wrap items-center gap-x-4 border-t border-border pt-1.5 md:min-h-8">
+        <Switch on={base.time !== ""} label="Time" onChange={(on) => onChange({ ...base, time: on ? defaultTime : "" })} />
+        {base.time !== "" && (
+          <>
+            <label htmlFor={`${id}-time`} className="sr-only">
+              At ({range ? "end" : "due"} time, in your timezone)
+            </label>
+            <input
+              id={`${id}-time`}
+              type="time"
+              value={base.time}
+              onChange={(e) => e.target.value && onChange({ ...base, time: e.target.value })}
+              className={cn(input, "max-w-28")}
+            />
+          </>
+        )}
+        <span className="ml-auto">
+          <Switch
+            on={range}
+            label="Date range"
+            onChange={(on) => {
+              setEnd("due");
+              onChange(
+                on
+                  ? // The day picked becomes the start, and it ends the day after.
+                    { ...base, start: base.due, due: addDays(base.due, 1) }
+                  : // Back to one day: the end stays as the due.
+                    { ...base, start: null },
+              );
+            }}
           />
-        </Row>
-      )}
-
-      <p className="pl-14 text-xs text-muted-foreground" aria-live="polite">
-        {summary(value, today)}
-      </p>
+        </span>
+      </div>
     </div>
   );
 }
 
-// Row is one labelled field of the panel.
-function Row({
-  id,
-  label,
-  srLabel,
-  labelClass,
-  children,
+// Month is a small month to tap a day in, a range shown across its days.
+// Arrows go from day to day, over into the next month or the one before.
+function Month({
+  box,
+  value,
+  today,
+  onPick,
 }: {
-  id: string;
-  label: string;
-  srLabel?: string;
-  labelClass: string;
-  children: ReactNode;
+  box: RefObject<HTMLDivElement | null>;
+  value: CardDates | null;
+  today: string;
+  onPick: (day: string) => void;
 }) {
+  const weekStart = useWeekStart();
+  const [month, setMonth] = useState((value?.due ?? today).slice(0, 7));
+  // It follows a date typed or picked elsewhere in the panel.
+  const [seen, setSeen] = useState(value?.due);
+  if (seen !== value?.due) {
+    setSeen(value?.due);
+    if (value) setMonth(value.due.slice(0, 7));
+  }
+  const from = value ? (value.start ?? value.due) : "";
+  const arrows: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  const onDayKey = (e: React.KeyboardEvent, day: string) => {
+    const n = arrows[e.key];
+    if (!n) return;
+    e.preventDefault();
+    const to = addDays(day, n);
+    // Drawn at once, so the day is there to take the focus.
+    if (!to.startsWith(month)) flushSync(() => setMonth(to.slice(0, 7)));
+    box.current?.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus();
+  };
+  const step = (n: number, label: string, icon: ReactNode) => (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={() => setMonth(shiftMonth(month, n))}
+      className="grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground md:h-7 md:w-7"
+    >
+      {icon}
+    </button>
+  );
+  const name = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <label htmlFor={id} className={labelClass}>
+    <div ref={box} role="group" aria-label={`Pick a day, ${name}`}>
+      <div className="flex items-center">
+        <span className="flex-1 pl-1.5 text-xs font-medium" aria-live="polite">
+          {name}
+        </span>
+        {step(-1, "Earlier month", <ChevronLeft className="h-4 w-4" aria-hidden />)}
+        {step(1, "Later month", <ChevronRight className="h-4 w-4" aria-hidden />)}
+      </div>
+      <div className="grid grid-cols-7">
+        {inWeekOrder(["S", "M", "T", "W", "T", "F", "S"], weekStart).map((d, i) => (
+          <span key={i} aria-hidden className="py-1 text-center font-mono text-[10px] text-muted-foreground">
+            {d}
+          </span>
+        ))}
+        {monthGrid(month, weekStart).map((day) => {
+          const on = !!value && (day === value.due || day === value.start);
+          const within = !!value && day >= from && day <= value.due;
+          return (
+            <button
+              key={day}
+              type="button"
+              data-day={day}
+              onKeyDown={(e) => onDayKey(e, day)}
+              aria-label={formatDay(day, Number(today.slice(0, 4)))}
+              aria-pressed={on}
+              onClick={() => onPick(day)}
+              className={cn(
+                "grid h-9 place-items-center rounded-md font-mono text-xs tabular-nums hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-7",
+                !day.startsWith(month) && "text-muted-foreground/60",
+                day === today && "font-semibold text-primary",
+                within && "bg-primary/15",
+                on && "bg-primary font-semibold text-primary-foreground hover:bg-primary",
+              )}
+            >
+              {Number(day.slice(8))}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="grid min-w-0 flex-1 gap-0.5">
+      <label htmlFor={id} className="pl-0.5 text-[11px] text-muted-foreground">
         {label}
-        {srLabel && <span className="sr-only">{srLabel}</span>}
       </label>
       {children}
     </div>
@@ -184,9 +327,9 @@ function Row({
 }
 
 // Switch is a small labelled on/off switch.
-function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+export function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
   return (
-    <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">
+    <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">
       <button
         type="button"
         role="switch"
@@ -206,69 +349,5 @@ function Switch({ on, label, onChange }: { on: boolean; label: string; onChange:
       </button>
       <span className={on ? "text-foreground" : undefined}>{label}</span>
     </label>
-  );
-}
-
-// CardDatesButton is the card's dates as one quiet chip ("Due tomorrow, Thu
-// 10 Dec", "Wed 9 Dec – Fri 11 Dec · 3 days"), opening the full field in a
-// popover inside the card's sheet. With no date, Add a date gives it today
-// and opens the field, as the inline field did. onDone runs as the popover
-// closes: the card saves its dates then, not on every tweak.
-export function CardDatesButton({
-  value,
-  onChange,
-  today,
-  onDone,
-}: {
-  value: CardDates | null;
-  onChange: (d: CardDates | null) => void;
-  today: string;
-  onDone: (d: CardDates | null) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const latest = useRef(value);
-  latest.current = value;
-  const set = (d: CardDates | null) => {
-    latest.current = d;
-    onChange(d);
-  };
-  return (
-    <Popover
-      open={open && value !== null}
-      onOpenChange={(o) => {
-        if (o && !latest.current) set({ due: today, time: "", start: null });
-        setOpen(o);
-        if (!o) onDone(latest.current);
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={value ? `Date: ${summary(value, today)}` : "Add a date"}
-          className={cn(
-            "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8",
-            !value && "text-muted-foreground",
-          )}
-        >
-          <span className="min-w-0 truncate">{value ? summary(value, today) : "Add a date"}</span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent portal={false} className="w-[min(22rem,calc(100vw-1rem))]">
-        {value && (
-          <CardDatesField
-            value={value}
-            onChange={(d) => {
-              set(d);
-              // Removing the date closes the picker: there's nothing left in it.
-              if (!d) {
-                setOpen(false);
-                onDone(null);
-              }
-            }}
-            today={today}
-          />
-        )}
-      </PopoverContent>
-    </Popover>
   );
 }

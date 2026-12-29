@@ -6,6 +6,7 @@ import {
   kanbanBoardCreateItem,
   kanbanBoardDeleteItem,
   kanbanBoardTitleItem,
+  kanbanCardBlockerItem,
   kanbanCardCreateItem,
   kanbanCardDeleteItem,
   kanbanCardEditItem,
@@ -488,5 +489,30 @@ describe("a card moved to another board (coreban#74)", () => {
     const got = withQueuedBoard(base, [item], "b1")!;
     expect(got.columns![0].cards!.map((k) => k.id)).toEqual(["top", "k3"]);
     expect(got.columns![0].cards![0].subtasks).toEqual([]);
+  });
+});
+
+describe("a block between two cards made offline", () => {
+  const two: KanbanBoard = {
+    ...board,
+    columns: board.columns!.map((c, i) =>
+      i === 0 ? { ...c, cards: [card({ blocked_by: [], blocks: [] }), card({ id: "k2", title: "Buy disks", blocked_by: [], blocks: [] })] } : c,
+    ),
+  };
+  const link = (on: boolean) =>
+    kanbanCardBlockerItem({ account: "u1", boardId: "b1", cardId: "k1", blocker: card({ id: "k2", title: "Buy disks" }), on, now, seq: build((s) => s) });
+  const cards = (b: KanbanBoard | undefined) => b!.columns!.flatMap((c) => c.cards ?? []);
+
+  it("shows at both ends, following the blocker's queued move, and comes off again", () => {
+    const done = kanbanCardMoveItem({ account: "u1", boardId: "b1", cardId: "k2", columnId: "c3", index: 0, now, seq: build((s) => s) });
+    const [k1, k2] = cards(withQueuedBoard(two, [link(true), done], "b1"));
+    expect(k1.blocked_by).toEqual([{ id: "k2", title: "Buy disks", status: "done", archived: false }]);
+    expect(k2.blocks?.map((b) => b.id)).toEqual(["k1"]);
+    const after = cards(withQueuedBoard(two, [link(true), link(false)], "b1"));
+    expect(after.every((k) => !k.blocked_by?.length && !k.blocks?.length)).toBe(true);
+  });
+
+  it("waits for both cards to be sent", () => {
+    expect(link(true)).toMatchObject({ method: "PUT", path: "/api/coreban/boards/b1/cards/k1/blockers/k2", after: ["k1", "k2", "b1"] });
   });
 });

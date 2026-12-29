@@ -11,6 +11,7 @@ import {
     signedInOnDevice,
 } from "@/lib/last-seen";
 import { forgetLastSeen, queryClient, setAsideLastSeen } from "@/contexts/query-context";
+import { clearCardDrafts } from "@/lib/card-draft";
 import { renewPush, signOutOfPush } from "@/lib/web-push";
 
 interface AuthContextType {
@@ -109,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const id = user?.id ?? owner.current;
         forgetSignedIn();
         forgetLastAccount();
+        clearCardDrafts();
         owner.current = undefined;
         // The YouTube thumbnails the service worker kept for link previews.
         if ("caches" in window) await caches.delete("core-link-thumbs").catch(() => false);

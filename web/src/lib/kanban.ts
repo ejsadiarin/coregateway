@@ -396,6 +396,16 @@ export async function setKanbanCardLabel(boardId: string, cardId: string, labelI
   await throwIfError(res, on ? "applying label" : "removing label", labelNotFound);
 }
 
+// setKanbanCardBlocker makes the card wait for another card on its board
+// (on), or no longer (coreban#77).
+export async function setKanbanCardBlocker(boardId: string, cardId: string, blockerId: string, on: boolean): Promise<void> {
+  const res = await fetch(`${cardsUrl(boardId)}/${cardId}/blockers/${blockerId}`, {
+    method: on ? "PUT" : "DELETE",
+    credentials: "include",
+  });
+  await throwIfError(res, on ? "linking the cards" : "unlinking the cards");
+}
+
 const settingsUrl = `${apiBaseUrl}/api/coreban/settings`;
 
 // fetchKanbanSettings reads the owner's coreban settings.

@@ -164,3 +164,24 @@ export async function outlookToday(page: Page, today: Record<string, number>) {
     await route.fulfill({ response: res, json: { ...o, today: { ...o.today, ...today } } });
   });
 }
+
+// display picks an item of a board's Display menu: Status or Date (how the
+// list is grouped), Show subtasks, and on a phone the view.
+export async function display(page: Page, name: string) {
+  await page.getByRole("main").getByRole("button", { name: "Display" }).click();
+  await page.getByRole("menu").locator('[role^="menuitem"]', { hasText: name }).first().click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
+// pick chooses in one of a card's pickers, in the card window or New card:
+// its button, then an option.
+export async function pick(dialog: Locator, property: string | RegExp, option: string | RegExp) {
+  await dialog.getByRole("button", { name: property, exact: true }).click();
+  await dialog.getByRole("option", { name: option }).click();
+}
+
+// cardOption opens a card's ⋯ menu and gives an item of it.
+export async function cardOption(editor: Locator, name: string) {
+  await editor.getByRole("button", { name: "Card options" }).click();
+  return editor.getByRole("button", { name, exact: true });
+}

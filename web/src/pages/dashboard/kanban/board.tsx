@@ -7,15 +7,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   CalendarDays,
-  CalendarRange,
-  Columns3,
   Keyboard,
   LayoutTemplate,
-  ListFilter,
-  ListTree,
   MoreHorizontal,
   Plus,
-  Rows3,
   Search,
   Star,
   Tag,
@@ -79,6 +74,8 @@ import { withQueuedBacklog, withQueuedBoard, withQueuedBoards, withQueuedLabels,
 import { BoardMark, LabelDot, StatusIcon } from "./kanban-ui";
 import { Kbd } from "@/components/ui/kbd";
 import { CardPeek } from "./card-peek";
+import { DisplayMenu, views } from "./display-menu";
+import { BoardGraph } from "./graph-view";
 import { BoardList } from "./list-view";
 import { DueCalendar } from "./calendar";
 import { NewCardDialog } from "./new-card";
@@ -153,6 +150,8 @@ export default function KanbanBoardPage() {
     });
   const { showToast } = useToast();
   const [filter, setFilter] = useState<KanbanFilter>(noFilter);
+  // The Graph view's cards with no link too.
+  const [graphAll, setGraphAll] = useState(false);
   // Subtasks show inside their parent, off the columns, until shown.
   const [showSubtasks, setShowSubtasksState] = useState(readShowSubtasks);
   const setShowSubtasks = (show: boolean) => {
@@ -165,7 +164,7 @@ export default function KanbanBoardPage() {
   const [offerReminders, setOfferReminders] = useState(false);
   const closeOffer = useCallback(() => setOfferReminders(false), []);
   // The new-card dialog: open with the column it starts in, if one was picked.
-  const [newCard, setNewCard] = useState<{ columnId?: string; parentId?: string; week?: string | null } | null>(null);
+  const [newCard, setNewCard] = useState<{ columnId?: string; parentId?: string; week?: string | null; date?: string } | null>(null);
   const boardQuery = useQuery({
     queryKey: boardKey,
     queryFn: () => fetchKanbanBoard(boardId, weekParam),
@@ -177,7 +176,9 @@ export default function KanbanBoardPage() {
   // (coregateway#97).
   const board = withQueuedBoard(boardQuery.data, outbox.items, boardId);
   const columns = board?.columns ?? [];
-  const shown = boardColumns(columns, filter, showSubtasks);
+  // A list by date has every card with a date on its day, a subtask too.
+  const subtasksShown = showSubtasks || (view === "list" && listGroup === "when" && "dated");
+  const shown = boardColumns(columns, filter, subtasksShown);
   const filtering = isFiltering(filter);
   const queue = useKanbanQueue(boardId, columns);
   usePageTitle(board?.name);
@@ -271,7 +272,28 @@ export default function KanbanBoardPage() {
   const allCardsQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "cards"],
     queryFn: () => fetchKanbanCards(boardId),
-    enabled: view === "calendar" || editingId !== null,
+    enabled: view === "calendar" || view === "graph" || editingId !== null,
+  });
+  // The Graph view's: the board's columns as the queue leaves them, and on a
+  // weekly board the other weeks' and the Backlog's cards as coreban has them.
+  const onBoard = columns.flatMap((c) => c.cards ?? []);
+  const graphCards = [
+    ...onBoard,
+    ...(weekly ? (allCardsQuery.data ?? []).filter((k) => !onBoard.some((b) => b.id === k.id)) : []),
+  ].filter((k) => cardMatches(k, filter));
+  const linkCards = useMutation({
+    mutationFn: ({ card, blocker, on }: { card: KanbanCard; blocker: KanbanCard; on: boolean }) =>
+      queue.setBlocker(card.id, blocker, on),
+    onMutate: () => setActionError(""),
+    onSuccess: (_, { card, blocker, on }) => {
+      if (!on) return;
+      showToast(`“${card.title}” waits for “${blocker.title}”`, "success", {
+        label: "Undo",
+        onClick: () => linkCards.mutate({ card, blocker, on: false }),
+      });
+    },
+    onError: (err) => setActionError(errorText(err, "Couldn't link these cards")),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId] }),
   });
   const calendarCards = dueCards([
     {
@@ -420,9 +442,9 @@ export default function KanbanBoardPage() {
     requestMove({ ...move, index: fullIndex(ids(columns), ids(shown), move.cardId, move.index) });
   };
 
-  const startNewCard = (columnId?: string) => {
+  const startNewCard = (columnId?: string, date?: string) => {
     setActionError("");
-    setNewCard(columnId ? { columnId } : {});
+    setNewCard({ columnId, date });
     openPanel("new");
   };
   const canAdd = columns.length > 0 && !pastWeek;
@@ -485,7 +507,7 @@ export default function KanbanBoardPage() {
   const cards = columns.flatMap((c) => c.cards ?? []);
   const progress = progressOf(cards);
   // The cards the columns hold as shown, subtasks hidden or not.
-  const boardCount = boardColumns(columns, noFilter, showSubtasks).reduce((n, c) => n + (c.cards?.length ?? 0), 0);
+  const boardCount = boardColumns(columns, noFilter, subtasksShown).reduce((n, c) => n + (c.cards?.length ?? 0), 0);
   const shownCount = shown.reduce((n, c) => n + (c.cards?.length ?? 0), 0);
   const columnMenu = (column: KanbanColumn, i: number) => (
     <ColumnMenu
@@ -526,14 +548,9 @@ export default function KanbanBoardPage() {
           <Star className="h-3.5 w-3.5 shrink-0 fill-primary text-primary" aria-label="Default board" role="img" />
         )}
         <span className="flex-1" />
-        <div role="group" aria-label="View" className="flex shrink-0 rounded-lg border border-border p-0.5">
-          {(
-            [
-              ["board", "Board", Columns3],
-              ["list", "List", Rows3],
-              ["calendar", "Calendar", CalendarRange],
-            ] as const
-          ).map(([v, name, Icon]) => (
+        {/* A phone picks the view in the toolbar's Display menu. */}
+        <div role="group" aria-label="View" className="hidden shrink-0 rounded-lg border border-border p-0.5 md:flex">
+          {views.map(({ view: v, name, icon: Icon }) => (
             <Button
               key={v}
               variant="ghost"
@@ -541,13 +558,13 @@ export default function KanbanBoardPage() {
               aria-label={name}
               title={`${name} view`}
               className={cn(
-                "h-10 w-10 gap-1.5 px-0 text-xs text-muted-foreground md:h-7 @3xl:w-auto @3xl:px-2.5",
+                "h-7 w-10 gap-1.5 px-0 text-xs text-muted-foreground @4xl:w-auto @4xl:px-2.5",
                 view === v && "bg-muted text-foreground",
               )}
               onClick={() => setView(v)}
             >
               <Icon className="h-4 w-4" aria-hidden />
-              <span className="hidden @3xl:inline">{name}</span>
+              <span className="hidden @4xl:inline">{name}</span>
             </Button>
           ))}
         </div>
@@ -620,7 +637,8 @@ export default function KanbanBoardPage() {
         </DropdownMenu>
         {canAdd && (
           <Button
-            className="h-11 w-11 shrink-0 gap-1.5 px-0 md:h-8 @md:w-auto @md:px-3"
+            // Quiet on a phone, whose bottom bar has the bright one.
+            className="h-11 w-11 shrink-0 gap-1.5 px-0 max-md:bg-transparent max-md:text-foreground max-md:shadow-none max-md:hover:bg-muted md:h-8 @md:w-auto @md:px-3"
             aria-label="New card"
             onClick={() => startNewCard()}
           >
@@ -653,46 +671,6 @@ export default function KanbanBoardPage() {
           />
           <Kbd className="pointer-events-none absolute right-2">/</Kbd>
         </label>
-        {view === "list" && (
-          <div role="group" aria-label="Group rows by" className="flex shrink-0 rounded-md border border-border p-0.5">
-            {(
-              [
-                ["status", "Status", "Rows by their column"],
-                ["when", "When", "Rows by when they're due: overdue, today, the next 7 days, later, no date"],
-              ] as const
-            ).map(([g, name, hint]) => (
-              <button
-                key={g}
-                type="button"
-                aria-pressed={listGroup === g}
-                title={hint}
-                onClick={() => setListGroup(g)}
-                className={cn(
-                  "h-10 rounded px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-7 md:px-2",
-                  listGroup === g && "bg-muted text-foreground",
-                )}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        )}
-        {view !== "calendar" && (
-          <Button
-            variant="ghost"
-            aria-pressed={showSubtasks}
-            aria-label="Show subtasks"
-            title={showSubtasks ? "Subtasks show on the board: hide them in their parents" : "Subtasks show inside their parents: show them on the board too"}
-            className={cn(
-              "h-11 min-w-11 shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground hover:text-foreground md:h-8 md:min-w-0",
-              showSubtasks && "bg-muted text-foreground",
-            )}
-            onClick={() => setShowSubtasks(!showSubtasks)}
-          >
-            <ListTree className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">Subtasks</span>
-          </Button>
-        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -704,8 +682,7 @@ export default function KanbanBoardPage() {
                 filter.labels.length > 0 && "bg-muted text-foreground",
               )}
             >
-              <ListFilter className="h-4 w-4" aria-hidden />
-              <span className="hidden sm:inline">Labels</span>
+              <Tag className="h-4 w-4" aria-hidden />
               {filter.labels.length > 0 && (
                 <span className="font-mono tabular-nums text-muted-foreground">{filter.labels.length}</span>
               )}
@@ -737,6 +714,16 @@ export default function KanbanBoardPage() {
             )}
           </DropdownMenuContent>
         </DropdownMenu>
+        <DisplayMenu
+          view={view}
+          onView={setView}
+          group={listGroup}
+          onGroup={setListGroup}
+          subtasks={showSubtasks}
+          onSubtasks={setShowSubtasks}
+          allCards={graphAll}
+          onAllCards={setGraphAll}
+        />
         {filtering && (
           <>
             <span
@@ -829,8 +816,20 @@ export default function KanbanBoardPage() {
             .map((card) => ({ card, board: { id: boardId, name: board?.name ?? "" } }))}
           reminders={(r) => r.card?.board_id === boardId}
         />
+      ) : view === "graph" ? (
+        <BoardGraph
+          cards={graphCards}
+          all={graphAll}
+          onShowAll={() => setGraphAll(true)}
+          loading={boardQuery.isLoading || (weekly && allCardsQuery.isLoading)}
+          today={todayIn(new Date(), tz)}
+          dueLabel={dueLabel}
+          onOpenCard={openCard}
+          onLink={graphCards.some((k) => k.blocked_by) ? (card, blocker) => linkCards.mutate({ card, blocker, on: true }) : undefined}
+        />
       ) : view === "list" ? (
         <BoardList
+          boardId={boardId}
           columns={shown}
           loading={boardQuery.isLoading}
           dueLabel={dueLabel}
@@ -891,7 +890,7 @@ export default function KanbanBoardPage() {
       />
 
       {/* Picked cards (Shift+click, x): one bar to move them all at once. */}
-      {selected.size > 0 && view !== "calendar" && (
+      {selected.size > 0 && (view === "board" || view === "list") && (
         <div
           role="toolbar"
           aria-label="Selected cards"
@@ -998,6 +997,18 @@ export default function KanbanBoardPage() {
           // A card the filter would hide would seem lost: show everything.
           if (filtering && !cardMatches(card, filter)) setFilter(noFilter);
           refresh();
+          if (keepOpen || card.parent_id) return;
+          // One that lands out of view says where it went, once the sheet
+          // has left and the board has it.
+          window.setTimeout(() => {
+            const at = document.querySelector(`[data-card-id="${card.id}"]`)?.getBoundingClientRect();
+            if (at && at.top >= 0 && at.bottom <= window.innerHeight && at.left >= 0 && at.right <= window.innerWidth) return;
+            const column = columns.find((c) => c.id === card.column_id)?.name;
+            showToast(`Added “${card.title}”${column ? ` to ${column}` : ""}`, "success", {
+              label: "Open",
+              onClick: () => navigate(`/dashboard/kanban/${boardId}?card=${encodeURIComponent(card.id)}`, { state: { cardEntry: true } }),
+            });
+          }, 700);
         }}
       />
 
@@ -1033,9 +1044,6 @@ export default function KanbanBoardPage() {
           navigate(`/dashboard/kanban/${target}`, { replace: true });
           navigate(`/dashboard/kanban/${target}?card=${encodeURIComponent(editing.id)}`, { state: { cardEntry: true } });
         }}
-        // In the middle of the screen at every width, as New card opens
-        // (coregateway#182).
-        asSheet
         // New card over the open card, its parent picked: on a weekly
         // board, in the parent's week (the current one for an ended week).
         onNewSubtask={(parent) => {

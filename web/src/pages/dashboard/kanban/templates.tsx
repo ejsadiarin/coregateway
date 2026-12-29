@@ -35,7 +35,7 @@ import { columnOption } from "@/lib/kanban-columns";
 import { cn } from "@/lib/utils";
 import type { KanbanColumn, KanbanLabel, KanbanTemplate, KanbanTemplateInput, TemplateReminder } from "@/types/kanban";
 import { labelTint } from "./board-logic";
-import { CustomOffsetForm } from "./due-reminder-menu";
+import { CustomOffsetForm } from "./custom-offset-form";
 import { LabelDot, LabelPill, StatusIcon } from "./kanban-ui";
 import { templatesKey, useBoardTemplates } from "./template-logic";
 

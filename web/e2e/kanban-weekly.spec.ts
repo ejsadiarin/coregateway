@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, addCard, boardMark, boardOption, column, deleteBoard, expect, login, newBoard, test, switchToWeekly } from "./fixtures";
+import { addCard, API_URL as api, boardMark, boardOption, column, deleteBoard, expect, login, newBoard, pick, switchToWeekly, test } from "./fixtures";
 
 const waitingCount = (page: Page) => page.getByRole("button", { name: /waiting to send|couldn't send/ });
 
@@ -68,8 +68,7 @@ test("a weekly board plans a backlog card into next week", async ({ page }) => {
   // The card editor plans it back to the Backlog.
   await main.getByText("Already here", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("combobox", { name: "Week" }).click();
-  await page.getByRole("option", { name: "Backlog" }).click();
+  await pick(editor, /^Week: /, "Backlog");
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(main.getByText("Already here", { exact: true })).toHaveCount(0);
@@ -106,8 +105,7 @@ test("planning a card works offline", async ({ page, context, consoleErrors }) =
     await goOffline(context, page);
     await main.getByText("Plan me later", { exact: true }).click();
     const editor = page.getByRole("dialog", { name: "Edit card" });
-    await editor.getByRole("combobox", { name: "Week" }).click();
-    await page.getByRole("option", { name: "Backlog" }).click();
+    await pick(editor, /^Week: /, "Backlog");
     await editor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(editor).toBeHidden();
     await expect(main.getByText("Plan me later", { exact: true })).toHaveCount(0);
@@ -153,7 +151,7 @@ test("a backlog card due this week is flagged and pulled in", async ({ page }) =
   // Opening a backlog card gives it a due today.
   await backlog.getByRole("button", { name: "Renew passport", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
   const today = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
   await editor.getByLabel("Due", { exact: true }).fill(today);
   await editor.getByRole("button", { name: "Close", exact: true }).click();
@@ -187,8 +185,7 @@ test("a week's goal, review and retro note", async ({ page }) => {
   await addCard(page, "Fix the badge");
   await main.getByText("Fix the badge", { exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("combobox", { name: "Column" }).click();
-  await page.getByRole("option", { name: /^Done/ }).click();
+  await pick(editor, "Column: Todo", /^Done/);
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
   await expect(column(page, "Done", "Done").getByText("Fix the badge", { exact: true })).toBeVisible();

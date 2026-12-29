@@ -1,7 +1,7 @@
 import type React from "react";
 
 import { statusLabel } from "@/lib/kanban-columns";
-import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanLabelColor, KanbanStatus } from "@/types/kanban";
+import type { KanbanCard, KanbanColumn, KanbanLabel, KanbanLabelColor, KanbanLinkedCard, KanbanStatus } from "@/types/kanban";
 
 // The board views' plain logic, apart from their components: moves, a
 // card's accessible name, and the colours and words of its marks.
@@ -43,12 +43,38 @@ export function cardLabel(card: KanbanCard, due: DueLabel | null, carried: numbe
     card.title,
     statusLabel[card.status],
     due && `${due.text}${due.overdue ? ", overdue" : ""}`,
+    openBlockers(card).length > 0 && `blocked by ${openBlockers(card).map((b) => b.title).join(", ")}`,
     carried > 0 && `carried over ${carried === 1 ? "once" : `${carried} times`}`,
     card.labels.length > 0 && `labels ${card.labels.map((l) => l.name).join(", ")}`,
     card.column_gone && "its column was deleted, so it is in the first column",
   ]
     .filter(Boolean)
     .join(", ");
+}
+
+// openBlockers are the cards still in this one's way: not done, not
+// archived. A done card waits for nothing.
+export function openBlockers(card: Pick<KanbanCard, "status" | "blocked_by">): KanbanLinkedCard[] {
+  if (card.status === "done") return [];
+  return (card.blocked_by ?? []).filter((b) => b.status !== "done" && !b.archived);
+}
+
+// waitsFor reports whether card waits for target, straight or through other
+// cards: target can't then be made to wait for card.
+export function waitsFor(card: string, target: string, cards: KanbanCard[]): boolean {
+  const byId = new Map(cards.map((k) => [k.id, k]));
+  const seen = new Set<string>();
+  const next = [card];
+  while (next.length) {
+    const id = next.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    for (const b of byId.get(id)?.blocked_by ?? []) {
+      if (b.id === target) return true;
+      next.push(b.id);
+    }
+  }
+  return false;
 }
 
 // statusColor is each status's functional colour: Todo stays neutral, In
@@ -198,17 +224,17 @@ export function defaultFirst<B extends { id: string; default?: boolean }>(boards
   return d ? [d, ...boards.filter((b) => b.id !== d.id)] : [...boards];
 }
 
-// A board is laid out as columns, as a list grouped by column, or as a
-// calendar of its cards by due date; the choice is kept on this device and
-// This week follows it (a calendar there reads as Board).
-export type View = "board" | "list" | "calendar";
+// A board is laid out as columns, as a list, as a graph of which card waits
+// for which, or as a calendar of its cards by due date; the choice is kept on this device and
+// This week follows it (a graph or calendar there reads as Board).
+export type View = "board" | "list" | "graph" | "calendar";
 const viewKey = "kanban-view";
 
 // initialView is the view a board opens in: the one the user last picked
 // on this device, else List on a phone (narrower than Tailwind's md) and
 // Board on anything wider.
 export function initialView(saved: string | null, phone: boolean): View {
-  if (saved === "list" || saved === "board" || saved === "calendar") return saved;
+  if (saved === "list" || saved === "board" || saved === "calendar" || saved === "graph") return saved;
   return phone ? "list" : "board";
 }
 
@@ -327,7 +353,7 @@ export function opensDefault(
 }
 
 // The List view groups its rows by status (the board's columns, in order)
-// or by when they're due: Overdue, Today, Next 7 days, Later, No date.
+// or by date (lib/date-groups.ts).
 export type ListGroup = "status" | "when";
 const listGroupKey = "kanban-list-group";
 
@@ -347,24 +373,23 @@ export function saveListGroup(group: ListGroup) {
   }
 }
 
-export type Horizon = "overdue" | "today" | "week" | "later" | "none" | "earlier";
-export const horizons: { key: Horizon; name: string }[] = [
-  { key: "overdue", name: "Overdue" },
-  { key: "today", name: "Today" },
-  { key: "week", name: "Next 7 days" },
-  { key: "later", name: "Later" },
-  { key: "none", name: "No date" },
-  { key: "earlier", name: "Done earlier" },
-];
+// Groups folded shut in the List view, kept on this device per board and
+// grouping. What's done long ago starts folded.
+const foldedKey = (boardId: string) => `kanban-folded:${boardId}`;
 
-// horizonOf buckets a card by its due day against today (both YYYY-MM-DD
-// in the owner's zone). A done card is never overdue: one whose day has
-// passed is history, under Done earlier.
-export function horizonOf(card: Pick<KanbanCard, "due" | "status">, today: string): Horizon {
-  if (!card.due) return "none";
-  const day = "at" in card.due ? card.due.at.slice(0, 10) : card.due.date;
-  if (day < today) return card.status === "done" ? "earlier" : "overdue";
-  if (day === today) return "today";
-  const days = (Date.parse(day + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86_400_000;
-  return days <= 7 ? "week" : "later";
+export function readFolded(boardId: string): ReadonlySet<string> {
+  try {
+    const saved = localStorage.getItem(foldedKey(boardId));
+    return new Set(saved ? (JSON.parse(saved) as string[]) : ["earlier"]);
+  } catch {
+    return new Set(["earlier"]);
+  }
+}
+
+export function saveFolded(boardId: string, folded: ReadonlySet<string>) {
+  try {
+    localStorage.setItem(foldedKey(boardId), JSON.stringify([...folded]));
+  } catch {
+    // Private mode: the choice lasts the visit.
+  }
 }

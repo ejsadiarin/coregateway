@@ -88,7 +88,6 @@ function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => 
             }),
           })
         }
-        asSheet
       />
       <NewCardDialog
         boardId={boardId}

@@ -104,17 +104,19 @@ test("a reminder on a card made offline waits for the card", async ({ page, cont
     await page.getByRole("main").getByText(title, { exact: true }).click();
 
     const editor = page.getByRole("dialog", { name: "Edit card" });
-    // With no due, "+ Reminder" opens the form at once.
+    // With no due, Reminder opens the picker; one with a message of its own
+    // is under Repeat.
     await editor.getByRole("button", { name: "Reminder", exact: true }).click();
+    await editor.getByRole("button", { name: "Repeat…" }).click();
     await editor.getByLabel("Message (the card's title if empty)").fill(message);
     await editor.getByLabel("When").fill(tomorrowAt());
     await editor.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(editor.getByText(message, { exact: true })).toBeVisible();
+    await expect(editor.getByRole("region", { name: "Reminders" }).getByText(message)).toBeVisible();
 
     // The open card is in the URL, so a reload opens it again.
     await page.reload();
     const again = page.getByRole("dialog", { name: "Edit card" });
-    await expect(again.getByText(message, { exact: true })).toBeVisible();
+    await expect(again.getByRole("region", { name: "Reminders" }).getByText(message)).toBeVisible();
 
     await goOnline(context);
     // A page goOffline served can't reach the API until it loads again

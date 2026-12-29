@@ -1,36 +1,26 @@
-import { useId, useRef, useState, type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellPlus, Check, ChevronRight, CornerLeftUp, LayoutTemplate, Tag, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, CornerLeftUp, LayoutTemplate, Tag, Waypoints, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DialogTitle } from "@/components/ui/dialog";
 import { useSheetClose } from "@/components/budget/ledger/use-sheet-close";
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuLabel,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { readCardDraft, saveCardDraft } from "@/lib/card-draft";
 import { feedKey } from "@/lib/feed";
-import { fetchKanbanCards, kanbanErrorText, type FeedNote } from "@/lib/kanban";
+import { kanbanErrorText, type FeedNote } from "@/lib/kanban";
 import { columnOption, newCardColumn } from "@/lib/kanban-columns";
-import { cn } from "@/lib/utils";
 import { weekLabel } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
 import { CardSheet } from "./card-sheet";
-import { LabelDot, StatusIcon } from "./kanban-ui";
+import { BoardMark, LabelDot, StatusIcon } from "./kanban-ui";
 import { Kbd } from "@/components/ui/kbd";
 import { applyTemplate, useBoardTemplates } from "./template-logic";
 import { TemplateSummary } from "./templates";
 import { byStatus } from "./subtask-logic";
 import { useKanbanQueue } from "./use-kanban-queue";
 import { useRemindersQueue } from "./use-reminders-queue";
-import { CustomOffsetForm, DueReminderMenu, PickTimeForm } from "./due-reminder-menu";
 import { dueOf, editorDueOf, type CardDates } from "@/lib/card-dates";
 import {
   defaultReminders,
@@ -44,12 +34,16 @@ import {
   type EditorDue,
 } from "@/lib/due-reminders";
 import { todayIn, wallNowIn } from "@/lib/kanban-schedule";
-import { CardDatesField } from "./card-dates";
+import { DateProp, Switch } from "./card-dates";
+import { LabelNames } from "./card-editor";
+import { cardItems, DependenciesPicker, useBoardCards } from "./card-links";
+import { PickList, PropButton, PropPopover, usePropKeys } from "./card-props";
+import { NewReminders } from "./card-reminders";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 
-// NewCardDialog is the board's one create action, a composer: a title, an
-// optional description, and the column the card starts in (the one whose +
-// opened it, else the first Todo column). With Create more on, it stays open
+// NewCardDialog is the board's one create action, a composer
+// (coregateway#296): a title, a description, and one row with everything
+// else, starting in the column (or on the day) whose + opened it. With Create more on, it stays open
 // for the next card.
 export function NewCardDialog({
   boardId,
@@ -68,7 +62,8 @@ export function NewCardDialog({
   week?: string;
   // parentId opens it as a new subtask of that card, in week (the parent's)
   // in place of the week shown.
-  state: { columnId?: string; parentId?: string; week?: string | null } | null;
+  // date is the day it is due, from a day's + in the List view.
+  state: { columnId?: string; parentId?: string; week?: string | null; date?: string } | null;
   columns: KanbanColumn[];
   onClose: () => void;
   // keepOpen: Create more was on, so the composer stays for another card.
@@ -93,6 +88,8 @@ export function NewCardDialog({
             labels={labels}
             initialColumnId={state.columnId}
             initialParentId={state.parentId}
+            initialDate={state.date}
+            draftKey={`${boardId}|${state.parentId ?? ""}`}
             onCancel={cancel}
             onCreated={(card, keepOpen) => (keepOpen ? onCreated(card, true) : finish(() => onCreated(card, false)))}
           />
@@ -122,7 +119,7 @@ export function NewCardSheet({
     sheet.close();
   };
   return (
-    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="max-h-[92dvh] sm:max-h-[85dvh]">
+    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="max-h-[92dvh] sm:top-[12dvh] sm:max-h-[80dvh] sm:translate-y-0 md:w-[min(780px,calc(100vw-3rem))]">
       {/* The composer scrolls inside the sheet, never the sheet itself:
           vaul hangs a block twice the sheet's height below it (to fill the
           gap when it's dragged up), which a scrolling sheet would scroll
@@ -142,7 +139,9 @@ export function NewCardForm({
   labels,
   initialColumnId,
   initialParentId,
+  initialDate,
   initialTitle = "",
+  draftKey,
   note,
   backlog = false,
   boardPicker,
@@ -159,7 +158,11 @@ export function NewCardForm({
   initialColumnId?: string;
   // A card to make the new one a subtask of, picked to start with.
   initialParentId?: string;
+  // The day it is due, picked to start with.
+  initialDate?: string;
   initialTitle?: string;
+  // Where what is typed is kept when it closes uncreated, for the next time.
+  draftKey?: string;
   // On a weekly board, the card goes into the Backlog rather than week.
   backlog?: boolean;
   // The Feed note the card is made from, or "new" for a note made with it.
@@ -173,65 +176,70 @@ export function NewCardForm({
   onCancel: () => void;
   onCreated: (card: KanbanCard, keepOpen: boolean) => void;
 }) {
-  const [title, setTitle] = useState(initialTitle);
-  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState(() => readCardDraft(draftKey));
+  const [title, setTitle] = useState(draft?.title ?? initialTitle);
+  const [description, setDescription] = useState(draft?.description ?? "");
   const [chosenColumnId, setColumnId] = useState(initialColumnId ?? "");
   const [missingTitle, setMissingTitle] = useState(false);
   const [more, setMore] = useState(false);
   const [made, setMade] = useState("");
   // The card's due: none, a day (with a time), or a range (coreban#62).
-  const [dates, setDatesState] = useState<CardDates | null>(null);
+  const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const now = wallNowIn(new Date(), zone);
+  const [dates, setDatesState] = useState<CardDates | null>(
+    initialDate ? { due: initialDate, time: "", start: null } : (draft?.dates ?? null),
+  );
   // Reminders before the due, as a calendar event's notifications (at most
   // maxNewCardReminders); made on the card once it is. Until one is added or
   // removed by hand they are the defaults for the dates (defaultReminders),
   // or a picked template's (coregateway#230), and follow them; after, those
   // that no longer fit the dates go (a day's don't fit a timed due, nor the
   // reverse) and a picked date and time stays.
-  const [reminders, setReminders] = useState<DueOffset[]>([]);
+  const [reminders, setReminders] = useState<DueOffset[]>(() => {
+    const due = editorDueOf(dates);
+    return due ? defaultReminders(due, now) : [];
+  });
   const [ownReminders, setOwnReminders] = useState(false);
   const [templateReminders, setTemplateReminders] = useState<DueOffset[] | null>(null);
-  const startingReminders = (due: EditorDue, from = templateReminders) => {
-    const now = wallNowIn(new Date(), zone);
-    return from ? fittingReminders(from, due, now) : defaultReminders(due, now);
-  };
-  const [customReminder, setCustomReminder] = useState(false);
-  const [pickingTime, setPickingTime] = useState(false);
+  const startingReminders = (due: EditorDue, from = templateReminders) =>
+    from ? fittingReminders(from, due, now) : defaultReminders(due, now);
   const [reminderError, setReminderError] = useState("");
   const editorDue = editorDueOf(dates);
-  const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const setDates = (next: CardDates | null) => {
     const nextDue = editorDueOf(next);
-    // No date takes them all, and the defaults with them.
+    // No date takes those that count from it; a picked date and time stays.
     if (!nextDue) {
-      setReminders([]);
-      setOwnReminders(false);
-      setCustomReminder(false);
-      setPickingTime(false);
+      const kept = reminders.filter((r) => "at" in r);
+      setReminders(kept);
+      setOwnReminders(kept.length > 0);
     } else if (!ownReminders) {
       setReminders(startingReminders(nextDue));
     } else {
       setReminders((rs) => rs.filter((r) => fits(nextDue, r)));
     }
-    if (next && !next.time !== !dates?.time) setCustomReminder(false);
     setDatesState(next);
   };
   const reminderQueue = useRemindersQueue();
   const pickReminder = (o: DueOffset) => {
     setReminderError("");
-    setCustomReminder(false);
-    setPickingTime(false);
     setOwnReminders(true);
     setReminders((rs) => (rs.some((r) => sameOffset(r, o)) || rs.length >= maxNewCardReminders ? rs : [...rs, o]));
   };
-  const [chosen, setChosen] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string[]>(draft?.labelIds ?? []);
+  // Every change is kept, so any way of closing leaves it there. Once the
+  // card is made nothing is.
+  const created = useRef(false);
+  useEffect(() => {
+    if (!created.current) saveCardDraft(draftKey, { title, description, dates, labelIds: chosen });
+  }, [draftKey, title, description, dates, chosen]);
   // The card it is a subtask of (coreban#72), picked from the board's
   // cards. It stays picked through Create more,
   // so a card's subtasks can be added one after another.
   const [parentId, setParentId] = useState(initialParentId ?? "");
-  const boardCards = useQuery({
-    queryKey: ["kanban", "board", boardId, "cards"],
-    queryFn: () => fetchKanbanCards(boardId),
-  });
+  const boardCards = useBoardCards(boardId);
+  // The cards it waits for (coreban#77), where coreban has them.
+  const [blockers, setBlockers] = useState<string[]>([]);
+  const canBlock = !!boardCards.data?.some((k) => k.blocked_by);
   // Any card can take a subtask (coreban#73), In progress first.
   const parents = byStatus(boardCards.data ?? []);
   // None once the Feed's picker moves to another board.
@@ -250,8 +258,6 @@ export function NewCardForm({
     if (t.reminders.length > 0) {
       setTemplateReminders(t.reminders);
       setOwnReminders(false);
-      setCustomReminder(false);
-      setPickingTime(false);
       setReminderError("");
       if (editorDue) setReminders(startingReminders(editorDue, t.reminders));
     }
@@ -265,6 +271,8 @@ export function NewCardForm({
       el.setSelectionRange(next.title.length, next.title.length);
     });
   };
+  // momentOf is when a reminder rings: its own moment, or by the due.
+  const momentOf = (o: DueOffset) => ("at" in o ? o.at : editorDue && reminderAt(editorDue, o));
   // The card was made but its details didn't save: say so, and don't offer
   // a Create that would make it again.
   const [detailsError, setDetailsError] = useState("");
@@ -277,6 +285,18 @@ export function NewCardForm({
   // without a parent, when they're made. A card made from a Feed note
   // still links to it. Later edits leave the Feed as it is.
   const posts = parent && note === "new" ? undefined : note;
+  const clear = () => {
+    setDraft(undefined);
+    setTitle("");
+    setDescription("");
+    setDatesState(null);
+    setReminders([]);
+    setOwnReminders(false);
+    setTemplateReminders(null);
+    setBlockers([]);
+    setTemplate("");
+    titleRef.current?.focus();
+  };
   const mutation = useMutation({
     mutationFn: async ({ title, description, kept }: { title: string; description: string; kept: DueOffset[] }) => {
       let card = await queue.createCard(columnId, title, posts, backlog ? null : week, parent);
@@ -290,13 +310,16 @@ export function NewCardForm({
             ...(due && { due }),
           });
         }
-        for (const o of editorDue ? kept : []) {
-          const at = reminderAt(editorDue!, o);
+        for (const o of kept) {
+          const at = momentOf(o);
           if (at) await reminderQueue.create({ message: "", schedule: { kind: "once", at }, card });
         }
         for (const label of labels.filter((l) => chosen.includes(l.id))) {
           await queue.setCardLabel(card, label, true);
           card = { ...card, labels: [...card.labels, label] };
+        }
+        for (const blocker of (boardCards.data ?? []).filter((k) => blockers.includes(k.id))) {
+          await queue.setBlocker(card.id, blocker, true);
         }
         return { card, failed: null };
       } catch (err) {
@@ -314,17 +337,11 @@ export function NewCardForm({
         );
       } else if (more) setMade(card.title);
       if (more || failed !== null) {
-        setTitle("");
-        setDescription("");
-        setDatesState(null);
-        setReminders([]);
-        setOwnReminders(false);
-        setTemplateReminders(null);
-        setCustomReminder(false);
-        setPickingTime(false);
-        setChosen([]);
-        setTemplate("");
-        titleRef.current?.focus();
+        // Labels, column and parent stay, for a run of cards of one kind.
+        clear();
+      } else {
+        created.current = true;
+        saveCardDraft(draftKey, { title: "", description: "", dates: null, labelIds: [] });
       }
     },
   });
@@ -335,8 +352,7 @@ export function NewCardForm({
     setMissingTitle(!t);
     // A reminder whose moment has already passed would never send. A
     // default that has passed while the form was open is just dropped.
-    const now = wallNowIn(new Date(), zone);
-    const isPast = (o: DueOffset) => !!editorDue && (reminderAt(editorDue, o) ?? "") <= now;
+    const isPast = (o: DueOffset) => (momentOf(o) ?? "") <= now;
     const kept = ownReminders ? reminders : reminders.filter((o) => !isPast(o));
     const passed = kept.filter(isPast);
     if (passed.length > 0) {
@@ -347,8 +363,15 @@ export function NewCardForm({
     if (t) mutation.mutate({ title: t, description: description.trim(), kept });
   };
 
+  const formRef = useRef<HTMLFormElement>(null);
+  usePropKeys(formRef);
+  const column = columns.find((c) => c.id === columnId);
+  const chosenLabels = labels.filter((l) => chosen.includes(l.id));
+
   return (
     <form
+      ref={formRef}
+      data-card-window=""
       onSubmit={(e) => {
         e.preventDefault();
         create();
@@ -360,18 +383,24 @@ export function NewCardForm({
         }
       }}
     >
-      <div className="flex items-center gap-1.5 px-5 pt-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+      <div className="flex h-11 items-center gap-2 pl-4 pr-2 text-xs text-muted-foreground md:pl-5">
+        <BoardMark name={boardName} className="h-5 w-5 text-[10px]" />
         <span className="truncate">{boardName ?? "Board"}</span>
-        <ChevronRight className="h-3 w-3 shrink-0" aria-hidden />
-        <DialogTitle className="text-[10px] font-normal">New card</DialogTitle>
-        {backlog ? (
-          <span className="truncate normal-case tracking-normal">· Backlog</span>
-        ) : (
-          week && <span className="truncate normal-case tracking-normal">· {weekLabel(week)}</span>
-        )}
+        <span aria-hidden>/</span>
+        <DialogTitle className="shrink-0 text-xs font-normal text-foreground">New card</DialogTitle>
+        {(backlog || week) && <span className="truncate">{backlog ? "Backlog" : weekLabel(week!)}</span>}
+        <button
+          type="button"
+          aria-label="Close"
+          title="Close (Esc)"
+          onClick={onCancel}
+          className="ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-md hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-8 md:w-8"
+        >
+          <X className="h-4 w-4" aria-hidden />
+        </button>
       </div>
 
-      <div className="grid gap-1 px-5 pb-3 pt-3">
+      <div className="grid gap-0.5 px-4 pb-2 md:px-5">
         <Label htmlFor={`${id}-title`} className="sr-only">
           Title
         </Label>
@@ -381,7 +410,10 @@ export function NewCardForm({
           id={`${id}-title`}
           rows={1}
           value={title}
-          onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
+          onChange={(e) => {
+            setTitle(e.target.value.replace(/\n/g, " "));
+            setMissingTitle(false);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -390,10 +422,14 @@ export function NewCardForm({
           }}
           aria-invalid={missingTitle || undefined}
           placeholder="Card title"
-          className="min-h-11 resize-none border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:ring-0 dark:bg-transparent"
+          className="min-h-0 resize-none rounded-none border-0 bg-transparent px-0 py-1 text-xl font-semibold leading-snug tracking-tight shadow-none [field-sizing:content] focus-visible:ring-0 dark:bg-transparent md:text-xl"
           autoFocus
         />
-        {missingTitle && <p className="text-sm text-destructive">Give the card a title first.</p>}
+        {missingTitle && (
+          <p role="alert" className="text-sm text-destructive">
+            Give the card a title first.
+          </p>
+        )}
         <Label htmlFor={`${id}-description`} className="sr-only">
           Description
         </Label>
@@ -401,246 +437,203 @@ export function NewCardForm({
           id={`${id}-description`}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="Add a description… Markdown works."
-          className="min-h-24 resize-none border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
+          placeholder="Add a description…"
+          className="max-h-[40dvh] min-h-[4.5rem] resize-none rounded-none border-0 bg-transparent px-0 py-1 text-sm shadow-none [field-sizing:content] focus-visible:ring-0 dark:bg-transparent md:min-h-28"
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 px-5 pb-4">
+      <div role="group" aria-label="Properties" className="flex flex-wrap items-center gap-2 px-4 pb-3 md:gap-1.5 md:px-5">
         {boardPicker}
-        {templates.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                className={cn(
-                  "h-11 max-w-48 gap-1.5 rounded-full px-3 text-xs font-normal md:h-8",
-                  template ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <LayoutTemplate className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="truncate">{template || "Template"}</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-72">
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Start from a template</DropdownMenuLabel>
-              {templates.map((t) => (
-                <DropdownMenuItem key={t.id} className="min-h-11 items-start gap-2.5 py-2 md:min-h-8" onSelect={() => pickTemplate(t)}>
-                  <LayoutTemplate className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="grid min-w-0 gap-1">
-                    <span className="truncate text-sm">{t.name}</span>
-                    <TemplateSummary template={t} columns={columns} />
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        <Label htmlFor={`${id}-column`} className="sr-only">
-          Column
-        </Label>
-        <Select value={columnId} onValueChange={setColumnId} disabled={columns.length === 0}>
-          <SelectTrigger id={`${id}-column`} className="h-11 w-auto gap-2 rounded-full px-3 text-xs md:h-8">
-            <SelectValue placeholder="Column" />
-          </SelectTrigger>
-          <SelectContent>
-            {columns.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                <span className="flex items-center gap-2">
-                  <StatusIcon status={c.status} />
-                  {columnOption(c)}
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <PropPopover
+          label="Column"
+          trigger={
+            <PropButton
+              icon={column ? <StatusIcon status={column.status} /> : null}
+              label={`Column: ${column?.name ?? ""}`}
+              value={column?.name ?? "Column"}
+              layout="chips"
+              hotkey="S"
+              disabled={columns.length === 0}
+            />
+          }
+        >
+          {(close) => (
+            <PickList
+              label="Column"
+              items={columns.map((c) => ({
+                id: c.id,
+                label: columnOption(c),
+                icon: <StatusIcon status={c.status} />,
+                on: c.id === columnId,
+              }))}
+              onPick={(c) => {
+                setColumnId(c);
+                close();
+              }}
+            />
+          )}
+        </PropPopover>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              title={parent ? `Subtask of ${parent.title}` : "Make it a subtask of another card"}
-              className={cn(
-                "h-11 max-w-56 gap-1.5 rounded-full px-3 text-xs font-normal md:h-8",
-                parent ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <CornerLeftUp className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{parent ? parent.title : "Parent"}</span>
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
-            <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Subtask of</DropdownMenuLabel>
-            <DropdownMenuItem className="min-h-11 gap-2.5 md:min-h-8" onSelect={() => setParentId("")}>
-              <Check className={cn("h-3.5 w-3.5 shrink-0", parent && "invisible")} aria-hidden />
-              <span className="text-muted-foreground">No parent</span>
-            </DropdownMenuItem>
-            {boardCards.isLoading && <p className="px-2 py-1.5 text-xs text-muted-foreground">Loading…</p>}
-            {parents.map((k) => (
-              <DropdownMenuItem key={k.id} className="min-h-11 gap-2.5 md:min-h-8" onSelect={() => setParentId(k.id)}>
-                <Check className={cn("h-3.5 w-3.5 shrink-0", k.id !== parent?.id && "invisible")} aria-hidden />
-                <StatusIcon status={k.status} />
-                <span className="truncate">{k.title}</span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <DateProp value={dates} onChange={setDates} today={todayIn(new Date(), zone)} layout="chips" />
 
-        {!dates && <CardDatesField value={null} onChange={setDates} today={todayIn(new Date(), zone)} />}
+        <NewReminders
+          due={editorDue}
+          reminders={reminders}
+          max={maxNewCardReminders}
+          now={now}
+          layout="chips"
+          onAdd={pickReminder}
+          onRemove={(o) => {
+            setReminderError("");
+            setOwnReminders(true);
+            setReminders((rs) => rs.filter((r) => !sameOffset(r, o)));
+          }}
+        />
 
         {labels.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11 max-w-56 gap-1.5 rounded-full px-3 text-xs font-normal text-muted-foreground hover:text-foreground md:h-8"
-              >
-                <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                {chosen.length === 0 ? (
-                  <span className="truncate">Labels</span>
-                ) : (
-                  <span className="flex min-w-0 items-center gap-1.5 truncate text-foreground">
-                    {labels
-                      .filter((l) => chosen.includes(l.id))
-                      .map((l) => (
-                        <span key={l.id} className="inline-flex min-w-0 items-center gap-1">
-                          <LabelDot label={l} className="h-1.5 w-1.5" />
-                          <span className="truncate">{l.name}</span>
-                        </span>
-                      ))}
-                  </span>
-                )}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
-              <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Labels</DropdownMenuLabel>
-              {labels.map((l) => (
-                <DropdownMenuCheckboxItem
-                  key={l.id}
-                  className="min-h-11 gap-2.5 pr-3 md:min-h-8"
-                  checked={chosen.includes(l.id)}
-                  onSelect={(e) => e.preventDefault()}
-                  onCheckedChange={(on) => setChosen((c) => (on ? [...c, l.id] : c.filter((x) => x !== l.id)))}
-                >
-                  <LabelDot label={l} />
-                  <span className="truncate">{l.name}</span>
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <PropPopover
+            label="Labels"
+            trigger={
+              <PropButton
+                icon={<Tag />}
+                label={chosenLabels.length ? `Labels: ${chosenLabels.map((l) => l.name).join(", ")}` : "Labels"}
+                value={chosenLabels.length ? <LabelNames labels={chosenLabels} /> : undefined}
+                layout="chips"
+                hotkey="L"
+              />
+            }
+          >
+            {() => (
+              <PickList
+                label="Labels"
+                items={labels.map((l) => ({ id: l.id, label: l.name, icon: <LabelDot label={l} />, on: chosen.includes(l.id) }))}
+                onPick={(l) => setChosen((c) => (c.includes(l) ? c.filter((x) => x !== l) : [...c, l]))}
+              />
+            )}
+          </PropPopover>
+        )}
+
+        <PropPopover
+          label="Parent"
+          className="w-72"
+          trigger={
+            <PropButton
+              icon={<CornerLeftUp />}
+              label={parent ? `Parent: ${parent.title}` : "Parent"}
+              value={parent?.title}
+              layout="chips"
+              hotkey="P"
+              className="md:max-w-56"
+            />
+          }
+        >
+          {(close) => (
+            <PickList
+              label="Subtask of"
+              loading={boardCards.isLoading}
+              empty="No card on this board yet."
+              items={cardItems(parents, (k) => k.id === parent?.id)}
+              onPick={(k) => {
+                // Picked again, it comes off.
+                setParentId(k === parent?.id ? "" : k);
+                close();
+              }}
+            />
+          )}
+        </PropPopover>
+
+        {canBlock && (
+          <PropPopover
+            label="Blocked by"
+            className="w-72"
+            trigger={
+              <PropButton
+                icon={<Waypoints />}
+                label="Blocked by"
+                value={blockers.length ? `Blocked by ${blockers.length}` : undefined}
+                layout="chips"
+                hotkey="B"
+              />
+            }
+          >
+            {() => (
+              <DependenciesPicker
+                cards={boardCards.data ?? []}
+                blockedBy={blockers}
+                onSet={(_, k, on) => setBlockers((b) => (on ? [...b, k.id] : b.filter((x) => x !== k.id)))}
+              />
+            )}
+          </PropPopover>
+        )}
+
+        {templates.length > 0 && (
+          <PropPopover
+            label="Start from a template"
+            className="w-72"
+            trigger={<PropButton icon={<LayoutTemplate />} label="Template" value={template || undefined} layout="chips" hotkey="T" />}
+          >
+            {(close) => (
+              <ul>
+                {templates.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        close();
+                        pickTemplate(t);
+                      }}
+                      className="grid min-h-11 w-full gap-1 rounded-md px-2 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                    >
+                      <span className="truncate text-[13px]">{t.name}</span>
+                      <TemplateSummary template={t} columns={columns} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </PropPopover>
         )}
       </div>
 
-      {dates && (
-        <CardDatesField
-          value={dates}
-          onChange={setDates}
-          today={todayIn(new Date(), zone)}
-          className="mx-5 mb-3 rounded-lg border border-border px-3 py-1.5"
-        />
-      )}
+      {[reminderError, detailsError, mutation.error && kanbanErrorText(mutation.error, "Couldn't create this card")]
+        .filter(Boolean)
+        .map((text) => (
+          <p key={text} role="alert" className="px-4 pb-3 text-sm text-destructive md:px-5">
+            {text}
+          </p>
+        ))}
 
-      {editorDue && (
-        <div className="grid gap-2 px-5 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {reminders.map((o) => (
-              <span
-                key={describeOffset(o)}
-                className="inline-flex h-11 items-center gap-1 rounded-full border border-border pl-3 pr-1 text-xs md:h-8"
-              >
-                {describeOffset(o)}
-                <button
-                  type="button"
-                  aria-label={`Remove “${describeOffset(o)}”`}
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground hover:text-foreground md:h-6 md:w-6"
-                  onClick={() => {
-                    setReminderError("");
-                    setOwnReminders(true);
-                    setReminders((rs) => rs.filter((r) => !sameOffset(r, o)));
-                  }}
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden />
-                </button>
-              </span>
-            ))}
-            {reminders.length < maxNewCardReminders && !customReminder && !pickingTime && (
-              <DueReminderMenu
-                due={editorDue}
-                chosen={reminders}
-                onPick={pickReminder}
-                onCustom={() => setCustomReminder(true)}
-                onPickTime={() => setPickingTime(true)}
-              >
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11 gap-1.5 rounded-full px-3 text-xs font-normal text-muted-foreground hover:text-foreground md:h-8"
-                >
-                  <BellPlus className="h-3.5 w-3.5" aria-hidden />
-                  {reminders.length === 0 ? "Add reminder" : "Another"}
-                </Button>
-              </DueReminderMenu>
-            )}
-          </div>
-          {pickingTime && <PickTimeForm due={editorDue} onAdd={pickReminder} onCancel={() => setPickingTime(false)} />}
-          {customReminder && (
-            <CustomOffsetForm due={editorDue} onAdd={pickReminder} onCancel={() => setCustomReminder(false)} />
-          )}
-          {reminderError && <p className="text-sm text-destructive">{reminderError}</p>}
-        </div>
-      )}
-
-      {detailsError && <p className="px-5 pb-3 text-sm text-destructive">{detailsError}</p>}
-      {mutation.error && (
-        <p className="px-5 pb-3 text-sm text-destructive">
-          {kanbanErrorText(mutation.error, "Couldn't create this card")}
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3">
-        {footnote && <p className="mr-auto text-xs text-muted-foreground">{footnote}</p>}
-        {allowMore && (
-          <label className="mr-auto flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground md:min-h-8">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={more}
-              onClick={() => setMore((m) => !m)}
-              className={cn(
-                "relative h-4 w-7 shrink-0 rounded-full border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                more ? "bg-primary" : "bg-muted",
-              )}
-            >
-              <span
-                className={cn(
-                  "absolute left-px top-1/2 h-3 w-3 -translate-y-1/2 rounded-full transition-transform",
-                  more ? "translate-x-3 bg-primary-foreground" : "translate-x-0 bg-muted-foreground",
-                )}
-              />
-            </button>
-            Create more
-          </label>
-        )}
+      <div className="flex items-center gap-3 border-t border-border px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-2 md:px-5">
+        {footnote && <p className="text-xs text-muted-foreground">{footnote}</p>}
         {made && (
-          <p role="status" className="w-full truncate text-xs text-muted-foreground sm:order-none sm:w-auto">
-            Created “{made}”
+          <p role="status" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <Check className="h-3.5 w-3.5 shrink-0 text-[var(--chart-2)]" aria-hidden />
+            <span className="truncate">Created “{made}”</span>
           </p>
         )}
-        <Button type="button" variant="ghost" className="min-h-11 md:min-h-9" onClick={onCancel}>
-          Cancel
-        </Button>
+        {draft && !made && (
+          <button
+            type="button"
+            onClick={() => {
+              setChosen([]);
+              clear();
+            }}
+            className="min-h-10 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
+          >
+            Clear draft
+          </button>
+        )}
+        <span className="flex-1" />
+        {allowMore && <Switch on={more} label="Create more" onChange={setMore} />}
         <Button
           type="submit"
-          className="min-h-11 md:min-h-9"
+          className="h-10 px-4 md:h-8"
           // A parent picked to start with waits for the board's cards, so
           // the card isn't made without it.
           disabled={mutation.isPending || !columnId || (!!parentId && boardCards.isLoading)}
         >
           Create
-          <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">⌘↵</Kbd>
+          <Kbd className="border-primary-foreground/30 bg-transparent text-primary-foreground/80">↵</Kbd>
         </Button>
       </div>
     </form>

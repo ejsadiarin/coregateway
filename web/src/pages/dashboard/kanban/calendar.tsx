@@ -123,7 +123,7 @@ export function DueCalendar({
   const feeds = new Map((feedsQuery.data ?? []).map((f) => [f.id, f]));
   const eventsOn = eventsByDay(eventsQuery.data ?? []);
   const eventsShown = (eventsQuery.data ?? []).filter(
-    (e) => eventDays(e).some((d) => d >= first && d <= last),
+    (e) => eventDays(e).some((d) => (nav.month ? d.startsWith(nav.month) : d >= first && d <= last)),
   );
 
   // Reminders on the days on show: a week can straddle two months.
@@ -134,7 +134,7 @@ export function DueCalendar({
   });
   const reminderList = remindersOf ? (remindersQuery.data ?? []).filter(remindersOf) : [];
   const occurrences = new Map(
-    [...new Set(nav.days.map((d) => d.slice(0, 7)))].flatMap((m) => [...occurrencesInMonth(reminderList, m)]),
+    [...new Set(nav.grid.map((d) => d.slice(0, 7)))].flatMap((m) => [...occurrencesInMonth(reminderList, m)]),
   );
   const chosenReminders = occurrences.get(selected) ?? [];
 
@@ -189,7 +189,9 @@ export function DueCalendar({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const shown = all.filter((c) => c.day >= first && c.day <= last);
+  // A month counts its own days, not those shown beside it.
+  const own = (d: string) => (nav.month ? d.startsWith(nav.month) : d >= first && d <= last);
+  const shown = all.filter((c) => own(c.day));
   const late = all.filter((c) => isLate(c, wallNow));
   const chosen = days.get(selected) ?? [];
   const chosenEvents = eventsOn.get(selected) ?? [];

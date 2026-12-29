@@ -502,14 +502,63 @@ so set it on each device. To add a holiday, add its dates, effect and
 greetings to `src/lib/holiday.ts`, and draw a new effect in
 `src/components/home/sky-effects.ts`.
 
+## Kanban boards
+
+Reworked in coregateway#292. A board has four views, picked in its header, or on
+a phone in **Display** (the button by the filter); the choice is kept on the
+device. Display also has how the list is grouped, and Show subtasks.
+
+- **Board**: a column per status or more.
+- **List** (a phone's default), grouped by **Status** or by **Date**: Overdue,
+  Today, Tomorrow, each day of the coming week, then the months after, No date
+  and Done earlier. A day's **+** makes a card due that day, a group's name folds
+  it, and by Date a subtask with a date of its own is always on its day
+  (`list-view.tsx`, `src/lib/date-groups.ts`). On a wide screen the date and
+  labels are under the title; on a phone the date is at the right edge.
+- **Graph**: cards in rows by date, with an arrow from each card to the ones that
+  wait for it. A red arrow means a card is due before the one it waits for, a
+  dashed one that the wait is over. Pointing at a card lights up its whole chain;
+  with a mouse, drag a card's dot onto another to make that one wait. It shows
+  linked cards only, until **Cards with no link too** (`graph-view.tsx`; the
+  layout is `graph-layout.ts`).
+- **Calendar**: a month is whole weeks, the neighbouring months' days dimmed.
+  Tapping one shows its day without leaving the month.
+
+**An open card** (`card-editor.tsx`) has its properties as small buttons: under the
+title on a phone, where one not set is only its icon, and in a column on the right
+from 768px. Each opens one picker (`card-props.tsx`) that arrows and Enter work.
+Move to board, Archive and Hold to delete are in its **⋯**.
+
+**Reminder** on a card with a date adds one in a tap, at the due time or 08:00 on
+the day, with Undo (coregateway#295). With no date, or when that moment has passed
+or is set already (a card gets it by default when first dated, below), it opens the
+usual times and a date and time; **Repeat…** is there too. A reminder's own button
+moves or removes it. A crossed-out bell means it won't be sent, for example because
+no notification target is set.
+
+**Dependencies** ([coreban](../services/coreban/README.md) keeps them): a card can
+wait for others. An open one in its way shows as a red mark on the card. Nothing
+stops a waiting card from moving, and cards that would wait for each other in a
+circle aren't offered. They show once the coreban behind the app sends them.
+
+**New card** (`new-card.tsx`) keeps what you typed when it closes, by Esc or a tap
+outside, until the page is reloaded or you sign out (`src/lib/card-draft.ts`);
+**Clear draft** drops it. **Create more** keeps it open, with the same column,
+labels and parent. A card that lands out of view says so, with **Open**.
+
+**Keys**: `Alt` with `S` status, `D` date, `R` reminder, `L` labels, `P` parent,
+`B` dependencies, `T` template or `W` week opens that picker in an open card or New
+card; in an open card the letter alone does too, while no field has the focus. `?`
+on a board lists the rest.
+
 ## Default reminders on cards
 
 A card that gets its first date takes reminders by default, in New card and
 in the card editor: **At due** when it has a time, **On the day at 08:00**
 when it is a whole day, and for a range also **When it starts, at 08:00**.
-08:00 is in your account's timezone. In New card they show as chips you can
-remove before Create; they follow the date while you change it, until you add
-or remove one yourself. One already past is left out, and the editor adds
+08:00 is in your account's timezone. In New card its Reminder button
+says which, and removes them; they follow the date while you change it, until you
+add or remove one yourself. One already past is left out, and the editor adds
 none to a card that has reminders already or whose date only moves.
 
 ## Card templates

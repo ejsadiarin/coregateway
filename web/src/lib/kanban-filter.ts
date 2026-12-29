@@ -33,10 +33,11 @@ export function filterColumns(columns: KanbanColumn[], f: KanbanFilter): KanbanC
 // whose parent is on the board too, which show inside it. A subtask whose
 // parent isn't there (in another week, or archived) shows, so no card is
 // lost. A hidden subtask the filter matches shows the card it is under.
-export function boardColumns(columns: KanbanColumn[], f: KanbanFilter, showSubtasks: boolean): KanbanColumn[] {
+// "dated" shows the subtasks with a date of their own, for a list by date.
+export function boardColumns(columns: KanbanColumn[], f: KanbanFilter, showSubtasks: boolean | "dated"): KanbanColumn[] {
   const all = columns.flatMap((c) => c.cards ?? []);
   const byId = new Map(all.map((k) => [k.id, k]));
-  const hidden = (k: KanbanCard) => !showSubtasks && !!k.parent_id && byId.has(k.parent_id);
+  const hidden = (k: KanbanCard) => showSubtasks !== true && !(showSubtasks && k.due) && !!k.parent_id && byId.has(k.parent_id);
   if (!isFiltering(f)) {
     if (!all.some(hidden)) return columns;
     return columns.map((c) => ({ ...c, cards: (c.cards ?? []).filter((k) => !hidden(k)) }));

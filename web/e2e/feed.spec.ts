@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { API_URL as api, expect, holdToConfirm, login, test } from "./fixtures";
+import { API_URL as api, cardOption, expect, holdToConfirm, login, test } from "./fixtures";
 
 // unique keeps notes from colliding with another test or an earlier run on
 // the same stack.
@@ -178,7 +178,7 @@ test("Make card converts a note in place; archiving it archives the card and Res
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
 
   // Deleting the card on its board leaves the note showing it, deleted.
-  await holdToConfirm(page, page.getByRole("dialog", { name: "Edit card" }).getByRole("button", { name: "Hold to delete" }));
+  await holdToConfirm(page, await cardOption(page.getByRole("dialog", { name: "Edit card" }), "Hold to delete"));
   // The delete is queued; wait for it to land before the Feed reads the card.
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden({ timeout: 20_000 });
   await page.goto("/dashboard/feed");

@@ -57,24 +57,33 @@ export function useCalendarNav(today: string) {
     if (m === "week") setMonth(selected.slice(0, 7));
   };
 
-  const grid: (string | null)[] = mode === "month" ? monthGrid(month, start) : weekGrid(selected, start);
-  const days = grid.filter((d): d is string => d !== null);
+  // pick chooses a day on show; one from the month beside it leaves the
+  // month where it is.
+  const pick = (day: string) => (mode === "month" ? setSelectedState(day) : setSelected(day));
+
+  const grid = mode === "month" ? monthGrid(month, start) : weekGrid(selected, start);
   return {
     mode,
     setMode,
     selected,
     setSelected,
+    pick,
     grid,
-    days,
-    first: days[0],
-    last: days[days.length - 1],
-    title: mode === "month" ? monthTitle(month) : weekTitle(days),
+    // The days on show: a month's, or a week's. Its grid's first and last
+    // weeks run into the months beside it (coregateway#298).
+    first: grid[0],
+    last: grid[grid.length - 1],
+    // The month whose days are the page's own; null for a week, whose days
+    // all are.
+    month: mode === "month" ? month : null,
+    monthAt: (dir: -1 | 1) => (mode === "month" ? shiftMonth(month, dir) : null),
+    title: mode === "month" ? monthTitle(month) : weekTitle(grid),
     prev: () => (mode === "month" ? goToMonth(shiftMonth(month, -1)) : setSelected(addDays(selected, -7))),
     next: () => (mode === "month" ? goToMonth(shiftMonth(month, 1)) : setSelected(addDays(selected, 7))),
     goToday: () => setSelected(today),
     // The days of the page before (-1) or after (1) this one, which a swipe
     // shows beside it.
-    gridAt: (dir: -1 | 1): (string | null)[] =>
+    gridAt: (dir: -1 | 1): string[] =>
       mode === "month" ? monthGrid(shiftMonth(month, dir), start) : weekGrid(addDays(selected, 7 * dir), start),
   };
 }

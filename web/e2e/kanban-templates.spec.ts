@@ -33,7 +33,7 @@ test("a template fills New card with its title, description and labels", async (
   const composer = page.getByRole("dialog", { name: "New card" });
   await composer.getByRole("textbox", { name: "Title" }).fill("medical forms");
   await composer.getByRole("button", { name: "Template" }).click();
-  await page.getByRole("menuitem", { name: /P&G email/ }).click();
+  await composer.getByRole("button", { name: /^P&G email/ }).click();
   await expect(composer.getByRole("textbox", { name: "Title" })).toHaveValue("[P&G] medical forms");
   await expect(composer.getByRole("textbox", { name: "Description" })).toHaveValue("- [ ] draft\n- [ ] send");
   await composer.getByRole("button", { name: "Create" }).click();
@@ -73,15 +73,15 @@ test("a template starts a card in its column with its reminders", async ({ page,
 
   await main.getByRole("button", { name: "New card" }).click();
   const composer = page.getByRole("dialog", { name: "New card" });
-  const chip = (text: string) => composer.getByRole("button", { name: `Remove “${text}”` });
+  const chip = (text: string) => composer.getByRole("button", { name: new RegExp(`^Reminders: .*${text}`) });
   await composer.getByRole("textbox", { name: "Title" }).fill("Team dinner");
   await composer.getByRole("button", { name: "Template" }).click();
-  await page.getByRole("menuitem", { name: /Event/ }).click();
-  await expect(composer.getByLabel("Column")).toContainText("Events");
+  await composer.getByRole("button", { name: /^Event/ }).click();
+  await expect(composer.getByRole("button", { name: "Column: Events" })).toBeVisible();
 
   // A day takes the day's reminder in place of 08:00 on it; a time, the hour before.
   const day = new Date(Date.now() + 10 * 86_400_000).toLocaleDateString("en-CA");
-  await composer.getByRole("button", { name: "Add a date" }).click();
+  await composer.getByRole("button", { name: "Date", exact: true }).click();
   await composer.getByLabel("Due", { exact: true }).fill(day);
   await expect(chip("The day before at 09:00")).toBeVisible();
   await expect(chip("On the day at 08:00")).toHaveCount(0);

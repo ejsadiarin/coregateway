@@ -377,7 +377,7 @@ function kanbanSent(queryClient: QueryClient, item: OutboxItem, answer: unknown)
     board((b) => ({ ...b, columns: b.columns?.filter((c) => c.id !== columnId) }));
   } else if (item.kind === "kanban-card") {
     if (a) board((b) => cardIn(b, a as KanbanCard));
-  } else if (item.kind === "kanban-card-edit" || item.kind === "kanban-card-move" || item.kind === "kanban-card-label") {
+  } else if (item.kind === "kanban-card-edit" || item.kind === "kanban-card-move" || item.kind === "kanban-card-label" || item.kind === "kanban-card-blocker") {
     const index = item.kind === "kanban-card-move" ? (item.shows as { index?: number } | undefined)?.index : undefined;
     if (a) board((b) => cardIn(b, a as KanbanCard, index));
   } else if (item.kind === "kanban-card-delete" || item.kind === "kanban-card-transfer") {

@@ -258,7 +258,8 @@ test("a card opened from Home's Calendar closes back to Home", async ({ page, co
   const main = page.getByRole("main");
   await main.getByRole("button", { name: /^Home calendar card/ }).click();
   const editor = page.getByRole("dialog", { name: "Edit card" });
-  await editor.getByRole("button", { name: "Add a date" }).click();
+  await editor.getByRole("button", { name: "Date", exact: true }).click();
+  await editor.getByRole("button", { name: "Today", exact: true }).click();
   await editor.getByRole("button", { name: "Close", exact: true }).click();
   await expect(editor).toBeHidden();
 

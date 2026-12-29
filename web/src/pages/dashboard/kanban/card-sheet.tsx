@@ -67,6 +67,10 @@ export function CardSheet({
             opener.current = null;
           }}
           onKeyDown={onKeyDown}
+          // A toast's Undo is for the card: taking it leaves the card open.
+          onPointerDownOutside={(e) => {
+            if ((e.target as HTMLElement | null)?.closest("[data-toasts]")) e.preventDefault();
+          }}
           className={cn(
             "bottom-sheet fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-3xl border-t border-border bg-popover shadow-lg outline-none",
             "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[min(720px,calc(100vw-3rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border",

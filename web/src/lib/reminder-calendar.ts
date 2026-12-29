@@ -27,15 +27,14 @@ export function shiftMonth(month: string, n: number): string {
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 }
 
-// monthGrid lays a YYYY-MM month out from the week's first day (Sunday,
-// or Monday), its dates padded with nulls to whole weeks.
-export function monthGrid(month: string, start: WeekStart): (string | null)[] {
+// monthGrid lays a YYYY-MM month out in whole weeks from the week's first
+// day (Sunday, or Monday): its first and last weeks run into the months
+// beside it (coregateway#298).
+export function monthGrid(month: string, start: WeekStart): string[] {
   const first = `${month}-01`;
   const last = addDays(`${shiftMonth(month, 1)}-01`, -1);
-  const lead = dayInWeek(new Date(utc(first)).getUTCDay(), start);
-  const cells: (string | null)[] = Array(lead).fill(null);
-  for (let day = first; day <= last; day = addDays(day, 1)) cells.push(day);
-  while (cells.length % 7 !== 0) cells.push(null);
+  const cells: string[] = [];
+  for (let day = weekGrid(first, start)[0]; day <= last || cells.length % 7 !== 0; day = addDays(day, 1)) cells.push(day);
   return cells;
 }
 

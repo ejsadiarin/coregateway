@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { API_URL as api, boardOption, column, drag, expect, holdToConfirm, login, newBoard, test } from "./fixtures";
+import { API_URL as api, boardOption, cardOption, column, drag, expect, holdToConfirm, login, newBoard, pick, test } from "./fixtures";
 
 // Kanban through the Outbox queue (coregateway#97, ADR-0009): cards move
 // and edit with no connection, survive a reload, and reach coreban once
@@ -137,14 +137,14 @@ test("a column, a label and a card delete queue offline", async ({ page, context
 
     await cardButton(page, title).click();
     const editor = page.getByRole("dialog", { name: "Edit card" });
-    await editor.getByRole("button", { name: label, exact: true }).click();
+    await pick(editor, "Labels", label);
     await editor.getByRole("button", { name: "Close", exact: true }).click();
     await expect(page.getByRole("main").getByText(label, { exact: true })).toBeVisible();
 
     await cardButton(page, title).click();
     const again = page.getByRole("dialog", { name: "Edit card" });
     // In the editor, holding is the confirmation (DESIGN §4).
-    await holdToConfirm(page, again.getByRole("button", { name: "Hold to delete" }));
+    await holdToConfirm(page, await cardOption(again, "Hold to delete"));
     await expect(cardButton(page, title)).toHaveCount(0);
 
     await page.reload();

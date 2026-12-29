@@ -331,9 +331,9 @@ export function relativeDay(date: string, today: string): string {
   if (diff === 0) return "Today";
   if (diff === 1) return "Tomorrow";
   if (diff === -1) return "Yesterday";
-  const year = Number(today.slice(0, 4));
-  if (diff > 1 && diff < 7) return formatDay(date, year).split(" ")[0];
-  return formatDay(date, year);
+  if (diff > 1 && diff < 7) return formatDay(date, 0).split(" ")[0];
+  // Within half a year the day and month are enough, over New Year too.
+  return formatDay(date, Math.abs(diff) < 180 ? Number(date.slice(0, 4)) : Number(today.slice(0, 4)));
 }
 
 // shortDue is a due as a card's chip shows it, relative to today in the
