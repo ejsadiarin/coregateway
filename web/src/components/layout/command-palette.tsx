@@ -7,6 +7,7 @@ import {
   FilePlus2,
   FileText,
   Keyboard,
+  Link2,
   MessageSquarePlus,
   Palette,
   PenTool,
@@ -63,7 +64,7 @@ const MAX_PAGE_BATCHES = 20;
 export function CommandPalette() {
   const open = usePaletteOpen();
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isGuest } = useAuth();
   const vim = useVimSettings();
   const newPage = useNewPage();
   const [search, setSearch] = useState("");
@@ -177,6 +178,7 @@ export function CommandPalette() {
     };
     out.push(
       { id: "do:new-page", group: "Actions", label: "New page", icon: FilePlus2, run: () => newPage.mutate() },
+      ...(isGuest ? [] : [{ id: "do:save-link", group: "Actions" as const, label: "Save a link", icon: Link2, run: go("/dashboard/feed/pages?save") }]),
       {
         id: "do:write-note",
         group: "Actions",
@@ -218,7 +220,7 @@ export function CommandPalette() {
       { id: "do:theme", group: "Actions", label: "Switch theme", icon: Palette, run: nextTheme },
     );
     return out;
-  }, [navigate, isAdmin, pages.data, kanban.data, draw.data, vim.on, newPage]);
+  }, [navigate, isAdmin, isGuest, pages.data, kanban.data, draw.data, vim.on, newPage]);
 
   const pick = (e: Entry) => {
     rememberPick(e.id);

@@ -2,19 +2,22 @@ import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { format, isSameYear } from 'date-fns';
-import { FilePlus2, FileText, Search } from 'lucide-react';
+import { FilePlus2, FileText, Link2, Search } from 'lucide-react';
 import { fetchPages, pagesKey } from '@/lib/feed';
 import { pagePreview, pageTitle, shownPages } from '@/lib/note-page';
 import { useNewPage } from '@/hooks/use-new-page';
 import { useJournalStatus } from '@/hooks/use-journal';
+import { useAuth } from '@/contexts/auth-context';
 import { JournalList } from './journal-list';
+import { SaveLinkDialog } from './save-link-dialog';
 import { usePageTitle } from '@/components/layout/page-title';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 // Pages (#135): every note made a page, newest first, each a way to it.
 // The list is a Feed view like Pinned, so a note changed in the Feed or on
-// its page changes here too. New page (#143) starts one from here. An
+// its page changes here too. New page (#143) starts one from here, and Save a
+// link (#287) makes one of a post or article. An
 // admin who holds the journal (#177) switches here between pages and
 // journal entries.
 
@@ -61,6 +64,20 @@ export default function PagesPage() {
   const shown = words.length ? all.filter((n) => words.every((w) => n.text.toLowerCase().includes(w))) : all;
   const now = new Date();
   const newPage = useNewPage();
+  // Saving a link (coregateway#287); ?save opens it, as the palette does.
+  const { isGuest } = useAuth();
+  const saving = !isGuest && params.has('save');
+  const saveLinkButton = !isGuest && (
+    <Button
+      variant="outline"
+      className="min-h-11"
+      onClick={() => setParams({ save: '' }, { replace: true })}
+      aria-label="Save a link"
+    >
+      <Link2 className="h-4 w-4" aria-hidden />
+      <span className={all.length > 0 ? 'max-sm:hidden' : undefined}>Save a link</span>
+    </Button>
+  );
   const newPageButton = (
     <Button className="min-h-11" onClick={() => newPage.mutate()} disabled={newPage.isPending}>
       <FilePlus2 className="h-4 w-4" aria-hidden />
@@ -109,9 +126,11 @@ export default function PagesPage() {
               />
             </label>
           )}
+          {saveLinkButton}
           {newPageButton}
         </div>
       </div>
+      <SaveLinkDialog open={saving} onClose={() => setParams({}, { replace: true })} />
       {newPage.isError && (
         <p role="alert" className="mt-3 text-sm text-destructive">
           {newPage.error.message || "Couldn't make a page"}
@@ -132,7 +151,7 @@ export default function PagesPage() {
         <div className="mt-12 grid justify-items-center gap-3 text-center">
           <FileText className="h-6 w-6 text-muted-foreground" aria-hidden />
           <p className="max-w-sm text-sm text-muted-foreground">
-            No pages yet. Start one with New page, or choose Make a page from a note's menu in the Feed.
+            No pages yet. Start one with New page, save a post or article from its link, or choose Make a page from a note's menu in the Feed.
           </p>
           <Button asChild variant="outline" className="min-h-11">
             <Link to="/dashboard/feed">Go to the Feed</Link>
