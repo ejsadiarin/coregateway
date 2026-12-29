@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { DndContext, DragOverlay, useDraggable, useDroppable } from "@dnd-kit/core";
 import { ChevronRight, Plus } from "lucide-react";
 
@@ -36,7 +36,8 @@ import { BlockedChip, CarriedChip, LabelDot, LabelPill, MetaChip, ParentChip, St
 // groups as cards do on the board (press and hold on touch); Alt + arrow
 // keys move them too. Either way, a row's status icon is a menu that moves
 // it to any column.
-export function BoardList({
+// Memoised: a tap that opens a card changes the page, not this.
+export const BoardList = memo(function BoardList({
   boardId,
   columns,
   loading,
@@ -172,7 +173,7 @@ export function BoardList({
       </DragOverlay>
     </DndContext>
   );
-}
+});
 
 const Skeleton = () => (
   <div aria-busy="true" className="grid gap-3 px-3 py-2">
@@ -417,7 +418,7 @@ function Row({
           if (!tap.onKeyDown(e)) onKey(e, card);
         }}
         className={cn(
-          "flex min-h-12 min-w-0 flex-1 select-none items-start gap-3 rounded-lg py-3 pr-3 text-left [-webkit-touch-callout:none] focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9 md:py-2",
+          "flex min-h-12 min-w-0 flex-1 select-none items-start gap-3 rounded-lg py-3 pr-3 text-left [-webkit-touch-callout:none] active:bg-muted/60 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9 md:py-2",
           draggable && "cursor-grab",
         )}
       >

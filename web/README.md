@@ -539,7 +539,7 @@ no notification target is set.
 **Dependencies** ([coreban](../services/coreban/README.md) keeps them): a card can
 wait for others. An open one in its way shows as a red mark on the card. Nothing
 stops a waiting card from moving, and cards that would wait for each other in a
-circle aren't offered. They show once the coreban behind the app sends them.
+circle aren't offered.
 
 **New card** (`new-card.tsx`) keeps what you typed when it closes, by Esc or a tap
 outside, until the page is reloaded or you sign out (`src/lib/card-draft.ts`);
@@ -623,6 +623,12 @@ What a phone downloads to open Core is kept small:
   so a deploy doesn't have the phone download them again.
 - **Files are sent compressed:** the image holds a `.gz` beside each
   (`Dockerfile`), and nginx compresses the API's JSON as it passes.
+- **Opening a card draws only the card.** A board's views (`BoardColumns`,
+  `BoardList`, `BoardGraph`, `DueCalendar`) are memoised, so what `board.tsx`
+  gives them must keep its identity until it changes: `useMemo` for data,
+  `useStable` (`src/hooks/use-stable.ts`) for handlers. One new inline function
+  or array there and every tap draws the whole board again. Date formatters are
+  kept for the same reason (`src/lib/date-format.ts`).
 - **Fonts come from Core** (`src/fonts.css`, `src/assets/fonts/`; both SIL Open
   Font License), not from Google.
 - **On a poor connection** the service worker opens the copy on the device

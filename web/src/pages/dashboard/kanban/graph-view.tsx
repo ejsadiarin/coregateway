@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Waypoints } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,8 @@ import { BlockedIcon, LabelDot, StatusIcon } from "./kanban-ui";
 // or focusing it, lights up everything up and down its arrows. With a mouse
 // a card's dot drags to another to make that one wait; a phone links cards
 // in the card itself.
-export function BoardGraph({
+// Memoised: a tap that opens a card changes the page, not this.
+export const BoardGraph = memo(function BoardGraph({
   cards: every,
   all,
   onShowAll,
@@ -68,7 +69,13 @@ export function BoardGraph({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overflow-x-clip px-3 pb-8 pt-2 md:px-6">
       <div ref={box}>
-        {!loading && cards.length === 0 ? (
+        {loading && cards.length === 0 ? (
+          <div aria-busy="true" className="grid grid-cols-2 gap-x-5 gap-y-9 pt-9 md:max-w-xl">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="animate-pulse rounded-lg bg-muted/40" style={{ height: NODE_HEIGHT }} />
+            ))}
+          </div>
+        ) : cards.length === 0 ? (
           <div className="mx-auto mt-16 grid max-w-xs justify-items-center gap-3 text-center">
             <Waypoints className="h-6 w-6 text-muted-foreground" aria-hidden />
             <p className="text-sm leading-relaxed text-muted-foreground">
@@ -169,7 +176,9 @@ export function BoardGraph({
                           onBlur={() => setPointed(null)}
                           aria-label={`${cardLabel(card, due, 0)}${holds.length ? `, blocks ${holds.map((b) => b.title).join(", ")}` : ""}`}
                           className={cn(
-                            "flex h-full w-full flex-col justify-center gap-0.5 rounded-lg border border-border bg-popover px-2.5 text-left hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            // Off screen the browser leaves it out, so opening a
+                            // sheet doesn't restyle every card.
+                            "[content-visibility:auto] flex h-full w-full flex-col justify-center gap-0.5 rounded-lg border border-border bg-popover px-2.5 text-left hover:border-foreground/25 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             card.status === "done" && "bg-background",
                             draw?.over === card.id && "border-primary ring-2 ring-primary",
                           )}
@@ -221,7 +230,7 @@ export function BoardGraph({
       </div>
     </div>
   );
-}
+});
 
 const tone = {
   line: "color-mix(in srgb, var(--muted-foreground) 55%, var(--background))",

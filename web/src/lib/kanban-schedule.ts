@@ -1,3 +1,4 @@
+import { dateFormat } from "@/lib/date-format";
 import { clockLabel } from "@/lib/format";
 import type {
   KanbanDue,
@@ -47,13 +48,13 @@ export function formatDue(due: KanbanDue, currentYear: number): string {
 // todayIn is today's date (YYYY-MM-DD) in timeZone.
 export function todayIn(now: Date, timeZone: string): string {
   // en-CA formats as YYYY-MM-DD, which compares as a string.
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  return dateFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 // wallNowIn is now as a wall-clock time (YYYY-MM-DDTHH:MM) in timeZone,
 // which compares as a string against a datetime-local value.
 export function wallNowIn(now: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 import { LayoutGroup, useReducedMotion } from "motion/react";
 import { DndContext, DragOverlay, useDraggable, useDroppable } from "@dnd-kit/core";
 
@@ -22,7 +22,8 @@ const cardClass =
 
 // BoardColumns lays out columns side by side and turns drags into moves.
 // onMove gets each drop that the caller decides whether to make.
-export function BoardColumns({
+// Memoised: a tap that opens a card changes the page, not this.
+export const BoardColumns = memo(function BoardColumns({
   columns,
   loading,
   dueLabel,
@@ -125,7 +126,7 @@ export function BoardColumns({
       </DragOverlay>
     </DndContext>
   );
-}
+});
 
 function ColumnView({
   column,
@@ -260,7 +261,7 @@ function CardItem({
         aria-pressed={onToggleSelect ? selected : undefined}
         className={cn(
           cardClass,
-          "block cursor-grab select-none transition-[border-color,background-color,opacity] [-webkit-touch-callout:none] hover:border-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "block cursor-grab select-none transition-[border-color,background-color,opacity] [-webkit-touch-callout:none] hover:border-foreground/20 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           selected && "border-primary/70 bg-[color-mix(in_srgb,var(--primary)_8%,var(--popover))] hover:border-primary",
           dragged && "opacity-40",
         )}

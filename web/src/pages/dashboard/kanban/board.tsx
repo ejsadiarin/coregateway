@@ -1,7 +1,7 @@
 // Panel names a board dialog held in the URL (?panel=…).
 type Panel = "backlog" | "review" | "archived" | "labels" | "templates" | "shortcuts" | "new";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOutbox } from "@/contexts/outbox-context";
+import { useStable } from "@/hooks/use-stable";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { copyText } from "@/lib/feed";
 import {
@@ -43,12 +44,12 @@ import {
 import { boardColumns, cardMatches, isFiltering, noFilter, type KanbanFilter } from "@/lib/kanban-filter";
 import { cardDueLabel, todayIn } from "@/lib/kanban-schedule";
 import { useToast } from "@/components/ui/toast";
-import { dueCards } from "@/lib/due-calendar";
+import { dueCards, type DueCard } from "@/lib/due-calendar";
 import { primary } from "@/lib/outbox";
 import { cn } from "@/lib/utils";
 import { dueThisWeek, isPastWeek, mondayOf, weekStatus } from "@/lib/weeks";
 import { OutboxCount } from "@/pages/dashboard/feed/outbox-list";
-import type { KanbanBoard, KanbanCadence, KanbanCard, KanbanColumn } from "@/types/kanban";
+import type { KanbanBoard, KanbanCadence, KanbanCard, KanbanColumn, KanbanReminder } from "@/types/kanban";
 import { ArchivedDialog, ColumnDialog, ColumnMenu, LabelsDialog } from "./board-dialogs";
 import { CardEditor } from "./card-editor";
 import { TemplatesDialog } from "./templates";
@@ -95,6 +96,8 @@ const typing = (e: KeyboardEvent) => {
     document.querySelector("[role=dialog], [role=alertdialog]") !== null
   );
 };
+
+const noColumns: KanbanColumn[] = [];
 
 export default function KanbanBoardPage() {
   const { boardId = "" } = useParams();
@@ -174,11 +177,14 @@ export default function KanbanBoardPage() {
   // The board as coreban has it with every queued write replayed on top, so
   // a board made offline opens with its columns and cards at once
   // (coregateway#97).
-  const board = withQueuedBoard(boardQuery.data, outbox.items, boardId);
-  const columns = board?.columns ?? [];
+  // It and what the views are given below keep their identity until they
+  // change: the views are memoised, so opening a card doesn't draw every
+  // other card again.
+  const board = useMemo(() => withQueuedBoard(boardQuery.data, outbox.items, boardId), [boardQuery.data, outbox.items, boardId]);
+  const columns = board?.columns ?? noColumns;
   // A list by date has every card with a date on its day, a subtask too.
   const subtasksShown = showSubtasks || (view === "list" && listGroup === "when" && "dated");
-  const shown = boardColumns(columns, filter, subtasksShown);
+  const shown = useMemo(() => boardColumns(columns, filter, subtasksShown), [columns, filter, subtasksShown]);
   const filtering = isFiltering(filter);
   const queue = useKanbanQueue(boardId, columns);
   usePageTitle(board?.name);
@@ -276,11 +282,12 @@ export default function KanbanBoardPage() {
   });
   // The Graph view's: the board's columns as the queue leaves them, and on a
   // weekly board the other weeks' and the Backlog's cards as coreban has them.
-  const onBoard = columns.flatMap((c) => c.cards ?? []);
-  const graphCards = [
-    ...onBoard,
-    ...(weekly ? (allCardsQuery.data ?? []).filter((k) => !onBoard.some((b) => b.id === k.id)) : []),
-  ].filter((k) => cardMatches(k, filter));
+  const graphCards = useMemo(() => {
+    const onBoard = columns.flatMap((c) => c.cards ?? []);
+    const here = new Set(onBoard.map((k) => k.id));
+    const elsewhere = weekly ? (allCardsQuery.data ?? []).filter((k) => !here.has(k.id)) : [];
+    return [...onBoard, ...elsewhere].filter((k) => cardMatches(k, filter));
+  }, [columns, weekly, allCardsQuery.data, filter]);
   const linkCards = useMutation({
     mutationFn: ({ card, blocker, on }: { card: KanbanCard; blocker: KanbanCard; on: boolean }) =>
       queue.setBlocker(card.id, blocker, on),
@@ -295,12 +302,17 @@ export default function KanbanBoardPage() {
     onError: (err) => setActionError(errorText(err, "Couldn't link these cards")),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["kanban", "board", boardId] }),
   });
-  const calendarCards = dueCards([
-    {
-      board: { id: boardId, name: board?.name ?? "" },
-      cards: (allCardsQuery.data ?? []).filter((k) => cardMatches(k, filter)),
-    },
-  ]);
+  const boardName = board?.name ?? "";
+  const [calendarCards, undatedCards] = useMemo(() => {
+    const at = { id: boardId, name: boardName };
+    const matching = (allCardsQuery.data ?? []).filter((k) => cardMatches(k, filter));
+    return [
+      dueCards([{ board: at, cards: matching }]),
+      matching
+        .filter((k) => !k.due && !k.archived_at && k.status !== "done" && !k.parent_id)
+        .map((card) => ({ card, board: at })),
+    ];
+  }, [allCardsQuery.data, filter, boardId, boardName]);
   const showWeek = (week: string) => setParam("week", week === currentWeek ? null : week);
   const backlogQuery = useQuery({
     queryKey: ["kanban", "board", boardId, "backlog"],
@@ -341,7 +353,14 @@ export default function KanbanBoardPage() {
   const fail = (fallback: string) => (err: unknown) => setActionError(errorText(err, fallback));
 
   // A completed card's due is never overdue: the work is finished.
-  const dueLabel = (card: KanbanCard): DueLabel | null => cardDueLabel(card, new Date(), timezoneQuery.data?.timezone);
+  // Read again every five minutes at most, for a time that passes.
+  const ownerZone = timezoneQuery.data?.timezone;
+  const clock = Math.floor(Date.now() / 300_000);
+  const dueLabel = useCallback(
+    (card: KanbanCard): DueLabel | null => cardDueLabel(card, new Date(), ownerZone),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- clock is what makes it read again
+    [ownerZone, clock],
+  );
   // A card's moves, archiving, and deletion change its reminders too (paused
   // or gone), so reminder lists refresh with the board.
   // Every week of the board and its Backlog read again: a write can move a
@@ -493,6 +512,51 @@ export default function KanbanBoardPage() {
     : undefined;
   cardOpenRef.current = editing !== null;
 
+  // The memoised views' handlers.
+  const viewOpenCard = useStable(openCard);
+  const viewMove = useStable(requestShownMove);
+  const viewAddCard = useStable(startNewCard);
+  const viewToggleSelect = useStable(toggleSelect);
+  const viewDragStart = useCallback(() => setActionError(""), []);
+  const viewOpenDue = useStable((c: DueCard) => openCard(c.card.id));
+  const viewReminders = useCallback((r: KanbanReminder) => r.card?.board_id === boardId, [boardId]);
+  const viewLink = useStable((card: KanbanCard, blocker: KanbanCard) => linkCards.mutate({ card, blocker, on: true }));
+  const showAllInGraph = useCallback(() => setGraphAll(true), []);
+  const canLink = useMemo(() => graphCards.some((k) => k.blocked_by), [graphCards]);
+  const columnMenu = useStable((column: KanbanColumn, i: number) => (
+    <ColumnMenu
+      column={column}
+      index={i}
+      count={columns.length}
+      vertical={view === "list"}
+      onEdit={() => {
+        setActionError("");
+        setColumnDialog(column);
+      }}
+      onMove={(index) => columnMutation.mutate({ kind: "move", column, index })}
+      onDelete={() => columnMutation.mutate({ kind: "delete", column })}
+    />
+  ));
+  const hasColumns = columns.length > 0;
+  const addColumn = useMemo(
+    () =>
+      hasColumns && (
+        <Button
+          variant="ghost"
+          className="h-11 w-11 shrink-0 snap-start self-start text-muted-foreground hover:text-foreground md:h-9 md:w-auto md:px-3"
+          aria-label="Add column"
+          onClick={() => {
+            setActionError("");
+            setColumnDialog("new");
+          }}
+        >
+          <Plus className="h-4 w-4" aria-hidden />
+          <span className="hidden md:inline">Add column</span>
+        </Button>
+      ),
+    [hasColumns],
+  );
+
   if (boardQuery.error instanceof KanbanBoardNotFoundError && !board) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-6 md:px-6">
@@ -509,20 +573,6 @@ export default function KanbanBoardPage() {
   // The cards the columns hold as shown, subtasks hidden or not.
   const boardCount = boardColumns(columns, noFilter, subtasksShown).reduce((n, c) => n + (c.cards?.length ?? 0), 0);
   const shownCount = shown.reduce((n, c) => n + (c.cards?.length ?? 0), 0);
-  const columnMenu = (column: KanbanColumn, i: number) => (
-    <ColumnMenu
-      column={column}
-      index={i}
-      count={columns.length}
-      vertical={view === "list"}
-      onEdit={() => {
-        setActionError("");
-        setColumnDialog(column);
-      }}
-      onMove={(index) => columnMutation.mutate({ kind: "move", column, index })}
-      onDelete={() => columnMutation.mutate({ kind: "delete", column })}
-    />
-  );
 
   return (
     // Board and List fill the page and scroll inside it; the Calendar runs
@@ -810,22 +860,20 @@ export default function KanbanBoardPage() {
           cards={calendarCards}
           loading={allCardsQuery.isLoading}
           showFeeds={isDefault && readDefaultBoardCalendars()}
-          onOpen={(c) => openCard(c.card.id)}
-          undated={(allCardsQuery.data ?? [])
-            .filter((k) => !k.due && !k.archived_at && k.status !== "done" && !k.parent_id && cardMatches(k, filter))
-            .map((card) => ({ card, board: { id: boardId, name: board?.name ?? "" } }))}
-          reminders={(r) => r.card?.board_id === boardId}
+          onOpen={viewOpenDue}
+          undated={undatedCards}
+          reminders={viewReminders}
         />
       ) : view === "graph" ? (
         <BoardGraph
           cards={graphCards}
           all={graphAll}
-          onShowAll={() => setGraphAll(true)}
+          onShowAll={showAllInGraph}
           loading={boardQuery.isLoading || (weekly && allCardsQuery.isLoading)}
           today={todayIn(new Date(), tz)}
           dueLabel={dueLabel}
-          onOpenCard={openCard}
-          onLink={graphCards.some((k) => k.blocked_by) ? (card, blocker) => linkCards.mutate({ card, blocker, on: true }) : undefined}
+          onOpenCard={viewOpenCard}
+          onLink={canLink ? viewLink : undefined}
         />
       ) : view === "list" ? (
         <BoardList
@@ -833,16 +881,16 @@ export default function KanbanBoardPage() {
           columns={shown}
           loading={boardQuery.isLoading}
           dueLabel={dueLabel}
-          onOpenCard={openCard}
-          onMove={requestShownMove}
-          onDragStart={() => setActionError("")}
-          onAddCard={pastWeek ? undefined : startNewCard}
+          onOpenCard={viewOpenCard}
+          onMove={viewMove}
+          onDragStart={viewDragStart}
+          onAddCard={pastWeek ? undefined : viewAddCard}
           menu={columnMenu}
           group={listGroup}
           today={todayIn(new Date(), tz)}
           onPeekCard={setPeekId}
           selected={selected}
-          onToggleSelect={toggleSelect}
+          onToggleSelect={viewToggleSelect}
         />
       ) : (
         <BoardColumns
@@ -850,30 +898,15 @@ export default function KanbanBoardPage() {
           columns={shown}
           loading={boardQuery.isLoading}
           dueLabel={dueLabel}
-          onOpenCard={openCard}
-          onMove={requestShownMove}
-          onDragStart={() => setActionError("")}
-          onAddCard={pastWeek ? undefined : startNewCard}
+          onOpenCard={viewOpenCard}
+          onMove={viewMove}
+          onDragStart={viewDragStart}
+          onAddCard={pastWeek ? undefined : viewAddCard}
           menu={columnMenu}
           onPeekCard={setPeekId}
           selected={selected}
-          onToggleSelect={toggleSelect}
-          after={
-            columns.length > 0 && (
-              <Button
-                variant="ghost"
-                className="h-11 w-11 shrink-0 snap-start self-start text-muted-foreground hover:text-foreground md:h-9 md:w-auto md:px-3"
-                aria-label="Add column"
-                onClick={() => {
-                  setActionError("");
-                  setColumnDialog("new");
-                }}
-              >
-                <Plus className="h-4 w-4" aria-hidden />
-                <span className="hidden md:inline">Add column</span>
-              </Button>
-            )
-          }
+          onToggleSelect={viewToggleSelect}
+          after={addColumn}
         />
       )}
 

@@ -1,3 +1,5 @@
+import { dateFormat } from "@/lib/date-format";
+
 // Weeks of a weekly board (coreban ADR-0008): Monday to Sunday in the
 // owner's timezone, each named by its Monday ("2026-12-07").
 
@@ -8,7 +10,7 @@ const format = (d: Date) => d.toISOString().slice(0, 10);
 
 // mondayOf is the Monday of the week now falls in, in timezone tz.
 export function mondayOf(now: Date, tz: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+  const parts = dateFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(now)
     .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
   const local = parse(`${parts.year}-${parts.month}-${parts.day}`);
@@ -102,7 +104,7 @@ export function dueThisWeek<T extends { due: { date: string } | { at: string } |
 // has left (today counted), its last day, that it ended, or how soon it
 // starts.
 export function weekStatus(week: string, now: Date, tz: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+  const parts = dateFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(now)
     .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
   const today = parse(`${parts.year}-${parts.month}-${parts.day}`).getTime();

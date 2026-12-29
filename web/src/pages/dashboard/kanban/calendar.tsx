@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Bell, CalendarRange, Clock, MapPin, Repeat, Video } from "lucide-react";
 
 import { usePageTitle } from "@/components/layout/page-title";
@@ -83,7 +83,8 @@ export default function KanbanCalendarPage() {
 // the chosen day's listed below it. A card opens through onOpen, or else
 // on its board; showBoard names each card's board. showFeeds adds the
 // shown calendar feeds' events (coreban#59), read-only.
-export function DueCalendar({
+// Memoised: a tap that opens a card changes the page, not this.
+export const DueCalendar = memo(function DueCalendar({
   cards: all,
   loading,
   showBoard,
@@ -415,7 +416,7 @@ export function DueCalendar({
       />
     </div>
   );
-}
+});
 
 // eventKey names one occurrence of an event.
 const eventKey = (e: CalendarEvent) => `${e.feed_id}|${e.uid}|${e.start}`;
