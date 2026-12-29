@@ -182,6 +182,7 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 		r.Use(auth.RequireServiceKeyScope("coreban"))
 		r.Use(middleware.ForwardHeaders())
 		r.Use(journalAssetTime)
+		r.Use(saveLinkTime)
 		r.Handle("/*", s.Statuses.Observe("coreban", s.CorebanClient.Proxy()))
 	})
 
@@ -212,6 +213,25 @@ func journalAssetTime(next http.Handler) http.Handler {
 				_ = rc.SetReadDeadline(time.Time{})
 				_ = rc.SetWriteDeadline(time.Now().Add(downloadTime))
 			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// savingLink is how long saving a link may take (coregateway#289): coreban
+// answers within 50 seconds, and the route to CORE waits 60.
+const savingLink = 58 * time.Second
+
+// saveLinkTime gives saving a link longer than the server's timeouts, since
+// coreban copies the page's images and videos before it answers. The read
+// deadline goes too: passing it cancels the request.
+func saveLinkTime(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/coreban/links/save" {
+			rc := http.NewResponseController(w)
+			until := time.Now().Add(savingLink)
+			_ = rc.SetReadDeadline(until)
+			_ = rc.SetWriteDeadline(until)
 		}
 		next.ServeHTTP(w, r)
 	})

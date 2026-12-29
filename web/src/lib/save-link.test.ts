@@ -25,5 +25,6 @@ it("says what a page lacks", () => {
   const saved = { note: {} as never, missing_images: 0, no_text: false };
   expect(lackOf(saved)).toBeNull();
   expect(lackOf({ ...saved, missing_images: 1 })).toMatch(/1 image couldn't be copied, so the page links it/);
+  expect(lackOf({ ...saved, missing_images: 2, missing_videos: 1 })).toBe("Saved. 2 images and 1 video couldn't be copied, so the page links them");
   expect(lackOf({ ...saved, no_text: true })).toMatch(/title and link only/);
 });

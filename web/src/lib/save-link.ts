@@ -10,6 +10,8 @@ export interface SavedLink {
   note: Note;
   // Images coreban couldn't keep: the page links the originals.
   missing_images: number;
+  // Videos kept only as a still and a link; an older coreban doesn't say.
+  missing_videos?: number;
   // The page has only the title and link.
   no_text: boolean;
 }
@@ -49,6 +51,8 @@ export async function saveLink({ id, url, text }: { id: string; url: string; tex
 // lackOf says what a saved page is missing, or nothing.
 export function lackOf(saved: SavedLink): string | null {
   if (saved.no_text) return "Saved the title and link only";
-  const n = saved.missing_images;
-  return n ? `Saved. ${n} ${n === 1 ? "image" : "images"} couldn't be copied, so the page links ${n === 1 ? "it" : "them"}` : null;
+  const many = (n: number, what: string) => (n ? [`${n} ${what}${n === 1 ? "" : "s"}`] : []);
+  const lost = [...many(saved.missing_images, "image"), ...many(saved.missing_videos ?? 0, "video")];
+  const one = saved.missing_images + (saved.missing_videos ?? 0) === 1;
+  return lost.length ? `Saved. ${lost.join(" and ")} couldn't be copied, so the page links ${one ? "it" : "them"}` : null;
 }

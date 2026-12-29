@@ -237,7 +237,8 @@ line if it ends in an image or video (coregateway#259).
 
 **Saving a link** (coregateway#287). In Pages, **Save a link** (also in the
 command palette) makes a page of an X post or thread, a YouTube video's
-description, or an article, with a copy of its images. Reddit gives Core only a
+description, or an article, with a copy of its images and of an X post's
+videos (coregateway#289). Reddit gives Core only a
 post's title, so for a Reddit link the dialog also takes the post's text,
 pasted; so it does for any site Core can't read. It needs a connection, and
 isn't there for demo accounts. The dialog is

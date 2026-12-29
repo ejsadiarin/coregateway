@@ -22,7 +22,7 @@ export function SaveLinkDialog({ open, onClose }: { open: boolean; onClose: () =
         <DialogHeader>
           <DialogTitle>Save a link</DialogTitle>
           <DialogDescription>
-            Makes a page of a post or article, with a copy of its images. Works with X, YouTube and most articles.
+            Makes a page of a post or article, with a copy of its images and X's videos. Works with X, YouTube and most articles.
           </DialogDescription>
         </DialogHeader>
         <SaveLinkForm onSaved={onClose} />
@@ -106,8 +106,13 @@ function SaveLinkForm({ onSaved }: { onSaved: () => void }) {
       )}
       <Button type="submit" className="min-h-11" disabled={save.isPending || (!!unreadable && !reddit && !text.trim())}>
         {save.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-        {save.isPending ? 'Reading it…' : 'Save as a page'}
+        {save.isPending ? 'Saving it…' : 'Save as a page'}
       </Button>
+      {save.isPending && (
+        <p role="status" className="text-center text-sm text-muted-foreground">
+          A video can take up to a minute.
+        </p>
+      )}
     </form>
   );
 }
