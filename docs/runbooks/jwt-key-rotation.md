@@ -73,9 +73,10 @@ mv jwt_ed25519_next.pem jwt_ed25519.pem
 #    JWT_PREV_KID=<old>
 
 # 3. Roll the gateway.
+# Production (k3s): change the Secret with sops in core-infra and push; Reloader
+# restarts the gateway (core-on-k3s.md section 8).
+# A Compose stack on a dev machine:
 docker compose up -d --force-recreate coregateway-api
-# k3s: update the Secret producer, then
-#   kubectl -n coregateway rollout restart deploy/coregateway-api
 
 # 4. Verify overlap, then wait 15 minutes (never less).
 curl -s localhost:8080/.well-known/jwks.json | jq -r '.keys[].kid'   # BOTH kids

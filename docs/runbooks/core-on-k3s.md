@@ -6,6 +6,15 @@ CORE runs on the homelab k3s cluster since 2026-12-23, at
 CORE; the platform itself is in
 [`homelab-k3s.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md).
 
+**In short:** push the code to `main` of its repo, then
+
+```sh
+scripts/deploy.sh --check                       # what is live, what would change. Changes nothing
+scripts/deploy.sh "<why>" <repo>...             # coregateway, coreban, corefinance, coredraw
+```
+
+A new migration comes first, and the owner runs it (section 4). Section 3 has the rest.
+
 Two machines are set up for it, each with `core-infra` in
 `~/personal/core-infra`:
 
@@ -18,6 +27,17 @@ Two machines are set up for it, each with `core-infra` in
 On `homelab`, never use `~/services` for this: it is an old clone of the same
 repository, and the live Compose folder. Its token for `core-dev` expires on
 2027-12-23; the account is `core-infra/apps/coregateway/core-dev.yaml`.
+
+**Another machine** can deploy with only what is in the first three rows; the owner
+decides which machines do (`AGENTS.md`):
+
+| Needs | For |
+|---|---|
+| This repository with its submodules (`git clone --recurse-submodules`), each on `main` | Pushing code |
+| `core-infra` cloned beside it, with push access | Changing the tag |
+| `gh`, signed in (`gh auth status`) | Waiting for the image |
+| Tailscale, `kubectl`, and `~/.kube/homelab.yaml` for the `core-dev` account | Watching it land. Without them, look from `orion` or `homelab` |
+| Go, `goose`, `sqlc`, Node, `pnpm`, Docker | Building and testing, not deploying |
 
 ```sh
 export KUBECONFIG=~/.kube/homelab.yaml
@@ -49,6 +69,16 @@ alias kc='kubectl -n coregateway'        # used below
 | `coredb`, `coredb-pooler-rw` | – | CloudNativePG | `coredb.yaml`, `coredb-pooler.yaml` |
 
 ## 3. Deploy a change
+
+`scripts/deploy.sh "<why>" <repo>...` does steps 2 to 6 for you, with the services
+first and coregateway last. It stops, and says why, when an image did not build,
+when a migration has not been run, or when `core-infra` has uncommitted changes. If
+a rollout fails it prints the command to go back, and changes nothing more. On
+`orion` it also has the cluster check the manifests before the push; on `homelab` it
+waits for Flux instead. After the owner has run a migration:
+`scripts/deploy.sh --migrated coreban "<why>" coreban`.
+
+The same by hand, and what each step is for:
 
 **1. Test, commit and push the code** to `main` of its repo. For a service,
 also push coregateway with the submodule moved to that commit. A change to
@@ -233,9 +263,13 @@ logs, can contain journal file names. Add `| grep -vi journal`, and don't print
 `coreban-journal`'s log at all.
 
 Backups: the check on `sirius` alerts the phone at 06:00 if one is missing;
-`,backup-now --check` shows their age now. Dashboards, stored logs and alerts
-on pods come with the build guide's section 17. Until then, a deleted pod's
-log is gone with it.
+`,backup-now --check` shows their age now.
+
+Dashboards and stored logs: `https://grafana.lab.ejsadiarin.com` (since 2026-12-29;
+[build guide](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md)
+section 17, which also has the state of the alerts). Of CORE it stores only the logs of `coredraw-api`,
+`corefinance-api`, `corefinance-worker`, `coremcp` and the database pooler: the others
+can contain journal file names. A deleted pod of those is gone with its log.
 
 ## 7. When something is wrong
 

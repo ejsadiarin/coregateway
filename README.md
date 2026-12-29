@@ -14,9 +14,10 @@ It is one of four repos that run together ([setup for each service](#setup-by-se
 Pick the path that fits:
 
 - **Try everything on your machine:** [Quick start](#quick-start-the-whole-stack-locally). Docker only, no accounts, no `.env`.
-- **Run the stack against your real databases:** [Running against your own databases](#running-against-your-own-databases).
 - **Set up one service, or connect an AI agent:** [Setup by service](#setup-by-service).
-- **Deploy to production:** [Production prerequisites](#production-prerequisites).
+- **Get a change into production:** [Production](#production). It runs on k3s, not on Compose.
+- **Set up a production from nothing:** [Production prerequisites](#production-prerequisites).
+- **Run the stack on a database of your own, with Compose:** [Running against your own databases](#running-against-your-own-databases).
 - **Work on the gateway's Go code:** [Native development](#native-development).
 
 ## Quick start: the whole stack locally
@@ -72,13 +73,18 @@ database.
 
 ### Get a change live
 
-A push to this repository only builds images. Production changes when the new
-tag is pushed to `core-infra`; Flux then applies it within a minute or two.
+A push to `main` of any of the four repos only builds images. Production changes when
+the new tag is pushed to `core-infra`; Flux then applies it within a minute or two.
+With `core-infra` cloned beside this repository:
 
 ```bash
-gh run list -R ejsadiarin/coregateway -w image -L 3    # 1. wait until your commit's build has passed
-# 2. set the new tag in core-infra and push it: runbook section 3
+scripts/deploy.sh --check                              # what is live, and what is new on main
+scripts/deploy.sh "what changed" coreban coregateway   # waits for the images, sets the tags, watches it land
 ```
+
+It stops when a new migration has not been run: the owner runs those first, on `orion`
+([runbook](docs/runbooks/core-on-k3s.md) section 4). The same steps by hand, going back,
+and what a new machine needs are in the runbook too.
 
 To apply it at once instead of waiting, on `orion` (`homelab` has read-only
 access):
@@ -102,8 +108,10 @@ More: [Did my push go live?](https://github.com/ejsadiarin/core-infra/blob/main/
 
 ## Running against your own databases
 
-`compose.yml` runs the same services on the databases in your `.env` files,
-for example to try a change on production data. It binds the web and the
+`compose.yml` runs the same services on the databases in your `.env` files. It was
+production until 2026-12-23. Production's database is inside the cluster now, so this
+doesn't reach it; to try a change, use the [quick start](#quick-start-the-whole-stack-locally).
+**Never run it on `homelab`**, where the old production database still is. It binds the web and the
 gateway to `localhost` and to this machine's Tailscale IP, so other tailnet
 devices can reach it.
 
@@ -120,10 +128,10 @@ make stack-down
 
 The web is at `http://<tailscale-ip>:3000` and `http://localhost:3000`.
 Everything you do there is real: it writes to the databases in `.env`. The
-corefinance worker runs here too, which is safe next to production's,
+corefinance worker runs here too, which is safe next to another one on the same database,
 because only one pass at a time writes a user's rule entries (corefinance
 ADR-0001). coreban sends reminders only if its `.env` sets `NTFY_URL`; leave
-it empty so that production stays the only sender.
+it empty and no reminder goes out twice.
 
 ## Setup by service
 
@@ -255,8 +263,8 @@ one whose newest migration has not run exits and says which.
 7. **Check.** `make migrate-status` in each repo lists every migration as
    applied.
 
-Later releases need only `make migrate-up` in the repo being released, before
-its new image goes out ([build guide section 15.6](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-k3s.md#156-database-migrations)).
+Later releases need only that repo's new migrations, before its new image goes out. In
+production: [the runbook](docs/runbooks/core-on-k3s.md#4-migrations), section 4.
 
 ### The `.env` files
 

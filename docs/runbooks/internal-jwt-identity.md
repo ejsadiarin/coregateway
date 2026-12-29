@@ -65,6 +65,10 @@ old key moves to `JWT_PREV_*`, redeploy, wait, clear `PREV`, redeploy.
 
 ## Still to do by operator
 
+> Written while the database was on Neon. It moved into the cluster on 2026-12-23, and
+> migrations now go straight to the primary ([`core-on-k3s.md`](core-on-k3s.md)
+> section 4), so the first point no longer applies.
+
 - **Neon `MIGRATION_URL` targets the pooler host** with `options=` +
   `channel_binding=require`, which hangs goose. Point it at the direct
   host per the Makefile docs, then run `make migrate-up` (migration

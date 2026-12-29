@@ -1,6 +1,7 @@
 # Setting up CORE's parts, and where the homelab guides went
 
-Here: what CORE itself needs.
+Deploying a change to production: [`../runbooks/core-on-k3s.md`](../runbooks/core-on-k3s.md).
+Here: what CORE's parts need to be set up.
 
 | Page | About |
 |---|---|
