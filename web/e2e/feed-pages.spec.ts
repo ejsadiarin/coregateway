@@ -139,7 +139,7 @@ test("a page made offline opens at once and is a page once online", async ({ pag
   for (let i = consoleErrors.length - 1; i >= 0; i--) if (expected.test(consoleErrors[i])) consoleErrors.splice(i, 1);
 });
 
-// A page holds more than a note (#138): past a note's 4,000 characters it
+// A page holds more than a note (#138): past a note's length (an admin's 12,000) it
 // stays a page, and the Feed shows its start, cut with "…".
 test("a long page saves past a note's length and can't be a note again", async ({ page }) => {
   const title = unique("Handbook");
@@ -148,7 +148,7 @@ test("a long page saves past a note's length and can't be a note again", async (
   const box = page.getByRole("textbox", { name: "Page text" });
   await expect(box).toContainText("intro");
 
-  const long = "lorem ipsum dolor sit amet ".repeat(250);
+  const long = "lorem ipsum dolor sit amet ".repeat(500);
   await box.fill(long);
   await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
   await page.getByRole("button", { name: "Page actions" }).click();
@@ -167,9 +167,9 @@ test("a long page saves past a note's length and can't be a note again", async (
 test("a draft past a note's length warns, and sends as a page", async ({ page }) => {
   const title = unique("Long draft");
   const box = page.getByRole("textbox", { name: "New note" });
-  await box.fill(`${title}\n${"consectetur adipiscing elit ".repeat(160)}`);
+  await box.fill(`${title}\n${"consectetur adipiscing elit ".repeat(440)}`);
   const warning = page.getByRole("alert").filter({ hasText: "Too long for a note" });
-  await expect(warning).toContainText("/ 4,000 characters");
+  await expect(warning).toContainText("/ 12,000 characters");
   await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
 
   await warning.getByRole("button", { name: "Send as a page" }).click();
@@ -179,8 +179,41 @@ test("a draft past a note's length warns, and sends as a page", async ({ page })
   await card.getByRole("link", { name: `Continue reading: ${title}` }).click();
   const text = page.getByRole("textbox", { name: "Page text" });
   // All of it, past a note's length.
-  await expect(text).toContainText("consectetur adipiscing elit ".repeat(150).trim());
+  await expect(text).toContainText("consectetur adipiscing elit ".repeat(430).trim());
 });
+
+// An admin's note holds 12,000 characters (#284): over everyone else's 4,000
+// it still sends as a note.
+test("an admin's note past 4,000 characters sends as a note", async ({ page }) => {
+  const title = unique("Long note");
+  await post(page, `${title}\n${"consectetur adipiscing elit ".repeat(200)}the end`);
+  const card = noteItem(page, title);
+  await expect(card).toContainText("the end");
+  await expect(card.getByRole("link", { name: /Continue reading|Open page/ })).toHaveCount(0);
+  await page.reload();
+  await expect(noteItem(page, title)).toContainText("the end");
+});
+
+// Wide code scrolls inside its bubble, never the whole Feed (#284).
+for (const [name, width] of [["a phone", 390], ["a desktop", 1440]] as const) {
+  test(`wide code and tables stay inside their bubble on ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const title = unique("Wide code");
+    const wide = "scripts/backup-install ended in ALL GOOD ".repeat(12);
+    await post(page, `${title}\n\n\`\`\`\n${wide}\n\`\`\`\n\n| a | b |\n| - | - |\n| ${"x".repeat(300)} | y |`);
+    const fits = async () => {
+      const pre = noteItem(page, title).locator("pre");
+      await expect(pre).toBeVisible();
+      expect(await pre.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+      expect(await feed(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    };
+    await fits();
+    await noteAction(page, title, "Make a page");
+    await page.getByRole("button", { name: "Back to the Feed" }).click();
+    await expect(noteItem(page, title).getByRole("link", { name: /Open page/ })).toBeVisible();
+    await fits();
+  });
+}
 
 // Pages (#135): every page on a page of its own, each a way to it.
 test("Pages lists every page, finds one, and opens it", async ({ page }) => {

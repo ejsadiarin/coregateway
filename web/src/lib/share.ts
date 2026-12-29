@@ -1,5 +1,3 @@
-import { MAX_NOTE_LENGTH } from "@/lib/feed";
-
 // What another app hands the installed app through the manifest's
 // share_target: any part may be missing or blank. Chrome on Android shares a
 // page as its title with the URL in text, leaving url empty.
@@ -12,19 +10,19 @@ export interface Shared {
 // sharedNoteText turns a share into the text of one plain note: title, text
 // and URL, one per line. A part repeating another is dropped, and so is a
 // URL the text already holds (as Chrome shares it). Null when nothing was
-// shared. Too long for a note, the text is cut, keeping a URL shared on its
+// shared. Longer than max (noteLimit), the text is cut, keeping a URL shared on its
 // own whole when it fits.
-export function sharedNoteText(shared: Shared): string | null {
+export function sharedNoteText(shared: Shared, max: number): string | null {
   const [title, text, url] = [shared.title, shared.text, shared.url].map((p) => p?.trim() ?? "");
   const words = [title, text].filter((p, i, all) => p && all.indexOf(p) === i);
   const link = url && !words.some((p) => p.split(/\s+/).includes(url)) ? url : "";
   if (words.length === 0 && !link) return null;
 
   const joined = [...words, link].filter(Boolean).join("\n");
-  if (joined.length <= MAX_NOTE_LENGTH) return joined;
-  const tail = link && link.length < MAX_NOTE_LENGTH - 2 ? `\n${link}` : "";
+  if (joined.length <= max) return joined;
+  const tail = link && link.length < max - 2 ? `\n${link}` : "";
   const body = tail ? words.join("\n") : joined;
-  return `${cut(body, MAX_NOTE_LENGTH - tail.length - 1)}…${tail}`;
+  return `${cut(body, max - tail.length - 1)}…${tail}`;
 }
 
 // cut shortens s to at most n UTF-16 units without splitting a surrogate

@@ -15,8 +15,12 @@ const notesUrl = `${apiBaseUrl}/api/coreban/notes`;
 // The Feed's query key.
 export const feedKey = ["coreban", "feed"];
 
-// The most characters a note's text may hold (coreban's cap).
+// The most characters a note's text may hold, and an admin's (coreban's
+// caps, coregateway#284).
 export const MAX_NOTE_LENGTH = 4000;
+export const MAX_ADMIN_NOTE_LENGTH = 12_000;
+
+export const noteLimit = (isAdmin: boolean) => (isAdmin ? MAX_ADMIN_NOTE_LENGTH : MAX_NOTE_LENGTH);
 
 // The most characters a page's text may hold (coreban's cap, coreban#53):
 // a page is read on its own, so it may run longer than a note.

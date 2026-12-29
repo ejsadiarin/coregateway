@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react
 import { AlertCircle, Share2 } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { queryClient } from "@/contexts/query-context";
-import { feedKey, postNote, SessionExpiredError } from "@/lib/feed";
+import { feedKey, noteLimit, postNote, SessionExpiredError } from "@/lib/feed";
 import { sharedFrom, sharedNoteText } from "@/lib/share";
 import { Button } from "@/components/ui/button";
 
@@ -14,12 +14,12 @@ import { Button } from "@/components/ui/button";
 // Send. Signed out, it goes through login and comes back with the share
 // still in the URL.
 export default function SharePage() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isAdmin, isLoading } = useAuth();
   const location = useLocation();
   const here = location.pathname + location.search;
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const text = sharedNoteText(sharedFrom(params));
+  const text = sharedNoteText(sharedFrom(params), noteLimit(isAdmin));
   const files = params.get("files");
   // Why the service worker couldn't take a share, if it couldn't.
   const failed = params.get("failed");

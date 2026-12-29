@@ -65,6 +65,7 @@ import {
   linkKindName,
   linkSummary,
   MAX_NOTE_LENGTH,
+  noteLimit,
   MAX_PAGE_LENGTH,
   noteCopyText,
   notePreview,
@@ -211,13 +212,15 @@ function NoteText({ text, className }: { text: string; className?: string }) {
 }
 
 // PageCard is a note made a page (#134) as the Feed shows it: what it says,
-// as a note would, up to a note's 4,000 characters, a longer page cut
-// there with "…"; then the way to open it.
+// as a note would, up to 4,000 characters (an admin's too: a page has its
+// own screen), a longer page cut there with "…"; then the way to open it.
+// Its one column is held to the bubble's width (grid-cols-1), so wide code
+// or a wide table scrolls in place, not the whole Feed (#284).
 function PageCard({ note, className }: { note: Note; className?: string }) {
   const excerpt = feedExcerpt(note.text, MAX_NOTE_LENGTH);
   const title = pageTitle(note.text.slice(0, 2000));
   return (
-    <div className={cn("grid gap-1", className)}>
+    <div className={cn("grid grid-cols-1 gap-1", className)}>
       <NoteText text={excerpt.text} />
       <Link
         to={`/dashboard/feed/pages/${note.id}`}
@@ -750,7 +753,7 @@ function LiveNote({
             <NoteTime note={note} className="text-right" />
           </div>
         ) : shared && shares.length > 0 ? (
-          <div className={cn(bubble, "grid gap-2", edge(link).className)} style={edge(link).style}>
+          <div className={cn(bubble, "grid grid-cols-1 gap-2", edge(link).className)} style={edge(link).style}>
             {quote}
             <button type="button" onClick={actions.openRecord} className="block w-full text-left">
               {recordLine}
@@ -1404,7 +1407,8 @@ export default function FeedPage() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, pageCount]);
 
   const postMutation = useMutation({
-    // A page posts its start as a note, then all of it as the page.
+    // A page posts its start as a note (of anyone's length), then all of it
+    // as the page.
     mutationFn: async ({ text, replyTo, asPage }: { text: string; replyTo?: string; asPage?: boolean }) => {
       if (!asPage) return postNote({ text, replyTo });
       const note = await postNote({ text: [...text].slice(0, MAX_NOTE_LENGTH).join("").trimEnd(), replyTo });
@@ -1697,11 +1701,12 @@ export default function FeedPage() {
   // A note with attachments is queued once every one is prepared; its text
   // is their caption and may be blank.
   const canSend = !postMutation.isPending && !queueing && (pendingFiles ? uploads.ready : draft.trim() !== "");
-  // A draft past a note's 4,000 characters can't be sent as a note; it may
+  // A draft past a note's limit (noteLimit) can't be sent as a note; it may
   // be sent as a page (#134), up to 100,000. It posts as a note holding its
   // start, then becomes a page with all of it, in one queued edit.
   const draftLength = useMemo(() => [...draft.trim()].length, [draft]);
-  const overNote = draftLength > MAX_NOTE_LENGTH;
+  const maxNote = noteLimit(isAdmin);
+  const overNote = draftLength > maxNote;
   const canPage = overNote && draftLength <= MAX_PAGE_LENGTH && !editingQueued;
   // + opens the picker for what was chosen: the camera (a phone's),
   // photos and videos, or any file a note takes.
@@ -1762,7 +1767,7 @@ export default function FeedPage() {
     if (!canSend) return;
     dictation.stop();
     if (overNote && !(asPage && canPage)) {
-      setActionError(`A note holds at most ${MAX_NOTE_LENGTH.toLocaleString()} characters.`);
+      setActionError(`A note holds at most ${maxNote.toLocaleString()} characters.`);
       return;
     }
     // What the note posts with: all of it, or a page's start.
@@ -2317,7 +2322,7 @@ export default function FeedPage() {
           >
             <p className="min-w-0 flex-1">
               <span className="font-medium text-destructive">
-                {draftLength.toLocaleString()} / {MAX_NOTE_LENGTH.toLocaleString()} characters.
+                {draftLength.toLocaleString()} / {maxNote.toLocaleString()} characters.
               </span>{" "}
               {draftLength > MAX_PAGE_LENGTH
                 ? `Too long even for a page, which holds ${MAX_PAGE_LENGTH.toLocaleString()}.`

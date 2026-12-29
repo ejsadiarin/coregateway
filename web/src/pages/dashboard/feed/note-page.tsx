@@ -8,7 +8,7 @@ import {
   feedKey,
   fetchNote,
   isFeedData,
-  MAX_NOTE_LENGTH,
+  noteLimit,
   MAX_PAGE_LENGTH,
   noteKey,
   replaceNote,
@@ -301,7 +301,7 @@ export default function NotePage() {
   const posted = new Date(note.posted_at);
   const tooLong = text.length > MAX_PAGE_LENGTH;
   // A page longer than a note can't be a note again until it is shorter.
-  const tooLongForNote = !!note.page_made_at && text.trim().length > MAX_NOTE_LENGTH;
+  const tooLongForNote = !!note.page_made_at && text.trim().length > noteLimit(isAdmin);
   const waiting = queuedEdits.some((i) => (i.shows as EditShows | undefined)?.note?.id === note.id);
   const status = tooLong
     ? `Too long: ${text.length.toLocaleString()} / ${MAX_PAGE_LENGTH.toLocaleString()} characters`
@@ -364,7 +364,7 @@ export default function NotePage() {
                     {note.page_made_at ? "Remove page" : "Make a page"}
                     {tooLongForNote && (
                       <span className="text-xs text-muted-foreground">
-                        Over a note's {MAX_NOTE_LENGTH.toLocaleString()} characters
+                        Over a note's {noteLimit(isAdmin).toLocaleString()} characters
                       </span>
                     )}
                   </span>
