@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin } from "lucide-react";
+import { CloudRain, MapPin } from "lucide-react";
 import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { addDays } from "@/lib/daily";
@@ -12,7 +12,7 @@ import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
 import { dealVisit, rememberVisit } from "@/lib/sky-visit";
-import { WEATHER_LASTS, fetchWeather, keepWeather, lastWeather, useCities } from "@/lib/weather";
+import { WEATHER_LASTS, fetchWeather, keepWeather, lastWeather, rainToday, useCities } from "@/lib/weather";
 import { holidayGreeting, holidayOf, isBirthday, useBirthday, useHolidayEffects } from "@/lib/holiday";
 import { type Orb, OrbFlight } from "./orb-flight";
 import { SkyScene } from "./sky-scene";
@@ -98,6 +98,19 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const cleared = todays.filter((q) => isCleared(q, today)).length;
   const bodyLeft = todays.some((q) => q.area === "body" && !isCleared(q, today));
   const line = now && city ? weatherText(now, city.name, bodyLeft) : longDay(today);
+  // The minute moves it on through the day.
+  const rain = useMemo(() => (minute >= 0 ? rainToday(now?.ahead, Date.now(), timezone) : null), [now?.ahead, timezone, minute]);
+  const lines = (
+    <span className="flex flex-wrap items-center gap-x-2">
+      <span>{line}</span>
+      {rain && (
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <CloudRain className="h-3.5 w-3.5 opacity-70" aria-hidden />
+          {rain}
+        </span>
+      )}
+    </span>
+  );
 
   return (
     <>
@@ -138,14 +151,14 @@ export function HomeSky({ demo }: { demo?: boolean }) {
               : greetingOf({ date: today, time, sky: now?.sky, cleared, total: todays.length, holiday: holiday && holidayGreeting(today) })}
           </h1>
           {sun ? (
-            <p className="flex min-h-11 items-center text-sm">{line}</p>
+            <p className="flex min-h-11 items-center text-sm">{lines}</p>
           ) : (
             <button
               type="button"
               onClick={() => setOpen(true)}
               className="pointer-events-auto -mx-2 flex min-h-11 items-center gap-1.5 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <span>{line}</span>
+              {lines}
               <MapPin className="h-3 w-3 shrink-0 opacity-60" aria-hidden />
               <span className="sr-only">. {city ? "Today's sky and the city" : "Choose a city for the weather"}</span>
             </button>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, hoursOf, keepWeather, lastWeather, parseCities, searchCities, skyNow } from "./weather";
+import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, hoursOf, keepWeather, lastWeather, parseCities, rainToday, searchCities, skyNow } from "./weather";
 
 const city = (id: number, name = `City ${id}`): City => ({ id, name, region: "", latitude: 14.6, longitude: 121 });
 
@@ -33,14 +33,14 @@ describe("cities", () => {
 it("asks Open-Meteo for the rounded place alone, with no cookies or referrer", async () => {
   const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ current: { temperature_2m: 26.4, weather_code: 63 } })));
   vi.stubGlobal("fetch", fetch);
-  expect(await fetchWeather({ ...city(1), latitude: 14.6042, longitude: 120.9822 })).toEqual({ temperature: 26.4, sky: "rain", hours: [] });
+  expect(await fetchWeather({ ...city(1), latitude: 14.6042, longitude: 120.9822 })).toEqual({ temperature: 26.4, sky: "rain", hours: [], ahead: [] });
   const [url, init] = fetch.mock.calls[0];
   expect(Object.fromEntries(new URL(url).searchParams)).toEqual({
     latitude: "14.6",
     longitude: "121",
     current: "temperature_2m,weather_code,precipitation,cloud_cover,apparent_temperature,relative_humidity_2m,wind_speed_10m",
     hourly: "temperature_2m,precipitation_probability,weather_code",
-    forecast_hours: "13",
+    forecast_hours: "25",
     timeformat: "unixtime",
   });
   expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
@@ -59,6 +59,29 @@ it("reads the hours, leaving out any with a gap", () => {
     { at: 1_800_007_200_000, temperature: 25.4, rain: null, sky: "rain" },
   ]);
   expect(hoursOf(undefined)).toEqual([]);
+});
+
+describe("the day's rain", () => {
+  // Manila's noon, and the chance in each hour from it.
+  const noon = Date.parse("2027-01-14T12:00:00+08:00");
+  const from = (chances: (number | null)[]) => chances.map((rain, i) => ({ at: noon + i * 3_600_000, temperature: 30, rain, sky: "cloud" as const }));
+  const said = (chances: (number | null)[], now = noon + 60_000) => rainToday(from(chances), now, "Asia/Manila");
+
+  it("is the first of the likeliest hours", () => {
+    expect(said([10, 30, 70, 70, 20])!.replace(/\s/g, " ")).toBe("Rain likeliest around 2 PM, 70%");
+    expect(said([80, 30])).toBe("Rain likeliest now, 80%");
+    expect(said([5, 19])).toBe("Rain unlikely today");
+  });
+
+  it("leaves out tomorrow, and hours gone by", () => {
+    expect(said([...Array(12).fill(10), 95])).toBe("Rain unlikely today");
+    expect(said([90, 40, 30], noon + 3_700_000)).toBe("Rain likeliest now, 40%");
+  });
+
+  it("is nothing without a figure", () => {
+    expect(said([null, null])).toBeNull();
+    expect(rainToday(undefined, noon)).toBeNull();
+  });
 });
 
 it("keeps an answer for a quarter of an hour, for its own place", () => {

@@ -403,15 +403,6 @@ export class SkyEffects {
     );
   }
 
-  // Water thrown up, by a whale.
-  spout(x: number, y: number) {
-    times(26, () => {
-      const a = between(-Math.PI * 0.68, -Math.PI * 0.32);
-      const v = between(60, 170);
-      this.bit({ shape: "dot", x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, drag: 0.5, gravity: 190, size: between(0.9, 2.1), colour: LIGHT.water, lasts: between(0.9, 1.5), bold: true });
-    });
-  }
-
   ripple(x: number, y: number, wait = 0) {
     let t = -wait;
     this.add((ctx, dt) => {

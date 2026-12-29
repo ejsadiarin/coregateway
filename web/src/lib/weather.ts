@@ -122,15 +122,18 @@ export interface Weather {
   // The hours from this one on, for Today's sky; missing, as the three
   // after them, from an answer kept before they were asked for.
   hours?: Hour[];
+  // Every hour asked for (ASKED_HOURS), for the rest of today.
+  ahead?: Hour[];
   // What it feels like (°), the humidity (percent) and the wind (km/h).
   feels?: number;
   humidity?: number;
   wind?: number;
 }
 
-// HOURS is how many hours of forecast are asked for: this one and the next
-// twelve.
+// HOURS is how many hours Today's sky shows: this one and the next twelve.
 export const HOURS = 13;
+// ASKED_HOURS always reaches the end of today, from any hour of it.
+export const ASKED_HOURS = 25;
 
 // An answer is good for a quarter of an hour, as long as Open-Meteo's own
 // takes to change, across visits too: the last one is kept
@@ -162,7 +165,7 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
     longitude: String(tenth(city.longitude)),
     current: "temperature_2m,weather_code,precipitation,cloud_cover,apparent_temperature,relative_humidity_2m,wind_speed_10m",
     hourly: "temperature_2m,precipitation_probability,weather_code",
-    forecast_hours: String(HOURS),
+    forecast_hours: String(ASKED_HOURS),
     timeformat: "unixtime",
   });
   const { current, hourly } = await ask<{
@@ -183,10 +186,12 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
   if (typeof current?.temperature_2m !== "number" || typeof current.weather_code !== "number") {
     throw new Error("Open-Meteo sent no current weather");
   }
+  const ahead = hoursOf(hourly);
   return {
     temperature: current.temperature_2m,
     sky: skyNow(current.weather_code, current.precipitation, current.cloud_cover),
-    hours: hoursOf(hourly),
+    hours: ahead.slice(0, HOURS),
+    ahead,
     feels: current.apparent_temperature,
     humidity: current.relative_humidity_2m,
     wind: current.wind_speed_10m,
@@ -213,6 +218,27 @@ export function hoursOf(hourly: HourlyAnswer | undefined): Hour[] {
   });
   return hours;
 }
+
+// Under this chance (percent) rain isn't worth an hour.
+const LIKELY = 20;
+
+// rainToday says how likely rain is in what is left of today, and when most
+// (coregateway#286): the first of the likeliest hours, by the clock of
+// timeZone. Nothing when the forecast gives no chance.
+export function rainToday(ahead: Hour[] | undefined, now: number, timeZone?: string): string | null {
+  const dayOf = (at: number) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(at);
+  let most: { at: number; rain: number } | null = null;
+  for (const { at, rain } of ahead ?? []) {
+    if (rain === null || at + HOUR <= now || dayOf(Math.max(at, now)) !== dayOf(now)) continue;
+    if (!most || rain > most.rain) most = { at, rain };
+  }
+  if (!most) return null;
+  if (most.rain < LIKELY) return "Rain unlikely today";
+  const chance = `${Math.round(most.rain)}%`;
+  if (most.at <= now) return `Rain likeliest now, ${chance}`;
+  return `Rain likeliest around ${new Intl.DateTimeFormat("en-US", { hour: "numeric", timeZone }).format(most.at)}, ${chance}`;
+}
+const HOUR = 3_600_000;
 
 // Less than this in a quarter of an hour (mm) is a trace: the forecast model
 // calls 0.03 mm under a mostly clear sky drizzle, and nobody there would.

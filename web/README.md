@@ -235,6 +235,15 @@ line is the title, "Untitled page" while it has none. In pages and journal
 entries, a tap anywhere under the text goes on writing at its end, on a new
 line if it ends in an image or video (coregateway#259).
 
+**Saving a link** (coregateway#287). In Pages, **Save a link** (also in the
+command palette) makes a page of an X post or thread, a YouTube video's
+description, or an article, with a copy of its images. Reddit gives Core only a
+post's title, so for a Reddit link the dialog also takes the post's text,
+pasted; so it does for any site Core can't read. It needs a connection, and
+isn't there for demo accounts. The dialog is
+`src/pages/dashboard/feed/save-link-dialog.tsx`; what is read from where, and the
+limits, are in [coreban's README](../services/coreban/README.md#saving-links).
+
 **Vim keys in pages and journal entries.** Turn them on per device in
 Settings → Pages, with mappings written as in a `.vimrc`
 (`inoremap kj <Esc>` to start with). Visual mode (`v`) highlights the
@@ -326,7 +335,7 @@ less (two weeks at the fewest):
 
 Home opens with the sky as it is now: the hour, the weather, and a scene dealt
 anew each time Home is opened, with what belongs there at that hour moving in
-it. The village's windows light as the day's
+it. Five lights in the scene come on as the day's
 quests are cleared. The greeting goes by fixed rules, not AI. All of it is in
 `src/lib/sky.ts`.
 
@@ -346,38 +355,46 @@ has gone, and the caption naming the phase ("Sunrise in 6h 16m · Waxing
 gibbous"). As Home opens the part travelled draws in and the sun or moon
 glides to its place (at once with reduced motion).
 
-The land (`src/components/home/sky-land.ts` its shape,
-`src/components/home/sky-village.tsx` what stands on it) is one landscape at
-every width: five houses along a rise, each its own shape, among trees and
-over a road with street lamps and traffic. On a phone or a
-tablet the rise is over the greeting and everything on it smaller; from 760px
-of sky it starts past the greeting. At Christmas each house has a parol. The moon
-is drawn in its phase.
+The line under the greeting says the weather, then how likely rain is in what is
+left of today and when most ("Rain likeliest around 4 PM, 70%"; coregateway#286),
+or that it is unlikely (under 20%). It is the highest hourly chance in the
+forecast until midnight in your timezone (`rainToday` in `src/lib/weather.ts`).
 
-There are nine lands, and none comes back within five openings on the same
-device (`src/lib/sky-visit.ts`, `localStorage` `core:home-sky`):
+There are thirteen lands (coregateway#285), each a picture of its own with its
+own colours rather than one village with other things around it. None comes back
+within nine openings on the same device (`src/lib/sky-visit.ts`, `localStorage`
+`core:home-sky`):
 
-| Land | The five homes | Of its own |
+| Land | The scene | The five lights |
 | --- | --- | --- |
-| `hills` | houses | wind turbines, sheep or a dog |
-| `sea` | houses | a lighthouse, islands, outriggers, a whale now and then |
-| `terraces` | houses | paddies, a carabao with an egret on its back |
-| `rooftops` | houses on roofs | a lit town, a radio mast, a cat |
-| `city` | towers | a tall skyline, a radio mast, a dog or a cat |
-| `peaks` | cabins | snowy mountains, a cable car, a deer |
-| `volcano` | houses | a smoking cone that glows at night, a carabao or sheep |
-| `bay` | walk-ups and towers | a long bridge with cars on it, a Ferris wheel |
-| `desert` | adobe | pyramids or tables of rock, cacti, camels |
+| `hills` | soft hills, two far turbines | houses |
+| `sea` | open water, a lighthouse | outriggers |
+| `terraces` | rice terraces up a hillside | nipa huts |
+| `city` | a skyline over a river | towers |
+| `peaks` | snowy mountains and their lake | cabins |
+| `volcano` | one smoking cone, glowing at night | houses under palms |
+| `desert` | dunes | tents |
+| `forest` | pines in mist | treehouses |
+| `karst` | limestone islands in a green sea | huts over the water |
+| `clouds` | above the clouds | hot-air balloons |
+| `islets` | islands floating in the air | houses |
+| `aurora` | snow, with northern lights on a clear night | igloos |
+| `fields` | lavender in rows | farms |
 
-The visit's seed settles the rest (`sceneOf` in `src/lib/sky.ts`): one train or
-boat going by, two things in the air (birds, geese, a kite, a plane, hot-air
-balloons, a blimp, a helicopter or a paraglider by day; lanterns, a satellite, a comet and,
-rarely, a flying saucer by night), three of nine kinds of vehicle, and which
-home stands where. `?sky=city` on Home's address asks for a land, and
-`?sky=city-7` for one exact scene; the scene shown is in `data-land` and
-`data-seed`. To add a land, name it in `LANDS`, then draw it in
-`sky-places.tsx` and, if its homes differ, `sky-houses.tsx`. The rest is in
-`sky-aloft.tsx` (the air) and `sky-traffic.tsx` (the road).
+There is little in each on purpose: no road, rails or animals, and six visits in
+ten have one thing in the air (a plane, a kite, balloons, a blimp or a paraglider
+by day; lanterns, a satellite, a comet and, rarely, a flying saucer by night).
+The visit's seed settles that and the shapes (`sceneOf` in `src/lib/sky.ts`).
+`?sky=city` on Home's address asks for a land, and `?sky=city-7` for one exact
+scene; the scene shown is in `data-land` and `data-seed`.
+
+On a phone or a tablet the lights stand across the width, above the greeting;
+from 760px of sky they start past it. At Christmas each has a parol. The moon is
+drawn in its phase. Where things stand is in `src/components/home/sky-land.ts`,
+the drawings in `sky-lands.tsx`, the lights in `sky-houses.tsx`, what flies in
+`sky-aloft.tsx`, and each land's colours in `tonesOf` (`src/lib/sky-colors.ts`).
+To add a land, name it in `LANDS`, then give it colours, a drawing and lights
+there.
 
 From 760px the day line runs from edge to edge under the sky, with the sun or moon
 right below the one in the sky, the hours marked along it, and the forecast
@@ -432,13 +449,11 @@ The sky answers a tap (coregateway#248). Only the sun and moon open something:
 
 - **The sun or moon** goes to Today's sky (above). With no city chosen there is
   nothing to show there, so the sun flares and the moon rocks and glitters.
-- **A house** turns its light on or off, until you leave Home or clear a
-  quest: the windows count quests again then.
-- **A cloud** poofs and drifts back later. The kite and the plane loop, the
-  birds scatter, the boat rocks and the train lets off steam. Vehicles and
-  animals hop, the egret flies off and comes back, the volcano coughs sparks,
-  the Ferris wheel and the turbines spin, the whale spouts, and the saucer is
-  gone before you can point at it.
+- **One of the five lights** goes on or off, until you leave Home or clear a
+  quest: they count quests again then.
+- **A cloud** poofs and drifts back later. The kite and the plane loop, a balloon
+  rises, the volcano coughs sparks, the turbines spin, and the saucer is gone
+  before you can point at it.
 - **Open sky** gives a shooting star by night (every fifth tap a shower),
   lanterns at dusk, and birds, dandelion seeds or a hot-air balloon by day.
   Rain splashes, a storm throws a bolt (one at a time, never a strobe), snow
@@ -448,7 +463,7 @@ The sky answers a tap (coregateway#248). Only the sun and moon open something:
 
 What is drawn there carries `data-touch`, which `sky-play.tsx` looks for under
 the finger; the rest is drawn on one canvas by `sky-effects.ts`, which asks
-for no frames while nothing moves. With reduced motion only the houses,
+for no frames while nothing moves. With reduced motion only the five lights,
 the cake and the sun or moon answer, and Today's sky opens without the flight.
 
 ### Holidays

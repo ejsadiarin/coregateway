@@ -5,7 +5,7 @@ import { LANDS, type Land, type Visit } from "@/lib/sky";
 
 const KEY = "core:home-sky";
 // How many openings pass before a land may come round again.
-export const APART = 5;
+export const APART = 9;
 
 const isLand = (v: unknown): v is Land => LANDS.includes(v as Land);
 

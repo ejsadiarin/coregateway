@@ -6,17 +6,13 @@ import { BIRTHDAY_GREETING, HOLIDAYS } from "@/lib/holiday";
 
 export type TimeOfDay = "late" | "morning" | "midday" | "afternoon" | "dusk" | "night";
 export type Sky = "clear" | "cloud" | "fog" | "drizzle" | "rain" | "storm" | "snow";
-export const LANDS = ["hills", "sea", "terraces", "rooftops", "city", "peaks", "volcano", "bay", "desert"] as const;
+export const LANDS = [
+  "hills", "sea", "terraces", "city", "peaks", "volcano", "desert", "forest", "karst", "clouds", "islets", "aurora", "fields",
+] as const;
 export type Land = (typeof LANDS)[number];
 export type Rain = "drizzle" | "steady" | "slanting";
-// What passes over the land, over the water or through the air.
-export type Detail =
-  | "train" | "steam" | "cablecar" | "caravan"
-  | "boat" | "sailboat" | "ferry" | "whale"
-  | "birds" | "geese" | "kite" | "plane" | "balloons" | "blimp" | "helicopter" | "glider" | "lanterns"
-  | "satellite" | "comet" | "ufo" | "fireflies" | "lightning";
-export type Vehicle = "jeepney" | "car" | "taxi" | "bus" | "van" | "truck" | "tricycle" | "motorbike" | "bicycle";
-export type Critter = "carabao" | "sheep" | "deer" | "camel" | "cat" | "dog";
+// What passes through the air, and a storm's lightning.
+export type Detail = "kite" | "plane" | "balloons" | "blimp" | "glider" | "lanterns" | "satellite" | "comet" | "ufo" | "lightning";
 
 export function timeOfDay(hour: number): TimeOfDay {
   if (hour < 5) return "late";
@@ -52,7 +48,7 @@ export function orbAt(minute: number, day = PLAIN_DAY): { x: number; y: number; 
   }
   const dark = 1440 - light;
   const n = (((minute - day.set + 1440) % 1440) - below * light) / (dark - 2 * below * light);
-  return { x: 0.18 + 0.64 * n, y: 0.4 - 0.18 * Math.sin(Math.PI * n), through: ((minute - day.set + 1440) % 1440) / dark, moon: true };
+  return { x: 0.18 + 0.64 * n, y: 0.32 - 0.14 * Math.sin(Math.PI * n), through: ((minute - day.set + 1440) % 1440) / dark, moon: true };
 }
 
 export const isDark = (time: TimeOfDay) => time === "night" || time === "late";
@@ -81,85 +77,57 @@ export interface Scene extends Visit {
   // How rain falls, when it does.
   rain: Rain;
   details: Detail[];
-  // Along the road, one after another.
-  traffic: Vehicle[];
-  critter?: Critter;
 }
 
-export const hasWater = (land: Land) => land === "sea" || land === "bay";
-export const isTown = (land: Land) => land === "city" || land === "bay" || land === "rooftops";
+// Open water with no near land.
+export const hasWater = (land: Land) => land === "sea" || land === "karst";
+// Scenes whose lights stand on nothing.
+export const isAfloat = (land: Land) => hasWater(land) || land === "clouds" || land === "islets" || land === "forest";
 
-const TRAFFIC: Record<"town" | "country" | "far", Vehicle[]> = {
-  town: ["taxi", "bus", "car", "van", "motorbike", "bicycle", "jeepney"],
-  country: ["jeepney", "tricycle", "truck", "car", "bicycle", "motorbike"],
-  far: ["car", "truck", "motorbike", "van", "bus"],
-};
-const CRITTERS: Record<Land, Critter[]> = {
-  hills: ["sheep", "dog"],
-  sea: ["dog"],
-  terraces: ["carabao"],
-  rooftops: ["cat"],
-  city: ["dog", "cat"],
-  peaks: ["deer"],
-  volcano: ["carabao", "sheep"],
-  bay: [],
-  desert: ["camel"],
-};
+// How many visits in ten have something in the air: a sky with nothing in it
+// is a scene too.
+const PASSES = 6;
 
-// sceneOf is what a visit shows in this light and weather: one thing on the
-// rails or the water, two in the air, and what is on the road, each drawn
-// from all that belong there.
+// sceneOf is what a visit shows in this light and weather: the land, and at
+// most one thing in the air over it (coregateway#285).
 export function sceneOf({ land, seed }: Visit, time: TimeOfDay, sky?: Sky): Scene {
-  // Each choice has its own source, so the weather coming in changes only
-  // what it has to.
-  const deal = <T,>(from: readonly T[], count: number, name: string): T[] => {
-    const random = seeded(hash(`${name}:${seed}`));
-    const left = [...from];
-    return Array.from({ length: Math.min(count, left.length) }, () => left.splice(Math.floor(random() * left.length), 1)[0]);
-  };
   const dark = isDark(time);
-  const dry = !isWet(sky) && sky !== "snow";
+  const dry = !isWet(sky) && sky !== "snow" && sky !== "fog";
   const starry = dark && (sky === undefined || sky === "clear");
-
-  const passing: Detail[] = hasWater(land)
-    ? land === "sea" ? ["boat", "sailboat", "whale", "ferry"] : ["ferry", "sailboat"]
-    : land === "peaks" ? ["cablecar"]
-    : land === "desert" ? ["caravan", "steam"]
-    : ["train", "steam"];
   const aloft: Detail[] = [];
-  if (dry && sky !== "fog") {
-    aloft.push("helicopter", "plane");
-    if (isTown(land)) aloft.push("blimp");
+  if (dry) {
+    aloft.push("plane");
+    if (land === "city") aloft.push("blimp");
     if (dark) {
       aloft.push("lanterns");
       if (starry) aloft.push("satellite", "comet");
       // Rare, so it is a find.
       if (starry && seed % 4 === 0) aloft.push("ufo");
     } else {
-      aloft.push("balloons", "geese", "birds");
+      // The clouds' own lights are balloons.
+      if (land !== "clouds") aloft.push("balloons");
       if (time === "dusk") aloft.push("lanterns");
-      else if (!hasWater(land)) aloft.push("kite");
-      if (!isTown(land)) aloft.push("glider");
+      else if (land === "hills" || land === "fields") aloft.push("kite");
+      if (land !== "city") aloft.push("glider");
     }
-  } else if (sky === "fog" && !dark) aloft.push("birds");
-
-  const details = sky === "storm" ? [] : [...deal(passing, 1, "passing"), ...deal(aloft, 2, "aloft")];
+  }
+  // Each choice has its own source, so the weather coming in changes only
+  // what it has to.
+  const pick = seeded(hash(`aloft:${seed}`));
+  const passes = pick() * 10 < PASSES;
+  const details = passes && aloft.length ? [aloft[Math.floor(pick() * aloft.length)]] : [];
   if (sky === "storm" || (sky === "rain" && dark)) details.push("lightning");
-  if (dry && (dark || time === "dusk") && !isTown(land) && land !== "desert") details.push("fireflies");
-
   return {
     land,
     seed,
     rain: sky === "drizzle" ? "drizzle" : sky === "storm" || seeded(hash(`rain:${seed}`))() < 0.4 ? "slanting" : "steady",
     details,
-    traffic: deal(TRAFFIC[isTown(land) ? "town" : land === "peaks" || land === "desert" ? "far" : "country"], 3, "traffic"),
-    critter: deal(CRITTERS[land], 1, "critter")[0],
   };
 }
 
 export const HOUSES = 5;
 
-// litWindows is how many of the village's windows are lit: a share of the
+// litWindows is how many of the scene's five lights are lit: a share of the
 // quests cleared. The first cleared lights one, and only all of them light
 // every one.
 export function litWindows(cleared: number, total: number): number {

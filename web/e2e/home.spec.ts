@@ -312,6 +312,7 @@ test("the row under the sky opens Today's sky and the cities, and the sky follow
   await page.getByRole("searchbox", { name: "Search for a city" }).fill("manil");
   await page.getByRole("button", { name: /^Manila/ }).click();
   await expect(sky.getByText(/^26° and raining in Manila/)).toBeVisible();
+  await expect(sky.getByText(/^Rain (likeliest|unlikely)/)).toBeVisible();
   await expect(sky).toHaveAttribute("data-sky", "rain");
   // The city's sunrise and sunset, worked out here, under the sky.
   await expect(page.getByTestId("day-line")).toContainText(/(Sunrise|Sunset) \d{1,2}:\d{2} [AP]M, (sunset|sunrise) \d{1,2}:\d{2} [AP]M\./);
@@ -441,8 +442,8 @@ test("the day line follows the sun by day and the moon by night (coregateway#226
     .toBeCloseTo(0.5, 1);
 });
 
-test("a wide screen spreads the village out, over a day line from edge to edge", async ({ page }) => {
-  // It opens Home eleven times.
+test("a wide screen spreads the five lights out, over a day line from edge to edge", async ({ page }) => {
+  // It opens Home fifteen times.
   test.slow();
   const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
   await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
@@ -457,7 +458,7 @@ test("a wide screen spreads the village out, over a day line from edge to edge",
   await page.clock.setFixedTime(new Date("2027-01-14T11:00:00+08:00"));
 
   // Every land at the narrowest, where it is tightest.
-  for (const [width, land] of [...LANDS.map((l) => [1024, l] as const), [1440, "city"] as const, [1920, "bay"] as const]) {
+  for (const [width, land] of [...LANDS.map((l) => [1024, l] as const), [1440, "city"] as const, [1920, "karst"] as const]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/dashboard?sky=${land}`);
     await expect(sky).toHaveAttribute("data-land", land);
@@ -495,9 +496,8 @@ test("a phone's sky has the whole landscape, over the greeting", async ({ page }
       h1.textContent = "A clear night to wind down";
       return h1.getBoundingClientRect().top;
     });
-    const wheels = await sky.locator("[data-vehicle]").evaluateAll((all) => all.map((v) => v.getBoundingClientRect().bottom));
-    expect(wheels).toHaveLength(2);
-    expect(Math.max(...wheels)).toBeLessThanOrEqual(words + 1);
+    const feet = await sky.locator('[data-touch="house"]').evaluateAll((all) => all.map((v) => v.getBoundingClientRect().bottom));
+    expect(Math.max(...feet), land).toBeLessThanOrEqual(words + 1);
   }
 });
 

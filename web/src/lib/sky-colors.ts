@@ -1,4 +1,4 @@
-import { STARTS, type TimeOfDay } from "@/lib/sky";
+import { type Land, STARTS, type TimeOfDay } from "@/lib/sky";
 
 // The colours of drawn skies (DESIGN §7): an illustration has its own light,
 // the same in every theme, so these are not theme tokens. Nothing else in the
@@ -40,14 +40,11 @@ export const SPOOKY = { batByNight: "#8573bd", batByDay: "#1b1628", ghost: "#f3f
 export const LEAVES = ["#8fcf7a", "#c3d977", "#e9b45f"];
 export const CAKE = { sponge: "#f2d3b0", icing: "#ffb3c7", plate: "#dfe9ff" };
 
-// The jeepney on a wide screen's road; its red is the lighthouse's too.
-export const JEEP = { body: "#46506f", roof: "#7480a3", stripe: "#d9534f" };
+// Hulls, poles and stripes.
+export const METAL = { body: "#46506f", roof: "#7480a3", stripe: "#d9534f" };
 
-// What drives by, its paint a little faded so the words stay the brightest.
+// Sails, tents and balloons, a little faded so the words stay the brightest.
 export const PAINT = ["#b5524e", "#4678a3", "#4c8a76", "#c3c8d6", "#7d6099", "#c98549"];
-export const TAXI = "#e3b040";
-// The animals: dark hides light enough to tell from the ground at night.
-export const HIDE = { carabao: "#565c74", horn: "#c9c6bd", deer: "#94704f", camel: "#b08d63", wool: "#d9dbe4", cat: "#c98549", dog: "#a98a68" };
 export const LAVA = ["#ff6a3d", "#ffb35c", "#ffd98a"];
 export const UFO = { hull: "#9aa3c4", dome: "#a8f0d8", beam: "#b8ffe6" };
 
@@ -60,19 +57,81 @@ const mix = (a: string, b: string, t: number) => {
 // hour it starts.
 const TURN = 60;
 
+// turning is the part of the day at a minute as the two it lies between, and
+// how far from the first to the second: the same twice outside a turn.
+function turning(minute: number): [TimeOfDay, TimeOfDay, number] {
+  for (const [i, [start, time]] of STARTS.entries()) {
+    const into = (minute - start + TURN / 2 + 1440) % 1440;
+    if (into < TURN) return [STARTS[(i + STARTS.length - 1) % STARTS.length][1], time, into / TURN];
+  }
+  const time = [...STARTS].reverse().find(([start]) => minute >= start)![1];
+  return [time, time, 0];
+}
+
 // skyAt is the sky's top, bottom and near land at a minute of the day: one
 // part's colours, turning into the next over the hour around its start.
 export function skyAt(minute: number): { top: string; bottom: string; near: string } {
-  for (const [i, [start, time]] of STARTS.entries()) {
-    const before = STARTS[(i + STARTS.length - 1) % STARTS.length][1];
-    const into = (minute - start + TURN / 2 + 1440) % 1440;
-    if (into < TURN) {
-      const t = into / TURN;
-      return { top: mix(SKY[before][0], SKY[time][0], t), bottom: mix(SKY[before][1], SKY[time][1], t), near: mix(NEAR[before], NEAR[time], t) };
-    }
-  }
-  const time = [...STARTS].reverse().find(([start]) => minute >= start)![1];
-  return { top: SKY[time][0], bottom: SKY[time][1], near: NEAR[time] };
+  const [before, after, t] = turning(minute);
+  return { top: mix(SKY[before][0], SKY[after][0], t), bottom: mix(SKY[before][1], SKY[after][1], t), near: mix(NEAR[before], NEAR[after], t) };
+}
+
+// Each land's own colours by full day, far to near, and what it gives the air
+// at the horizon (coregateway#285): they are what makes one scene look
+// nothing like the next.
+const TONES: Record<Land, [far: string, mid: string, near: string, air: string]> = {
+  hills: ["#8db0b4", "#5f9168", "#2f5f45", "#d5e8cf"],
+  sea: ["#6d9dbb", "#2f7299", "#1b4d70", "#a8dbe8"],
+  terraces: ["#86ae96", "#74b35c", "#3d7d3d", "#dcedae"],
+  city: ["#98a0c0", "#626d98", "#363f66", "#efbda6"],
+  peaks: ["#90a6ca", "#5e769e", "#2b4d5c", "#dbe8f8"],
+  volcano: ["#9189ab", "#5d7d5f", "#2f553f", "#f7b189"],
+  desert: ["#e0ae7e", "#cd8b52", "#98603b", "#fbd09c"],
+  forest: ["#9cc0b2", "#4e8570", "#1d4a3f", "#d9ecca"],
+  karst: ["#7cbcb6", "#3f8b7c", "#1d5f59", "#aeeadb"],
+  clouds: ["#f3e6ee", "#d9c5de", "#a18fc6", "#ffc9b8"],
+  islets: ["#c0b0dd", "#8a78b8", "#5a4b8c", "#f8c3df"],
+  aurora: ["#c2dbec", "#93b9d6", "#5b87ad", "#c4ecf2"],
+  fields: ["#aebf94", "#a184ca", "#6b4e9b", "#fbceb4"],
+};
+export const AURORA = ["#6df0b4", "#58c7e8", "#b48cf2"];
+
+// How much of its colour the hour takes from a land.
+const DIM: Record<TimeOfDay, number> = { late: 0.74, morning: 0.36, midday: 0.12, afternoon: 0.2, dusk: 0.52, night: 0.64 };
+
+export interface Tones {
+  far: string;
+  mid: string;
+  near: string;
+  // The houses and trees standing on it.
+  dark: string;
+  // Anything with a colour of its own, in this light.
+  paint: (hex: string) => string;
+  // The sky over it.
+  top: string;
+  bottom: string;
+}
+
+// tonesOf is a land's colours at a minute of the day, under snow or not, and
+// under a grey sky or a clear one.
+export function tonesOf(land: Land, minute: number, { snowy = false, grey = false } = {}): Tones {
+  const [before, after, t] = turning(minute);
+  const sky = skyAt(minute);
+  const dim = DIM[before] + (DIM[after] - DIM[before]) * t;
+  const lit = (hex: string, more = 0) => {
+    const base = snowy ? mix(hex, SNOW, 0.45) : grey ? mix(hex, "#7b8494", 0.35) : hex;
+    return mix(base, sky.near, Math.min(1, dim + more));
+  };
+  const [far, mid, near, air] = TONES[land];
+  const breath = (grey ? 0.16 : 0.42) * (1 - dim) + 0.06;
+  return {
+    far: mix(lit(far), sky.bottom, 0.3),
+    mid: lit(mid),
+    near: lit(near),
+    dark: lit(near, (1 - dim) * 0.6),
+    paint: (hex) => mix(hex, sky.near, dim * 0.6),
+    top: mix(sky.top, air, breath * 0.2),
+    bottom: mix(sky.bottom, air, breath),
+  };
 }
 
 // The ground under the Status page's star chart, far to near.

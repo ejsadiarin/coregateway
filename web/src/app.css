@@ -735,9 +735,6 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-cross {
   animation: sky-cross 60s linear infinite;
 }
-.sky-flap {
-  animation: sky-flap 3s ease-in-out infinite;
-}
 .sky-bob {
   animation: sky-bob 5s ease-in-out infinite;
 }
@@ -756,26 +753,12 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-sway {
   animation: sky-sway 7s ease-in-out infinite alternate;
 }
-.sky-sail {
-  animation: sky-sail 80s ease-in-out infinite;
-}
-.sky-turn {
-  animation: sky-turn 80s linear infinite;
-}
 .sky-rock {
   animation: sky-rock 4.6s ease-in-out infinite;
-}
-.sky-train {
-  transform: translateX(45%);
-  animation: sky-train 34s linear infinite;
 }
 .sky-flash {
   opacity: 0;
   animation: sky-flash 15s linear 2s infinite;
-}
-.sky-firefly {
-  opacity: 0.6;
-  animation: sky-firefly 8s ease-in-out infinite;
 }
 .sky-orb {
   transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
@@ -832,29 +815,9 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-beam {
   animation: sky-beam 9s ease-in-out infinite alternate;
 }
-/* Along a wide screen's road, then a while with nothing on it. Drawn off the
-   screen's edge when nothing moves. */
-.sky-drive {
-  transform: translateX(var(--from));
-  animation: sky-drive 46s linear 4s infinite;
-}
-/* A helicopter's blades, seen from the side: a blur that breathes. */
-.sky-rotor {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: sky-rotor 0.5s ease-in-out infinite alternate;
-}
 /* Paper lanterns let go, one after another. */
 .sky-rise {
   animation: sky-rise 30s linear infinite;
-}
-/* A cable car, up and back down, a while at each end. */
-.sky-lift {
-  transform: translate(calc((var(--x0) + var(--x1)) / 2), calc((var(--y0) + var(--y1)) / 2));
-  animation: sky-lift 68s ease-in-out infinite;
-}
-.sky-whale {
-  animation: sky-whale 17s ease-in-out infinite;
 }
 .sky-tail {
   transform-box: fill-box;
@@ -1008,31 +971,9 @@ body:has(.status-window[data-state="open"]) .sky * {
     transform: scaleX(1);
   }
 }
-@keyframes sky-drive {
-  0% {
-    transform: translateX(var(--from));
-    opacity: 1;
-  }
-  52% {
-    opacity: 1;
-  }
-  60%,
-  100% {
-    transform: translateX(var(--to));
-    opacity: 0;
-  }
-}
 @keyframes sky-blink {
   50% {
     opacity: 0.3;
-  }
-}
-@keyframes sky-rotor {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0.55);
   }
 }
 @keyframes sky-rise {
@@ -1054,29 +995,6 @@ body:has(.status-window[data-state="open"]) .sky * {
     opacity: 0;
   }
 }
-@keyframes sky-lift {
-  0%,
-  100% {
-    transform: translate(var(--x0), var(--y0));
-  }
-  46%,
-  54% {
-    transform: translate(var(--x1), var(--y1));
-  }
-}
-@keyframes sky-whale {
-  0%,
-  52%,
-  100% {
-    transform: translate(0, 46px) rotate(14deg);
-  }
-  14% {
-    transform: translate(-5px, 0) rotate(-3deg);
-  }
-  34% {
-    transform: translate(-16px, 1px) rotate(2deg);
-  }
-}
 @keyframes sky-tail {
   from {
     transform: skewX(-14deg);
@@ -1094,23 +1012,6 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
 }
 /* Three beats, then a glide. Wings go down quicker than they come up. */
-@keyframes sky-flap {
-  0%,
-  22%,
-  44%,
-  66%,
-  100% {
-    transform: scaleY(1);
-  }
-  9%,
-  31%,
-  53% {
-    transform: scaleY(-0.75);
-  }
-  82% {
-    transform: scaleY(0.62);
-  }
-}
 @keyframes sky-bob {
   50% {
     transform: translate(3px, -5px);
@@ -1168,33 +1069,7 @@ body:has(.status-window[data-state="open"]) .sky * {
     transform: translateX(9px);
   }
 }
-@keyframes sky-sail {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  25% {
-    transform: translateX(var(--sail));
-  }
-  75% {
-    transform: translateX(calc(var(--sail) * -1));
-  }
-}
 /* Comes about at each end of the sail, where it is slowest. */
-@keyframes sky-turn {
-  0%,
-  24% {
-    transform: scaleX(1);
-  }
-  26%,
-  74% {
-    transform: scaleX(-1);
-  }
-  76%,
-  100% {
-    transform: scaleX(1);
-  }
-}
 @keyframes sky-rock {
   0%,
   100% {
@@ -1205,15 +1080,6 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
 }
 /* Across in fourteen seconds, then the line lies empty. */
-@keyframes sky-train {
-  0% {
-    transform: translateX(-40px);
-  }
-  42%,
-  100% {
-    transform: translateX(var(--train));
-  }
-}
 /* One soft flash a quarter minute, well under any strobe. */
 @keyframes sky-flash {
   0%,
@@ -1223,25 +1089,6 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
   1.5% {
     opacity: 0.8;
-  }
-}
-@keyframes sky-firefly {
-  0%,
-  100% {
-    transform: translate(0, 0);
-    opacity: 0.1;
-  }
-  22% {
-    transform: translate(7px, -5px);
-    opacity: 1;
-  }
-  45% {
-    transform: translate(3px, -14px);
-    opacity: 0.15;
-  }
-  70% {
-    transform: translate(-8px, -9px);
-    opacity: 0.95;
   }
 }
 @media (prefers-reduced-motion: reduce) {

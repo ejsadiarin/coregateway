@@ -1,19 +1,19 @@
 import type { CSSProperties, ReactNode } from "react";
 import { seeded } from "@/lib/daily";
 import type { Detail, Scene } from "@/lib/sky";
-import { FESTIVE, JEEP, LAND, LIGHT, PAINT, STAR, UFO } from "@/lib/sky-colors";
+import { FESTIVE, METAL, LAND, LIGHT, PAINT, STAR, UFO } from "@/lib/sky-colors";
 import { isWide } from "./sky-land";
 
-// What a visit has up in Home's sky, two at a time (sceneOf in lib/sky.ts).
-// Each answers a tap (sky-play.tsx).
+// What a visit may have up in Home's sky, one thing at a time (sceneOf in
+// lib/sky.ts). It answers a tap (sky-play.tsx).
 
 interface Up {
   w: number;
   h: number;
   seed: number;
   lights: boolean;
-  // Where in the sky, so the two keep clear of each other: from this share
-  // of the width, and how far down.
+  // Where in the sky it starts: from this share of the width, and how far
+  // down.
   near: number;
   down: number;
 }
@@ -68,28 +68,10 @@ function Blimp({ w, h, seed, lights, near, down }: Up) {
           <path d="M22-4L36-12V-3L34 0L36 3V12L22 4Z" fill={FESTIVE[0]} opacity="0.85" />
           <ellipse rx="32" ry="11" fill={STAR.soft} />
           <path d="M-31.4-2Q0-5 31.4-2V2Q0 5-31.4 2Z" fill={PAINT[Math.floor(random() * 3)]} />
-          <path d="M-8 10H8L6 15H-6Z" fill={JEEP.body} />
+          <path d="M-8 10H8L6 15H-6Z" fill={METAL.body} />
           {lights && <path d="M-5 11.4H-2V13.4H-5ZM0 11.4H3V13.4H0Z" fill={LIGHT.lamp} />}
           <Blink x={-32} y={0} colour={FESTIVE[2]} seconds={2.4} />
           <Blink x={35} y={-11} colour={FESTIVE[0]} seconds={2.4} late={-1.2} />
-        </g>
-      </g>
-    </Crossing>
-  );
-}
-
-function Helicopter({ w, h, seed, lights, near, down }: Up) {
-  const random = seeded(seed + 23);
-  return (
-    <Crossing w={w} x={(near + random() * 0.2) * w} y={h * (0.2 + down)} pace={24} left>
-      <g className="sky-bob">
-        <g data-touch="helicopter">
-          {lights && <path d="M-9 4L-30 40H4Z" fill={LIGHT.lamp} opacity="0.12" />}
-          <path d="M-13 0Q-13-7-4-7H6Q9-7 10-3L27-5V-9H30V0L10 3Q8 6 3 6H-7Q-13 6-13 0Z" fill={PAINT[Math.floor(random() * PAINT.length)]} />
-          <path d="M-11.6-.4Q-11.4-5-5-5V-.4Z" fill={lights ? LIGHT.lamp : LIGHT.water} opacity="0.85" />
-          <path d="M-9 9.4H8M-5 6V9.4M4 6V9.4M0-7V-10.4" stroke={JEEP.roof} strokeWidth="1.2" strokeLinecap="round" />
-          <path className="sky-rotor" d="M-21-10.6H21" stroke={STAR.soft} strokeWidth="1.3" strokeLinecap="round" />
-          <Blink x={29} y={-9} colour={FESTIVE[0]} seconds={1.8} />
         </g>
       </g>
     </Crossing>
@@ -114,29 +96,6 @@ function Glider({ w, h, seed, near, down }: Up) {
   );
 }
 
-// Geese on their way somewhere, in a V.
-function Geese({ w, h, seed, near, down }: Up) {
-  const random = seeded(seed + 25);
-  return (
-    <Crossing w={w} x={w * (near + random() * 0.2)} y={h * (0.17 + down)} pace={17}>
-      <g data-touch="birds">
-        {[0, 1, 1, 2, 2, 3, 3].map((back, i) => {
-          const side = i % 2 ? 1 : -1;
-          const beat = 1.9 + random() * 0.3;
-          return (
-            <g key={i} transform={`translate(${-back * 15} ${back * side * 8}) scale(0.82)`}>
-              <g className="sky-flap" style={{ animationDuration: `${beat}s`, animationDelay: `${-random() * beat}s` }}>
-                <path d="M-7-3Q-3.6-4.8 0 0Q3.6-4.8 7-3" fill="none" stroke={LAND.near} strokeWidth="1.7" strokeLinecap="round" />
-              </g>
-              <path d="M-3 0H4.5" stroke={LAND.near} strokeWidth="1.5" strokeLinecap="round" />
-            </g>
-          );
-        })}
-      </g>
-    </Crossing>
-  );
-}
-
 // A plane far up, right to left: a trail behind it by day, its lights by
 // night.
 function Plane({ w, h, seed, lights, near, down }: Up) {
@@ -151,7 +110,7 @@ function Plane({ w, h, seed, lights, near, down }: Up) {
       </defs>
       <rect x="5" y="-0.9" width="150" height="1.8" rx="0.9" fill="url(#plane-trail)" />
       <g data-touch="plane">
-        <path d="M-9 0L6-1.4V1.4ZM-1 0L4-6.4H6.4L4.4 0L6.4 6.4H4ZM5 0L8-3H9V3H8Z" fill={lights ? JEEP.roof : LAND.near} opacity="0.9" />
+        <path d="M-9 0L6-1.4V1.4ZM-1 0L4-6.4H6.4L4.4 0L6.4 6.4H4ZM5 0L8-3H9V3H8Z" fill={lights ? METAL.roof : LAND.near} opacity="0.9" />
         {lights && (
           <>
             <Blink x={5} y={-6} colour={FESTIVE[0]} seconds={1.9} />
@@ -190,7 +149,7 @@ function Satellite({ w, h, seed, near, down }: Up) {
     <Crossing w={w} x={w * (near + random() * 0.2)} y={h * (0.1 + down)} pace={16}>
       <g data-touch="satellite" transform="rotate(-18)">
         <path d="M-13-2.6H-4V2.6H-13ZM4-2.6H13V2.6H4Z" fill={FESTIVE[3]} opacity="0.8" />
-        <path d="M-8.5-2.6V2.6M8.5-2.6V2.6M-4 0H4" stroke={JEEP.body} strokeWidth="0.7" />
+        <path d="M-8.5-2.6V2.6M8.5-2.6V2.6M-4 0H4" stroke={METAL.body} strokeWidth="0.7" />
         <path d="M-2.4-3.4H2.4V3.4H-2.4Z" fill={STAR.soft} />
         <Blink x={0} y={-5} colour={STAR.bright} seconds={2.6} />
       </g>
@@ -238,12 +197,36 @@ function Saucer({ w, h, seed, near, down }: Up) {
   );
 }
 
+// A kite flown from the fields, swaying on the wind. Its line
+// fades out before the ground, clear of the words.
+function Kite({ w, h }: Up) {
+  const x = w * 0.46;
+  const y = h * 0.24;
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <defs>
+        <linearGradient id="kite-line" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={LAND.near} stopOpacity="0.7" />
+          <stop offset="1" stopColor={LAND.near} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <g className="sky-kite">
+        <path d={`M0 8Q${w * 0.1} ${h * 0.12} ${w * 0.2} ${h * 0.24}`} fill="none" stroke="url(#kite-line)" strokeWidth="0.9" />
+        <g data-touch="kite">
+          <path d="M0-10L7 0L0 8L-7 0Z" fill={METAL.stripe} />
+          <path d="M0-10V8M-7 0H7" stroke={LAND.near} strokeOpacity="0.5" strokeWidth="0.6" />
+          <path className="sky-tail" d="M0 8q-4 5 0 9t0 9q-4 5 0 9" fill="none" stroke={LAND.near} strokeOpacity="0.7" strokeWidth="0.9" strokeLinecap="round" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
 const ALOFT: Partial<Record<Detail, (up: Up) => ReactNode>> = {
   balloons: Balloons,
   blimp: Blimp,
-  helicopter: Helicopter,
   glider: Glider,
-  geese: Geese,
+  kite: Kite,
   plane: Plane,
   lanterns: Lanterns,
   satellite: Satellite,
@@ -252,12 +235,10 @@ const ALOFT: Partial<Record<Detail, (up: Up) => ReactNode>> = {
 };
 
 export function Aloft({ scene, w, h, lights }: { scene: Scene; w: number; h: number; lights: boolean }) {
-  const up = scene.details.filter((what) => ALOFT[what]);
-  return up.map((what, i) => {
-    const Draw = ALOFT[what]!;
-    // One on the left and high, the other on the right and lower; which is
-    // which goes with the visit.
-    const right = (scene.seed + i) % 2;
-    return <Draw key={what} w={w} h={h} seed={scene.seed} lights={lights} near={right ? 0.62 : 0.12} down={right ? 0.09 : 0} />;
+  return scene.details.map((what) => {
+    const Draw = ALOFT[what];
+    // On the left and high, or on the right and lower.
+    const right = scene.seed % 2;
+    return Draw && <Draw key={what} w={w} h={h} seed={scene.seed} lights={lights} near={right ? 0.62 : 0.12} down={right ? 0.09 : 0} />;
   });
 }
