@@ -101,8 +101,8 @@ export function NewCardDialog({
 
 // NewCardSheet holds the New card composer in the sheet a card opens in
 // (coregateway#161), so a new card looks as an open one does. The
-// composer's Cancel, and finish once a card is made, play the sheet's exit
-// before onClose, or then, run.
+// composer's Cancel, and finish once a card is made, close it before
+// onClose, or then, run.
 export function NewCardSheet({
   description,
   onClose,
@@ -113,17 +113,13 @@ export function NewCardSheet({
   children: (cancel: () => void, finish: (then: () => void) => void) => ReactNode;
 }) {
   const after = useRef(onClose);
-  const sheet = useSheetClose(() => after.current());
+  const sheet = useSheetClose(() => after.current(), true);
   const finish = (then: () => void) => {
     after.current = then;
     sheet.close();
   };
   return (
-    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="max-h-[92dvh] sm:top-[12dvh] sm:max-h-[80dvh] sm:translate-y-0 md:w-[min(780px,calc(100vw-3rem))]">
-      {/* The composer scrolls inside the sheet, never the sheet itself:
-          vaul hangs a block twice the sheet's height below it (to fill the
-          gap when it's dragged up), which a scrolling sheet would scroll
-          into, leaving it blank. */}
+    <CardSheet open={sheet.open} onDismiss={() => finish(onClose)} description={description} className="sm:top-[12dvh] sm:max-h-[80dvh] sm:translate-y-0 md:w-[min(780px,calc(100vw-3rem))]">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children(() => finish(onClose), finish)}</div>
     </CardSheet>
   );

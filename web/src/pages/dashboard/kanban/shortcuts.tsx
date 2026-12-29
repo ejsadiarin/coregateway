@@ -20,7 +20,7 @@ const groups: { title: string; rows: [keys: string[], what: string][] }[] = [
       [["Alt", "←"], "Move it to the previous column"],
       [["Alt", "→"], "Move it to the next column"],
       [["Drag"], "Move a card; on touch, press and hold first"],
-      [["Space"], "Peek at the focused card; on touch, double tap"],
+      [["Space"], "Peek at the focused card"],
       [["x"], "Pick the focused card; Shift+click picks too"],
       [["Esc"], "Clear the picked cards"],
     ],

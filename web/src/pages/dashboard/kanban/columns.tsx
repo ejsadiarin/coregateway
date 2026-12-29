@@ -43,7 +43,7 @@ export const BoardColumns = memo(function BoardColumns({
   loading?: boolean;
   dueLabel: (card: KanbanCard) => DueLabel | null;
   onOpenCard: (id: string) => void;
-  // A double tap or Space shows the card's preview.
+  // Space shows the card's preview.
   onPeekCard?: (id: string) => void;
   // The cards picked for a bulk change, and picking one (Shift+click, x).
   selected?: ReadonlySet<string>;

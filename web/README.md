@@ -539,7 +539,9 @@ device. Display also has how the list is grouped, and Show subtasks.
 **An open card** (`card-editor.tsx`) has its properties as small buttons: under the
 title on a phone, where one not set is only its icon, and in a column on the right
 from 768px. Each opens one picker (`card-props.tsx`) that arrows and Enter work.
-Move to board, Archive and Hold to delete are in its **⋯**.
+Move to board, Archive and Hold to delete are in its **⋯**. It is a pop-up, in
+the middle of a phone's screen: ✕, Esc or a tap outside closes it, and it opens and closes with
+no animation, so cards can be tapped through quickly (`card-sheet.tsx`).
 
 **Reminder** on a card with a date adds one in a tap, at the due time or 08:00 on
 the day, with Undo (coregateway#295). With no date, or when that moment has passed

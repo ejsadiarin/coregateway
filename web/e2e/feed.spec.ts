@@ -483,9 +483,9 @@ test.describe("jump to the quoted note", () => {
 });
 
 // On a phone, a card note's card opens on the Feed in a sheet: Back closes
-// it and leaves the Feed where it was, and a swipe down closes it too
+// it and leaves the Feed where it was, and a tap outside closes it too
 // (coregateway#160, #161). A reminder's sheet does the same.
-test("on a phone a card or reminder opens on the Feed, and Back or a swipe closes it", async ({ page }) => {
+test("on a phone a card or reminder opens on the Feed, and Back or a tap outside closes it", async ({ page }) => {
   // A long walk (a board, eight notes, three sheets at two sizes) that runs
   // close to the default 30 s on its own.
   test.setTimeout(60_000);
@@ -504,11 +504,10 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
   await post(page, title);
   await noteAction(page, title, "Make card");
   const dialog = page.getByRole("dialog", { name: "New card" });
-  // The same sheet an open card is in, across the bottom of a phone.
+  // The same window an open card is in, in the middle of a phone.
   await expect(dialog).toBeVisible();
-  await page.waitForTimeout(600);
   const sheet = (await dialog.boundingBox())!;
-  expect(Math.abs(sheet.y + sheet.height - 844)).toBeLessThan(2);
+  expect(Math.abs(sheet.y + sheet.height / 2 - 422)).toBeLessThan(2);
   await dialog.getByRole("combobox", { name: "Board" }).click();
   await page.getByRole("option", { name: board }).click();
   await dialog.getByRole("button", { name: "Create" }).click();
@@ -549,15 +548,10 @@ test("on a phone a card or reminder opens on the Feed, and Back or a swipe close
   await expect(page).toHaveURL(/\/dashboard\/feed$/);
   expect(await scrolled()).toBe(before);
 
-  // A swipe down closes it as well.
+  // A tap outside closes it as well.
   await noteItem(page, title).getByRole("button", { name: new RegExp(title) }).click();
   await expect(editor).toBeVisible();
-  await page.waitForTimeout(600);
-  const box = (await editor.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + 10);
-  await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width / 2, box.y + 10 + i * 50);
-  await page.mouse.up();
+  await page.mouse.click(195, 830);
   await expect(editor).toBeHidden();
   await expect(page).toHaveURL(/\/dashboard\/feed$/);
 

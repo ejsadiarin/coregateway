@@ -1,4 +1,4 @@
-import { CalendarDays, Clock, ExternalLink, MapPin, Video } from "lucide-react";
+import { CalendarDays, Clock, ExternalLink, MapPin, Video, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,8 +12,8 @@ import { CardSheet } from "./card-sheet";
 // EventDialog shows an external calendar event in full (coregateway#159):
 // when, where, the calendar it's from, a button to join it online, and its
 // description with its links. Read-only: it's changed in its own calendar.
-// It opens where a card does (coregateway#162): the side panel on a wider
-// screen, the sheet swiped down to close on a phone.
+// A side panel on a wider screen; on a phone, the window a card opens in
+// (coregateway#162).
 export function EventDialog({
   event: e,
   feed,
@@ -41,15 +41,22 @@ export function EventDialog({
   );
 }
 
-// EventSheet is the event on a phone, in the sheet a card opens in; its
-// exit plays before onClose.
+// EventSheet is the event on a phone, in the window a card opens in.
 function EventSheet({ event, feed, year, onClose }: { event: CalendarEvent; feed?: CalendarFeed; year: number; onClose: () => void }) {
-  const sheet = useSheetClose(onClose);
+  const sheet = useSheetClose(onClose, true);
   return (
-    <CardSheet open={sheet.open} onDismiss={sheet.close} description={`An event from ${feed?.name ?? "a calendar"}`} className="max-h-[92dvh]">
+    <CardSheet open={sheet.open} onDismiss={sheet.close} description={`An event from ${feed?.name ?? "a calendar"}`}>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain px-5 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <Details event={event} feed={feed} year={year} />
       </div>
+      <button
+        type="button"
+        aria-label="Close"
+        onClick={sheet.close}
+        className="absolute right-1.5 top-1.5 grid h-11 w-11 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <X className="h-4 w-4" aria-hidden />
+      </button>
     </CardSheet>
   );
 }

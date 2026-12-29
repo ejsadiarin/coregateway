@@ -182,3 +182,43 @@ test("a month shows its neighbours' days dimmed, and tapping one stays on the mo
   await expect(last).toHaveAttribute("aria-pressed", "true");
   await expect(title).toHaveText(month);
 });
+
+// One card after another, tapped away in between: every tap counts, with no
+// window on its way out to take it.
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("a card opens in the middle, closes with a tap outside, and the next opens at once", async ({ page }) => {
+    await login(page);
+    const boards = `${API_URL}/api/coreban/boards`;
+    const board = await (await page.request.post(boards, { data: { name: `Quick taps ${Date.now().toString(36)}` } })).json();
+    const column = (await (await page.request.get(`${boards}/${board.id}`)).json()).columns[0].id;
+    for (const title of ["One", "Two", "Three"])
+      expect((await page.request.post(`${boards}/${board.id}/cards`, { data: { column_id: column, title } })).ok()).toBe(true);
+    try {
+      await page.goto(`/dashboard/kanban/${board.id}`);
+      const spot = async (title: string) => {
+        const b = (await page.getByRole("button", { name: new RegExp(`^${title}`) }).first().boundingBox())!;
+        return [b.x + 60, b.y + b.height / 2] as const;
+      };
+      const spots = [await spot("One"), await spot("Two"), await spot("Three")];
+      const card = page.getByRole("dialog", { name: "Edit card" });
+      for (const [i, title] of ["One", "Two", "Three", "One"].entries()) {
+        await page.touchscreen.tap(...spots[i % 3]);
+        await expect(card.getByRole("textbox", { name: "Title" })).toHaveValue(title, { timeout: 2000 });
+        const box = (await card.boundingBox())!;
+        expect(Math.abs(box.y + box.height / 2 - 422)).toBeLessThan(2);
+        expect(box.x).toBeGreaterThanOrEqual(12);
+        if (i === 0) await page.screenshot({ path: "test-results/card-window-phone.png" });
+        await page.touchscreen.tap(195, 800);
+        await expect(card).toHaveCount(0, { timeout: 300 });
+      }
+      await page.touchscreen.tap(...spots[0]);
+      await card.getByRole("button", { name: "Close" }).tap();
+      await expect(card).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/kanban/${board.id}$`));
+    } finally {
+      await page.request.delete(`${boards}/${board.id}`);
+    }
+  });
+});

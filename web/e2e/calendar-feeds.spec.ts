@@ -132,18 +132,19 @@ test("the Calendar shows the shown calendars' events on their days", async ({ pa
   await expect(details).toBeHidden();
   await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
 
-  // On a phone it's the sheet a card opens in, swiped down to close.
+  // On a phone it's the window a card opens in: in the middle, closed by its
+  // ✕ or a tap outside.
   await page.setViewportSize({ width: 390, height: 844 });
   await standup.getByRole("button").click();
   await expect(details).toBeVisible();
-  await page.waitForTimeout(600);
   expect(await details.evaluate(overflow)).toBeLessThanOrEqual(1);
-  const sheet = (await details.boundingBox())!;
-  expect(Math.abs(sheet.y + sheet.height - 844)).toBeLessThan(2);
-  await page.mouse.move(195, sheet.y + 10);
-  await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(195, sheet.y + 10 + i * 50);
-  await page.mouse.up();
+  const at = (await details.boundingBox())!;
+  expect(Math.abs(at.y + at.height / 2 - 422)).toBeLessThan(2);
+  await details.getByRole("button", { name: "Close" }).click();
+  await expect(details).toBeHidden();
+  await standup.getByRole("button").click();
+  await expect(details).toBeVisible();
+  await page.mouse.click(195, 830);
   await expect(details).toBeHidden();
   await expect(page).toHaveURL(/\/dashboard\/kanban\/calendar$/);
 });

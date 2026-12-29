@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowUpRight, Eye } from "lucide-react";
 import { Drawer } from "vaul";
@@ -15,16 +15,14 @@ import { CardChips, StatusIcon } from "./kanban-ui";
 import { Kbd } from "@/components/ui/kbd";
 
 // Peek: a card's light, read-only preview over the board, as in a modern
-// tracker. Space on a focused card or a double tap opens it; Space, Escape
+// tracker. Space on a focused card opens it; Space, Escape
 // or a tap outside closes it; Enter or Open opens the card itself. On a
 // phone it is the Budget's bottom sheet, dragged down to close; on wider
 // screens a panel by the right edge.
 
-const coarse = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-
-// useCardTap turns a card's clicks into what they mean: a tap opens it, a
-// double tap peeks, Shift+click selects. A tap waits a moment for the
-// second one only on touch, when peeking is on; a mouse click and Enter open at once.
+// useCardTap turns a card's clicks into what they mean: Shift+click selects
+// and any other opens it, at once. A double tap used to peek, which made
+// every tap wait to see whether a second one came.
 export function useCardTap({
   id,
   onOpen,
@@ -36,29 +34,9 @@ export function useCardTap({
   onPeek?: (id: string) => void;
   onToggleSelect?: (id: string) => void;
 }) {
-  const last = useRef(0);
-  const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
   const onClick = (e: React.MouseEvent) => {
-    if (e.shiftKey && onToggleSelect) {
-      onToggleSelect(id);
-      return;
-    }
-    // detail 0: a click made by the keyboard (Enter). With a mouse a click
-    // opens at once (Space peeks); only touch waits for a second tap.
-    if (!onPeek || e.detail === 0 || !coarse()) {
-      onOpen(id);
-      return;
-    }
-    const now = performance.now();
-    if (now - last.current < 320) {
-      window.clearTimeout(timer.current);
-      last.current = 0;
-      onPeek(id);
-      return;
-    }
-    last.current = now;
-    timer.current = window.setTimeout(() => onOpen(id), 240);
+    if (e.shiftKey && onToggleSelect) onToggleSelect(id);
+    else onOpen(id);
   };
   // Space peeks and x selects the focused card; the rest is the caller's.
   const onKeyDown = (e: React.KeyboardEvent) => {

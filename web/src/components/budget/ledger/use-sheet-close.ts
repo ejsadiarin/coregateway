@@ -30,8 +30,9 @@ const exitMs = (phone: boolean) =>
 // useSheetClose gives a sheet's own buttons (Cancel, Done, a finished save)
 // a close that plays the sheet's exit before onClose unmounts it. Callers
 // mount a sheet only while it is open, so closing it at once would cut the
-// animation off. Pass `open` to the BottomSheet and call `close`.
-export function useSheetClose(onClose: () => void): { open: boolean; close: () => void } {
+// animation off. Pass `open` to the BottomSheet and call `close`. instant is
+// for a window that plays no exit (CardSheet); it still closes only once.
+export function useSheetClose(onClose: () => void, instant = false): { open: boolean; close: () => void } {
   const phone = useSheetIsPhone();
   const [closing, setClosing] = useState(false);
   const latest = useRef(onClose);
@@ -40,8 +41,8 @@ export function useSheetClose(onClose: () => void): { open: boolean; close: () =
   });
   useEffect(() => {
     if (!closing) return;
-    const t = window.setTimeout(() => latest.current(), exitMs(phone));
+    const t = window.setTimeout(() => latest.current(), instant ? 0 : exitMs(phone));
     return () => window.clearTimeout(t);
-  }, [closing, phone]);
+  }, [closing, phone, instant]);
   return { open: !closing, close: useCallback(() => setClosing(true), []) };
 }

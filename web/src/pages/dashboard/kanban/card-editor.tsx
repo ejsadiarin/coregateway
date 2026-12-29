@@ -107,10 +107,7 @@ export function CardEditor({
   const formId = useId();
 
   const queue = useKanbanQueue(boardId, columns);
-  // A sheet across the bottom of a phone, swiped down to close, and a card in
-  // the middle of a wider screen (coregateway#161); closing it plays its exit
-  // first.
-  const sheet = useSheetClose(onClose);
+  const sheet = useSheetClose(onClose, true);
   const close = sheet.close;
   const done = () => {
     onSaved();
@@ -275,7 +272,7 @@ export function CardEditor({
       // As tall as the card needs, up to most of the screen; on a wider
       // screen pinned near the top, so it grows down and never jumps as
       // its content changes.
-      className="max-h-[92dvh] sm:top-[8dvh] sm:max-h-[84dvh] sm:translate-y-0 md:w-[min(920px,calc(100vw-3rem))]"
+      className="sm:top-[8dvh] sm:max-h-[84dvh] sm:translate-y-0 md:w-[min(920px,calc(100vw-3rem))]"
     >
       <div ref={panelRef} data-card-window="" className="flex min-h-0 flex-1 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-0.5 pl-4 pr-2 md:pl-6">

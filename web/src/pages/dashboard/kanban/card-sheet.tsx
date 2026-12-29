@@ -1,14 +1,14 @@
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Drawer } from "vaul";
+import * as Dialog from "@radix-ui/react-dialog";
 
-import { CLOSE_THRESHOLD, useSheetIsPhone } from "@/components/budget/ledger/use-sheet-close";
 import { cn } from "@/lib/utils";
 
-// CardSheet is the sheet a card opens in, as the Budget's do
-// (coregateway#161): across the bottom on a phone, swiped down to close;
-// a card in the middle of a wider screen, dragged down by its handle. The
-// card editor and the New card composer both open in it, so the two look
-// the same. Callers close it through useSheetClose, so its exit plays.
+// CardSheet is the window a card opens in. The card editor, New card and a
+// phone's calendar event all open in it, so they look the same. It is a
+// plain pop-up: on a phone it floats in the middle, with room all round to
+// tap it away, and nothing slides, so one card after another opens as fast
+// as it is tapped. Callers close it through
+// useSheetClose, instantly.
 export function CardSheet({
   open,
   onDismiss,
@@ -19,46 +19,32 @@ export function CardSheet({
   children,
 }: {
   open: boolean;
-  // A drag down, Escape or a tap outside.
+  // Escape or a tap outside.
   onDismiss: () => void;
   // Left out when the content names itself with its own DialogTitle.
   title?: string;
   description: string;
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void;
-  // Its height: the editor keeps one, the composer fits its content.
+  // Its size and place from sm up.
   className?: string;
   children: ReactNode;
 }) {
-  const phone = useSheetIsPhone();
-  // A light tick when a drag crosses the point where letting go closes it.
-  const past = useRef(false);
-  // What had focus before the sheet opened, to hand it back on close.
+  // What had focus before the window opened, to hand it back on close.
   const opener = useRef<HTMLElement | null>(null);
   if (open && !opener.current && typeof document !== "undefined") opener.current = document.activeElement as HTMLElement | null;
   if (!open && opener.current && !document.body.contains(opener.current)) opener.current = null;
-  const onDrag = (_: unknown, share: number) => {
-    const now = share >= CLOSE_THRESHOLD;
-    if (now && !past.current) navigator.vibrate?.(8);
-    past.current = now;
-  };
   return (
-    <Drawer.Root
-      open={open}
-      onOpenChange={(o) => !o && onDismiss()}
-      closeThreshold={CLOSE_THRESHOLD}
-      // On a wider screen only the handle drags, so text stays selectable.
-      handleOnly={!phone}
-      onDrag={onDrag}
-      onRelease={() => (past.current = false)}
-      shouldScaleBackground={false}
-      noBodyStyles
-      repositionInputs={false}
-    >
-      <Drawer.Portal>
-        <Drawer.Overlay className="bottom-sheet-overlay fixed inset-0 z-50 bg-black/80" />
-        <Drawer.Content
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          // Focus goes back to what opened the sheet without scrolling to
+    <Dialog.Root open={open} onOpenChange={(o) => !o && onDismiss()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+        <Dialog.Content
+          // The window itself takes the focus, not its first field: that
+          // would bring up a phone's keyboard.
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement | null)?.focus({ preventScroll: true });
+          }}
+          // Focus goes back to what opened the window without scrolling to
           // it: a Feed or board scrolled so the card sits at an edge stays
           // where it was.
           onCloseAutoFocus={(e) => {
@@ -72,19 +58,21 @@ export function CardSheet({
             if ((e.target as HTMLElement | null)?.closest("[data-toasts]")) e.preventDefault();
           }}
           className={cn(
-            "bottom-sheet fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-3xl border-t border-border bg-popover shadow-lg outline-none",
-            "sm:inset-x-auto sm:top-1/2 sm:bottom-auto sm:left-1/2 sm:w-[min(720px,calc(100vw-3rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl sm:border",
+            // bottom-sheet: how its buttons press and size to a mouse (app.css).
+            "bottom-sheet fixed z-50 flex flex-col border border-border bg-popover pt-1 shadow-lg outline-none",
+            "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
+            // A phone's floats in the middle; a keyboard shrinks the screen
+            // it is in the middle of, so it moves up above it.
+            "max-sm:max-h-[80dvh] max-sm:w-[calc(100vw-2rem)] max-sm:rounded-2xl max-sm:shadow-2xl",
+            "sm:w-[min(720px,calc(100vw-3rem))] sm:rounded-3xl sm:pt-2",
             className,
           )}
         >
-          {title && <Drawer.Title className="sr-only">{title}</Drawer.Title>}
-          <Drawer.Description className="sr-only">{description}</Drawer.Description>
-          {/* Only a phone drags the sheet; a wider screen closes it with Esc
-              or a click outside, so it shows no handle. */}
-          {phone ? <Drawer.Handle className="bottom-sheet-handle mx-auto mt-2.5 mb-1 shrink-0" /> : <span className="h-2 shrink-0" />}
+          {title && <Dialog.Title className="sr-only">{title}</Dialog.Title>}
+          <Dialog.Description className="sr-only">{description}</Dialog.Description>
           {children}
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
