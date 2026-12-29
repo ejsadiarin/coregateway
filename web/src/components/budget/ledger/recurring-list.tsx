@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { InPesos } from "@/components/budget/in-pesos";
-import { cadenceLabel, ended, money, monthlyAmount, type LedgerKind } from "@/lib/ledger";
+import { cadenceLabel, ended, endedLabel, money, monthlyAmount, type LedgerKind } from "@/lib/ledger";
 import type { RuleView } from "@/lib/ledger-filter";
 import { cn } from "@/lib/utils";
 import type { Category } from "@/types/api";
@@ -102,7 +102,7 @@ function RuleRow({ view: { rule, next, php }, category, onOpen }: { view: RuleVi
   const over = ended(rule);
   const facts = [
     cadenceLabel(rule.cadence),
-    over ? `ended ${format(parseISO(rule.endDate!), "MMM d, yyyy")}` : !rule.active ? "paused" : next && `next ${format(parseISO(next), "MMM d")}`,
+    over ? endedLabel(rule) : !rule.active ? "paused" : next && `next ${format(parseISO(next), "MMM d")}`,
     category?.name,
   ].filter(Boolean);
   return (

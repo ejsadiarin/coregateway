@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { format, parseISO, subDays } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { Repeat } from "lucide-react";
 import { BottomSheet, SheetColumns } from "./bottom-sheet";
 import { CategoryChip, NeedChip } from "./chips";
@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { saveFailureMessage } from "@/hooks/use-budget";
 import { editToPickCategory } from "@/lib/category-error";
 import { ruleInput, useDeleteEntry, useSaveEntry, useSaveRule } from "@/hooks/use-ledger";
-import { cadencePhrase, ended, money, phpTotal, signed, today, type Entry, type Rule } from "@/lib/ledger";
+import { cadencePhrase, ended, endedLabel, endingOf, money, phpTotal, signed, today, type Entry, type Rule } from "@/lib/ledger";
 import { staleReport, type StaleReport } from "@/lib/rule-review";
 import type { Category } from "@/types/api";
 
@@ -64,17 +64,14 @@ export function RuleSheet({
   const setActive = (active: boolean) =>
     run(() => save.mutateAsync({ id: rule.id, rule: ruleInput(rule, { is_active: active }) }), active ? "Rule resumed" : "Rule paused");
 
-  // Ending keeps every entry the rule made; it makes no more after today
-  // (or after yesterday, when today's entry isn't made yet).
-  const end = () => {
-    const last = made.some((e) => e.date === today()) ? today() : format(subDays(new Date(), 1), "yyyy-MM-dd");
-    return run(async () => {
-      const saved = await save.mutateAsync({ id: rule.id, rule: ruleInput(rule, { end_date: last < rule.startDate ? rule.startDate : last }) });
+  // Ending keeps every entry the rule made; it makes no more.
+  const end = () =>
+    run(async () => {
+      const saved = await save.mutateAsync({ id: rule.id, rule: ruleInput(rule, endingOf(rule, new Set(made.map((e) => e.date)))) });
       setConfirmEnd(false);
       const report = staleReport(saved?.stale_entries);
       if (report.review.length || report.skipped) onStale?.(rule, report);
     }, "Rule ended; its entries stay");
-  };
 
   // Skipping makes the date's entry now, marked skipped, so the rule
   // moves on to the date after.
@@ -119,7 +116,7 @@ export function RuleSheet({
           </div>
           <p className="text-sm text-muted-foreground">
             {cadencePhrase(rule.cadence, rule.startDate).replace(/^./, (c) => c.toUpperCase())}, since {long(rule.startDate)}
-            {rule.endDate ? ` · ends ${long(rule.endDate)}` : ""}
+            {isEnded ? ` · ${endedLabel(rule)}` : rule.endDate ? ` · ends ${long(rule.endDate)}` : ""}
             {rule.notes ? ` · “${rule.notes}”` : ""}
           </p>
           <div className="flex flex-wrap gap-1.5">
@@ -213,7 +210,7 @@ export function RuleSheet({
                   )}
                 </li>
               ))}
-              {entries.length === 0 && <li className="py-4 text-sm text-muted-foreground">Nothing yet. Its first one comes on {next ? long(next) : long(rule.startDate)}.</li>}
+              {entries.length === 0 && <li className="py-4 text-sm text-muted-foreground">{isEnded ? "It made none." : `Nothing yet. Its first one comes on ${long(next ?? rule.startDate)}.`}</li>}
             </ol>
           </div>
         }

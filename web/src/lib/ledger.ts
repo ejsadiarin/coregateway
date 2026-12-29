@@ -317,8 +317,27 @@ export function dueDatesWithin(rule: Rule, made: Set<string>, from: string, unti
 export const ruleLabel = (ruleId: string, rules: Map<string, Pick<Rule, "description">>) =>
   rules.get(ruleId)?.description || "rule";
 
-// ended tells a rule whose last date has passed.
-export const ended = (rule: Rule, from: string = today()) => !!rule.endDate && rule.endDate < from;
+// ended tells a rule that is over: its last date has passed, or it was ended
+// by hand (endingOf) today or before it started.
+export function ended(rule: Rule, from: string = today()): boolean {
+  if (!rule.endDate) return false;
+  if (rule.endDate < from) return true;
+  return !rule.active && (rule.endDate === from || rule.endDate === rule.startDate);
+}
+
+// endingOf is what ending a rule by hand saves. Its last date is today when
+// it has made today's entry, so that entry stays, else yesterday; but never
+// before its start, which corefinance refuses. Those dates alone can still
+// read as running (or, before the start, make an entry), so it is also
+// switched off.
+export function endingOf(rule: Rule, made: Set<string>, from: string = today()): { end_date: string; is_active: false } {
+  const last = made.has(from) ? from : ymd(addDays(parseISO(from), -1));
+  return { end_date: last < rule.startDate ? rule.startDate : last, is_active: false };
+}
+
+// endedLabel says when a rule that is over ended.
+export const endedLabel = (rule: Rule, from: string = today()) =>
+  rule.endDate! > from ? "ended before it started" : `ended ${format(parseISO(rule.endDate!), "MMM d, yyyy")}`;
 
 export function cadenceLabel(c: Cadence): string {
   return { daily: "Daily", weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" }[c];

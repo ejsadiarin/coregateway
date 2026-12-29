@@ -8,6 +8,8 @@ import {
   cleanNotes,
   clockOf,
   ended,
+  endedLabel,
+  endingOf,
   entryOf,
   hueOf,
   money,
@@ -283,6 +285,40 @@ describe("nextDue", () => {
     expect(nextDue(rule({ endDate: "2026-11-20" }), new Set(), "2026-11-14")).toBeUndefined();
     expect(ended(rule({ endDate: "2026-11-13" }), "2026-11-14")).toBe(true);
     expect(ended(rule({ endDate: "2026-11-14" }), "2026-11-14")).toBe(false);
+  });
+});
+
+describe("endingOf", () => {
+  const day = "2026-11-14";
+  // after is the rule as it reads back once its ending is saved.
+  const after = (r: Rule, made: string[] = []): Rule => {
+    const { end_date, is_active } = endingOf(r, new Set(made), day);
+    return { ...r, endDate: end_date, active: is_active };
+  };
+
+  it.each(["income", "expense"] as const)("ends an %s rule at once, whenever its last entry was or its first would be", (kind) => {
+    const cases: [string, Rule, string[], string][] = [
+      ["made today's entry, which stays", rule({ kind, startDate: "2026-10-14" }), ["2026-10-14", day], day],
+      ["started today", rule({ kind, startDate: day }), [day], day],
+      ["last made one before today", rule({ kind, startDate: "2026-10-20" }), ["2026-10-20"], "2026-11-13"],
+      ["hasn't started", rule({ kind, startDate: "2026-11-30" }), [], "2026-11-30"],
+    ];
+    for (const [name, r, made, end] of cases) {
+      const over = after(r, made);
+      expect(ended(over, day), name).toBe(true);
+      expect(nextDue(over, new Set(made), day), name).toBeUndefined();
+      expect(over.endDate, name).toBe(end); // never before the start, which corefinance refuses
+    }
+  });
+
+  it("says when it ended, or that it never started", () => {
+    expect(endedLabel(after(rule({ startDate: "2026-10-14" }), [day]), day)).toBe("ended Nov 14, 2026");
+    expect(endedLabel(after(rule({ startDate: "2026-11-30" })), day)).toBe("ended before it started");
+  });
+
+  it("leaves a paused rule that ends later paused", () => {
+    expect(ended(rule({ active: false, endDate: "2026-12-31" }), day)).toBe(false);
+    expect(ended(rule({ active: false }), day)).toBe(false);
   });
 });
 
