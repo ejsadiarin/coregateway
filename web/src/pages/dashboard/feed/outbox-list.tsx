@@ -8,6 +8,7 @@ import { noteBody } from "@/lib/outbox-notes";
 import type { EditShows } from "@/lib/outbox-edits";
 import type { QuestShows } from "@/lib/quests";
 import { noteTime } from "@/lib/feed";
+import { pageTitle } from "@/lib/note-page";
 import { money } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
@@ -86,6 +87,9 @@ const preview = (item: OutboxItem) => {
   if (item.kind === "record-tag-change") return `A tag on an ${kind}`;
   if (item.kind === "tag") return `New tag: #${shows?.tag?.name || (item.body as { name?: string }).name || ""}`;
   if (item.kind === "record-note" || item.kind === "record-sync") return "A new record's Feed note";
+  if (item.kind === "note-edit" && (item.body as { front?: string }).front !== undefined) {
+    return `Edited a page's properties: ${pageTitle(shows?.note?.text ?? "")}`;
+  }
   if (item.kind === "note-edit") return `Edited note: ${shows?.note?.text || "(no text)"}`;
   if (item.kind === "note-archive") {
     const archived = (item.body as { archived?: boolean }).archived;

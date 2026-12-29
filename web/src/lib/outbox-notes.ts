@@ -133,14 +133,16 @@ export const NOTE_EDIT_KINDS = new Set(["note-edit", "note-archive", "note-pin",
 const editedNote = (e: OutboxItem) => (e.shows as { note?: Note } | undefined)?.note;
 
 // withQueuedEdits is a note with its queued changes on it, in queue order:
-// a new text, archive or restore, pin, or page (with its text, if set). A pin or page already on
+// a new text or properties (with the date they give it), archive or restore, pin, or page (with its text, if set). A pin or page already on
 // the note keeps when it was made.
 export function withQueuedEdits(note: Note, edits: OutboxItem[]): Note {
   let out = note;
   for (const e of edits) {
     if (editedNote(e)?.id !== note.id) continue;
-    const body = e.body as { text?: string; archived?: boolean; pinned?: boolean; page?: boolean };
-    if (e.kind === "note-edit") out = { ...out, text: body.text ?? out.text };
+    const body = e.body as { text?: string; front?: string; archived?: boolean; pinned?: boolean; page?: boolean };
+    if (e.kind === "note-edit" && body.front !== undefined)
+      out = { ...out, front: body.front, posted_at: editedNote(e)?.posted_at ?? out.posted_at };
+    else if (e.kind === "note-edit") out = { ...out, text: body.text ?? out.text };
     else if (e.kind === "note-archive")
       out = { ...out, archived_at: body.archived ? (out.archived_at ?? e.made_at) : null };
     else if (e.kind === "note-pin") out = { ...out, pinned_at: body.pinned ? (out.pinned_at ?? e.made_at) : null };

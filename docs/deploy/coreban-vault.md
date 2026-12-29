@@ -190,7 +190,8 @@ or delete its copy.
 ---
 core_id: 3f0c…-…
 created: 2026-12-08T09:00:00Z
-tags: [travel]            # any key you add is kept
+date: 2026-12-08T17:00    # the page's properties: date, tags, any key
+tags: [travel]
 ---
 
 # Trip plan
@@ -204,6 +205,12 @@ Day one…
 - `core_id` links the file to its page. Remove it and the file becomes a
   new page. Copy a file and the copy becomes a new page.
 - `created` is written for people to read. The worker never reads it back.
+- Every other key is one of the page's properties, the same ones its
+  properties box shows in Core, and goes both ways (coreban#78). The later
+  edit wins as a whole; properties are not merged like text. A new `date`
+  moves the page in Pages and the Feed, never past now. Keys that were in a
+  file before Core kept properties (migration `00051`) are taken into its page
+  the next time the file changes on either side.
 - Everything from `<!-- core:attachments -->` down is Core's own section.
   Edits there are not read back.
 

@@ -5,6 +5,7 @@ import { ArrowLeft, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import {
   assetUrl,
   deleteJournalEntry,
+  describe,
   fetchJournalEntries,
   fetchJournalEntry,
   frontInner,
@@ -20,6 +21,7 @@ import {
   splitFront,
   uploadJournalAsset,
   validName,
+  whenOf,
   withDate,
   withDay,
   withFrontInner,
@@ -38,7 +40,8 @@ import { journalLink } from "@/hooks/use-journal";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
-import { JournalProperties } from "./journal-properties";
+import { PropertiesBox, PropertiesLine } from "./properties";
+import { useProperties } from "@/hooks/use-properties";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -129,6 +132,9 @@ export default function JournalEntryPage() {
   const text = draft ?? current ?? "";
   const { head, body } = splitFront(text);
   const { date, tags } = frontOf(text);
+  // The front matter's date, or the day in the name.
+  const day = describe(name, head, "").date;
+  const properties = useProperties(name);
   usePageTitle(name);
 
   const [title, setTitle] = useState(name);
@@ -240,6 +246,7 @@ export default function JournalEntryPage() {
       } else {
         await outbox.enqueue(journalRenameItem({ account: user.id, from: name, to, queue: outbox.items, now: new Date(), seq: nextSeq() }));
       }
+      properties.follow(to);
       navigate(journalLink(to), { replace: true, state: location.state });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't rename this entry");
@@ -417,18 +424,26 @@ export default function JournalEntryPage() {
           />
         </h1>
       </form>
-      <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-        <span role="status">{status}</span>
-      </p>
-      <JournalProperties
-        date={date}
+      <PropertiesLine
+        when={whenOf({ date: day })}
+        timed={!day.endsWith("T00:00")}
+        status={status}
         tags={tags}
-        inner={frontInner(text)}
-        knownTags={knownTags}
-        onDate={changeDate}
-        onTags={(next) => void edit((t) => withTags(t, next))}
-        onInner={(inner) => void edit((t) => withFrontInner(t, inner))}
+        open={properties.open}
+        onToggle={properties.toggle}
       />
+      {properties.drawn && (
+        <PropertiesBox
+          hidden={!properties.open}
+          date={date}
+          tags={tags}
+          inner={frontInner(text)}
+          knownTags={knownTags}
+          onDate={changeDate}
+          onTags={(next) => void edit((t) => withTags(t, next))}
+          onInner={(inner) => void edit((t) => withFrontInner(t, inner))}
+        />
+      )}
 
       {conflict && (
         <div role="status" className="mt-4 rounded-lg border border-dashed border-amber-500/50 px-3 py-2 text-sm">

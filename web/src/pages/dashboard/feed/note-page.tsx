@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
 import { ArrowLeft, Archive, FileMinus, FilePlus2, MessageSquareText, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import {
+  editNoteFront,
   editNoteText,
   feedKey,
   fetchNote,
@@ -16,6 +16,18 @@ import {
   type FeedData,
 } from "@/lib/feed";
 import { NEW_PAGE_TEXT, pageTitle } from "@/lib/note-page";
+import {
+  frontAsText,
+  frontFromText,
+  frontProblem,
+  frontWithDate,
+  frontWithTags,
+  pageDate,
+  pageTags,
+  postedWith,
+} from "@/lib/page-front";
+import { whenOf } from "@/lib/journal";
+import { wallNowIn } from "@/lib/kanban-schedule";
 import { splitPage, withBody, withTitle } from "@/lib/page-text";
 import { ATTACH_ACCEPT, isMedia } from "@/lib/attachments";
 import type { Embed } from "@/lib/markdown-embeds";
@@ -23,11 +35,14 @@ import { embedText, linkedNames } from "@/lib/page-attachments";
 import { attachToPage } from "@/lib/page-upload";
 import { useVimSettings } from "@/lib/vim-settings";
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
-import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
+import { noteFrontItem, notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
 import { AttachmentGrid, AttachmentViewer } from "./attachments";
 import { ConflictNotice } from "./conflict-notice";
 import { usePageRemoval } from "./page-removal";
+import { PropertiesBox, PropertiesLine } from "./properties";
+import { useProperties } from "@/hooks/use-properties";
+import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
@@ -181,8 +196,14 @@ export default function NotePage() {
     shownEverywhere(queryClient, done);
     return done;
   };
+  // sending is the last write of this page: one of its properties goes after it.
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
   const save = useMutation({
-    mutationFn: ({ note, text }: { note: Note; text: string }) => sendText(note, text),
+    mutationFn: ({ note, text }: { note: Note; text: string }) => {
+      const sent = sendText(note, text);
+      sending.current = sent.catch(() => {});
+      return sent;
+    },
     onError: (e: Error, { text }) => {
       // Not saved: it saves again with the next change.
       if (saved.current === text) saved.current = null;
@@ -229,6 +250,56 @@ export default function NotePage() {
       flush(true);
     };
   }, [flush]);
+
+  // The page's properties (#299), kept beside its text: an edit of one
+  // saves at once, after any typing still waiting, and sends no text.
+  const properties = useProperties(noteId);
+  const zone = useUserTimezone().data?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // The last properties sent, until the note shows them: a second edit
+  // made at once starts from them.
+  const frontSent = useRef<string | null>(null);
+  if (frontSent.current !== null && note?.front === frontSent.current) frontSent.current = null;
+  const editFront = async (edit: (front: string) => string) => {
+    if (!note || note.front === undefined || note.archived_at) return;
+    const before = frontSent.current ?? note.front;
+    const front = edit(before);
+    if (front === before) return;
+    const problem = frontProblem(front);
+    if (problem) return setError(problem);
+    setError("");
+    frontSent.current = front;
+    if (timer.current) clearTimeout(timer.current);
+    flush();
+    const send = sending.current.then(async () => {
+      // As it is after that typing was sent.
+      const now = new Date();
+      const base = { ...note, ...queryClient.getQueryData<Note>(noteKey(note.id)), text: saved.current ?? note.text };
+      const postedAt = postedWith({ ...base, front: before }, front, zone, now);
+      if (!outbox.enabled || !user) return shownEverywhere(queryClient, await editNoteFront(note.id, front));
+      const item = noteFrontItem({ account: user.id, note: base, front, postedAt, now, seq: nextSeq() });
+      await outbox.enqueue(item);
+      shownEverywhere(queryClient, (item.shows as EditShows).note!);
+    });
+    sending.current = send.catch(() => {});
+    try {
+      await send;
+      // Pages and the Feed are in date order.
+      if (!outbox.enabled || !user) void queryClient.invalidateQueries({ queryKey: feedKey });
+    } catch (e) {
+      if (frontSent.current === front) frontSent.current = null;
+      setError(e instanceof Error && e.message ? e.message : "Couldn't save this page's properties");
+    }
+  };
+  const changeDate = (wall: string) => {
+    if (wall > wallNowIn(new Date(), zone)) return setError("A page's date can't be in the future.");
+    void editFront((f) => frontWithDate(f, wall));
+  };
+  // The tags on the pages and notes this device has seen, to suggest.
+  const knownTags = useMemo(() => {
+    if (!properties.open) return [];
+    const seen = queryClient.getQueriesData<FeedData>({ queryKey: feedKey }).flatMap(([, d]) => (isFeedData(d) ? d.pages : []));
+    return [...new Set(seen.flatMap((p) => p.notes.flatMap(pageTags)))].sort((a, b) => a.localeCompare(b));
+  }, [properties.open, queryClient]);
 
   // attachFiles uploads files pasted, dropped or picked into the page, in
   // order, each to a line of its own at `at` (coregateway#166). Only the
@@ -308,7 +379,10 @@ export default function NotePage() {
   }
 
   const archived = !!note.archived_at;
-  const posted = new Date(note.posted_at);
+  // A coreban from before pages had properties sends none: no icon then.
+  const hasProperties = note.front !== undefined && !!note.page_made_at;
+  const date = pageDate(note, zone);
+  const tags = pageTags(note);
   const tooLong = text.length > MAX_PAGE_LENGTH;
   // A page longer than a note can't be a note again until it is shorter, so
   // its menu doesn't offer it.
@@ -426,17 +500,26 @@ export default function NotePage() {
         }}
         className="mt-4 block w-full resize-none overflow-hidden bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-muted-foreground/60 focus-visible:ring-0 md:text-3xl"
       />
-      <p className="mt-1 flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tabular-nums tracking-[0.18em] text-muted-foreground">
-        <time dateTime={note.posted_at}>{format(posted, "MMM d, yyyy · h:mm a")}</time>
-        {!archived && (
-          <>
-            <span aria-hidden>·</span>
-            <span role="status" className={cn(tooLong && "text-destructive")}>
-              {status}
-            </span>
-          </>
-        )}
-      </p>
+      <PropertiesLine
+        when={whenOf({ date })}
+        status={archived ? undefined : status}
+        statusClassName={cn(tooLong && "text-destructive")}
+        tags={tags}
+        open={properties.open}
+        onToggle={hasProperties && !archived ? properties.toggle : undefined}
+      />
+      {hasProperties && !archived && properties.drawn && (
+        <PropertiesBox
+          hidden={!properties.open}
+          date={date}
+          tags={tags}
+          inner={frontAsText(note, zone)}
+          knownTags={knownTags}
+          onDate={changeDate}
+          onTags={(next) => void editFront((f) => frontWithTags(f, next))}
+          onInner={(inner) => void editFront(() => frontFromText(inner))}
+        />
+      )}
 
       {archived && (
         <p className="mt-4 flex items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">

@@ -102,6 +102,39 @@ export function noteTextItem({
   });
 }
 
+// noteFrontItem is an edit of a page's properties (coreban#78), never of
+// its text. postedAt is where a new date in them puts the note.
+export function noteFrontItem({
+  account,
+  note,
+  front,
+  postedAt,
+  now,
+  seq,
+}: {
+  account: string;
+  note: Note;
+  front: string;
+  postedAt: string;
+  now: Date;
+  seq: number;
+}): OutboxItem {
+  const at = now.toISOString();
+  return item({
+    account,
+    id: note.id,
+    op: "front",
+    kind: "note-edit",
+    method: "PATCH",
+    path: `${NOTES_PATH}/${note.id}`,
+    body: { front, edited_at: at },
+    shows: { note: { ...note, front, posted_at: postedAt, updated_at: at } },
+    after: [note.id],
+    now,
+    seq,
+  });
+}
+
 // noteArchivedItem archives or restores a note. after names what it must
 // wait for: its own create, and a record's delete when it archives one.
 export function noteArchivedItem({

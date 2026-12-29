@@ -132,6 +132,11 @@ export const postNote = ({ text, attachments, replyTo }: { text: string; attachm
 export const editNoteText = (id: string, text: string, base: string) =>
   send("PATCH", `${notesUrl}/${id}`, { text, base }, "edit this note");
 
+// editNoteFront changes a note's properties, and nothing else of it; a new
+// date in them moves the note there (coreban#78).
+export const editNoteFront = (id: string, front: string) =>
+  send("PATCH", `${notesUrl}/${id}`, { front }, "edit this page's properties");
+
 // setNoteArchived archives or restores a note. Archiving an expense or
 // income note sends the content it last showed as its snapshot: the record
 // was deleted in corefinance just before.

@@ -235,6 +235,18 @@ line is the title, "Untitled page" while it has none. In pages and journal
 entries, a tap anywhere under the text goes on writing at its end, on a new
 line if it ends in an image or video (coregateway#259).
 
+**Properties of pages and journal entries** (coregateway#299). Both open with one
+quiet line under the title: the date, whether it is saved, and the tags. The icon
+at its far right shows and hides the box that edits them: the date, the tags, or
+all properties as text (`properties.tsx`, `src/hooks/use-properties.ts`). A
+journal entry's are its file's front matter. A page's are kept beside its text,
+never in it (`front`, coreban#78; `src/lib/page-front.ts`), so a page saved from
+a link takes them with its text unchanged. A page with no date of its own shows
+when it was posted; a new date moves it in Pages and the Feed and can't be in the
+future. The Pages list shows a page's tags, and finds pages by them (`#travel`).
+An edit goes through the Outbox queue like the rest; an archived page's are only
+shown.
+
 **Saving a link** (coregateway#287). In Pages, **Save a link** (also in the
 command palette) makes a page of an X post or thread, a YouTube video's
 description, or an article, with a copy of its images and of an X post's

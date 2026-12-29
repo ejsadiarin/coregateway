@@ -23,6 +23,10 @@ export interface Note {
   // it isn't. A page is read on its own screen and keeps its place in the
   // Feed.
   page_made_at?: string | null;
+  // The note's properties (coreban#78): its front matter's text, without
+  // the --- lines, kept beside the text and never in it. Absent from an
+  // older coreban and on a note still in the queue.
+  front?: string;
   // Where the note sits in the Feed: when it was posted, or for a budget
   // record's note the record's date (coreban ADR-0005).
   posted_at: string;

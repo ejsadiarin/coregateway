@@ -4,6 +4,7 @@ import {
   changedFields,
   noteArchivedItem,
   noteDeletedItem,
+  noteFrontItem,
   notePageItem,
   notePinnedItem,
   noteSnapshotItem,
@@ -16,6 +17,7 @@ import {
   recordTagItem,
   repointTagWrites,
 } from "@/lib/outbox-edits";
+import { withQueuedEdits } from "@/lib/outbox-notes";
 import { recordItems } from "@/lib/outbox-records";
 import type { Expense } from "@/types/api";
 import type { Note } from "@/types/feed";
@@ -48,6 +50,18 @@ describe("note writes", () => {
       state: "waiting",
     });
     expect(item.shows).toMatchObject({ note: { id: "n1", text: "new" } });
+  });
+
+  it("an edit of a page's properties sends them alone, never its text", () => {
+    const paged = { ...note, front: "", page_made_at: at };
+    const front = "date: 2026-01-05T7:30";
+    const item = noteFrontItem({ account: "u1", note: paged, front, postedAt: "2026-01-04T23:30:00.000Z", now, seq: 1 });
+    expect(item).toMatchObject({ kind: "note-edit", method: "PATCH", path: "/api/coreban/notes/n1", after: ["n1"] });
+    expect(item.body).toEqual({ front, edited_at: at });
+    // It shows on the note with its new date, and text queued beside it stays.
+    const typed = noteTextItem({ account: "u1", note: paged, text: "new", now, seq: 0 });
+    for (const queue of [[typed, item], [item, typed]])
+      expect(withQueuedEdits(paged, queue)).toMatchObject({ text: "new", front, posted_at: "2026-01-04T23:30:00.000Z" });
   });
 
   it("archive and restore send only archived and edit time", () => {

@@ -134,7 +134,14 @@ test("an entry's date and tags are edited as properties, the rest kept", async (
 
   await page.goto("/dashboard/feed/pages?view=journal");
   await page.getByRole("link", { name: new RegExp(title) }).click();
+  // Folded into the line under the title until the icon opens them.
   const props = page.getByRole("region", { name: "Properties" });
+  const icon = page.getByRole("button", { name: "Properties", exact: true });
+  await expect(page.getByText("Jun 4, 2022 · 2:37 PM")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Tags" })).toHaveText("#Daily");
+  await expect(props).toBeHidden();
+  await expect(icon).toHaveAttribute("aria-expanded", "false");
+  await icon.click();
   await expect(props.getByLabel("Date")).toHaveValue("2022-06-04T14:37");
   await expect(props).toContainText("#Daily");
 
@@ -157,6 +164,7 @@ test("an entry's date and tags are edited as properties, the rest kept", async (
     .poll(async () => readFile(movedFile, "utf8").catch(() => ""), { timeout: 15_000 })
     .toBe(`---\nid: ${moved}\naliases: []\ntags:\n  - Memories\ndate: 2022-06-05T08:15\n---\nBody\n`);
   expect((await readdir(journal)).includes(`${name}.md`)).toBe(false);
+  await expect(page.getByText("Jun 5, 2022 · 8:15 AM")).toBeVisible();
 
   // Everything else, as text.
   await props.getByRole("button", { name: "Edit all properties as text" }).click();
@@ -165,6 +173,15 @@ test("an entry's date and tags are edited as properties, the rest kept", async (
   await expect
     .poll(async () => readFile(movedFile, "utf8"), { timeout: 15_000 })
     .toBe(`---\nid: ${moved}\naliases:\n  - Trip\ntags:\n  - Memories\ndate: 2022-06-05T08:15\n---\nBody\n`);
+
+  // The icon hides them again, and they open closed the next time.
+  await icon.click();
+  await expect(props).toBeHidden();
+  await icon.click();
+  await expect(props).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Tags" })).toHaveText("#Memories");
+  await expect(props).toBeHidden();
 });
 
 test("an entry edited offline waits in the queue and reaches its file once online", async ({ page, context, consoleErrors }) => {

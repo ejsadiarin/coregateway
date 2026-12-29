@@ -5,6 +5,7 @@ import { format, isSameYear } from 'date-fns';
 import { Archive, FilePlus2, FileText, Link2, MoreHorizontal, Search, Trash2 } from 'lucide-react';
 import { fetchPages, pagesKey } from '@/lib/feed';
 import { pageSummary, shownPages } from '@/lib/note-page';
+import { pageTags } from '@/lib/page-front';
 import { useNewPage } from '@/hooks/use-new-page';
 import { useJournalStatus } from '@/hooks/use-journal';
 import { useAuth } from '@/contexts/auth-context';
@@ -56,6 +57,7 @@ function ViewSwitch({ view, onView }: { view: 'pages' | 'journal'; onView: (v: '
 function PageRow({ note, onArchive, onDelete }: { note: Note; onArchive: () => void; onDelete: () => void }) {
   const navigate = useNavigate();
   const { title, source, preview, cover } = useMemo(() => pageSummary(note), [note]);
+  const tags = useMemo(() => pageTags(note), [note]);
   const posted = new Date(note.posted_at);
   const to = `/dashboard/feed/pages/${note.id}`;
   const actions = [
@@ -95,6 +97,15 @@ function PageRow({ note, onArchive, onDelete }: { note: Note; onArchive: () => v
                   {preview && (
                     <span className="line-clamp-2 whitespace-pre-line break-words text-sm text-muted-foreground">
                       {preview}
+                    </span>
+                  )}
+                  {tags.length > 0 && (
+                    <span className="flex flex-wrap gap-1">
+                      {tags.map((t) => (
+                        <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                          #{t}
+                        </span>
+                      ))}
                     </span>
                   )}
                 </span>
@@ -158,7 +169,11 @@ export default function PagesPage() {
   });
   const all = useMemo(() => shownPages(query.data?.pages ?? []), [query.data]);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = words.length ? all.filter((n) => words.every((w) => n.text.toLowerCase().includes(w))) : all;
+  const shown = words.length ? all.filter((n) => {
+    // Its text and its tags, so #travel finds the pages tagged so.
+    const text = [n.text, ...pageTags(n).map((t) => `#${t}`)].join('\n').toLowerCase();
+    return words.every((w) => text.includes(w));
+  }) : all;
   const newPage = useNewPage();
   const removal = usePageRemoval();
   // Saving a link (coregateway#287); ?save opens it, as the palette does.

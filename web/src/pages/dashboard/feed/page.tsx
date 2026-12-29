@@ -1818,7 +1818,9 @@ export default function FeedPage() {
     // A write deleted elsewhere keeps its content for a copy.
     copy: (item) => {
       const shows = item.shows as EditShows | undefined;
-      if (shows?.note) void copyText(noteCopyText(shows.note, new Date().getFullYear(), categoryName));
+      const front = (item.body as { front?: string } | undefined)?.front;
+      if (front !== undefined) void copyText(front);
+      else if (shows?.note) void copyText(noteCopyText(shows.note, new Date().getFullYear(), categoryName));
       else if (shows?.record) {
         void copyText(`${shows.record.description || ""} · ${formatPeso(shows.record.amount, shows.record.currency)}`);
       }
