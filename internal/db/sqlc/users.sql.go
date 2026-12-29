@@ -71,7 +71,7 @@ INSERT INTO coregateway.users (
 ) VALUES (
     $1, $2, $3
 )
-RETURNING id, email, password_hash, role, created_at, updated_at, timezone
+RETURNING id, email, password_hash, role, created_at, updated_at, timezone, delete_after, erase_started_at, erased_at, erase_waiting_for
 `
 
 type CreateUserParams struct {
@@ -92,8 +92,26 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (Coregat
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Timezone,
+		&i.DeleteAfter,
+		&i.EraseStartedAt,
+		&i.ErasedAt,
+		&i.EraseWaitingFor,
 	)
 	return i, err
+}
+
+const deleteErasedUser = `-- name: DeleteErasedUser :execrows
+DELETE FROM coregateway.users
+WHERE id = $1 AND erased_at IS NOT NULL AND erase_started_at IS NOT NULL AND role <> 'admin'
+`
+
+// The only way a user's row goes.
+func (q *Queries) DeleteErasedUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteErasedUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :exec
@@ -126,13 +144,13 @@ func (q *Queries) DeleteSessionByTokenHash(ctx context.Context, tokenHash string
 	return err
 }
 
-const deleteUser = `-- name: DeleteUser :exec
-DELETE FROM coregateway.users
-WHERE id = $1
+const deleteUserApiKeys = `-- name: DeleteUserApiKeys :exec
+DELETE FROM coregateway.api_keys
+WHERE owner_user_id = $1
 `
 
-func (q *Queries) DeleteUser(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteUser, id)
+func (q *Queries) DeleteUserApiKeys(ctx context.Context, ownerUserID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserApiKeys, ownerUserID)
 	return err
 }
 
@@ -196,7 +214,7 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash string) (
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, password_hash, role, created_at, updated_at, timezone FROM coregateway.users
+SELECT id, email, password_hash, role, created_at, updated_at, timezone, delete_after, erase_started_at, erased_at, erase_waiting_for FROM coregateway.users
 WHERE id = $1 LIMIT 1
 `
 
@@ -211,12 +229,16 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (CoregatewayUser, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Timezone,
+		&i.DeleteAfter,
+		&i.EraseStartedAt,
+		&i.ErasedAt,
+		&i.EraseWaitingFor,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, role, created_at, updated_at, timezone FROM coregateway.users
+SELECT id, email, password_hash, role, created_at, updated_at, timezone, delete_after, erase_started_at, erased_at, erase_waiting_for FROM coregateway.users
 WHERE email = $1 LIMIT 1
 `
 
@@ -231,12 +253,69 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (Coregateway
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Timezone,
+		&i.DeleteAfter,
+		&i.EraseStartedAt,
+		&i.ErasedAt,
+		&i.EraseWaitingFor,
 	)
 	return i, err
 }
 
+const keepUser = `-- name: KeepUser :execrows
+UPDATE coregateway.users
+SET delete_after = NULL, updated_at = NOW()
+WHERE id = $1 AND delete_after IS NOT NULL AND erase_started_at IS NULL
+`
+
+// Undoes the mark, until erasing has started.
+func (q *Queries) KeepUser(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, keepUser, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listErasing = `-- name: ListErasing :many
+SELECT id, email, password_hash, role, created_at, updated_at, timezone, delete_after, erase_started_at, erased_at, erase_waiting_for FROM coregateway.users
+WHERE erase_started_at IS NOT NULL AND delete_after IS NOT NULL AND role <> 'admin'
+ORDER BY erase_started_at
+`
+
+func (q *Queries) ListErasing(ctx context.Context) ([]CoregatewayUser, error) {
+	rows, err := q.db.Query(ctx, listErasing)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CoregatewayUser{}
+	for rows.Next() {
+		var i CoregatewayUser
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.PasswordHash,
+			&i.Role,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Timezone,
+			&i.DeleteAfter,
+			&i.EraseStartedAt,
+			&i.ErasedAt,
+			&i.EraseWaitingFor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
-SELECT id, email, password_hash, role, created_at, updated_at, timezone FROM coregateway.users
+SELECT id, email, password_hash, role, created_at, updated_at, timezone, delete_after, erase_started_at, erased_at, erase_waiting_for FROM coregateway.users
 ORDER BY created_at DESC
 `
 
@@ -257,6 +336,10 @@ func (q *Queries) ListUsers(ctx context.Context) ([]CoregatewayUser, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Timezone,
+			&i.DeleteAfter,
+			&i.EraseStartedAt,
+			&i.ErasedAt,
+			&i.EraseWaitingFor,
 		); err != nil {
 			return nil, err
 		}
@@ -266,6 +349,44 @@ func (q *Queries) ListUsers(ctx context.Context) ([]CoregatewayUser, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const markUserForDeletion = `-- name: MarkUserForDeletion :execrows
+UPDATE coregateway.users
+SET delete_after = $2, updated_at = NOW()
+WHERE id = $1 AND role <> 'admin' AND delete_after IS NULL
+`
+
+type MarkUserForDeletionParams struct {
+	ID          uuid.UUID          `json:"id"`
+	DeleteAfter pgtype.Timestamptz `json:"delete_after"`
+}
+
+// Deleting a user (coregateway#279). Each of these leaves an admin alone.
+func (q *Queries) MarkUserForDeletion(ctx context.Context, arg MarkUserForDeletionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markUserForDeletion, arg.ID, arg.DeleteAfter)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const recordErasePass = `-- name: RecordErasePass :exec
+UPDATE coregateway.users
+SET erase_waiting_for = $1, erased_at = COALESCE(erased_at, $2::timestamptz)
+WHERE id = $3 AND erase_started_at IS NOT NULL
+`
+
+type RecordErasePassParams struct {
+	WaitingFor string             `json:"waiting_for"`
+	ErasedAt   pgtype.Timestamptz `json:"erased_at"`
+	ID         uuid.UUID          `json:"id"`
+}
+
+// The first pass that every service finished stays the one recorded.
+func (q *Queries) RecordErasePass(ctx context.Context, arg RecordErasePassParams) error {
+	_, err := q.db.Exec(ctx, recordErasePass, arg.WaitingFor, arg.ErasedAt, arg.ID)
+	return err
 }
 
 const setUserTimezone = `-- name: SetUserTimezone :one
@@ -287,6 +408,17 @@ func (q *Queries) SetUserTimezone(ctx context.Context, arg SetUserTimezoneParams
 	return timezone, err
 }
 
+const startDueErasures = `-- name: StartDueErasures :exec
+UPDATE coregateway.users
+SET erase_started_at = $1::timestamptz
+WHERE delete_after <= $1::timestamptz AND erase_started_at IS NULL AND role <> 'admin'
+`
+
+func (q *Queries) StartDueErasures(ctx context.Context, now pgtype.Timestamptz) error {
+	_, err := q.db.Exec(ctx, startDueErasures, now)
+	return err
+}
+
 const updateUser = `-- name: UpdateUser :one
 UPDATE coregateway.users
 SET
@@ -295,7 +427,7 @@ SET
     role = COALESCE($4, role),
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, email, password_hash, role, created_at, updated_at, timezone
+RETURNING id, email, password_hash, role, created_at, updated_at, timezone, delete_after, erase_started_at, erased_at, erase_waiting_for
 `
 
 type UpdateUserParams struct {
@@ -321,6 +453,10 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (Coregat
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Timezone,
+		&i.DeleteAfter,
+		&i.EraseStartedAt,
+		&i.ErasedAt,
+		&i.EraseWaitingFor,
 	)
 	return i, err
 }

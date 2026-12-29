@@ -21,24 +21,35 @@ type Querier interface {
 	CreateSession(ctx context.Context, arg CreateSessionParams) (CoregatewaySession, error)
 	// Users
 	CreateUser(ctx context.Context, arg CreateUserParams) (CoregatewayUser, error)
+	// The only way a user's row goes.
+	DeleteErasedUser(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteExpiredSessions(ctx context.Context) error
 	DeleteService(ctx context.Context, id uuid.UUID) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
-	DeleteUser(ctx context.Context, id uuid.UUID) error
+	DeleteUserApiKeys(ctx context.Context, ownerUserID uuid.UUID) error
 	DeleteUserSessions(ctx context.Context, userID uuid.UUID) error
 	ExtendSession(ctx context.Context, arg ExtendSessionParams) error
+	// A key stops working while its owner is being deleted (coregateway#279).
 	GetApiKeyByHash(ctx context.Context, keyHash string) (CoregatewayApiKey, error)
 	GetService(ctx context.Context, id uuid.UUID) (CoregatewayService, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (GetSessionByTokenHashRow, error)
 	GetUser(ctx context.Context, id uuid.UUID) (CoregatewayUser, error)
 	GetUserByEmail(ctx context.Context, email string) (CoregatewayUser, error)
+	// Undoes the mark, until erasing has started.
+	KeepUser(ctx context.Context, id uuid.UUID) (int64, error)
 	ListActiveServicesForHealthCheck(ctx context.Context) ([]ListActiveServicesForHealthCheckRow, error)
 	ListApiKeys(ctx context.Context) ([]ListApiKeysRow, error)
+	ListErasing(ctx context.Context) ([]CoregatewayUser, error)
 	ListServices(ctx context.Context) ([]CoregatewayService, error)
 	ListUsers(ctx context.Context) ([]CoregatewayUser, error)
+	// Deleting a user (coregateway#279). Each of these leaves an admin alone.
+	MarkUserForDeletion(ctx context.Context, arg MarkUserForDeletionParams) (int64, error)
+	// The first pass that every service finished stays the one recorded.
+	RecordErasePass(ctx context.Context, arg RecordErasePassParams) error
 	RevokeApiKey(ctx context.Context, id uuid.UUID) (int64, error)
 	SetUserTimezone(ctx context.Context, arg SetUserTimezoneParams) (pgtype.Text, error)
+	StartDueErasures(ctx context.Context, now pgtype.Timestamptz) error
 	TouchApiKeyLastUsed(ctx context.Context, id uuid.UUID) error
 	UpdateService(ctx context.Context, arg UpdateServiceParams) (CoregatewayService, error)
 	UpdateUser(ctx context.Context, arg UpdateUserParams) (CoregatewayUser, error)

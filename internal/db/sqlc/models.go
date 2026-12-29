@@ -49,11 +49,15 @@ type CoregatewaySession struct {
 }
 
 type CoregatewayUser struct {
-	ID           uuid.UUID          `json:"id"`
-	Email        string             `json:"email"`
-	PasswordHash pgtype.Text        `json:"password_hash"`
-	Role         string             `json:"role"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	Timezone     pgtype.Text        `json:"timezone"`
+	ID              uuid.UUID          `json:"id"`
+	Email           string             `json:"email"`
+	PasswordHash    pgtype.Text        `json:"password_hash"`
+	Role            string             `json:"role"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	Timezone        pgtype.Text        `json:"timezone"`
+	DeleteAfter     pgtype.Timestamptz `json:"delete_after"`
+	EraseStartedAt  pgtype.Timestamptz `json:"erase_started_at"`
+	ErasedAt        pgtype.Timestamptz `json:"erased_at"`
+	EraseWaitingFor string             `json:"erase_waiting_for"`
 }

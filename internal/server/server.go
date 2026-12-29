@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/ejsadiarin/coregateway/internal/auth"
@@ -14,6 +15,7 @@ import (
 	"github.com/ejsadiarin/coregateway/internal/services/coreban"
 	"github.com/ejsadiarin/coregateway/internal/services/coredraw"
 	"github.com/ejsadiarin/coregateway/internal/services/corefinance"
+	"github.com/ejsadiarin/coregateway/internal/services/owner"
 	"github.com/ejsadiarin/coregateway/internal/token"
 	"github.com/ejsadiarin/coregateway/internal/user"
 	"github.com/google/uuid"
@@ -76,8 +78,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 	s.KeysHandler = auth.NewKeysHandler(s.KeysService)
 	s.CorebanClient = coreban.New(cfg.CorebanURL)
 	users := user.NewService(queries)
-	// An admin who stops being one, or is deleted, first lets go of the
-	// page vault (coreban#60) and the journal (#177), as themselves.
+	// An admin who stops being one first lets go of the page vault (coreban#60) and the journal (#177), as themselves.
 	users.LeftAdmin = func(ctx context.Context, id uuid.UUID) error {
 		sign := func(id uuid.UUID) (string, error) {
 			return issuer.CreateUserToken(id, "gateway", nil, "coreban")
@@ -103,17 +104,36 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 30 * time.Second,
 	}
-	stop = func(context.Context) {}
+	background, stopBackground := context.WithCancel(context.Background())
+	stop = func(context.Context) { stopBackground() }
+	go eraser(cfg, queries, issuer).Run(background)
 	if folder != nil {
-		nightlyCtx, stopNightly := context.WithCancel(context.Background())
 		stop = func(ctx context.Context) {
-			stopNightly()
+			stopBackground()
 			folder.Close(ctx)
 		}
-		go folder.RunNightly(nightlyCtx)
+		go folder.RunNightly(background)
 		slog.Info("nightly database backup scheduled", "hour", backup.NightlyHour, "zone", backup.NightlyZone)
 	}
 	return srv, stop, nil
+}
+
+// eraser erases deleted users from every service that holds users' data
+// (coregateway#279). A new downstream service joins the list.
+func eraser(cfg *config.Config, queries *db.Queries, issuer *token.Issuer) *user.Eraser {
+	from := func(name, service, base, path string) user.ErasingService {
+		sign := func(id uuid.UUID) (string, error) {
+			return issuer.CreateUserToken(id, "gateway", []string{owner.Scope}, service)
+		}
+		return user.ErasingService{Name: name, Erase: func(ctx context.Context, id uuid.UUID) error {
+			return owner.Erase(ctx, strings.TrimSuffix(base, "/")+path, id, sign)
+		}}
+	}
+	return &user.Eraser{DB: queries, Now: time.Now, Services: []user.ErasingService{
+		from("Kanban and Feed", "coreban", cfg.CorebanURL, "/api/coreban/owner"),
+		from("Money", "corefinance", cfg.CorefinanceURL, "/api/budget/owner"),
+		from("Draw", "coredraw", cfg.CoredrawURL, "/api/coredraw/owner"),
+	}}
 }
 
 // backupFolder is nil, turning backups off, unless the owner connection

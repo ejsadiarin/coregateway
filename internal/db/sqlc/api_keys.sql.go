@@ -59,10 +59,13 @@ func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (Cor
 }
 
 const getApiKeyByHash = `-- name: GetApiKeyByHash :one
-SELECT id, key_prefix, key_hash, label, owner_user_id, scopes, expires_at, revoked_at, last_used_at, created_at, updated_at FROM coregateway.api_keys
-WHERE key_hash = $1 LIMIT 1
+SELECT id, key_prefix, key_hash, label, owner_user_id, scopes, expires_at, revoked_at, last_used_at, created_at, updated_at FROM coregateway.api_keys k
+WHERE k.key_hash = $1
+  AND NOT EXISTS (SELECT 1 FROM coregateway.users u WHERE u.id = k.owner_user_id AND u.delete_after IS NOT NULL)
+LIMIT 1
 `
 
+// A key stops working while its owner is being deleted (coregateway#279).
 func (q *Queries) GetApiKeyByHash(ctx context.Context, keyHash string) (CoregatewayApiKey, error) {
 	row := q.db.QueryRow(ctx, getApiKeyByHash, keyHash)
 	var i CoregatewayApiKey

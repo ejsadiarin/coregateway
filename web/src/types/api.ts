@@ -309,6 +309,11 @@ export interface User {
     email: string;
     role: UserRole;
     created_at: string;
+    // Only in the list of users, for one being deleted: when their data goes,
+    // whether that has started, and the services that haven't finished.
+    delete_after?: string;
+    erasing?: boolean;
+    waiting_for?: string;
 }
 
 export interface LoginRequest {

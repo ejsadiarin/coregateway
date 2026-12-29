@@ -150,9 +150,15 @@ identity). Scope cover (`KeyCoversScope`: `admin` covers everything,
 gates key-authed callers on top of the route role gates — sessions are
 fully exempt. The rules: self-profile reads and `/me` need identity only;
 `GET /api/users` (list), `GET /api/auth/keys` (list), other-user
-reads/updates, all writes (`POST`/`DELETE /api/users`,
+reads/updates, all writes (`POST`/`DELETE /api/users`, `POST /api/users/{id}/keep`,
 `POST`/`DELETE /api/auth/keys`, all of `/api/services/*`) require
 `admin` scope cover (403 otherwise, changes nothing).
+
+**A user being deleted** ([ADR-0011](adr/0011-deleting-a-user-waits-then-erases-everywhere.md))
+can't sign in (403), and their sessions and keys get a 401. An admin's
+`?user_id=` still reads them until erasing starts, then it is a 404. The scope
+`gateway:erase` is in the token of the gateway's own erase calls only: it isn't
+in the vocabulary, so no key can hold it.
 
 **No self-service minting** (since coregateway#200; it was allowed from
 c30f3ee): a non-admin session or key can't create, list or revoke keys.

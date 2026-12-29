@@ -2,6 +2,7 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -52,6 +53,10 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	user, err := h.service.Login(r.Context(), email, req.Password)
 	if err != nil {
 		slog.Error("auth.Handler.Login: failed", "error", err, "email", email)
+		if errors.Is(err, ErrBeingDeleted) {
+			helper.RespondErrorJSON(w, http.StatusForbidden, "This account is being deleted. If that's a mistake, ask an admin to keep it.")
+			return
+		}
 		helper.RespondErrorJSON(w, http.StatusUnauthorized, "Invalid email or password")
 		return
 	}

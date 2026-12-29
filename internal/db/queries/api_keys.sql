@@ -9,8 +9,11 @@ INSERT INTO coregateway.api_keys (
 RETURNING *;
 
 -- name: GetApiKeyByHash :one
-SELECT * FROM coregateway.api_keys
-WHERE key_hash = $1 LIMIT 1;
+-- A key stops working while its owner is being deleted (coregateway#279).
+SELECT * FROM coregateway.api_keys k
+WHERE k.key_hash = $1
+  AND NOT EXISTS (SELECT 1 FROM coregateway.users u WHERE u.id = k.owner_user_id AND u.delete_after IS NOT NULL)
+LIMIT 1;
 
 -- name: ListApiKeys :many
 SELECT id, key_prefix, label, owner_user_id, scopes, expires_at,

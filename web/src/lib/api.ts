@@ -121,6 +121,13 @@ function wrapPaginated<T>(data: T[], page: number = 1, pageSize: number = 50): P
 
 // Auth API Functions
 
+// refused is what the gateway said when it turned something down, or the
+// fallback when it said nothing.
+async function refused(res: Response, fallback: string): Promise<Error> {
+  const body = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+  return new Error(body?.error || body?.message || fallback);
+}
+
 export async function login(data: LoginRequest): Promise<User> {
   const res = await fetch(url + '/api/auth/login', {
     method: 'POST',
@@ -131,8 +138,7 @@ export async function login(data: LoginRequest): Promise<User> {
     body: JSON.stringify(data)
   });
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: 'Login failed' }));
-    throw new Error(error.message || 'Login failed');
+    throw await refused(res, 'Login failed');
   }
   return res.json();
 }
@@ -147,8 +153,7 @@ export async function register(data: RegisterRequest): Promise<User> {
     body: JSON.stringify(data)
   });
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: 'Registration failed' }));
-    throw new Error(error.message || 'Registration failed');
+    throw await refused(res, 'Registration failed');
   }
   return res.json();
 }
@@ -227,8 +232,7 @@ export async function createUser(data: CreateUserRequest): Promise<User> {
     body: JSON.stringify(data)
   });
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: 'Create user failed' }));
-    throw new Error(error.message || 'Create user failed');
+    throw await refused(res, 'Create user failed');
   }
   return res.json();
 }
@@ -243,10 +247,20 @@ export async function updateUser(id: string, data: UpdateUserRequest): Promise<U
     body: JSON.stringify(data)
   });
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: 'Update user failed' }));
-    throw new Error(error.message || 'Update user failed');
+    throw await refused(res, 'Update user failed');
   }
   return res.json();
+}
+
+// keepUser takes back a deletion while its week lasts.
+export async function keepUser(id: string): Promise<void> {
+  const res = await fetch(url + `/api/users/${id}/keep`, {
+    method: 'POST',
+    credentials: 'include'
+  });
+  if (!res.ok) {
+    throw await refused(res, "Couldn't keep this user");
+  }
 }
 
 export async function deleteUser(id: string): Promise<void> {
@@ -255,8 +269,7 @@ export async function deleteUser(id: string): Promise<void> {
     credentials: 'include'
   });
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ message: 'Delete user failed' }));
-    throw new Error(error.message || 'Delete user failed');
+    throw await refused(res, 'Delete user failed');
   }
 }
 

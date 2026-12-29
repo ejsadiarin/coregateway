@@ -104,5 +104,7 @@ export default defineConfig({
   },
   server: {
     port: 3000,
+    // A browser test's report landing there would reload the page under test.
+    watch: { ignored: ["**/playwright-report/**", "**/test-results/**"] },
   },
 });

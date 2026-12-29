@@ -47,3 +47,12 @@ export function useDeleteUser() {
         },
     });
 }
+
+export function useKeepUser() {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: (id: string) => api.keepUser(id),
+        // Refused, it is because the list is old: they are being erased.
+        onSettled: () => queryClient.invalidateQueries({ queryKey: ["users"] }),
+    });
+}

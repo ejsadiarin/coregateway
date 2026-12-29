@@ -81,11 +81,6 @@ func (q *keyAuthStubQuerier) UpdateUser(_ context.Context, arg db.UpdateUserPara
 
 func (q *keyAuthStubQuerier) DeleteUserSessions(context.Context, uuid.UUID) error { return nil }
 
-func (q *keyAuthStubQuerier) DeleteUser(_ context.Context, id uuid.UUID) error {
-	delete(q.users, id)
-	return nil
-}
-
 func (q *keyAuthStubQuerier) CreateSession(context.Context, db.CreateSessionParams) (db.CoregatewaySession, error) {
 	return db.CoregatewaySession{ID: uuid.New()}, nil
 }

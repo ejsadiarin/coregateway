@@ -102,6 +102,14 @@ _Avoid_: uptime, health, state
 A monitored service the gateway creates from its own config for a downstream it proxies to. It follows the configured URL and can be paused or tuned, but not deleted or repointed.
 _Avoid_: internal service, default service
 
+**Being deleted**:
+A user an admin has deleted, during the 7 days before their data goes: they can't sign in, their keys don't work, and an admin can still **keep** them. Their reminders and recurring entries carry on meanwhile, so a kept user has missed nothing. Never an admin.
+_Avoid_: disabled, deactivated, soft-deleted
+
+**Being erased**:
+What follows: every service is asked to delete all it holds of the user, again and again until each has. It can't be taken back. The user's row goes last.
+_Avoid_: purging, cleanup
+
 ### Backups
 
 **Backup**:

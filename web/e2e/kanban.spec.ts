@@ -223,14 +223,14 @@ test("the List view groups cards by column and the filter narrows both views", a
   const composer = page.getByRole("dialog", { name: "New card" });
   await composer.getByRole("textbox", { name: "Title" }).fill("Order cables");
   await composer.getByRole("button", { name: "Add a date" }).click();
-  await composer.getByLabel("Due", { exact: true }).fill("2026-12-24");
+  await composer.getByLabel("Due", { exact: true }).fill("2030-12-24");
   await composer.getByRole("button", { name: "Labels" }).click();
   await page.getByRole("menuitemcheckbox", { name: "infra" }).click();
   await page.keyboard.press("Escape");
   await expect(composer.getByRole("button", { name: "infra" })).toBeVisible();
   await composer.getByRole("button", { name: "Create" }).click();
   await expect(composer).toHaveCount(0);
-  await expect(main.getByRole("button", { name: /^Order cables, Todo, Due Thu 24 Dec, labels infra$/ })).toBeVisible();
+  await expect(main.getByRole("button", { name: /^Order cables, Todo, Due Tue 24 Dec 2030, labels infra$/ })).toBeVisible();
 
   // The List view: the same columns as groups, rows that open the card.
   await main.getByRole("group", { name: "View" }).getByRole("button", { name: "List" }).click();

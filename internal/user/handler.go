@@ -2,8 +2,10 @@ package user
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/ejsadiarin/coregateway/internal/auth"
 	"github.com/ejsadiarin/coregateway/internal/helper"
@@ -154,6 +156,8 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 			helper.RespondErrorJSON(w, http.StatusForbidden, err.Error())
 		case "user not found":
 			helper.RespondErrorJSON(w, http.StatusNotFound, err.Error())
+		case ErrBeingDeleted.Error():
+			helper.RespondErrorJSON(w, http.StatusConflict, err.Error())
 		case ErrAdminRelease.Error():
 			helper.RespondErrorJSON(w, http.StatusServiceUnavailable, err.Error())
 		default:
@@ -180,20 +184,39 @@ func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	slog.Debug("user.Handler.DeleteUser: request received", "id", id)
-	if err := h.service.DeleteUser(r.Context(), id, caller.ID, caller.Role); err != nil {
+	after, err := h.service.DeleteUser(r.Context(), id, caller.ID)
+	if err != nil {
 		slog.Error("user.Handler.DeleteUser: failed", "error", err, "id", id)
-		switch err.Error() {
-		case "cannot delete your own account", "cannot delete demo user":
+		switch {
+		case errors.Is(err, ErrDeleteAdmin):
+			helper.RespondErrorJSON(w, http.StatusConflict, err.Error())
+		case err.Error() == "cannot delete your own account", err.Error() == "cannot delete demo user":
 			helper.RespondErrorJSON(w, http.StatusBadRequest, err.Error())
-		case "user not found":
+		case err.Error() == "user not found":
 			helper.RespondErrorJSON(w, http.StatusNotFound, err.Error())
-		case ErrAdminRelease.Error():
-			helper.RespondErrorJSON(w, http.StatusServiceUnavailable, err.Error())
 		default:
 			helper.RespondErrorJSON(w, http.StatusInternalServerError, "Failed to delete user")
 		}
 		return
 	}
-	slog.Info("user.Handler.DeleteUser: user deleted", "id", id)
-	w.WriteHeader(http.StatusNoContent)
+	helper.RespondJSON(w, http.StatusOK, map[string]string{"delete_after": after.Format(time.RFC3339)})
+}
+
+// KeepUser takes back a deletion while its wait lasts.
+func (h *Handler) KeepUser(w http.ResponseWriter, r *http.Request) {
+	id, ok := helper.ParseUUID(w, r, "id")
+	if !ok {
+		return
+	}
+	switch err := h.service.KeepUser(r.Context(), id); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, ErrErasing), errors.Is(err, ErrNotDeleting):
+		helper.RespondErrorJSON(w, http.StatusConflict, err.Error())
+	case err.Error() == "user not found":
+		helper.RespondErrorJSON(w, http.StatusNotFound, err.Error())
+	default:
+		slog.Error("user.Handler.KeepUser: failed", "error", err, "id", id)
+		helper.RespondErrorJSON(w, http.StatusInternalServerError, "Failed to keep the user")
+	}
 }

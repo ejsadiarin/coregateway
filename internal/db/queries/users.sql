@@ -36,9 +36,42 @@ SET timezone = $2, updated_at = NOW()
 WHERE id = $1
 RETURNING timezone;
 
--- name: DeleteUser :exec
+-- Deleting a user (coregateway#279). Each of these leaves an admin alone.
+-- name: MarkUserForDeletion :execrows
+UPDATE coregateway.users
+SET delete_after = $2, updated_at = NOW()
+WHERE id = $1 AND role <> 'admin' AND delete_after IS NULL;
+
+-- name: KeepUser :execrows
+-- Undoes the mark, until erasing has started.
+UPDATE coregateway.users
+SET delete_after = NULL, updated_at = NOW()
+WHERE id = $1 AND delete_after IS NOT NULL AND erase_started_at IS NULL;
+
+-- name: StartDueErasures :exec
+UPDATE coregateway.users
+SET erase_started_at = sqlc.arg(now)::timestamptz
+WHERE delete_after <= sqlc.arg(now)::timestamptz AND erase_started_at IS NULL AND role <> 'admin';
+
+-- name: ListErasing :many
+SELECT * FROM coregateway.users
+WHERE erase_started_at IS NOT NULL AND delete_after IS NOT NULL AND role <> 'admin'
+ORDER BY erase_started_at;
+
+-- name: RecordErasePass :exec
+-- The first pass that every service finished stays the one recorded.
+UPDATE coregateway.users
+SET erase_waiting_for = sqlc.arg(waiting_for), erased_at = COALESCE(erased_at, sqlc.narg(erased_at)::timestamptz)
+WHERE id = sqlc.arg(id) AND erase_started_at IS NOT NULL;
+
+-- name: DeleteErasedUser :execrows
+-- The only way a user's row goes.
 DELETE FROM coregateway.users
-WHERE id = $1;
+WHERE id = $1 AND erased_at IS NOT NULL AND erase_started_at IS NOT NULL AND role <> 'admin';
+
+-- name: DeleteUserApiKeys :exec
+DELETE FROM coregateway.api_keys
+WHERE owner_user_id = $1;
 
 -- name: CountAdmins :one
 SELECT COUNT(*) FROM coregateway.users WHERE role = 'admin';

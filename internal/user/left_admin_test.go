@@ -11,7 +11,7 @@ import (
 	sqlc "github.com/ejsadiarin/coregateway/internal/db/sqlc"
 )
 
-// An admin who stops being one, or is deleted, first lets go of what only
+// An admin who stops being one first lets go of what only
 // an admin may hold: coreban's page vault (coreban#60).
 
 func adminStore(role string, updated *bool) *mockQuerier {
@@ -49,14 +49,6 @@ func TestARoleChangeWaitsForTheRelease(t *testing.T) {
 	_, err := s.UpdateUser(context.Background(), uuid.New(), UpdateParams{Role: &user}, true)
 	if !errors.Is(err, ErrAdminRelease) || updated {
 		t.Fatalf("err %v, updated %v", err, updated)
-	}
-	deleted := false
-	q := adminStore(auth.RoleAdmin, &updated)
-	q.deleteUserFn = func(context.Context, uuid.UUID) error { deleted = true; return nil }
-	s = NewService(q)
-	s.LeftAdmin = func(context.Context, uuid.UUID) error { return errors.New("coreban is down") }
-	if err := s.DeleteUser(context.Background(), uuid.New(), uuid.New(), auth.RoleAdmin); !errors.Is(err, ErrAdminRelease) || deleted {
-		t.Fatalf("delete: err %v, deleted %v", err, deleted)
 	}
 }
 

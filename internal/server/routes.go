@@ -64,6 +64,7 @@ func (s *Server) RegisterRoutes(cfg *config.Config) http.Handler {
 		r.With(auth.RequireKeyScope("admin")).Get("/api/users", s.UserHandler.ListUsers)
 		r.With(auth.RequireKeyScope("admin")).Post("/api/users", s.UserHandler.CreateUser)
 		r.With(auth.RequireKeyScope("admin")).Delete("/api/users/{id}", s.UserHandler.DeleteUser)
+		r.With(auth.RequireKeyScope("admin")).Post("/api/users/{id}/keep", s.UserHandler.KeepUser)
 	})
 	r.With(auth.RequireIdentity(s.AuthService, s.KeysService)).Get("/api/users/{id}", s.UserHandler.GetUser)
 	r.With(auth.RequireIdentity(s.AuthService, s.KeysService)).Put("/api/users/{id}", s.UserHandler.UpdateUser)

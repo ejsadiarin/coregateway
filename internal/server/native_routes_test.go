@@ -67,10 +67,9 @@ func (q *nativeStubQuerier) UpdateUser(_ context.Context, arg db.UpdateUserParam
 
 func (q *nativeStubQuerier) DeleteUserSessions(context.Context, uuid.UUID) error { return nil }
 
-func (q *nativeStubQuerier) DeleteUser(_ context.Context, id uuid.UUID) error {
-	q.deleted = append(q.deleted, id)
-	delete(q.users, id)
-	return nil
+func (q *nativeStubQuerier) MarkUserForDeletion(_ context.Context, arg db.MarkUserForDeletionParams) (int64, error) {
+	q.deleted = append(q.deleted, arg.ID)
+	return 1, nil
 }
 
 func (q *nativeStubQuerier) CreateService(_ context.Context, arg db.CreateServiceParams) (db.CoregatewayService, error) {
@@ -233,8 +232,8 @@ func TestNativeUserRoutesMatrix(t *testing.T) {
 	t.Run("admin delete other succeeds", func(t *testing.T) {
 		h, q, adminID, _, victimID := newRouter(t)
 		rec := doNative(t, h, auth.RoleAdmin, adminID, http.MethodDelete, "/api/users/"+victimID.String(), "")
-		if rec.Code != http.StatusNoContent {
-			t.Errorf("status = %d, want 204", rec.Code)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "delete_after") {
+			t.Errorf("status = %d, body %s, want 200 with the date", rec.Code, rec.Body)
 		}
 		if len(q.deleted) != 1 || q.deleted[0] != victimID {
 			t.Errorf("deleted = %v, want [%s]", q.deleted, victimID)

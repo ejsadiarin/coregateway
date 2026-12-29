@@ -102,9 +102,11 @@ test("an image pasted into a page lands on its line, in the vault and the bucket
       timeout: 20_000,
     })
     .toBe(true);
-  const md = await readFile(path.join(vault, `${title}.md`), "utf8");
-  expect(md).toContain(`\nFirst line\n![](attachments/${escaped}`);
-  expect(md).not.toContain("core:attachments");
+  // A sync between the upload and the page's save lists the file at the end;
+  // the next one has it in place.
+  const md = () => readFile(path.join(vault, `${title}.md`), "utf8");
+  await expect.poll(md, { timeout: 20_000 }).toContain(`\nFirst line\n![](attachments/${escaped}`);
+  expect(await md()).not.toContain("core:attachments");
 
   // In the bucket, as WebP.
   const note = (await (await page.request.get(`${api}/api/coreban/notes/${id}`)).json()) as {

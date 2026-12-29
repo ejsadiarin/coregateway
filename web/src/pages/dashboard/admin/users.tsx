@@ -7,6 +7,7 @@ import {
     Plus,
     Pencil,
     Trash2,
+    Undo2,
     AlertCircle,
     User,
     Users,
@@ -42,8 +43,21 @@ import {
 } from "@/components/ui/select";
 import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
 import { useAuth } from "@/contexts/auth-context";
-import { useUsers, useCreateUser, useUpdateUser, useDeleteUser } from "@/hooks/use-users";
+import { useUsers, useCreateUser, useUpdateUser, useDeleteUser, useKeepUser } from "@/hooks/use-users";
 import type { User as UserType, UserRole, UpdateUserRequest } from "@/types/api";
+
+// DeletionState says what is happening to a user being deleted.
+function DeletionState({ user }: { user: UserType }) {
+    return (
+        <p className="mt-1 whitespace-normal text-xs font-normal text-destructive" role="status">
+            {!user.erasing
+                ? `Signed out. Everything of theirs is deleted on ${format(new Date(user.delete_after!), "MMM d, h:mm a")}`
+                : user.waiting_for
+                  ? `Being deleted. Waiting for ${user.waiting_for} to answer`
+                  : "Being deleted"}
+        </p>
+    );
+}
 
 export default function UsersPage() {
     const navigate = useNavigate();
@@ -52,6 +66,7 @@ export default function UsersPage() {
     const createUser = useCreateUser();
     const updateUser = useUpdateUser();
     const deleteUser = useDeleteUser();
+    const keepUser = useKeepUser();
 
     const [searchQuery, setSearchQuery] = useState("");
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -93,6 +108,7 @@ export default function UsersPage() {
 
     const openDeleteModal = (user: UserType) => {
         setSelectedUser(user);
+        setFormError("");
         setIsDeleteModalOpen(true);
     };
 
@@ -254,6 +270,13 @@ export default function UsersPage() {
                 </Alert>
             )}
 
+            {keepUser.isError && (
+                <Alert variant="destructive" className="mb-6">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertDescription>{keepUser.error.message}</AlertDescription>
+                </Alert>
+            )}
+
             {/* Users Table */}
             <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -294,17 +317,33 @@ export default function UsersPage() {
                                                 </Badge>
                                             )}
                                         </div>
+                                        {user.delete_after && <DeletionState user={user} />}
                                     </TableCell>
                                     <TableCell>{getRoleBadge(user.role)}</TableCell>
                                     <TableCell className="text-muted-foreground">
                                         {format(new Date(user.created_at), "MMM d, yyyy")}
                                     </TableCell>
                                     <TableCell className="text-right">
+                                        {user.delete_after ? (
+                                            !user.erasing && (
+                                                <Button
+                                                    variant="outline"
+                                                    className="min-h-11"
+                                                    disabled={keepUser.isPending}
+                                                    onClick={() => keepUser.mutate(user.id)}
+                                                >
+                                                    <Undo2 className="w-4 h-4" aria-hidden />
+                                                    Keep
+                                                    <span className="sr-only">{user.email}</span>
+                                                </Button>
+                                            )
+                                        ) : (
                                         <div className="flex items-center justify-end gap-2">
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
                                                 onClick={() => openEditModal(user)}
+                                                aria-label={`Edit ${user.email}`}
                                                 className="text-muted-foreground hover:text-primary"
                                             >
                                                 <Pencil className="w-4 h-4" />
@@ -313,12 +352,15 @@ export default function UsersPage() {
                                                 variant="ghost"
                                                 size="icon"
                                                 onClick={() => openDeleteModal(user)}
-                                                disabled={isCurrentUser(user) || isDemoUser(user)}
+                                                disabled={isCurrentUser(user) || isDemoUser(user) || user.role === "admin"}
+                                                aria-label={`Delete ${user.email}`}
+                                                title={user.role === "admin" ? "An admin can't be deleted: change their role first" : undefined}
                                                 className="text-muted-foreground hover:text-destructive disabled:opacity-30"
                                             >
                                                 <Trash2 className="w-4 h-4" />
                                             </Button>
                                         </div>
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             ))
@@ -462,11 +504,16 @@ export default function UsersPage() {
                     <DialogHeader>
                         <DialogTitle>Delete User</DialogTitle>
                         <DialogDescription>
-                            Are you sure you want to delete{" "}
-                            <span className="font-medium text-foreground">{selectedUser?.email}</span>?
-                            This action cannot be undone.
+                            <span className="font-medium text-foreground">{selectedUser?.email}</span> is signed out at
+                            once and can't sign in again. In 7 days everything of theirs is deleted for good: boards,
+                            notes, photos, reminders, money and drawings.
                         </DialogDescription>
                     </DialogHeader>
+                    <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                        <li>Until then you can keep them, from this page.</li>
+                        <li>Their reminders still ring and their recurring entries are still added during those 7 days.</li>
+                        <li>Backups hold their data for longer, until the backups expire.</li>
+                    </ul>
                     {formError && (
                         <Alert variant="destructive">
                             <AlertCircle className="h-4 w-4" />

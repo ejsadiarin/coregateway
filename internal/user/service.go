@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/ejsadiarin/coregateway/internal/auth"
 	"github.com/ejsadiarin/coregateway/internal/crypto"
@@ -24,13 +25,13 @@ type UpdateParams struct {
 type Service struct {
 	db sqlc.Querier
 	// LeftAdmin lets go of what only an admin may hold, before an admin's
-	// role changes or the admin is deleted: today, coreban's page vault
-	// (coreban#60). If it fails, the change doesn't happen. nil: nothing.
+	// role changes: coreban's page vault (coreban#60) and the journal. If it
+	// fails, the change doesn't happen. nil: nothing.
 	LeftAdmin func(ctx context.Context, id uuid.UUID) error
 }
 
 // ErrAdminRelease is returned when what an admin holds couldn't be let go
-// of, so their role change or deletion didn't happen.
+// of, so their role change didn't happen.
 var ErrAdminRelease = errors.New("couldn't release what this admin holds (the page vault or the journal); try again")
 
 // leaveAdmin runs LeftAdmin for an admin about to stop being one.
@@ -49,21 +50,36 @@ func NewService(db sqlc.Querier) *Service {
 	return &Service{db: db}
 }
 
-func (s *Service) ListUsers(ctx context.Context) ([]*usertypes.User, error) {
+// Listed is a user as the Users page shows them. The three fields are there
+// only for one being deleted.
+type Listed struct {
+	*usertypes.User
+	// DeleteAfter is when their data starts to be erased.
+	DeleteAfter string `json:"delete_after,omitempty"`
+	// Erasing: that has started, and they can't be kept any more.
+	Erasing bool `json:"erasing,omitempty"`
+	// WaitingFor names the services that haven't erased them yet.
+	WaitingFor string `json:"waiting_for,omitempty"`
+}
+
+func (s *Service) ListUsers(ctx context.Context) ([]Listed, error) {
 	slog.Debug("user.Service.ListUsers")
 	users, err := s.db.ListUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	res := make([]*usertypes.User, len(users))
+	res := make([]Listed, len(users))
 	for i, u := range users {
-		res[i] = &usertypes.User{
+		res[i] = Listed{Erasing: u.EraseStartedAt.Valid, WaitingFor: u.EraseWaitingFor, User: &usertypes.User{
 			Id:        u.ID.String(),
 			Email:     u.Email,
 			Role:      u.Role,
 			CreatedAt: u.CreatedAt.Time.Format("2006-01-02T15:04:05Z07:00"),
 			UpdatedAt: u.UpdatedAt.Time.Format("2006-01-02T15:04:05Z07:00"),
+		}}
+		if u.DeleteAfter.Valid {
+			res[i].DeleteAfter = u.DeleteAfter.Time.Format(time.RFC3339)
 		}
 	}
 	return res, nil
@@ -133,6 +149,9 @@ func (s *Service) UpdateUser(ctx context.Context, id uuid.UUID, params UpdatePar
 		}
 		return nil, err
 	}
+	if current.DeleteAfter.Valid {
+		return nil, ErrBeingDeleted
+	}
 	if params.Role != nil && current.Role == auth.RoleAdmin && *params.Role != auth.RoleAdmin {
 		if err := s.leaveAdmin(ctx, id); err != nil {
 			return nil, err
@@ -172,38 +191,75 @@ func (s *Service) UpdateUser(ctx context.Context, id uuid.UUID, params UpdatePar
 	}, nil
 }
 
-func (s *Service) DeleteUser(ctx context.Context, id, callerID uuid.UUID, callerRole string) error {
+// Why a user can't be deleted, kept or changed.
+var (
+	ErrDeleteAdmin  = errors.New("an admin can't be deleted: change their role first")
+	ErrBeingDeleted = errors.New("this user is being deleted: keep them first")
+	ErrErasing      = errors.New("too late: their data is already being erased")
+	ErrNotDeleting  = errors.New("this user isn't being deleted")
+)
+
+// DeleteUser locks a user out at once and marks them for erasing after
+// DeleteWait (coregateway#279); until then KeepUser undoes it. The Eraser does
+// the rest. It returns when their data goes. Deleting one twice changes
+// nothing: the first date stands.
+func (s *Service) DeleteUser(ctx context.Context, id, callerID uuid.UUID) (time.Time, error) {
 	slog.Debug("user.Service.DeleteUser", "id", id)
 	if callerID == id {
-		return errors.New("cannot delete your own account")
+		return time.Time{}, errors.New("cannot delete your own account")
 	}
 
 	user, err := s.db.GetUser(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errors.New("user not found")
+			return time.Time{}, errors.New("user not found")
 		}
-		return err
+		return time.Time{}, err
+	}
+	switch {
+	case user.Email == auth.DemoUserEmail:
+		return time.Time{}, errors.New("cannot delete demo user")
+	case user.Role == auth.RoleAdmin:
+		return time.Time{}, ErrDeleteAdmin
+	case user.DeleteAfter.Valid:
+		return user.DeleteAfter.Time, nil
 	}
 
-	if user.Email == auth.DemoUserEmail {
-		return errors.New("cannot delete demo user")
+	after := time.Now().Add(DeleteWait)
+	n, err := s.db.MarkUserForDeletion(ctx, sqlc.MarkUserForDeletionParams{ID: id, DeleteAfter: stamp(after)})
+	if err != nil {
+		return time.Time{}, err
 	}
-
-	if user.Role == auth.RoleAdmin {
-		if err := s.leaveAdmin(ctx, id); err != nil {
-			return err
-		}
+	if n == 0 {
+		return time.Time{}, errors.New("the user changed meanwhile; look again")
 	}
-
+	// The mark alone ends them; the rows needn't wait.
 	if err := s.db.DeleteUserSessions(ctx, id); err != nil {
 		slog.Warn("user.Service.DeleteUser: failed to delete user sessions", "error", err, "id", id)
 	}
+	slog.Info("user.Service.DeleteUser: user marked for deletion", "id", id, "delete_after", after)
+	return after, nil
+}
 
-	if err := s.db.DeleteUser(ctx, id); err != nil {
+// KeepUser undoes DeleteUser while the wait lasts. They sign in again with
+// their password; their API keys work again.
+func (s *Service) KeepUser(ctx context.Context, id uuid.UUID) error {
+	n, err := s.db.KeepUser(ctx, id)
+	if err != nil {
 		return err
 	}
-
-	slog.Info("user.Service.DeleteUser: user deleted", "id", id)
-	return nil
+	if n > 0 {
+		slog.Info("user.Service.KeepUser: user kept", "id", id)
+		return nil
+	}
+	user, err := s.db.GetUser(ctx, id)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return errors.New("user not found")
+	case err != nil:
+		return err
+	case user.EraseStartedAt.Valid:
+		return ErrErasing
+	}
+	return ErrNotDeleting
 }

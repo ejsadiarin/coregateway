@@ -352,7 +352,8 @@ coregateway/
 | POST | `/api/users` | Create user |
 | GET | `/api/users/{id}` | Get user by ID |
 | PUT | `/api/users/{id}` | Update user |
-| DELETE | `/api/users/{id}` | Delete user |
+| DELETE | `/api/users/{id}` | Delete a user: locked out at once, everything of theirs erased from every service after 7 days ([ADR-0011](docs/adr/0011-deleting-a-user-waits-then-erases-everywhere.md)). Never an admin |
+| POST | `/api/users/{id}/keep` | Take a deletion back within those 7 days |
 
 ### Services
 

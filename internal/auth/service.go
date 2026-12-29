@@ -77,6 +77,10 @@ func (s *Service) Login(ctx context.Context, email, password string) (*usertypes
 		return nil, fmt.Errorf("invalid email or password")
 	}
 
+	if user.DeleteAfter.Valid {
+		return nil, ErrBeingDeleted
+	}
+
 	slog.Info("auth.Service.Login: user authenticated", "email", email)
 
 	return &usertypes.User{
@@ -117,6 +121,10 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 	tokenHash := crypto.HashSessionToken(token)
 	return s.queries.DeleteSessionByTokenHash(ctx, tokenHash)
 }
+
+// ErrBeingDeleted means the password is right, but an admin has deleted the
+// account and it is waiting to be erased (coregateway#279).
+var ErrBeingDeleted = errors.New("this account is being deleted")
 
 // ErrSessionInvalid means the session token is unknown, expired, or its user
 // is gone: the client is signed out. Any other GetSessionUser error is the
@@ -164,6 +172,9 @@ func (s *Service) GetSessionUser(ctx context.Context, token string) (*usertypes.
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to get user: %w", err)
 	}
+	if user.DeleteAfter.Valid {
+		return nil, 0, ErrSessionInvalid
+	}
 
 	var renewed time.Duration
 	if expiresAt, window, due := sessionRenewal(session.ExpiresAt.Time, time.Now()); due {
@@ -201,6 +212,11 @@ func (s *Service) LookupUser(ctx context.Context, id uuid.UUID) (UserRecord, err
 	user, err := s.queries.GetUser(ctx, id)
 	if err != nil {
 		return UserRecord{}, fmt.Errorf("failed to look up user: %w", err)
+	}
+	// While they wait, an admin can still read and export their data. Once
+	// erasing starts, a read would write their timezone back.
+	if user.EraseStartedAt.Valid {
+		return UserRecord{}, fmt.Errorf("user is being erased: %w", pgx.ErrNoRows)
 	}
 	return UserRecord{Role: user.Role, Timezone: timezone.Effective(user.Timezone)}, nil
 }

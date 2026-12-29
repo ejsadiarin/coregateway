@@ -38,6 +38,7 @@ Replace `coreban` / `COREBAN_URL` with the new service name throughout.
 | 2 | `internal/config/config.go` | `CorebanURL string` + `getEnv("COREBAN_URL", …)` |
 | 3 | `internal/services/coreban/client.go` | Reverse-proxy client (copy `coredraw`) |
 | 4 | `internal/server/server.go` | `CorebanClient` field + init in `New()` |
+| 4b | `internal/server/server.go`, the service | If it holds users' data: `DELETE /api/<service>/owner` in the service (copy `services/coredraw/internal/erase`) and a line in `eraser`, or a deleted user's data stays there ([ADR-0011](adr/0011-deleting-a-user-waits-then-erases-everywhere.md)) |
 | 5 | `internal/server/routes.go` | `/api/coreban` route with `EdgeIdentity("coreban", …)` + `RequireServiceKeyScope("coreban")` |
 | 6 | `.env.example`, `.env`, `compose.yml` | `COREBAN_URL`, `JWT_AUDIENCE` gains `coreban` |
 | 7 | `compose.yml` | `coreban-api` service block; optional `web.depends_on` |

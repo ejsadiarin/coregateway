@@ -11,11 +11,12 @@ import (
 )
 
 type mockQuerier struct {
+	sqlc.Querier     // what no test here calls
 	getUserFn        func(ctx context.Context, id uuid.UUID) (sqlc.CoregatewayUser, error)
 	getByEmailFn     func(ctx context.Context, email string) (sqlc.CoregatewayUser, error)
 	createUserFn     func(ctx context.Context, arg sqlc.CreateUserParams) (sqlc.CoregatewayUser, error)
 	updateUserFn     func(ctx context.Context, arg sqlc.UpdateUserParams) (sqlc.CoregatewayUser, error)
-	deleteUserFn     func(ctx context.Context, id uuid.UUID) error
+	markFn           func(arg sqlc.MarkUserForDeletionParams) (int64, error)
 	deleteSessionsFn func(ctx context.Context, userID uuid.UUID) error
 	listUsersFn      func(ctx context.Context) ([]sqlc.CoregatewayUser, error)
 }
@@ -47,11 +48,11 @@ func (m *mockQuerier) UpdateUser(ctx context.Context, arg sqlc.UpdateUserParams)
 func (m *mockQuerier) SetUserTimezone(_ context.Context, arg sqlc.SetUserTimezoneParams) (pgtype.Text, error) {
 	return arg.Timezone, nil
 }
-func (m *mockQuerier) DeleteUser(_ context.Context, id uuid.UUID) error {
-	if m.deleteUserFn != nil {
-		return m.deleteUserFn(context.Background(), id)
+func (m *mockQuerier) MarkUserForDeletion(_ context.Context, arg sqlc.MarkUserForDeletionParams) (int64, error) {
+	if m.markFn != nil {
+		return m.markFn(arg)
 	}
-	return nil
+	return 1, nil
 }
 func (m *mockQuerier) DeleteUserSessions(_ context.Context, userID uuid.UUID) error {
 	if m.deleteSessionsFn != nil {
@@ -173,7 +174,7 @@ func TestDeleteUser_CannotDeleteSelf(t *testing.T) {
 	mock := &mockQuerier{}
 	svc := NewService(mock)
 	callerID := uuid.New()
-	err := svc.DeleteUser(context.Background(), callerID, callerID, "admin")
+	_, err := svc.DeleteUser(context.Background(), callerID, callerID)
 	if err == nil {
 		t.Fatal("expected self-delete error")
 	}
@@ -191,7 +192,7 @@ func TestDeleteUser_CannotDeleteDemo(t *testing.T) {
 	}
 	svc := NewService(mock)
 	callerID := uuid.New()
-	err := svc.DeleteUser(context.Background(), demoID, callerID, "admin")
+	_, err := svc.DeleteUser(context.Background(), demoID, callerID)
 	if err == nil {
 		t.Fatal("expected demo-delete error")
 	}
