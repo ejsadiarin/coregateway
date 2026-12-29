@@ -14,7 +14,7 @@ Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. Directories under `
 
 ### Homelab vault: `~/vault/core`, and the journal's metadata only
 
-The page vault (coreban's `coreban-vault-worker`) mirrors an admin's pages as Markdown files at `~/vault/core`, which Syncthing syncs to other devices. The vault lives on `sirius` (core-infra `docs/homelab-k3s.md` section 3.2). `homelab`'s copy is to become receive-only, so read and write the vault on `sirius` only. Agents may read and write **only inside `~/vault/core`** (`/home/ejs/vault/core`).
+The page vault (coreban's `coreban-vault-worker`) mirrors an admin's pages as Markdown files at `~/vault/core`, which Syncthing syncs to other devices. The vault lives on `sirius` (core-infra `docs/homelab-k3s.md` section 3.2). `homelab`'s copy is receive-only (since 2026-12-25), so read and write the vault on `sirius` only. Agents may read and write **only inside `~/vault/core`** (`/home/ejs/vault/core`).
 
 The journal (coregateway#177) is the owner's personal Obsidian journal, which `coreban-journal` (coreban's image run with `journal`; `coreban-api` forwards to it) reads and writes in place: `~/vault/Personal/Journal` (entries) and `~/vault/assets` (attachments). It is sensitive. In those two folders agents may only run scripts that print totals (counts, sizes, extensions, ownership, whether names match a pattern): **never print a file's name, never open, read, copy, write, move or delete a file there**, and never send anything from them anywhere. Build and test against made-up entries (`.e2e/journal`, `.e2e/assets`). Anything more needs the owner's say-so first, each time.
 

@@ -86,6 +86,8 @@ kubectl -n coregateway cp "${POD#pod/}:/backups/coredb-nightly-20261126T180000Z-
 The Longhorn volume is also in the nightly Longhorn backup to B2
 (`homelab-k3s.md` section 18), so a lost cluster still has an off-site copy:
 restore the `coregateway-backups` volume first, then copy from it.
+core-infra's `,backup-now` also sends the volume to B2, by hand. It takes the dumps that
+are there and makes no new one: for a fresh one, press **Back up now** first.
 
 ## 3. Pick a pg_restore
 

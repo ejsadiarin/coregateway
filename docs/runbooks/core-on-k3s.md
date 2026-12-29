@@ -200,8 +200,10 @@ Take a backup first (`,backup-now --no-restic` in `core-infra/scripts`).
 It runs as the database owner, straight to the primary (never the pooler: goose
 holds a lock for its whole session). The checkout must be at the commit you are
 deploying, or a missing migration shows as nothing pending; the block stops if
-it isn't at the newest `main`. If it stops with "lost connection to pod", run `migrate-status`
-before anything else.
+it isn't at the newest `main`: `git -C <that folder> pull --ff-only` first. If it shows
+"lost connection to pod", run `migrate-status` before anything else. That line also comes
+after a migration that worked, when the tunnel closes: then the log says "migrations
+applied" above it, and nothing is pending.
 
 A service whose newest migration has not run refuses to start, so a deploy that
 got ahead of its migration stops at the first new pod: it shows
