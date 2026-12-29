@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { feedExcerpt, keepLineBreaks, pageBody, pagePreview, pageTitle, shownPages } from "@/lib/note-page";
+import { keepLineBreaks, pageBody, pagePreview, pageSummary, pageTitle, shownPages } from "@/lib/note-page";
 import type { Note } from "@/types/feed";
 
 describe("pageTitle", () => {
@@ -67,29 +67,33 @@ describe("shownPages", () => {
   });
 });
 
-describe("feedExcerpt", () => {
-  it("shows a page up to the limit whole", () => {
-    expect(feedExcerpt("Title\nbody", 10)).toEqual({ text: "Title\nbody", cut: false });
+describe("pageSummary", () => {
+  const file = (id: string, kind: "image" | "video" | "file", filename: string) => ({ id, kind, filename, content_type: "", size: 1, url: `u/${id}` });
+  const article = [
+    "On lamps",
+    "",
+    "> Ann B (@ann\\_b) · X · 10 Mar 2026 · [Original](https://x.com/ann/status/1)",
+    "",
+    "![](attachments/On%20lamps%201.mp4)",
+    "",
+    "## Oil",
+    "",
+    "See [the oil page](https://a.example/x_y) for **more** on snake_case \\*stars\\*.",
+    "",
+    "| a | b |",
+    "| - | - |",
+  ].join("\n");
+
+  it("reads a saved link's source, cover and text apart", () => {
+    const got = pageSummary({ text: article, attachments: [file("1", "image", "other.png"), file("2", "video", "On lamps 1.mp4"), file("3", "file", "a.pdf")] });
+    expect(got).toMatchObject({ title: "On lamps", source: "Ann B (@ann_b) · X · 10 Mar 2026", minutes: 1, files: 1 });
+    expect(got.cover?.id).toBe("2");
+    expect(got.preview).toBe("Oil\nSee the oil page for more on snake_case *stars*.\n| a | b |");
   });
 
-  it("cuts a longer page at a line break near the limit, ending in …", () => {
-    const text = `${"a".repeat(90)}\n${"b".repeat(20)}`;
-    expect(feedExcerpt(text, 100)).toEqual({ text: `${"a".repeat(90)}…`, cut: true });
-  });
-
-  it("cuts at a word break when no line break is near", () => {
-    const text = `${"w ".repeat(50)}tail`;
-    const { text: shown, cut } = feedExcerpt(text, 101);
-    expect(cut).toBe(true);
-    expect(shown.endsWith("w…")).toBe(true);
-  });
-
-  it("counts characters, not UTF-16 units", () => {
-    expect(feedExcerpt("😀".repeat(10), 10).cut).toBe(false);
-  });
-
-  it("closes a code fence it cuts inside", () => {
-    const text = `Title\n\n\`\`\`\n${"x\n".repeat(60)}\`\`\``;
-    expect(feedExcerpt(text, 50).text).toMatch(/\n```\n\n…$/);
+  it("does with a page that has only words, and one only a title", () => {
+    expect(pageSummary({ text: "Plan\n> a quote\nbody" })).toMatchObject({ source: null, cover: null, preview: "a quote\nbody" });
+    expect(pageSummary({ text: "Plan" })).toMatchObject({ preview: "", minutes: 1 });
+    expect(pageSummary({ text: `Long\n${"word ".repeat(1100)}` })).toMatchObject({ minutes: 5 });
   });
 });

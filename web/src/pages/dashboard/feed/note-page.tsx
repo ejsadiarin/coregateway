@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ArrowLeft, Archive, FileMinus, FilePlus2, MessageSquareText, MoreHorizontal, Paperclip } from "lucide-react";
+import { ArrowLeft, Archive, FileMinus, FilePlus2, MessageSquareText, MoreHorizontal, Paperclip, Trash2 } from "lucide-react";
 import {
   editNoteText,
   feedKey,
@@ -27,6 +27,7 @@ import { notePageItem, noteTextItem, type EditShows } from "@/lib/outbox-edits";
 import { NOTE_EDIT_KINDS, nextSeq, withQueuedEdits } from "@/lib/outbox-notes";
 import { AttachmentGrid, AttachmentViewer } from "./attachments";
 import { ConflictNotice } from "./conflict-notice";
+import { usePageRemoval } from "./page-removal";
 import { useAuth } from "@/contexts/auth-context";
 import { useOutbox } from "@/contexts/outbox-context";
 import { usePageTitle } from "@/components/layout/page-title";
@@ -194,7 +195,10 @@ export default function NotePage() {
   // Leaving the page saves without the page there to show how it went.
   const latest = useRef({ note, draft, save, sendText });
   latest.current = { note, draft, save, sendText };
+  // Set once the page is archived or deleted: nothing of it is saved after.
+  const gone = useRef(false);
   const flush = useRef((leaving = false) => {
+    if (gone.current) return;
     const { note, draft, save, sendText } = latest.current;
     if (!note || draft === null || note.archived_at || note.link) return;
     const trimmed = draft.trim();
@@ -255,7 +259,7 @@ export default function NotePage() {
     }
   };
 
-  // Removing the page goes back to the Feed, where the note is whole
+  // Turning it into a note goes back to the Feed, where the note is whole
   // again; a note opened here by its link can be made a page in place.
   const setPage = useMutation({
     mutationFn: async ({ note, page }: { note: Note; page: boolean }): Promise<Note> => {
@@ -269,6 +273,12 @@ export default function NotePage() {
       if (!done.page_made_at) back();
     },
     onError: (e: Error) => setError(e.message || "Couldn't change this page"),
+  });
+
+  // Archived or deleted, there is nothing to stay for (#290).
+  const removal = usePageRemoval(() => {
+    gone.current = true;
+    back();
   });
 
   // A note showing a linked record has no text of its own to be a page.
@@ -300,7 +310,8 @@ export default function NotePage() {
   const archived = !!note.archived_at;
   const posted = new Date(note.posted_at);
   const tooLong = text.length > MAX_PAGE_LENGTH;
-  // A page longer than a note can't be a note again until it is shorter.
+  // A page longer than a note can't be a note again until it is shorter, so
+  // its menu doesn't offer it.
   const tooLongForNote = !!note.page_made_at && text.trim().length > noteLimit(isAdmin);
   const waiting = queuedEdits.some((i) => (i.shows as EditShows | undefined)?.note?.id === note.id);
   const status = tooLong
@@ -341,36 +352,42 @@ export default function NotePage() {
                 Attach a file
               </DropdownMenuItem>
             )}
-            {!archived && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className={cn("min-h-11 gap-2", note.page_made_at && "text-destructive focus:text-destructive")}
-                  disabled={setPage.isPending || (!note.page_made_at && !text.trim()) || tooLongForNote}
-                  onSelect={() => {
-                    setError("");
-                    flush();
-                    // Removing asks first; making a page doesn't.
-                    if (note.page_made_at) setConfirmRemove(true);
-                    else setPage.mutate({ note, page: true });
-                  }}
-                >
-                  {note.page_made_at ? (
-                    <FileMinus className="h-4 w-4" aria-hidden />
-                  ) : (
-                    <FilePlus2 className="h-4 w-4" aria-hidden />
-                  )}
-                  <span className="grid">
-                    {note.page_made_at ? "Remove page" : "Make a page"}
-                    {tooLongForNote && (
-                      <span className="text-xs text-muted-foreground">
-                        Over a note's {noteLimit(isAdmin).toLocaleString()} characters
-                      </span>
-                    )}
-                  </span>
-                </DropdownMenuItem>
-              </>
+            {!archived && !tooLongForNote && (
+              <DropdownMenuItem
+                className="min-h-11 gap-2"
+                disabled={setPage.isPending || (!note.page_made_at && !text.trim())}
+                onSelect={() => {
+                  setError("");
+                  flush();
+                  // Leaving the page asks first; making one doesn't.
+                  if (note.page_made_at) setConfirmRemove(true);
+                  else setPage.mutate({ note, page: true });
+                }}
+              >
+                {note.page_made_at ? <FileMinus className="h-4 w-4" aria-hidden /> : <FilePlus2 className="h-4 w-4" aria-hidden />}
+                {note.page_made_at ? "Turn into a note" : "Make a page"}
+              </DropdownMenuItem>
             )}
+            {!archived && (
+              <DropdownMenuItem
+                className="min-h-11 gap-2"
+                onSelect={() => {
+                  flush();
+                  removal.archive({ ...note, text });
+                }}
+              >
+                <Archive className="h-4 w-4" aria-hidden />
+                Archive
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="min-h-11 gap-2 text-destructive focus:text-destructive"
+              onSelect={() => removal.askDelete({ ...note, text })}
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+              Delete page
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -461,7 +478,7 @@ export default function NotePage() {
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove this page?</AlertDialogTitle>
+            <AlertDialogTitle>Turn this page into a note?</AlertDialogTitle>
             <AlertDialogDescription>
               It goes back to being a plain note in the Feed, with all its text. You can make it a page again from
               its menu.
@@ -470,14 +487,15 @@ export default function NotePage() {
           <AlertDialogFooter>
             <AlertDialogCancel className="min-h-11">Cancel</AlertDialogCancel>
             <AlertDialogAction
-              className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="min-h-11"
               onClick={() => setPage.mutate({ note, page: false })}
             >
-              Remove page
+              Turn into a note
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {removal.dialog}
 
       <MarkdownEditor
         ref={editor}

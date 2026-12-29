@@ -10,7 +10,7 @@ import { FeedRail } from "./feed-rail";
 import { LinkPreviews } from "./link-previews";
 import { useDictation } from "@/hooks/use-dictation";
 import { flushSync } from "react-dom";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { onComposeNote } from "@/lib/compose-note";
 import { useInfiniteQuery, useIsRestoring, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,7 +20,6 @@ import {
   BellRing,
   Check,
   ChevronDown,
-  ChevronRight,
   Copy,
   FileMinus,
   FilePlus2,
@@ -124,13 +123,13 @@ import {
 import { OutboxCount, RefusedActions, type QueueActions } from "./outbox-list";
 import { ExchangeDialog } from "@/components/exchange/exchange-compare";
 import { AttachmentGrid, AttachmentViewer, UploadTray } from "./attachments";
+import { PageCard } from "./page-card";
 import { useUploads } from "./use-uploads";
 import { useFileUrls } from "./use-file-urls";
 import { QuoteBlock, ReplyBar, SwipeToReply } from "./reply";
 import { ATTACH_ACCEPT, ATTACH_MEDIA_ACCEPT, MAX_ATTACHMENTS } from "@/lib/attachments";
 import { takeSharedFiles } from "@/lib/shared-files";
 import { cn } from "@/lib/utils";
-import { feedExcerpt, pageTitle } from "@/lib/note-page";
 import { SelectionPill } from "@/components/ui/selection-pill";
 import { AnimatePresence, motion } from "motion/react";
 import { EnterItem } from "@/components/ui/enter-item";
@@ -209,31 +208,6 @@ function useKeepInView(ref: React.RefObject<HTMLElement | null>, active: boolean
 // new tab, never fetched to preview them (#136).
 function NoteText({ text, className }: { text: string; className?: string }) {
   return <NoteMarkdown text={text} className={className} />;
-}
-
-// PageCard is a note made a page (#134) as the Feed shows it: what it says,
-// as a note would, up to 4,000 characters (an admin's too: a page has its
-// own screen), a longer page cut there with "…"; then the way to open it.
-// Its one column is held to the bubble's width (grid-cols-1), so wide code
-// or a wide table scrolls in place, not the whole Feed (#284).
-function PageCard({ note, className }: { note: Note; className?: string }) {
-  const excerpt = feedExcerpt(note.text, MAX_NOTE_LENGTH);
-  const title = pageTitle(note.text.slice(0, 2000));
-  return (
-    <div className={cn("grid grid-cols-1 gap-1", className)}>
-      <NoteText text={excerpt.text} />
-      <Link
-        to={`/dashboard/feed/pages/${note.id}`}
-        state={{ back: "Feed" }}
-        aria-label={`${excerpt.cut ? "Continue reading" : "Open page"}: ${title}`}
-        className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-lg text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <FileText className="h-4 w-4" aria-hidden />
-        {excerpt.cut ? "Continue reading" : "Open page"}
-        <ChevronRight className="h-4 w-4" aria-hidden />
-      </Link>
-    </div>
-  );
 }
 
 const linkIcons = { reminder: BellRing, card: SquareKanban, expense: ReceiptText, income: BanknoteArrowUp };
@@ -482,6 +456,7 @@ function CopyItem({ className, copy, close }: { className: string; copy: () => P
 
 function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActions; onEditText: () => void }) {
   const link = note.link;
+  const { isAdmin } = useAuth();
   // Reply leaves focus in the composer, not back on this menu's button.
   const replying = useRef(false);
   const item = "min-h-11 gap-2";
@@ -529,7 +504,7 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
         {!link && (
           <DropdownMenuItem className={item} onSelect={note.page_made_at ? actions.openPage : onEditText}>
             <Pencil className="h-4 w-4" aria-hidden />
-            {note.attachments?.length ? "Edit caption" : "Edit text"}
+            {note.attachments?.length && !note.page_made_at ? "Edit caption" : "Edit text"}
           </DropdownMenuItem>
         )}
         {link && !link.deleted && (
@@ -554,14 +529,14 @@ function NoteMenu({ note, actions, onEditText }: { note: Note; actions: NoteActi
             Open page
           </DropdownMenuItem>
         )}
-        {!link && note.text !== "" && (
+        {!link && note.text !== "" && !(note.page_made_at && note.text.length > noteLimit(isAdmin)) && (
           <DropdownMenuItem className={item} onSelect={actions.togglePage}>
             {note.page_made_at ? (
               <FileMinus className="h-4 w-4" aria-hidden />
             ) : (
               <FilePlus2 className="h-4 w-4" aria-hidden />
             )}
-            {note.page_made_at ? "Remove page" : "Make a page"}
+            {note.page_made_at ? "Turn into a note" : "Make a page"}
           </DropdownMenuItem>
         )}
         {isBudgetLink(link) && !link.deleted ? (
@@ -785,20 +760,20 @@ function LiveNote({
           </button>
         )
       ) : (
-        <div className={cn(bubble, note.attachments?.length && "w-full p-1.5 pb-2")}>
+        // A page is a card for what is on its own screen (#291), its files with it.
+        <div className={cn(bubble, (note.page_made_at || note.attachments?.length) && "w-full", note.attachments?.length && "p-1.5 pb-2", note.page_made_at && "max-w-[min(85%,36rem)]")}>
           {quote}
-          {note.attachments?.length ? (
+          {note.page_made_at ? (
+            <PageCard note={note} />
+          ) : note.attachments?.length ? (
             <AttachmentGrid attachments={note.attachments} onOpen={setViewing} />
           ) : null}
-          {note.text &&
-            (note.page_made_at ? (
-              <PageCard note={note} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
-            ) : (
-              <>
-                <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
-                <LinkPreviews text={note.text} className={cn(note.attachments?.length && "px-1.5")} />
-              </>
-            ))}
+          {note.text && !note.page_made_at && (
+            <>
+              <NoteText text={note.text} className={cn(note.attachments?.length && "px-1.5 pt-1.5")} />
+              <LinkPreviews text={note.text} className={cn(note.attachments?.length && "px-1.5")} />
+            </>
+          )}
           <NoteTime
             note={note}
             waiting={queued?.state === "waiting"}
@@ -892,6 +867,8 @@ function ArchivedNote({
         <div className="border-t border-border px-3 pb-2 pt-2">
           {note.link ? (
             <LinkLine link={note.link} categoryName={categoryName} className="text-muted-foreground" />
+          ) : note.page_made_at ? (
+            <PageCard note={note} />
           ) : (
             <>
               {note.attachments?.length ? (

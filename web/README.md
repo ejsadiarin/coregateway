@@ -245,6 +245,19 @@ isn't there for demo accounts. The dialog is
 `src/pages/dashboard/feed/save-link-dialog.tsx`; what is read from where, and the
 limits, are in [coreban's README](../services/coreban/README.md#saving-links).
 
+**Putting a page away** (coregateway#290). A page's ⋯ menu has **Turn into a
+note** (while it is short enough to be one), **Archive** and **Delete page**. In
+the Pages list, a phone swipes a page left to delete it or holds it for its menu;
+with a mouse the menu is on a ⋯ button that shows on hover, and on right-click.
+Deleting is for good, the page's files with it, so it asks first and offers the
+archive instead; archiving has Undo (`page-removal.tsx`).
+
+**Pages in the Feed** (coregateway#291). The Feed shows a page as a card, however
+long it is: its first image or video as the cover, where a saved link came from,
+the title, three lines of text and the minutes it takes to read. A tap opens it.
+The Pages list has a small cover too (`page-card.tsx`, `pageSummary` in
+`src/lib/note-page.ts`).
+
 **Vim keys in pages and journal entries.** Turn them on per device in
 Settings → Pages, with mappings written as in a `.vimrc`
 (`inoremap kj <Esc>` to start with). Visual mode (`v`) highlights the

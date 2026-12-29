@@ -1,6 +1,7 @@
 // Swipe to reply (coregateway#78): on a touch screen a note dragged left
 // past a mark starts a reply, like a chat app. These are the gesture's
-// decisions; the Feed's SwipeToReply moves the bubble.
+// decisions, shared with swiping a page away in Pages (#290); SwipeLeft
+// (components/ui) moves what is swiped.
 
 export const SWIPE = {
   // How far the finger moves before the drag is read as one way or other.

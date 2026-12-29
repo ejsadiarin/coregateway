@@ -1,18 +1,35 @@
+import { isMedia, type Attachment } from "@/lib/attachments";
+import { linkedFiles } from "@/lib/page-attachments";
 import type { Note } from "@/types/feed";
 
 // A note made a page (#134) is read on its own screen; the Feed shows it
 // as its title with a preview of the rest. These read both from its text.
 
-// The marks a line may open or wrap with: a heading, a list item or a
-// checkbox, bold or italics, a quote.
-const marks = /^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)|[*_~`]+/g;
+// The marks a line may open with: a heading, a list item or a checkbox, a
+// quote.
+const marks = /^(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|>\s*)/;
 
-const clean = (line: string) =>
-  line
+const image = /!\[\[[^\]\n]*\]\]|!\[[^\]\n]*\]\([^)\n]*\)/g;
+const link = /\[([^\]\n]*)\]\([^)\n]*\)/g;
+// A rule, or the line under a table's head.
+const rule = /^[\s|:*_-]*$/;
+
+// clean is a line as it reads: no images, links as their words, no marks,
+// and nothing for a line that only draws.
+const clean = (line: string) => {
+  if (rule.test(line)) return "";
+  // An escaped mark is text: kept out of the way while the marks go.
+  const held: string[] = [];
+  return line
     .trimStart()
+    .replace(/\\([\\*_`~[\]<>#+=-])/g, (_, c: string) => `\uE000${held.push(c) - 1}\uE001`)
+    .replace(image, "")
+    .replace(link, "$1")
     .replace(marks, "")
-    .replace(/[*_~`]+/g, "")
+    .replace(/[*~`]+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
+    .replace(/\uE000(\d+)\uE001/g, (_, i: string) => held[Number(i)])
     .trim();
+};
 
 // lines are the note's lines that have text, as written.
 const lines = (text: string) => text.split("\n").filter((l) => clean(l) !== "");
@@ -73,20 +90,40 @@ export function shownPages(pages: { notes: Note[] }[]): Note[] {
   return pages.flatMap((p) => [...p.notes].reverse()).filter((n) => n.page_made_at && !n.archived_at);
 }
 
-// feedExcerpt is as much of a page as the Feed shows: all of it up to
-// max characters (a note's limit), else its start, cut at the last line or
-// word break before max, ending in "…". A code fence left open is closed
-// so the "…" reads as text after it.
-export function feedExcerpt(text: string, max: number): { text: string; cut: boolean } {
-  const chars = [...text];
-  if (chars.length <= max) return { text, cut: false };
-  let head = chars.slice(0, max).join("");
-  const floor = Math.floor(head.length * 0.8);
-  const line = head.lastIndexOf("\n");
-  const word = head.search(/\s\S*$/);
-  if (line > floor) head = head.slice(0, line);
-  else if (word > floor) head = head.slice(0, word);
-  head = head.trimEnd();
-  const fences = head.split("\n").filter((l) => /^\s*(```|~~~)/.test(l)).length;
-  return { text: fences % 2 ? `${head}\n\`\`\`\n\n…` : `${head}…`, cut: true };
+// A saved link's line under its title (coreban's savelink): who, where and
+// when, then the way to the original.
+const savedFrom = /^>\s*(.*?)(?:\s*·\s*)?\[Original\]\([^)\n]*\)\s*$/;
+const WORDS_A_MINUTE = 220;
+
+// PageSummary is a page at a glance (coregateway#291): what a card for it
+// shows.
+export interface PageSummary {
+  title: string;
+  // Where a saved link came from, such as "Ann (@ann) · X · 10 Mar 2026".
+  source: string | null;
+  // The first of its text, as plain lines.
+  preview: string;
+  minutes: number;
+  // The first image or video in its text, else its first attached.
+  cover: Attachment | null;
+  // Its other files, which a cover can't show.
+  files: number;
+}
+
+export function pageSummary(note: Pick<Note, "text" | "attachments">): PageSummary {
+  const media = (note.attachments ?? []).filter(isMedia);
+  const byName = new Map(media.map((a) => [a.filename.toLowerCase(), a]));
+  const first = linkedFiles(note.text).find((n) => byName.has(n.toLowerCase()));
+  const under = note.text.split("\n").filter((l) => l.trim() !== "")[1] ?? "";
+  const from = savedFrom.exec(under.trim());
+  const body = lines(note.text).slice(1).map(clean).filter((_, i) => !(from && i === 0));
+  return {
+    title: pageTitle(note.text),
+    source: from ? clean(from[1]) || null : null,
+    // Enough for a few lines: a page may hold 100,000 characters.
+    preview: body.slice(0, 6).join("\n").slice(0, 600),
+    minutes: Math.max(1, Math.round(body.join(" ").split(/\s+/).length / WORDS_A_MINUTE)),
+    cover: (first && byName.get(first.toLowerCase())) || media[0] || null,
+    files: (note.attachments ?? []).length - media.length,
+  };
 }
