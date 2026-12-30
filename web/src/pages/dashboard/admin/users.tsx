@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import { format } from "date-fns";
 import {
     Shield,
@@ -45,6 +44,8 @@ import { HoldToConfirm } from "@/components/ui/hold-to-confirm";
 import { useAuth } from "@/contexts/auth-context";
 import { useUsers, useCreateUser, useUpdateUser, useDeleteUser, useKeepUser } from "@/hooks/use-users";
 import type { User as UserType, UserRole, UpdateUserRequest } from "@/types/api";
+import { SectionReveal } from "@/components/budget/section-reveal";
+import { staggerDelay } from "@/lib/motion";
 
 // DeletionState says what is happening to a user being deleted.
 function DeletionState({ user }: { user: UserType }) {
@@ -220,11 +221,7 @@ export default function UsersPage() {
     return (
         <div className="px-4 md:px-6 py-6">
             {/* Header */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mb-8"
-            >
+            <SectionReveal className="mb-8">
                 <div className="flex items-center gap-3 mb-2">
                     <Shield className="w-6 h-6 text-destructive" />
                     <h1 className="text-2xl text-primary">User Management</h1>
@@ -232,15 +229,10 @@ export default function UsersPage() {
                 <p className="text-muted-foreground">
                     Manage system users and their access roles
                 </p>
-            </motion.div>
+            </SectionReveal>
 
             {/* Actions Bar */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="flex flex-col sm:flex-row gap-4 mb-6"
-            >
+            <SectionReveal className="flex flex-col sm:flex-row gap-4 mb-6" delay={staggerDelay(1)}>
                 <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
@@ -260,7 +252,7 @@ export default function UsersPage() {
                     <Plus className="w-4 h-4" />
                     Add User
                 </Button>
-            </motion.div>
+            </SectionReveal>
 
             {/* Error */}
             {error && (
@@ -278,12 +270,7 @@ export default function UsersPage() {
             )}
 
             {/* Users Table */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="rounded-lg border border-border bg-card/50"
-            >
+            <SectionReveal className="rounded-lg border border-border bg-card/50" delay={staggerDelay(2)}>
                 <Table>
                     <TableHeader>
                         <TableRow>
@@ -367,7 +354,7 @@ export default function UsersPage() {
                         )}
                     </TableBody>
                 </Table>
-            </motion.div>
+            </SectionReveal>
 
             {/* Create User Modal */}
             <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>

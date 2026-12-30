@@ -28,7 +28,7 @@ export function PopoverContent({
         collisionPadding={8}
         className={cn(
           "z-50 w-72 origin-[var(--radix-popover-content-transform-origin)] rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-xl outline-none",
-          "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.97] duration-150",
+          "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.97] data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-[0.97] duration-150 ease-out data-[state=closed]:duration-100 data-[state=closed]:ease-in data-[state=closed]:pointer-events-none!",
           className,
         )}
         {...props}

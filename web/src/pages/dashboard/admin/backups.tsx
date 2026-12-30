@@ -1,5 +1,4 @@
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import { format } from "date-fns";
 import { AlertCircle, DatabaseBackup, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,8 @@ import {
 } from "@/components/ui/table";
 import { useAuth } from "@/contexts/auth-context";
 import { useBackups, useStartBackup } from "@/hooks/use-backups";
+import { SectionReveal } from "@/components/budget/section-reveal";
+import { staggerDelay } from "@/lib/motion";
 
 function formatSize(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
@@ -54,11 +55,7 @@ export default function BackupsPage() {
 
     return (
         <div className="px-4 md:px-6 py-6">
-            <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mb-8"
-            >
+            <SectionReveal className="mb-8">
                 <div className="flex items-center gap-3 mb-2">
                     <DatabaseBackup className="w-6 h-6 text-destructive" />
                     <h1 className="text-2xl text-primary">Backups</h1>
@@ -66,7 +63,7 @@ export default function BackupsPage() {
                 <p className="text-muted-foreground">
                     Copies of the whole database, kept on the homelab
                 </p>
-            </motion.div>
+            </SectionReveal>
 
             {error && (
                 <Alert variant="destructive" className="mb-6">
@@ -102,12 +99,7 @@ export default function BackupsPage() {
                             </AlertDescription>
                         </Alert>
                     )}
-                    <motion.div
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: 0.1 }}
-                        className="flex flex-col sm:flex-row sm:items-center gap-4 mb-6"
-                    >
+                    <SectionReveal className="flex flex-col sm:flex-row sm:items-center gap-4 mb-6" delay={staggerDelay(1)}>
                         <Button
                             onClick={() => startBackup.mutate()}
                             disabled={running}
@@ -121,14 +113,9 @@ export default function BackupsPage() {
                                 {startBackup.error.message}
                             </span>
                         )}
-                    </motion.div>
+                    </SectionReveal>
 
-                    <motion.div
-                        initial={{ opacity: 0, y: 6 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: 0.2 }}
-                        className="rounded-lg border border-border bg-card/50"
-                    >
+                    <SectionReveal className="rounded-lg border border-border bg-card/50" delay={staggerDelay(2)}>
                         <Table>
                             <TableHeader>
                                 <TableRow>
@@ -171,7 +158,7 @@ export default function BackupsPage() {
                                 )}
                             </TableBody>
                         </Table>
-                    </motion.div>
+                    </SectionReveal>
                 </>
             )}
         </div>

@@ -33,7 +33,7 @@ function NavItemButton({
     <motion.button
       onClick={() => !item.disabled && onNavigate(item.path)}
       className={cn(
-        "group relative flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-all duration-200",
+        "group relative flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-[color,background-color,box-shadow] duration-200",
         nested && !isCollapsed && "py-1.5 pl-2.5",
         isCollapsed && "justify-center px-2",
         isActive && !item.disabled &&

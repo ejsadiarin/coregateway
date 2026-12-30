@@ -1,5 +1,4 @@
 import { useState, useMemo } from "react";
-import { motion } from "motion/react";
 import {
   Plus,
   RefreshCw,
@@ -38,6 +37,8 @@ import { ServiceFormModal } from "@/components/dashboard/service-form-modal";
 import { ServiceDetailModal } from "@/components/dashboard/service-detail-modal";
 import { useServices, useDeleteService, useTriggerHealthCheck, useUpdateService } from "@/hooks/use-services";
 import type { Service } from "@/types/api";
+import { SectionReveal } from "@/components/budget/section-reveal";
+import { staggerDelay } from "@/lib/motion";
 import { formatDistanceToNow } from "date-fns";
 
 type StatusFilter = "all" | "online" | "offline" | "degraded" | "maintenance";
@@ -148,12 +149,7 @@ export default function ServicesPage() {
   return (
     <div className="px-4 md:px-6 py-6">
       {/* Header */}
-      <motion.div
-        className="mb-8"
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-      >
+      <SectionReveal className="mb-8">
         <div className="flex items-center gap-4 mb-4">
           <Link to="/dashboard">
             <Button variant="ghost" size="sm" className="gap-2">
@@ -176,15 +172,10 @@ export default function ServicesPage() {
             Add Service
           </Button>
         </div>
-      </motion.div>
+      </SectionReveal>
 
       {/* Stats Cards */}
-      <motion.div
-        className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-      >
+      <SectionReveal className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6" delay={staggerDelay(1)}>
         <div className="p-4 rounded-lg border border-border bg-card/50">
           <p className="text-xs text-muted-foreground mb-1">Total Services</p>
           <p className="text-2xl font-bold">{stats.total}</p>
@@ -201,15 +192,10 @@ export default function ServicesPage() {
           <p className="text-xs text-muted-foreground mb-1">Degraded</p>
           <p className="text-2xl font-bold text-amber-500">{stats.degraded}</p>
         </div>
-      </motion.div>
+      </SectionReveal>
 
       {/* Filters */}
-      <motion.div
-        className="flex flex-col md:flex-row gap-4 mb-6"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.2 }}
-      >
+      <SectionReveal className="flex flex-col md:flex-row gap-4 mb-6" delay={staggerDelay(2)}>
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
           <Input
@@ -256,15 +242,10 @@ export default function ServicesPage() {
         >
           <RefreshCw className={`w-4 h-4 ${isFetching ? "animate-spin" : ""}`} />
         </Button>
-      </motion.div>
+      </SectionReveal>
 
       {/* Table */}
-      <motion.div
-        className="rounded-lg border border-border bg-card/30 overflow-hidden"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.3 }}
-      >
+      <SectionReveal className="rounded-lg border border-border bg-card/30 overflow-hidden" delay={staggerDelay(3)}>
         {isLoading ? (
           // DESIGN §4: skeleton rows shaped like the service rows below.
           <div className="divide-y divide-border/60" aria-busy="true" aria-label="Loading services">
@@ -441,7 +422,7 @@ export default function ServicesPage() {
             })}
           </div>
         )}
-      </motion.div>
+      </SectionReveal>
 
       {/* Results count */}
       {filteredServices.length > 0 && (
