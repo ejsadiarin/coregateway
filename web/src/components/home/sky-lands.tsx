@@ -1,10 +1,10 @@
 import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { hash, seeded } from "@/lib/daily";
-import type { Land } from "@/lib/sky";
+import type { Wild } from "@/lib/sky";
 import { AURORA, LAVA, LIGHT, METAL, SNOW, STAR, type Tones } from "@/lib/sky-colors";
 import { STEPS, along, baseOf, ground, isWide, levelOf, lightsOf, ridge, sizeOf, skyline } from "./sky-land";
 
-// The thirteen lands of Home's sky (coregateway#285). Each is a picture of
+// The thirteen wilds of Home's sky (coregateway#285). Each is a picture of
 // its own, not one landscape with other things on it: its own shapes, its own
 // colours (tonesOf), and little in it. Nothing here moves but light, water
 // and leaves. The five lights that count quests are drawn over it
@@ -77,7 +77,7 @@ function Tree({ kind, x, y, size, fill, late = 0 }: { kind: "round" | "pine" | "
 }
 
 // Trees between the five lights, never in front of one.
-function Between({ drawing: { w, h, tones }, land, kind, size = 1, shares }: { drawing: Drawing; land: Land; kind: "round" | "pine" | "palm"; size?: number; shares: number[] }) {
+function Between({ drawing: { w, h, tones }, land, kind, size = 1, shares }: { drawing: Drawing; land: Wild; kind: "round" | "pine" | "palm"; size?: number; shares: number[] }) {
   const spots = lightsOf(land, w, h);
   const [first, last] = [spots[0].x, spots[4].x];
   return shares.map((share, i) => {
@@ -532,12 +532,12 @@ function Fields(d: Drawing) {
   );
 }
 
-const LAND_OF: Record<Land, (d: Drawing) => ReactNode> = {
+const LAND_OF: Record<Wild, (d: Drawing) => ReactNode> = {
   hills: Hills, sea: Sea, terraces: Terraces, city: City, peaks: Peaks, volcano: Volcano, desert: Desert,
   forest: Forest, karst: Karst, clouds: Clouds, islets: Islets, aurora: Aurora, fields: Fields,
 };
 
-export function LandScene({ land, ...drawing }: Drawing & { land: Land }) {
+export function LandScene({ land, ...drawing }: Drawing & { land: Wild }) {
   const Draw = LAND_OF[land];
   return <Draw {...drawing} />;
 }

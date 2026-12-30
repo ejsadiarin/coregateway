@@ -2,26 +2,36 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 import { useInView } from "motion/react";
 import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
-import { type Land, type Scene, type Sky, type TimeOfDay, hasWater, isAfloat, isDark, isWet, orbAt } from "@/lib/sky";
+import { type Land, type Outing, type Room, type Scene, type Sky, type TimeOfDay, hasWater, isAfloat, isDark, isRoom, isVillage, isWet, isWild, orbAt } from "@/lib/sky";
 import type { Holiday } from "@/lib/holiday";
-import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPOOKY, STAR, skyAt, tonesOf } from "@/lib/sky-colors";
+import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPACE, SPOOKY, STAR, inkOf, skyAt, tonesOf } from "@/lib/sky-colors";
 import { Garland } from "./garland";
 import { BigMoon } from "./moon-phase";
-import { RAIL, ground, isWide, lightsOf, shoreOf, sizeOf } from "./sky-land";
+import { RAIL, along, isWide, sizeOf } from "./sky-land";
+import { groundOf, openTo, spotsOf } from "./sky-stage";
 import type { Orb } from "./orb-flight";
 import { SkyPlay } from "./sky-play";
 import { Aloft } from "./sky-aloft";
 import { House, homesOf } from "./sky-houses";
 import { LandScene, MilkyWay, OnWater } from "./sky-lands";
+import { Passing } from "./sky-places";
+import { Traffic } from "./sky-traffic";
+import { FarLand, Lighthouse, NearLand, VillageSea } from "./sky-village";
+import { stageOf } from "./story-land";
+import { Lines, StoryLight } from "./story-lights";
+import { KiteStrings, OutingScene, StoryBack } from "./story-outings";
+import { RoomScene } from "./story-rooms";
 
 // SkyScene draws Home's sky: the hour, the weather, and the scene this visit
 // was dealt (sceneOf), with five lights that come on as quests are cleared.
 // The colours and the sun or moon follow the minute, so an open page moves
-// through the day by itself. Each land is a picture of its own
-// (sky-lands.tsx), worked out in pixels (sky-land.ts), so a wide screen shows
-// more of it rather than a stretched one. Motion is CSS (app.css .sky-*),
-// still off screen and with reduced motion. What answers a tap by name
-// carries data-touch (sky-play.tsx).
+// through the day by itself. There are three kinds of scene (lib/sky.ts):
+// the wilds (sky-lands.tsx), the villages (sky-village.tsx) and the stories
+// (story-rooms.tsx, story-outings.tsx), each worked out in pixels, so a wide
+// screen shows more of it rather than a stretched one. A room is drawn over
+// the weather and what a tap sets off; those are outside its window. Motion
+// is CSS (app.css .sky-*), still off screen and with reduced motion. What
+// answers a tap by name carries data-touch (sky-play.tsx).
 
 // Drops are laid over one screen's height and drawn twice, so the fall
 // repeats without a seam while only two groups move.
@@ -94,6 +104,10 @@ export function SkyScene({
   const grey = sky !== undefined && sky !== "clear";
   const { land, seed } = scene;
   const wide = isWide(w);
+  const village = isVillage(land);
+  const wild = isWild(land) ? land : undefined;
+  const story = village || wild ? undefined : (land as Room | Outing);
+  const room = isRoom(land);
   const homes = useMemo(() => homesOf(land, seed), [land, seed]);
   const lights = dark || time === "dusk";
   const stars = useMemo(() => starfield(Math.round(w / 5), `home:${seed}`), [w, seed]);
@@ -106,19 +120,73 @@ export function SkyScene({
     if (what === "cake") return setWished((was) => !was);
     setTurned({ lit, houses: flipped.includes(i) ? flipped.filter((n) => n !== i) : [...flipped, i] });
   };
-  const floor = useCallback((x: number) => ground(land, x, w, h), [land, w, h]);
-  const houses = lightsOf(land, w, h);
-  const cakeX = (houses[2].x + houses[3].x) / 2;
+  const floor = useCallback((x: number) => groundOf(land, x, w, h), [land, w, h]);
+  const houses = useMemo(() => spotsOf(land, w, h), [land, w, h]);
+  const stage = stageOf(land, w, h);
+  const cakeX = story ? stage.x + 150 * stage.k : (houses[2].x + houses[3].x) / 2;
   // On what ground there is, clear of the words.
-  const cakeY = Math.min(floor(cakeX), h * (wide ? 0.72 : 0.6)) + 2;
+  const cakeY = story ? stage.y + 3 : Math.min(floor(cakeX), h * (wide ? 0.72 : 0.6)) + 2;
   const effect = holiday?.effect;
   const snowy = sky === "snow" || effect === "snow";
-  const { near: nearColour } = skyAt(minute);
-  const tones = tonesOf(land, minute, { snowy, grey });
+  const plain = skyAt(minute);
+  const nearColour = plain.near;
+  // A village stands in the plain light of the hour; a wild, or what a story
+  // looks out on, in its own.
+  const from = wild ?? scene.view;
+  const tones = useMemo(() => (from ? tonesOf(from, minute, { snowy, grey }) : undefined), [from, minute, snowy, grey]);
+  const outside = useMemo(() => inkOf(minute, land === "orbit" ? 0.35 : 0.72), [minute, land]);
+  const ink = useMemo(() => (room || land === "ramen" ? inkOf(minute, 0.46) : outside), [minute, land, room, outside]);
+  const near = useMemo(() => (village ? along(w, land === "rooftops" ? 1 : 3, floor, h) : ""), [village, land, w, h, floor]);
+  const { top, bottom } = land === "orbit" ? { top: outside(SPACE.top), bottom: outside(SPACE.bottom) } : (tones ?? plain);
+  const on = houses.map((_, i) => i < lit !== flipped.includes(i));
+  const telling = { w, h, seed, time, sky, lights, wet: isWet(sky) || sky === "snow", ...stage };
   const at = orbAt(minute, day);
   const orb = { x: wide ? RAIL + at.through * (w - RAIL * 2) : w * at.x, y: h * at.y };
   // Rays turn round a high sun in a clear sky.
   const rays = !at.moon && !grey && (time === "midday" || time === "afternoon");
+
+  // What stands before the weather: for a room, the room.
+  const front = (
+    <>
+      {land === "rider" && <KiteStrings spots={houses} {...stage} />}
+      {story && !room && <OutingScene story={story as Outing} {...telling} p={ink} />}
+      {room && <RoomScene story={land} {...telling} p={ink} />}
+      <rect width={w} height={h} fill="url(#sky-shade)" mask={wide && !village ? "url(#sky-words)" : undefined} />
+      {wide && !village && <rect width={w} height={h} fill="url(#sky-foot)" />}
+      {village && (
+        <>
+          <NearLand land={land} critter={scene.critter} w={w} h={h} lights={lights} snowy={snowy} />
+          <Traffic traffic={scene.traffic} seed={seed} w={w} h={h} lights={lights} />
+        </>
+      )}
+
+      {story && <Lines story={story} spots={houses} on={on} w={w} h={h} p={ink} />}
+      {houses.map((house, i) => {
+        const late = flipped.includes(i) ? 0 : i * 0.12;
+        if (story) return <StoryLight key={i} story={story} index={i} {...house} lit={on[i]} late={late} p={ink} floats={land === "orbit" || land === "rider"} />;
+        return (
+          <g key={i} className={land === "clouds" || land === "islets" ? "sky-bob" : land === "sea" ? "sky-rock" : undefined} style={{ animationDuration: `${7 + i}s`, animationDelay: `${-i * 1.9}s` }}>
+            <House land={land} tones={tones} home={homes[i]} {...house} index={i} snowy={snowy} lit={on[i]} late={late} smokes={i < lit && i % 2 === 0} festive={effect === "snow"} />
+            {on[i] && lights && wild && (hasWater(land) || land === "city" || land === "peaks") && <OnWater x={house.x} y={house.y + 14 * house.size} late={-i} />}
+          </g>
+        );
+      })}
+      {effect === "spooky" &&
+        [1, 3].map((i) => {
+          if (story) return <Pumpkin key={i} x={stage.x + (i - 2) * 158 * stage.k} y={stage.y + 4} size={stage.k * 1.7} />;
+          // On the ground beside a house; with none, at its door.
+          const x = houses[i].x - (isAfloat(land) ? 12 : 24) * houses[i].size;
+          return <Pumpkin key={i} x={x} y={land === "terraces" || isAfloat(land) ? houses[i].y + 2 : floor(x) + 2} size={sizeOf(w) * (isAfloat(land) ? 0.7 : 1)} />;
+        })}
+      {effect === "birthday" && <Cake x={cakeX} y={cakeY} size={sizeOf(w) * 0.85} out={wished} />}
+      {/* These come in as the day turns, so they fade in. */}
+      {village && (
+        <g key={`near-${scene.details.join()}`} className="sky-fade-in">
+          <Aloft scene={scene} w={w} h={h} lights={lights} near />
+        </g>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -132,7 +200,7 @@ export function SkyScene({
         data-time={time}
         data-still={!seen || undefined}
         className="sky relative isolate flex h-84 flex-col justify-end overflow-hidden md:h-92"
-        style={{ color: SKY_TEXT, background: `linear-gradient(${tones.top}, ${tones.bottom} 60%)`, "--land": nearColour } as CSSProperties}
+        style={{ color: SKY_TEXT, background: `linear-gradient(${top}, ${bottom} ${village ? 72 : 60}%)`, "--land": nearColour } as CSSProperties}
       >
         <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-10 size-full" aria-hidden>
           <defs>
@@ -148,9 +216,9 @@ export function SkyScene({
                 and on a wide screen on the left, so the scene keeps its
                 colours on the right. */}
             <linearGradient id="sky-shade" x2="0" y2="1">
-              <stop offset={wide ? 0.42 : 0.5} stopColor={LAND.near} stopOpacity="0" />
-              <stop offset={wide ? 0.72 : 0.68} stopColor={LAND.near} stopOpacity="0.74" />
-              <stop offset="1" stopColor={LAND.near} stopOpacity="0.94" />
+              <stop offset={village ? 0.4 : wide ? 0.42 : 0.5} stopColor={LAND.near} stopOpacity="0" />
+              <stop offset={village || wide ? 0.72 : 0.68} stopColor={LAND.near} stopOpacity={village ? 0.72 : 0.74} />
+              <stop offset="1" stopColor={LAND.near} stopOpacity={village ? 0.86 : 0.94} />
             </linearGradient>
             <linearGradient id="sky-side">
               <stop offset="0.3" stopColor="#fff" />
@@ -227,17 +295,19 @@ export function SkyScene({
             <Aloft scene={scene} w={w} h={h} lights={lights} />
           </g>
 
-          <LandScene
-            land={land}
-            w={w}
-            h={h}
-            seed={seed}
-            tones={tones}
-            lights={lights}
-            orbX={orb.x}
-            bright={!grey}
-            starry={dark && (sky === undefined || sky === "clear")}
-          />
+          {village && (
+            <>
+              <FarLand land={land} w={w} h={h} seed={seed} lights={lights} />
+              {hasWater(land) && <VillageSea w={w} h={h} orbX={orb.x} bright={!grey} />}
+              {land === "harbour" && <Lighthouse w={w} h={h} lights={lights} />}
+              <Passing details={scene.details} w={w} h={h} seed={seed} dark={lights} />
+              <path d={near} fill={LAND.near} opacity="0.94" />
+            </>
+          )}
+          {from && tones && (
+            <LandScene land={from} w={w} h={h} seed={seed} tones={tones} lights={lights} orbX={orb.x} bright={!grey} starry={dark && (sky === undefined || sky === "clear")} />
+          )}
+          {(land === "carriage" || land === "orbit" || land === "rider") && <StoryBack story={land} {...telling} p={outside} />}
 
           {sky === "fog" && (
             <g fill={STAR.soft}>
@@ -247,30 +317,18 @@ export function SkyScene({
             </g>
           )}
           {(isWet(sky) || sky === "snow") && <Falling w={w} h={h} sky={sky} rain={scene.rain} />}
-          {isWet(sky) && <Splashes land={land} w={w} h={h} seed={seed} />}
+          {isWet(sky) && !room && <Splashes land={land} w={w} h={h} seed={seed} />}
 
-          <rect width={w} height={h} fill="url(#sky-shade)" mask={wide ? "url(#sky-words)" : undefined} />
-          {wide && <rect width={w} height={h} fill="url(#sky-foot)" />}
-
-          {houses.map((house, i) => {
-            const now = { index: i, snowy, lit: i < lit !== flipped.includes(i), late: flipped.includes(i) ? 0 : i * 0.12, smokes: i < lit && i % 2 === 0 };
-            return (
-              <g key={i} className={land === "clouds" || land === "islets" ? "sky-bob" : land === "sea" ? "sky-rock" : undefined} style={{ animationDuration: `${7 + i}s`, animationDelay: `${-i * 1.9}s` }}>
-                <House land={land} tones={tones} home={homes[i]} {...house} {...now} festive={effect === "snow"} />
-                {now.lit && lights && (hasWater(land) || land === "city" || land === "peaks") && <OnWater x={house.x} y={house.y + 14 * house.size} late={-i} />}
-              </g>
-            );
-          })}
-          {effect === "spooky" &&
-            [1, 3].map((i) => {
-              // On the ground beside a house; with none, at its door.
-              const x = houses[i].x - (isAfloat(land) ? 12 : 24) * houses[i].size;
-              return <Pumpkin key={i} x={x} y={land === "terraces" || isAfloat(land) ? houses[i].y + 2 : floor(x) + 2} size={sizeOf(w) * (isAfloat(land) ? 0.7 : 1)} />;
-            })}
-          {effect === "birthday" && <Cake x={cakeX} y={cakeY} size={sizeOf(w) * 0.85} out={wished} />}
+          {!room && front}
         </svg>
+        {room && (
+          <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-[5] size-full" aria-hidden>
+            {front}
+          </svg>
+        )}
         <SkyPlay
           setting={{ effect, time, dark, sky, land, year: Number(date.slice(0, 4)) + (date.slice(5, 7) === "12" ? 1 : 0), opening: date.endsWith("-01-01"), ground: floor }}
+          behind={room}
           onTouch={touch}
           onOrb={onOrb}
         />
@@ -410,8 +468,8 @@ function Splashes({ land, w, h, seed }: { land: Land; w: number; h: number; seed
     <g fill="none" stroke={LIGHT.water} strokeWidth="0.9">
       {Array.from({ length: Math.round(w / 34) }, (_, i) => {
         const x = random() * w;
-        const floor = ground(land, x, w, h);
-        const y = hasWater(land) && x < shoreOf(w) ? h * (0.6 + random() * 0.08) : floor + 3 + random() * 7;
+        const floor = groundOf(land, x, w, h);
+        const y = hasWater(land) && x < openTo(land, w) ? h * (0.6 + random() * 0.08) : floor + 3 + random() * 7;
         return (
           <g key={i} transform={`translate(${x} ${y})`}>
             <ellipse className="sky-splash" rx="6" ry="1.8" opacity="0" style={{ animationDelay: `${-random() * 2.4}s`, animationDuration: `${1.6 + random()}s` }} />

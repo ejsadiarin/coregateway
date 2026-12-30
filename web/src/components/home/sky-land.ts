@@ -1,7 +1,8 @@
 import { seeded } from "@/lib/daily";
-import { type Land, hasWater, isAfloat } from "@/lib/sky";
+import { type Wild, hasWater, isAfloat } from "@/lib/sky";
 
-// The shape of the lands in Home's sky, in pixels: where the ground runs and
+// The shape of the wilds in Home's sky, in pixels (village-land.ts and
+// story-land.ts have the other two kinds): where the ground runs and
 // where the five lights that count the day's quests stand. The words are at
 // the bottom left. From WIDE up everything lit stands right of them; under
 // that (a phone, a tablet) above them, across the whole width.
@@ -33,7 +34,7 @@ export function levelOf(i: number, x: number, w: number, h: number): number {
 }
 
 // ground is how high the near land stands at x.
-export function ground(land: Land, x: number, w: number, h: number): number {
+export function ground(land: Wild, x: number, w: number, h: number): number {
   const base = baseOf(w, h);
   if (hasWater(land)) return h * 0.69;
   if (isAfloat(land)) return h * 0.72;
@@ -88,7 +89,7 @@ export const sizeOf = (w: number) => (isWide(w) ? Math.min(1.9, Math.max(1.15, 0
 const SHARES = [0.05, 0.27, 0.48, 0.71, 0.93];
 const SIZES = [0.95, 1.12, 0.92, 1.15, 1];
 // How high each stands where nothing holds it, as shares of the sky.
-const HEIGHTS: Partial<Record<Land, [wide: number[], narrow: number[]]>> = {
+const HEIGHTS: Partial<Record<Wild, [wide: number[], narrow: number[]]>> = {
   sea: [[0.63, 0.7, 0.6, 0.67, 0.62], [0.545, 0.575, 0.53, 0.57, 0.54]],
   karst: [[0.64, 0.64, 0.64, 0.64, 0.64], [0.565, 0.565, 0.565, 0.565, 0.565]],
   forest: [[0.5, 0.38, 0.54, 0.35, 0.47], [0.44, 0.34, 0.5, 0.36, 0.45]],
@@ -97,7 +98,7 @@ const HEIGHTS: Partial<Record<Land, [wide: number[], narrow: number[]]>> = {
 };
 
 // lightsOf is where the five lights stand, and how large.
-export function lightsOf(land: Land, w: number, h: number): { x: number; y: number; size: number }[] {
+export function lightsOf(land: Wild, w: number, h: number): { x: number; y: number; size: number }[] {
   const wide = isWide(w);
   const from = wide ? shoreOf(w) + 40 : w * 0.08;
   // The sea's lighthouse has the right end to itself.

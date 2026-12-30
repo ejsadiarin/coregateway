@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { LANDS, allGreetings } from "../src/lib/sky";
+import { OUTINGS, ROOMS, VILLAGES, WILDS, allGreetings } from "../src/lib/sky";
 import { API_URL as api, addCard, deleteBoard, expect, login, outlookToday, newBoard, test } from "./fixtures";
 
 const today = () => {
@@ -443,8 +443,11 @@ test("the day line follows the sun by day and the moon by night (coregateway#226
     .toBeCloseTo(0.5, 1);
 });
 
-test("a wide screen spreads the five lights out, over a day line from edge to edge", async ({ page }) => {
-  // It opens Home fifteen times.
+// Every scene in Home's sky, by kind, so no one test opens Home too often.
+const KINDS = [["wilds", WILDS], ["villages", VILLAGES], ["stories", [...ROOMS, ...OUTINGS]]] as const;
+
+for (const [kind, lands] of KINDS) test(`a wide screen spreads the five lights out, over a day line from edge to edge: ${kind}`, async ({ page }) => {
+  // It opens Home up to sixteen times.
   test.slow();
   const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
   await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
@@ -459,7 +462,7 @@ test("a wide screen spreads the five lights out, over a day line from edge to ed
   await page.clock.setFixedTime(new Date("2027-01-14T11:00:00+08:00"));
 
   // Every land at the narrowest, where it is tightest.
-  for (const [width, land] of [...LANDS.map((l) => [1024, l] as const), [1440, "city"] as const, [1920, "karst"] as const]) {
+  for (const [width, land] of [...lands.map((l) => [1024, l] as const), [1440, lands[3]] as const, [1920, lands[8]] as const]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/dashboard?sky=${land}`);
     await expect(sky).toHaveAttribute("data-land", land);
@@ -484,12 +487,12 @@ test("a wide screen spreads the five lights out, over a day line from edge to ed
   await expect(page.getByRole("dialog", { name: "Today's sky" })).toBeVisible();
 });
 
-test("a phone's sky has the whole landscape, over the greeting", async ({ page }) => {
+for (const [kind, lands] of KINDS) test(`a phone's sky has the whole landscape, over the greeting: ${kind}`, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   // Two lines of greeting, the tallest there is, in each land.
   await page.clock.setFixedTime(new Date("2027-01-13T20:00:00+08:00"));
-  for (const land of LANDS) {
+  for (const land of lands) {
     await page.goto(`/dashboard?sky=${land}`);
     const sky = page.getByTestId("home-sky");
     await expect(sky.locator("[data-house]")).toHaveCount(5);
@@ -664,6 +667,18 @@ test("the sky answers a tap, and rests when nothing moves", async ({ page }) => 
   await tap();
   await expect(house).toHaveAttribute("data-on", "false");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a room stands before the weather and what a tap sets off, and its cat answers", async ({ page }) => {
+  await login(page);
+  await visitOn(page, "2027-03-09", "11:00", "sill-3");
+  const sky = page.getByTestId("home-sky");
+  const play = page.getByTestId("sky-play");
+  const order = await sky.evaluate((el) => [...el.querySelectorAll(":scope > svg, :scope > canvas")].map((c) => Number(getComputedStyle(c).zIndex)));
+  expect(order).toEqual([-10, -5, -7]);
+  const at = (await sky.locator('[data-touch="cat"]').first().boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 3);
+  await expect(play).toHaveAttribute("data-did", "cat");
 });
 
 test("each opening of Home has a new scene, and it holds while Home is open", async ({ page }) => {

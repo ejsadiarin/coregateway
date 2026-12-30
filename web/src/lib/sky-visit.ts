@@ -1,11 +1,12 @@
-import { LANDS, type Land, type Visit } from "@/lib/sky";
+import { LANDS, type Land, type Visit, kindOf } from "@/lib/sky";
 
 // Which land Home's sky gets each time it is opened. Every opening is dealt
-// a new one, and none of the last few: this device remembers those.
+// a new one of another kind than the last, and none of the last many: this
+// device remembers those.
 
 const KEY = "core:home-sky";
 // How many openings pass before a land may come round again.
-export const APART = 9;
+export const APART = 20;
 
 const isLand = (v: unknown): v is Land => LANDS.includes(v as Land);
 
@@ -25,7 +26,8 @@ export function dealVisit(search = window.location.search): Visit {
   const random = Math.floor(Math.random() * 2 ** 31);
   if (isLand(land)) return { land, seed: /^\d{1,10}$/.test(seed ?? "") ? Number(seed) : random };
   const last = recent();
-  const left = LANDS.filter((l) => !last.includes(l));
+  // More are left than any one kind has, so another kind is always among them.
+  const left = LANDS.filter((l) => !last.includes(l) && (last.length === 0 || kindOf(l) !== kindOf(last[0])));
   return { land: left[Math.floor(Math.random() * left.length)], seed: random };
 }
 

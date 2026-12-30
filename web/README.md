@@ -386,10 +386,13 @@ left of today and when most ("Rain likeliest around 4 PM, 70%"; coregateway#286)
 or that it is unlikely (under 20%). It is the highest hourly chance in the
 forecast until midnight in your timezone (`rainToday` in `src/lib/weather.ts`).
 
-There are thirteen lands (coregateway#285), each a picture of its own with its
-own colours rather than one village with other things around it. None comes back
-within nine openings on the same device (`src/lib/sky-visit.ts`, `localStorage`
-`core:home-sky`):
+There are 36 scenes of three kinds (`src/lib/sky.ts`). Each opening gets one of
+another kind than the last, and none comes back within twenty openings on the same
+device (`src/lib/sky-visit.ts`, `localStorage` `core:home-sky`). Scenes are only
+ever added: a new one doesn't replace an old one.
+
+**The wilds** (coregateway#285) are thirteen landscapes, each with its own colours
+and little in it:
 
 | Land | The scene | The five lights |
 | --- | --- | --- |
@@ -407,20 +410,69 @@ within nine openings on the same device (`src/lib/sky-visit.ts`, `localStorage`
 | `aurora` | snow, with northern lights on a clear night | igloos |
 | `fields` | lavender in rows | farms |
 
-There is little in each on purpose: no road, rails or animals, and six visits in
-ten have one thing in the air (a plane, a kite, balloons, a blimp or a paraglider
-by day; lanterns, a satellite, a comet and, rarely, a flying saucer by night).
+**The villages** are nine busier ones: five homes on a rise, a road with jeepneys,
+tricycles, buses and bicycles, an animal, and two things in the air at once.
+
+| Village | The scene | What goes by |
+| --- | --- | --- |
+| `railway` | hills with windmills | a train, electric or steam |
+| `harbour` | islands and a lighthouse | an outrigger, a sailboat, a ferry or a whale |
+| `paddies` | rice terraces and palms | a train; a carabao with its egret |
+| `rooftops` | roofs with tanks, aerials and washing | a train; a cat |
+| `downtown` | towers and a radio mast | a train |
+| `alps` | snowy peaks | a cable car; a deer |
+| `mayon` | a smoking volcano | a train |
+| `bay` | a long bridge and a Ferris wheel | a ferry or a sailboat |
+| `caravan` | mesas or pyramids | camels or a steam train |
+
+**The stories** are fourteen pictures of one man, meant to be you: short black hair,
+light skin, the same face each time. Seven are rooms, with the hour,
+the weather, the sun or moon and one of the wilds outside a window as wide as the
+sky; seven are outdoors. The five lights are made for each.
+
+| Story | Who | The five lights |
+| --- | --- | --- |
+| `study` | someone with headphones, writing by a lamp, a cat at the window; late at night, asleep on the desk | bulbs on a cord |
+| `coder` | someone typing code on two screens, seen from behind | coloured lamps |
+| `carriage` | a passenger in a window seat, the country going by | the train's lamps |
+| `sill` | a cat watching the window | candles |
+| `reader` | a reader in an armchair by the fire | paper stars |
+| `cafe` | a barista pouring milk | lamps over the counter |
+| `greenhouse` | a robot watering a flower; late at night, asleep | flowers that open |
+| `stargazer` | someone at a telescope; by day, asleep in the grass | a constellation that joins up |
+| `campfire` | two friends, a guitar and a marshmallow | camp lanterns |
+| `ledge` | two friends on a roof over the city | bulbs on a cord |
+| `ramen` | a ramen stall, its cook and two guests | red lanterns |
+| `orbit` | an astronaut fishing for stars, in space at any hour | small planets |
+| `pier` | someone fishing off a pier | lamp posts |
+| `rider` | someone on a bicycle, the country going by | kites on strings |
+
+The seed picks his clothes, his pets, how his friends look, and what is outside. He is
+larger in the rooms, which are close-ups, than outdoors (`stageOf`). To change how he
+looks, see `SKIN`, `HAIR` and `WEAR` in `src/lib/sky-colors.ts` and `personOf` in
+`story-cast.tsx`. In the rain, most of those outdoors have an umbrella.
+
+In six of ten wilds and stories one thing is in the air (a plane, a kite, balloons,
+a blimp or a paraglider by day; lanterns, a satellite, a comet and, rarely, a
+flying saucer by night).
 The visit's seed settles that and the shapes (`sceneOf` in `src/lib/sky.ts`).
 `?sky=city` on Home's address asks for a land, and `?sky=city-7` for one exact
 scene; the scene shown is in `data-land` and `data-seed`.
 
 On a phone or a tablet the lights stand across the width, above the greeting;
-from 760px of sky they start past it. At Christmas each has a parol. The moon is
-drawn in its phase. Where things stand is in `src/components/home/sky-land.ts`,
-the drawings in `sky-lands.tsx`, the lights in `sky-houses.tsx`, what flies in
-`sky-aloft.tsx`, and each land's colours in `tonesOf` (`src/lib/sky-colors.ts`).
-To add a land, name it in `LANDS`, then give it colours, a drawing and lights
-there.
+from 760px of sky they start past it. At Christmas each home has a parol. The moon is
+drawn in its phase. In `src/components/home/`:
+
+| Kind | Where things stand | The drawings | The five lights |
+| --- | --- | --- | --- |
+| wilds | `sky-land.ts` | `sky-lands.tsx` | `sky-houses.tsx` |
+| villages | `village-land.ts` | `sky-village.tsx`, `sky-places.tsx`, `sky-traffic.tsx` | `sky-houses.tsx` |
+| stories | `story-land.ts` | `story-rooms.tsx`, `story-outings.tsx`; people and animals in `story-cast.tsx` | `story-lights.tsx` |
+
+`sky-stage.ts` answers for all three, `sky-scene.tsx` puts a scene together, and what
+flies is in `sky-aloft.tsx`. Colours are in `src/lib/sky-colors.ts`: `tonesOf` for a
+wild, `inkOf` for a story. To add a scene, name it in its list in `src/lib/sky.ts`
+(`WILDS`, `VILLAGES`, `ROOMS` or `OUTINGS`), and the type checker asks for the rest.
 
 From 760px the day line runs from edge to edge under the sky, with the sun or moon
 right below the one in the sky, the hours marked along it, and the forecast
@@ -479,7 +531,8 @@ The sky answers a tap (coregateway#248). Only the sun and moon open something:
   quest: they count quests again then.
 - **A cloud** poofs and drifts back later. The kite and the plane loop, a balloon
   rises, the volcano coughs sparks, the turbines spin, and the saucer is gone
-  before you can point at it.
+  before you can point at it. The train and cars toot steam or hop, the Ferris
+  wheel spins, the whale blows, the egret flies off, and cats and dogs hop.
 - **Open sky** gives a shooting star by night (every fifth tap a shower),
   lanterns at dusk, and birds, dandelion seeds or a hot-air balloon by day.
   Rain splashes, a storm throws a bolt (one at a time, never a strobe), snow

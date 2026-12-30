@@ -1,11 +1,11 @@
 import type { CSSProperties, ReactNode } from "react";
 import { seeded } from "@/lib/daily";
-import type { Detail, Scene } from "@/lib/sky";
+import { type Detail, type Scene, isVillage } from "@/lib/sky";
 import { FESTIVE, METAL, LAND, LIGHT, PAINT, STAR, UFO } from "@/lib/sky-colors";
 import { isWide } from "./sky-land";
 
-// What a visit may have up in Home's sky, one thing at a time (sceneOf in
-// lib/sky.ts). It answers a tap (sky-play.tsx).
+// What a visit may have up in Home's sky: one thing, or two over a village
+// (sceneOf in lib/sky.ts). Each answers a tap (sky-play.tsx).
 
 interface Up {
   w: number;
@@ -78,6 +78,24 @@ function Blimp({ w, h, seed, lights, near, down }: Up) {
   );
 }
 
+function Helicopter({ w, h, seed, lights, near, down }: Up) {
+  const random = seeded(seed + 23);
+  return (
+    <Crossing w={w} x={(near + random() * 0.2) * w} y={h * (0.2 + down)} pace={24} left>
+      <g className="sky-bob">
+        <g data-touch="helicopter">
+          {lights && <path d="M-9 4L-30 40H4Z" fill={LIGHT.lamp} opacity="0.12" />}
+          <path d="M-13 0Q-13-7-4-7H6Q9-7 10-3L27-5V-9H30V0L10 3Q8 6 3 6H-7Q-13 6-13 0Z" fill={PAINT[Math.floor(random() * PAINT.length)]} />
+          <path d="M-11.6-.4Q-11.4-5-5-5V-.4Z" fill={lights ? LIGHT.lamp : LIGHT.water} opacity="0.85" />
+          <path d="M-9 9.4H8M-5 6V9.4M4 6V9.4M0-7V-10.4" stroke={METAL.roof} strokeWidth="1.2" strokeLinecap="round" />
+          <path className="sky-rotor" d="M-21-10.6H21" stroke={STAR.soft} strokeWidth="1.3" strokeLinecap="round" />
+          <Blink x={29} y={-9} colour={FESTIVE[0]} seconds={1.8} />
+        </g>
+      </g>
+    </Crossing>
+  );
+}
+
 function Glider({ w, h, seed, near, down }: Up) {
   const random = seeded(seed + 24);
   const colour = FESTIVE[Math.floor(random() * FESTIVE.length)];
@@ -91,6 +109,55 @@ function Glider({ w, h, seed, near, down }: Up) {
           <circle cy="20" r="2" fill={LAND.near} />
           <path d="M0 22V27L4 29" fill="none" stroke={LAND.near} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
         </g>
+      </g>
+    </Crossing>
+  );
+}
+
+// A loose flock that flaps, glides and crosses the sky. Each bird beats in
+// its own time, so they never move as one.
+function Birds({ w, h, seed }: Up) {
+  const random = seeded(seed + 4);
+  return (
+    <Crossing w={w} x={w * (seed % 2 ? 0.22 : 0.72)} y={h * 0.21} pace={15}>
+      <g data-touch="birds">
+        {[[0, 0], [-17, 9], [-15, -9], [-33, 18], [-31, -16]].map(([x, y], i) => {
+          const beat = 2.6 + random() * 0.9;
+          const size = 1.15 - i * 0.06;
+          return (
+            <g key={i} transform={`translate(${x} ${y}) scale(${size})`}>
+              <g className="sky-bob" style={{ animationDelay: `${-random() * 5}s`, animationDuration: `${4 + random() * 2}s` }}>
+                <g className="sky-flap" style={{ animationDelay: `${-random() * beat}s`, animationDuration: `${beat}s` }}>
+                  <path d="M-7.5-3.4Q-4-5.2 0 0Q4-5.2 7.5-3.4" fill="none" stroke={LAND.near} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                </g>
+                <path d="M-1.4-.4Q1 .9 3.4.1Q1-.9-1.4-.4Z" fill={LAND.near} stroke={LAND.near} strokeWidth="0.6" />
+              </g>
+            </g>
+          );
+        })}
+      </g>
+    </Crossing>
+  );
+}
+
+// Geese on their way somewhere, in a V.
+function Geese({ w, h, seed, near, down }: Up) {
+  const random = seeded(seed + 25);
+  return (
+    <Crossing w={w} x={w * (near + random() * 0.2)} y={h * (0.17 + down)} pace={17}>
+      <g data-touch="birds">
+        {[0, 1, 1, 2, 2, 3, 3].map((back, i) => {
+          const side = i % 2 ? 1 : -1;
+          const beat = 1.9 + random() * 0.3;
+          return (
+            <g key={i} transform={`translate(${-back * 15} ${back * side * 8}) scale(0.82)`}>
+              <g className="sky-flap" style={{ animationDuration: `${beat}s`, animationDelay: `${-random() * beat}s` }}>
+                <path d="M-7-3Q-3.6-4.8 0 0Q3.6-4.8 7-3" fill="none" stroke={LAND.near} strokeWidth="1.7" strokeLinecap="round" />
+              </g>
+              <path d="M-3 0H4.5" stroke={LAND.near} strokeWidth="1.5" strokeLinecap="round" />
+            </g>
+          );
+        })}
       </g>
     </Crossing>
   );
@@ -197,6 +264,24 @@ function Saucer({ w, h, seed, near, down }: Up) {
   );
 }
 
+function Fireflies({ w, h, seed }: Up) {
+  const random = seeded(seed + 2);
+  return (
+    <g fill={LIGHT.firefly}>
+      {Array.from({ length: isWide(w) ? 20 : 10 }, (_, i) => {
+        const x = w * (0.3 + random() * 0.66);
+        const y = h * (0.5 + random() * 0.13);
+        return (
+          <g key={i} className="sky-firefly" style={{ animationDelay: `${-random() * 9}s`, animationDuration: `${6 + random() * 5}s` }}>
+            <circle cx={x} cy={y} r="4.5" opacity="0.2" />
+            <circle cx={x} cy={y} r="1.4" />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 // A kite flown from the fields, swaying on the wind. Its line
 // fades out before the ground, clear of the words.
 function Kite({ w, h }: Up) {
@@ -225,6 +310,10 @@ function Kite({ w, h }: Up) {
 const ALOFT: Partial<Record<Detail, (up: Up) => ReactNode>> = {
   balloons: Balloons,
   blimp: Blimp,
+  helicopter: Helicopter,
+  birds: Birds,
+  geese: Geese,
+  fireflies: Fireflies,
   glider: Glider,
   kite: Kite,
   plane: Plane,
@@ -234,11 +323,16 @@ const ALOFT: Partial<Record<Detail, (up: Up) => ReactNode>> = {
   ufo: Saucer,
 };
 
-export function Aloft({ scene, w, h, lights }: { scene: Scene; w: number; h: number; lights: boolean }) {
-  return scene.details.map((what) => {
-    const Draw = ALOFT[what];
-    // On the left and high, or on the right and lower.
-    const right = scene.seed % 2;
-    return Draw && <Draw key={what} w={w} h={h} seed={scene.seed} lights={lights} near={right ? 0.62 : 0.12} down={right ? 0.09 : 0} />;
+// These are over the near land, before the houses.
+const NEAR: Detail[] = ["fireflies", "kite"];
+
+export function Aloft({ scene, w, h, lights, near = false }: { scene: Scene; w: number; h: number; lights: boolean; near?: boolean }) {
+  // Two at a time keep clear of each other: one on the left and high, the
+  // other on the right and lower. Which is which goes with the visit.
+  return scene.details.filter((what) => ALOFT[what]).map((what, i) => {
+    if (NEAR.includes(what) !== near && isVillage(scene.land)) return null;
+    const Draw = ALOFT[what]!;
+    const right = (scene.seed + i) % 2;
+    return <Draw key={what} w={w} h={h} seed={scene.seed} lights={lights} near={right ? 0.62 : 0.12} down={right ? 0.09 : 0} />;
   });
 }

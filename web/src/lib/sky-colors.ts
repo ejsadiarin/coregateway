@@ -1,4 +1,4 @@
-import { type Land, STARTS, type TimeOfDay } from "@/lib/sky";
+import { STARTS, type TimeOfDay, type Wild } from "@/lib/sky";
 
 // The colours of drawn skies (DESIGN §7): an illustration has its own light,
 // the same in every theme, so these are not theme tokens. Nothing else in the
@@ -45,6 +45,9 @@ export const METAL = { body: "#46506f", roof: "#7480a3", stripe: "#d9534f" };
 
 // Sails, tents and balloons, a little faded so the words stay the brightest.
 export const PAINT = ["#b5524e", "#4678a3", "#4c8a76", "#c3c8d6", "#7d6099", "#c98549"];
+export const TAXI = "#e3b040";
+// The animals: dark hides light enough to tell from the ground at night.
+export const HIDE = { carabao: "#565c74", horn: "#c9c6bd", deer: "#94704f", camel: "#b08d63", wool: "#d9dbe4", cat: "#c98549", dog: "#a98a68" };
 export const LAVA = ["#ff6a3d", "#ffb35c", "#ffd98a"];
 export const UFO = { hull: "#9aa3c4", dome: "#a8f0d8", beam: "#b8ffe6" };
 
@@ -78,7 +81,7 @@ export function skyAt(minute: number): { top: string; bottom: string; near: stri
 // Each land's own colours by full day, far to near, and what it gives the air
 // at the horizon (coregateway#285): they are what makes one scene look
 // nothing like the next.
-const TONES: Record<Land, [far: string, mid: string, near: string, air: string]> = {
+const TONES: Record<Wild, [far: string, mid: string, near: string, air: string]> = {
   hills: ["#8db0b4", "#5f9168", "#2f5f45", "#d5e8cf"],
   sea: ["#6d9dbb", "#2f7299", "#1b4d70", "#a8dbe8"],
   terraces: ["#86ae96", "#74b35c", "#3d7d3d", "#dcedae"],
@@ -113,7 +116,7 @@ export interface Tones {
 
 // tonesOf is a land's colours at a minute of the day, under snow or not, and
 // under a grey sky or a clear one.
-export function tonesOf(land: Land, minute: number, { snowy = false, grey = false } = {}): Tones {
+export function tonesOf(land: Wild, minute: number, { snowy = false, grey = false } = {}): Tones {
   const [before, after, t] = turning(minute);
   const sky = skyAt(minute);
   const dim = DIM[before] + (DIM[after] - DIM[before]) * t;
@@ -133,6 +136,35 @@ export function tonesOf(land: Land, minute: number, { snowy = false, grey = fals
     bottom: mix(sky.bottom, air, breath),
   };
 }
+
+// inkOf paints what a story draws in the light of the minute: share is how
+// much of the hour's dark reaches it, less indoors by a lamp than outside.
+export function inkOf(minute: number, share: number): (hex: string) => string {
+  const [before, after, t] = turning(minute);
+  const { near } = skyAt(minute);
+  const dim = (DIM[before] + (DIM[after] - DIM[before]) * t) * share;
+  return (hex) => mix(hex, near, dim);
+}
+
+// The people of the stories, each as [light, shade]: light skin and black
+// hair, as the owner has; a visit draws the clothes.
+export const SKIN = [["#f7d9bf", "#e2b393"], ["#f1cba9", "#d8a581"]];
+export const HAIR = [["#2d2b38", "#1b1a24"], ["#353341", "#22202c"]];
+export const CLOTH = [["#e0926a", "#bd7049"], ["#5f9a94", "#457571"], ["#dea6b0", "#bb7f8b"], ["#e6c67d", "#c5a056"], ["#828dcc", "#626ca8"], ["#95b581", "#739163"], ["#d9675f", "#b34a45"]];
+// What they wear: hoodies and jumpers, plainer than the things around them.
+export const WEAR = [["#5c7fa6", "#456387"], ["#5f9a94", "#457571"], ["#6f7a90", "#545e74"], ["#d8cfbf", "#b6ab98"], ["#7d8f69", "#61724f"], ["#c98549", "#a5683a"], ["#a9504c", "#863c3a"]];
+export const FUR = [["#e39a55", "#bd7636"], ["#4c4a5c", "#363443"], ["#a9adba", "#858a9a"], ["#efe3d3", "#cfbda6"]];
+export const BLUSH = "#ef7f78";
+// Their rooms and things.
+export const WOOD = { light: "#b98058", mid: "#8f5e44", dark: "#5e3d35" };
+export const PAPER = "#f7eedd";
+export const LEAF = ["#5f9a6b", "#417a58", "#8cbf74"];
+export const SCREEN = { glass: "#1d2340", glow: "#7fc4ff", code: ["#ff8f8f", "#8fd3ff", "#ffd08a", "#a6e3a1", "#cba6f7", "#8a93b8"] };
+export const STEEL = ["#c8d0df", "#929db5", "#5d6884"];
+export const FIRE = ["#ff7a3d", "#ffb347", "#ffe59a"];
+export const TILE = { red: "#c8453d", redDark: "#97302d", cream: "#f2dfc0" };
+export const SPACE = { top: "#191440", bottom: "#5b4694", rock: "#c9b3dd", rockDark: "#9179b5" };
+export const SUIT = { cloth: "#eef1f8", shade: "#bcc5da", visor: "#2f3b66", trim: "#ff9b6b" };
 
 // The ground under the Status page's star chart, far to near.
 export const RIDGE = { far: "#1d1f3d", mid: "#131530", near: "#090b18" };

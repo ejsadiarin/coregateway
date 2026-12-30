@@ -6,13 +6,44 @@ import { BIRTHDAY_GREETING, HOLIDAYS } from "@/lib/holiday";
 
 export type TimeOfDay = "late" | "morning" | "midday" | "afternoon" | "dusk" | "night";
 export type Sky = "clear" | "cloud" | "fog" | "drizzle" | "rain" | "storm" | "snow";
-export const LANDS = [
+// The scenes come in three kinds, and a visit may get any of them. Add to
+// them; don't take one out to make room for another.
+// Wilds are landscapes with little in them (coregateway#285).
+export const WILDS = [
   "hills", "sea", "terraces", "city", "peaks", "volcano", "desert", "forest", "karst", "clouds", "islets", "aurora", "fields",
 ] as const;
+export type Wild = (typeof WILDS)[number];
+// Villages are busy: a road, trains, boats and animals (sky-village.tsx).
+export const VILLAGES = ["railway", "harbour", "paddies", "rooftops", "downtown", "alps", "mayon", "bay", "caravan"] as const;
+export type Village = (typeof VILLAGES)[number];
+// Stories are close-ups of someone doing something. The rooms look out of a
+// window as wide as the sky; the rest are outdoors.
+export const ROOMS = ["study", "coder", "carriage", "sill", "reader", "cafe", "greenhouse"] as const;
+export type Room = (typeof ROOMS)[number];
+export const OUTINGS = ["stargazer", "campfire", "ledge", "ramen", "orbit", "pier", "rider"] as const;
+export type Outing = (typeof OUTINGS)[number];
+export type Story = Room | Outing;
+export const LANDS = [...WILDS, ...VILLAGES, ...ROOMS, ...OUTINGS] as const;
 export type Land = (typeof LANDS)[number];
+
+const among = <T extends Land>(all: readonly T[]) => (land: Land): land is T => (all as readonly Land[]).includes(land);
+export const isWild = among(WILDS);
+export const isVillage = among(VILLAGES);
+export const isRoom = among(ROOMS);
+export const isOuting = among(OUTINGS);
+export type Kind = "wild" | "village" | "story";
+export const kindOf = (land: Land): Kind => (isWild(land) ? "wild" : isVillage(land) ? "village" : "story");
+
 export type Rain = "drizzle" | "steady" | "slanting";
-// What passes through the air, and a storm's lightning.
-export type Detail = "kite" | "plane" | "balloons" | "blimp" | "glider" | "lanterns" | "satellite" | "comet" | "ufo" | "lightning";
+// What passes over the land, over the water or through the air, and a
+// storm's lightning.
+export type Detail =
+  | "train" | "steam" | "cablecar" | "caravan"
+  | "boat" | "sailboat" | "ferry" | "whale"
+  | "birds" | "geese" | "helicopter" | "fireflies"
+  | "kite" | "plane" | "balloons" | "blimp" | "glider" | "lanterns" | "satellite" | "comet" | "ufo" | "lightning";
+export type Vehicle = "jeepney" | "car" | "taxi" | "bus" | "van" | "truck" | "tricycle" | "motorbike" | "bicycle";
+export type Critter = "carabao" | "sheep" | "deer" | "camel" | "cat" | "dog";
 
 export function timeOfDay(hour: number): TimeOfDay {
   if (hour < 5) return "late";
@@ -77,52 +108,123 @@ export interface Scene extends Visit {
   // How rain falls, when it does.
   rain: Rain;
   details: Detail[];
+  // A village's road, one after another, and its animal.
+  traffic: Vehicle[];
+  critter?: Critter;
+  // The land a story looks out on, where it has one.
+  view?: Wild;
 }
 
-// Open water with no near land.
-export const hasWater = (land: Land) => land === "sea" || land === "karst";
-// Scenes whose lights stand on nothing.
-export const isAfloat = (land: Land) => hasWater(land) || land === "clouds" || land === "islets" || land === "forest";
+// Open water: with no near land in a wild.
+export const hasWater = (land: Land) => land === "sea" || land === "karst" || land === "harbour" || land === "bay" || land === "pier";
+// Wilds whose lights stand on nothing.
+export const isAfloat = (land: Land) => land === "sea" || land === "karst" || land === "clouds" || land === "islets" || land === "forest";
+export const isTown = (land: Land) => land === "downtown" || land === "bay" || land === "rooftops";
 
-// How many visits in ten have something in the air: a sky with nothing in it
-// is a scene too.
+const TRAFFIC: Record<"town" | "country" | "far", Vehicle[]> = {
+  town: ["taxi", "bus", "car", "van", "motorbike", "bicycle", "jeepney"],
+  country: ["jeepney", "tricycle", "truck", "car", "bicycle", "motorbike"],
+  far: ["car", "truck", "motorbike", "van", "bus"],
+};
+const CRITTERS: Record<Village, Critter[]> = {
+  railway: ["sheep", "dog"],
+  harbour: ["dog"],
+  paddies: ["carabao"],
+  rooftops: ["cat"],
+  downtown: ["dog", "cat"],
+  alps: ["deer"],
+  mayon: ["carabao", "sheep"],
+  bay: [],
+  caravan: ["camel"],
+};
+const VIEWS: Record<Story, Wild[]> = {
+  study: ["city", "hills", "peaks", "sea"],
+  coder: ["city", "volcano", "sea", "peaks"],
+  carriage: [],
+  sill: ["fields", "city", "hills", "sea"],
+  reader: ["peaks", "aurora", "hills"],
+  cafe: ["city", "sea"],
+  greenhouse: ["fields", "hills", "volcano", "terraces"],
+  stargazer: ["peaks", "hills", "desert", "aurora"],
+  campfire: ["peaks", "hills", "aurora"],
+  ledge: ["city"],
+  ramen: ["city"],
+  orbit: [],
+  pier: ["sea", "peaks"],
+  rider: [],
+};
+
+// How many wilds and stories in ten have something in the air: a sky with
+// nothing in it is a scene too.
 const PASSES = 6;
 
-// sceneOf is what a visit shows in this light and weather: the land, and at
-// most one thing in the air over it (coregateway#285).
+// sceneOf is what a visit shows in this light and weather. A wild or a story
+// has at most one thing in the air over it (coregateway#285). A village has
+// one thing on the rails or the water, two in the air, what is on the road,
+// and an animal.
 export function sceneOf({ land, seed }: Visit, time: TimeOfDay, sky?: Sky): Scene {
+  // Each choice has its own source, so the weather coming in changes only
+  // what it has to.
+  const deal = <T,>(from: readonly T[], count: number, name: string): T[] => {
+    const random = seeded(hash(`${name}:${seed}`));
+    const left = [...from];
+    return Array.from({ length: Math.min(count, left.length) }, () => left.splice(Math.floor(random() * left.length), 1)[0]);
+  };
   const dark = isDark(time);
-  const dry = !isWet(sky) && sky !== "snow" && sky !== "fog";
+  const dry = !isWet(sky) && sky !== "snow";
   const starry = dark && (sky === undefined || sky === "clear");
+  const thunder: Detail[] = sky === "storm" || (sky === "rain" && dark) ? ["lightning"] : [];
+  const rain = sky === "drizzle" ? "drizzle" : sky === "storm" || seeded(hash(`rain:${seed}`))() < 0.4 ? "slanting" : "steady";
+
+  const night: Detail[] = ["lanterns"];
+  if (starry) night.push("satellite", "comet");
+  // Rare, so it is a find.
+  if (starry && seed % 4 === 0) night.push("ufo");
+
+  if (isVillage(land)) {
+    const passing: Detail[] = hasWater(land)
+      ? land === "harbour" ? ["boat", "sailboat", "whale", "ferry"] : ["ferry", "sailboat"]
+      : land === "alps" ? ["cablecar"]
+      : land === "caravan" ? ["caravan", "steam"]
+      : ["train", "steam"];
+    const aloft: Detail[] = [];
+    if (dry && sky !== "fog") {
+      aloft.push("helicopter", "plane");
+      if (isTown(land)) aloft.push("blimp");
+      if (dark) aloft.push(...night);
+      else {
+        aloft.push("balloons", "geese", "birds");
+        if (time === "dusk") aloft.push("lanterns");
+        else if (!hasWater(land)) aloft.push("kite");
+        if (!isTown(land)) aloft.push("glider");
+      }
+    } else if (sky === "fog" && !dark) aloft.push("birds");
+    const details = sky === "storm" ? thunder : [...deal(passing, 1, "passing"), ...deal(aloft, 2, "aloft"), ...thunder];
+    if (dry && (dark || time === "dusk") && !isTown(land) && land !== "caravan") details.push("fireflies");
+    return {
+      land, seed, rain, details,
+      traffic: deal(TRAFFIC[isTown(land) ? "town" : land === "alps" || land === "caravan" ? "far" : "country"], 3, "traffic"),
+      critter: deal(CRITTERS[land], 1, "critter")[0],
+    };
+  }
+
   const aloft: Detail[] = [];
-  if (dry) {
+  if (dry && sky !== "fog" && land !== "orbit") {
     aloft.push("plane");
     if (land === "city") aloft.push("blimp");
-    if (dark) {
-      aloft.push("lanterns");
-      if (starry) aloft.push("satellite", "comet");
-      // Rare, so it is a find.
-      if (starry && seed % 4 === 0) aloft.push("ufo");
-    } else {
+    if (dark) aloft.push(...night);
+    else {
       // The clouds' own lights are balloons.
       if (land !== "clouds") aloft.push("balloons");
       if (time === "dusk") aloft.push("lanterns");
       else if (land === "hills" || land === "fields") aloft.push("kite");
       if (land !== "city") aloft.push("glider");
     }
-  }
-  // Each choice has its own source, so the weather coming in changes only
-  // what it has to.
+  } else if (land === "orbit") aloft.push("satellite", "comet", "ufo");
   const pick = seeded(hash(`aloft:${seed}`));
   const passes = pick() * 10 < PASSES;
-  const details = passes && aloft.length ? [aloft[Math.floor(pick() * aloft.length)]] : [];
-  if (sky === "storm" || (sky === "rain" && dark)) details.push("lightning");
-  return {
-    land,
-    seed,
-    rain: sky === "drizzle" ? "drizzle" : sky === "storm" || seeded(hash(`rain:${seed}`))() < 0.4 ? "slanting" : "steady",
-    details,
-  };
+  const details = [...(passes && aloft.length ? [aloft[Math.floor(pick() * aloft.length)]] : []), ...thunder];
+  return { land, seed, rain, details, traffic: [], view: isWild(land) ? undefined : deal(VIEWS[land], 1, "view")[0] };
 }
 
 export const HOUSES = 5;

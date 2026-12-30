@@ -756,6 +756,9 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-cross {
   animation: sky-cross 60s linear infinite;
 }
+.sky-flap {
+  animation: sky-flap 3s ease-in-out infinite;
+}
 .sky-bob {
   animation: sky-bob 5s ease-in-out infinite;
 }
@@ -774,12 +777,26 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-sway {
   animation: sky-sway 7s ease-in-out infinite alternate;
 }
+.sky-sail {
+  animation: sky-sail 80s ease-in-out infinite;
+}
+.sky-turn {
+  animation: sky-turn 80s linear infinite;
+}
 .sky-rock {
   animation: sky-rock 4.6s ease-in-out infinite;
+}
+.sky-train {
+  transform: translateX(45%);
+  animation: sky-train 34s linear infinite;
 }
 .sky-flash {
   opacity: 0;
   animation: sky-flash 15s linear 2s infinite;
+}
+.sky-firefly {
+  opacity: 0.6;
+  animation: sky-firefly 8s ease-in-out infinite;
 }
 .sky-orb {
   transition: transform 2.4s cubic-bezier(0.22, 1, 0.36, 1);
@@ -836,18 +853,208 @@ html:not([data-theme="paper"]) .draw-ink {
 .sky-beam {
   animation: sky-beam 9s ease-in-out infinite alternate;
 }
+/* Along a wide screen's road, then a while with nothing on it. Drawn off the
+   screen's edge when nothing moves. */
+.sky-drive {
+  transform: translateX(var(--from));
+  animation: sky-drive 46s linear 4s infinite;
+}
+/* A helicopter's blades, seen from the side: a blur that breathes. */
+.sky-rotor {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sky-rotor 0.5s ease-in-out infinite alternate;
+}
 /* Paper lanterns let go, one after another. */
 .sky-rise {
   animation: sky-rise 30s linear infinite;
+}
+/* A cable car, up and back down, a while at each end. */
+.sky-lift {
+  transform: translate(calc((var(--x0) + var(--x1)) / 2), calc((var(--y0) + var(--y1)) / 2));
+  animation: sky-lift 68s ease-in-out infinite;
+}
+.sky-whale {
+  animation: sky-whale 17s ease-in-out infinite;
 }
 .sky-tail {
   transform-box: fill-box;
   transform-origin: top;
   animation: sky-tail 1.8s ease-in-out infinite alternate;
 }
+/* The stories (story-*.tsx). Land going by a window: two tiles, moved by
+   one. */
+.sky-scroll {
+  animation: sky-scroll 40s linear infinite;
+}
+/* Someone breathing, and a head keeping time or turning to look; both about
+   the origin of what they are drawn in. */
+.sky-breath {
+  animation: sky-breath 4.4s ease-in-out infinite;
+}
+.sky-nod {
+  animation: sky-nod 3.2s ease-in-out infinite;
+}
+.sky-wag {
+  animation: sky-wag 3.6s ease-in-out infinite;
+}
+.sky-wink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: sky-wink 5.2s linear infinite;
+}
+/* Fingers on keys, and a hand that writes. */
+.sky-keys {
+  animation: sky-keys 0.42s ease-in-out infinite;
+}
+.sky-write {
+  animation: sky-write 2.8s ease-in-out infinite;
+}
+/* A line of code, typed and later cleared. */
+.sky-typed {
+  transform-box: fill-box;
+  transform-origin: left;
+  animation: sky-typed 18s linear infinite both;
+}
+.sky-drip {
+  animation: sky-drip 1.4s ease-in infinite;
+}
+.sky-ember {
+  animation: sky-ember 4s ease-out infinite;
+}
+.sky-pedal {
+  animation: sky-pedal 1.6s linear infinite;
+}
+.sky-leap {
+  animation: sky-leap 13s linear infinite;
+}
 .sky[data-still] *,
 body:has(.status-window[data-state="open"]) .sky * {
   animation-play-state: paused;
+}
+@keyframes sky-scroll {
+  from {
+    transform: translateX(var(--from));
+  }
+  to {
+    transform: translateX(var(--to));
+  }
+}
+@keyframes sky-breath {
+  50% {
+    transform: translateY(1.8px);
+  }
+}
+@keyframes sky-nod {
+  50% {
+    transform: rotate(var(--turn, 2.4deg));
+  }
+}
+@keyframes sky-wag {
+  0%,
+  100% {
+    transform: rotate(calc(var(--turn, 8deg) * -1));
+  }
+  50% {
+    transform: rotate(var(--turn, 8deg));
+  }
+}
+@keyframes sky-wink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes sky-keys {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes sky-write {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  15% {
+    transform: translate(3px, -1px);
+  }
+  30% {
+    transform: translate(5px, 0.6px);
+  }
+  50% {
+    transform: translate(9px, -0.8px);
+  }
+  70% {
+    transform: translate(12px, 0.5px);
+  }
+  85% {
+    transform: translate(5px, -3px);
+  }
+}
+@keyframes sky-typed {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  5%,
+  90% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  96%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+@keyframes sky-drip {
+  0% {
+    transform: translateY(0);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(var(--drop, 30px));
+    opacity: 0;
+  }
+}
+@keyframes sky-ember {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--drift, 12px), var(--rise, -110px));
+    opacity: 0;
+  }
+}
+/* A foot round its crank, upright all the way. */
+@keyframes sky-pedal {
+  from {
+    transform: rotate(0deg) translateX(9px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(9px) rotate(-360deg);
+  }
+}
+/* A fish out of the water and back in, then a while of nothing. */
+@keyframes sky-leap {
+  0% {
+    transform: translate(0, 24px) rotate(-50deg);
+  }
+  3.5% {
+    transform: translate(17px, -26px) rotate(0deg);
+  }
+  7%,
+  100% {
+    transform: translate(34px, 24px) rotate(55deg);
+  }
 }
 @keyframes sky-twinkle {
   50% {
@@ -992,9 +1199,31 @@ body:has(.status-window[data-state="open"]) .sky * {
     transform: scaleX(1);
   }
 }
+@keyframes sky-drive {
+  0% {
+    transform: translateX(var(--from));
+    opacity: 1;
+  }
+  52% {
+    opacity: 1;
+  }
+  60%,
+  100% {
+    transform: translateX(var(--to));
+    opacity: 0;
+  }
+}
 @keyframes sky-blink {
   50% {
     opacity: 0.3;
+  }
+}
+@keyframes sky-rotor {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0.55);
   }
 }
 @keyframes sky-rise {
@@ -1016,6 +1245,29 @@ body:has(.status-window[data-state="open"]) .sky * {
     opacity: 0;
   }
 }
+@keyframes sky-lift {
+  0%,
+  100% {
+    transform: translate(var(--x0), var(--y0));
+  }
+  46%,
+  54% {
+    transform: translate(var(--x1), var(--y1));
+  }
+}
+@keyframes sky-whale {
+  0%,
+  52%,
+  100% {
+    transform: translate(0, 46px) rotate(14deg);
+  }
+  14% {
+    transform: translate(-5px, 0) rotate(-3deg);
+  }
+  34% {
+    transform: translate(-16px, 1px) rotate(2deg);
+  }
+}
 @keyframes sky-tail {
   from {
     transform: skewX(-14deg);
@@ -1033,6 +1285,23 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
 }
 /* Three beats, then a glide. Wings go down quicker than they come up. */
+@keyframes sky-flap {
+  0%,
+  22%,
+  44%,
+  66%,
+  100% {
+    transform: scaleY(1);
+  }
+  9%,
+  31%,
+  53% {
+    transform: scaleY(-0.75);
+  }
+  82% {
+    transform: scaleY(0.62);
+  }
+}
 @keyframes sky-bob {
   50% {
     transform: translate(3px, -5px);
@@ -1090,7 +1359,33 @@ body:has(.status-window[data-state="open"]) .sky * {
     transform: translateX(9px);
   }
 }
+@keyframes sky-sail {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(var(--sail));
+  }
+  75% {
+    transform: translateX(calc(var(--sail) * -1));
+  }
+}
 /* Comes about at each end of the sail, where it is slowest. */
+@keyframes sky-turn {
+  0%,
+  24% {
+    transform: scaleX(1);
+  }
+  26%,
+  74% {
+    transform: scaleX(-1);
+  }
+  76%,
+  100% {
+    transform: scaleX(1);
+  }
+}
 @keyframes sky-rock {
   0%,
   100% {
@@ -1101,6 +1396,15 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
 }
 /* Across in fourteen seconds, then the line lies empty. */
+@keyframes sky-train {
+  0% {
+    transform: translateX(-40px);
+  }
+  42%,
+  100% {
+    transform: translateX(var(--train));
+  }
+}
 /* One soft flash a quarter minute, well under any strobe. */
 @keyframes sky-flash {
   0%,
@@ -1110,6 +1414,25 @@ body:has(.status-window[data-state="open"]) .sky * {
   }
   1.5% {
     opacity: 0.8;
+  }
+}
+@keyframes sky-firefly {
+  0%,
+  100% {
+    transform: translate(0, 0);
+    opacity: 0.1;
+  }
+  22% {
+    transform: translate(7px, -5px);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(3px, -14px);
+    opacity: 0.15;
+  }
+  70% {
+    transform: translate(-8px, -9px);
+    opacity: 0.95;
   }
 }
 @media (prefers-reduced-motion: reduce) {

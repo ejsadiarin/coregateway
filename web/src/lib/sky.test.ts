@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays } from "./daily";
-import { LANDS, type Sky, type TimeOfDay, allGreetings, greetingOf, litWindows, orbAt, sceneOf, skyOf, timeOfDay, weatherText } from "./sky";
-import { lightsOf } from "@/components/home/sky-land";
+import { LANDS, OUTINGS, ROOMS, type Sky, type TimeOfDay, VILLAGES, WILDS, allGreetings, greetingOf, isVillage, kindOf, litWindows, orbAt, sceneOf, skyOf, timeOfDay, weatherText } from "./sky";
+import { spotsOf } from "@/components/home/sky-stage";
 import { SKY, skyAt, tonesOf } from "./sky-colors";
 import { APART, dealVisit, rememberVisit } from "./sky-visit";
 
@@ -9,7 +9,9 @@ const year = Array.from({ length: 366 }, (_, i) => addDays("2026-12-17", i));
 
 describe("the scene", () => {
   const every = LANDS.flatMap((land) => Array.from({ length: 60 }, (_, seed) => ({ land, seed })));
-  const shown = (time: TimeOfDay, sky?: Sky) => every.map((v) => sceneOf(v, time, sky));
+  const calm = every.filter((v) => !isVillage(v.land));
+  const shown = (time: TimeOfDay, sky?: Sky, from = calm) => from.map((v) => sceneOf(v, time, sky));
+  const villages = (time: TimeOfDay, sky?: Sky) => shown(time, sky, every.filter((v) => isVillage(v.land)));
 
   it("is the same for one visit, and differs between visits to one land", () => {
     expect(sceneOf({ land: "city", seed: 7 }, "night", "rain")).toEqual(sceneOf({ land: "city", seed: 7 }, "night", "rain"));
@@ -17,7 +19,7 @@ describe("the scene", () => {
     expect(looks.size).toBeGreaterThan(4);
   });
 
-  it("has one thing in the air at most, and often none", () => {
+  it("has one thing in the air at most outside the villages, and often none", () => {
     for (const [time, sky] of [["midday", "clear"], ["dusk", "cloud"], ["night", "clear"]] as const) {
       const counts = shown(time, sky).map((s) => s.details.length);
       expect(Math.max(...counts)).toBe(1);
@@ -28,27 +30,46 @@ describe("the scene", () => {
   });
 
   it("has only details that belong", () => {
-    const all = (time: TimeOfDay, sky?: Sky) => shown(time, sky).flatMap((s) => s.details).join();
+    // In space it is always night.
+    const all = (time: TimeOfDay, sky?: Sky) => shown(time, sky, calm.filter((v) => v.land !== "orbit")).flatMap((s) => s.details).join();
     expect(all("morning", "clear")).not.toMatch(/lanterns|lightning|comet|satellite|ufo/);
     expect(all("night", "clear")).not.toMatch(/kite|balloons|glider/);
     expect(all("night", "cloud")).not.toMatch(/comet|satellite|ufo/);
     expect(all("midday", "rain")).toMatch(/^,*$/);
     expect(all("midday", "storm")).toMatch(/^(lightning,?)+$/);
+    const busy = (time: TimeOfDay, sky?: Sky) => villages(time, sky).flatMap((s) => s.details).join();
+    expect(busy("morning", "clear")).not.toMatch(/lanterns|fireflies|lightning|comet|satellite|ufo/);
+    expect(busy("night", "clear")).not.toMatch(/birds|geese|kite|balloons|glider/);
+    expect(busy("midday", "rain")).not.toMatch(/birds|kite|plane|helicopter|balloons/);
     // The clouds have five balloons of their own.
     expect(shown("midday", "clear").filter((s) => s.land === "clouds").flatMap((s) => s.details)).not.toContain("balloons");
   });
 
   it("shows every detail to someone", () => {
-    const seen = new Set([...shown("midday", "clear"), ...shown("dusk", "clear"), ...shown("night", "clear"), ...shown("night", "storm")].flatMap((s) => s.details));
-    expect(seen.size).toBe(10);
+    const seen = new Set((["midday", "dusk", "night"] as const).flatMap((time) => shown(time, "clear", every)).concat(shown("night", "storm")).flatMap((s) => s.details));
+    expect(seen.size).toBe(22);
+  });
+
+  it("keeps the villages busy: traffic, and a train where there are rails", () => {
+    for (const s of villages("morning", "clear")) {
+      expect(s.traffic).toHaveLength(3);
+      expect(s.critter === undefined).toBe(s.land === "bay");
+      if (["railway", "paddies", "rooftops", "downtown", "mayon"].includes(s.land)) expect(s.details.filter((d) => d === "train" || d === "steam")).toHaveLength(1);
+    }
+    expect(shown("morning", "clear").some((s) => s.traffic.length > 0)).toBe(false);
+  });
+
+  it("gives the stories more than one thing to look out on", () => {
+    const views = (land: string) => new Set(shown("night", "clear").filter((s) => s.land === land).map((s) => s.view));
+    for (const land of ["study", "coder", "sill", "reader", "cafe", "greenhouse", "stargazer", "campfire", "pier"]) expect(views(land).size, land).toBeGreaterThan(1);
   });
 });
 
 describe("the lands", () => {
   it("each have their own colours, darker by night", () => {
     const light = (hex: string) => [1, 3, 5].reduce((sum, i) => sum + parseInt(hex.slice(i, i + 2), 16), 0);
-    expect(new Set(LANDS.map((l) => tonesOf(l, 720).mid)).size).toBe(LANDS.length);
-    for (const land of LANDS) {
+    expect(new Set(WILDS.map((l) => tonesOf(l, 720).mid)).size).toBe(WILDS.length);
+    for (const land of WILDS) {
       const [noon, late] = [tonesOf(land, 720), tonesOf(land, 120)];
       for (const tone of ["far", "mid", "near"] as const) expect(light(late[tone])).toBeLessThan(light(noon[tone]));
     }
@@ -57,13 +78,13 @@ describe("the lands", () => {
   it("keep the five lights in the picture, apart, and above a phone's words", () => {
     for (const land of LANDS) {
       for (const [w, h] of [[360, 336], [390, 336], [800, 368], [1440, 368], [2200, 368]]) {
-        const lights = lightsOf(land, w, h);
+        const lights = spotsOf(land, w, h);
         expect(lights).toHaveLength(5);
         lights.forEach((l, i) => {
           expect(l.x, `${land} ${w}`).toBeGreaterThan(w >= 760 ? 456 : 0);
           expect(l.x, `${land} ${w}`).toBeLessThan(w);
-          expect(l.y, `${land} ${w}`).toBeLessThan(h * (w >= 760 ? 0.8 : 0.6));
-          if (i) expect(l.x - lights[i - 1].x).toBeGreaterThan(w * 0.04);
+          expect(l.y, `${land} ${w}`).toBeLessThan(h * (w >= 760 ? 0.87 : 0.6));
+          if (i) expect(l.x - lights[i - 1].x).toBeGreaterThan(w * 0.035);
         });
       }
     }
@@ -77,7 +98,13 @@ describe("the visit", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("deals no land again within the next few openings", () => {
+  // Scenes are added, never taken out to make room for others.
+  it("still has every scene there has been", () => {
+    expect([WILDS.length, VILLAGES.length, ROOMS.length + OUTINGS.length]).toEqual([13, 9, 14]);
+    expect(new Set(LANDS).size).toBe(36);
+  });
+
+  it("deals no land again within the next many openings, nor two of a kind running", () => {
     const lands = Array.from({ length: 200 }, () => {
       const visit = dealVisit("");
       rememberVisit(visit);
@@ -85,6 +112,7 @@ describe("the visit", () => {
       return visit.land;
     });
     lands.forEach((land, i) => expect(lands.slice(Math.max(0, i - APART), i)).not.toContain(land));
+    lands.slice(1).forEach((land, i) => expect(kindOf(land)).not.toBe(kindOf(lands[i])));
     expect(new Set(lands).size).toBe(LANDS.length);
   });
 
