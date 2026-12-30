@@ -1,5 +1,5 @@
-import type { MouseEvent } from "react";
-import { Plus } from "lucide-react";
+import { type MouseEvent, useState } from "react";
+import { Plus, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useIsPhone } from "@/hooks/use-is-phone";
 import { useToday } from "@/hooks/use-today";
@@ -12,10 +12,10 @@ const PAGE = "/dashboard/reminds-you";
 const LINK = "inline-flex min-h-11 items-center rounded-md text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 // DailyQuote is Core's reminder for the day: a line of the owner's own, or a
-// built-in one with the words to use. + and All open its page, which on a
-// phone grows out of the tile.
+// built-in one with the words to use. Refresh shows another for the rest of
+// the day; + and All open its page, which on a phone grows out of the tile.
 export function DailyQuote({ className }: { className?: string }) {
-  const line = useReminder(useToday());
+  const { line, another } = useReminder(useToday());
   const phone = useIsPhone();
   const navigate = useNavigate();
   const open = (to: string) => (e: MouseEvent<HTMLAnchorElement>) => {
@@ -28,6 +28,7 @@ export function DailyQuote({ className }: { className?: string }) {
     <figure className={className}>
       <div className="-my-2.5 flex items-center gap-1">
         <figcaption className="flex-1 text-sm text-muted-foreground">Core reminds you</figcaption>
+        {another && <AnotherLine onClick={another} className="-mr-1" />}
         <Link to={`${PAGE}#add`} onClick={open(`${PAGE}#add`)} aria-label="Add a reminder line" className={cn(LINK, "w-11 justify-center text-muted-foreground hover:text-foreground")}>
           <Plus className="size-4" aria-hidden />
         </Link>
@@ -36,14 +37,33 @@ export function DailyQuote({ className }: { className?: string }) {
         </Link>
       </div>
       {line ? (
-        <>
+        // A new key a line, so a new one fades in.
+        <div key={line.do} aria-live="polite" className="animate-in fade-in duration-200 motion-reduce:animate-none">
           <blockquote className="mt-1 max-w-[34ch] text-balance text-lg font-medium leading-snug tracking-tight">{line.do}</blockquote>
           <WordsToUse line={line} className="mt-2.5" />
-        </>
+        </div>
       ) : (
         <p className="mt-1 text-muted-foreground">No lines yet. Add one to see it here.</p>
       )}
     </figure>
+  );
+}
+
+// AnotherLine asks for a different line. Its arrows turn once a tap.
+export function AnotherLine({ onClick, className }: { onClick: () => void; className?: string }) {
+  const [turns, setTurns] = useState(0);
+  return (
+    <button
+      type="button"
+      aria-label="Show another reminder"
+      onClick={() => {
+        setTurns(turns + 1);
+        onClick();
+      }}
+      className={cn(LINK, "press-self w-11 justify-center text-muted-foreground hover:text-foreground", className)}
+    >
+      <RefreshCw className="size-4 transition-transform duration-300 ease-out motion-reduce:transition-none" style={{ transform: `rotate(${turns * 180}deg)` }} aria-hidden />
+    </button>
   );
 }
 

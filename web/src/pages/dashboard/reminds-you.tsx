@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { Pill } from "@/components/budget/ledger/bottom-sheet";
-import { WordsToUse } from "@/components/home/daily-quote";
+import { AnotherLine, WordsToUse } from "@/components/home/daily-quote";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useToday } from "@/hooks/use-today";
@@ -20,7 +20,7 @@ const FIELD = "block w-full resize-none bg-transparent leading-snug text-foregro
 export default function RemindsYouPage() {
   const { showToast } = useToast();
   const today = useToday();
-  const line = useReminder(today);
+  const { line, another } = useReminder(today);
   const quotes = useQuotes();
   const builtIn = useTechniques();
   const [topic, setTopic] = useState<string | null>(null);
@@ -48,9 +48,12 @@ export default function RemindsYouPage() {
     <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-y-8 px-4 py-6 md:px-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-x-16 lg:py-10">
       <div className="space-y-8 self-start lg:sticky lg:top-10">
         <section aria-labelledby="today-title">
-          <h1 id="today-title" className="text-sm text-muted-foreground">
-            Core reminds you today
-          </h1>
+          <div className="-my-2.5 flex items-center gap-1">
+            <h1 id="today-title" className="text-sm text-muted-foreground">
+              Core reminds you today
+            </h1>
+            {another && <AnotherLine onClick={another} />}
+          </div>
           {line ? (
             <>
               <p data-testid="todays-line" className="mt-2 text-balance text-2xl font-semibold leading-tight tracking-tight wrap-anywhere md:text-3xl">
@@ -78,7 +81,7 @@ export default function RemindsYouPage() {
             change(() => saveTechniques(!builtIn));
           }}
         >
-          Mixes {TECHNIQUES.length} lines on work, talking and good habits in with yours.
+          Mixes {TECHNIQUES.length} lines on work, focus, learning, talking and good habits in with yours.
         </SwitchRow>
       </div>
 

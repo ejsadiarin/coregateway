@@ -15,6 +15,7 @@ export function deviceValue(key: string) {
     return () => void listeners.delete(onChange);
   };
   return {
+    get: read,
     use: (): string | null => useSyncExternalStore(subscribe, read),
     save: (value: string | null): void => {
       try {

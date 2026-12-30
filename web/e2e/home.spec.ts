@@ -577,7 +577,7 @@ test("Core reminds you has a page: add, change, remove and undo, with today's li
   await field.fill("Drink water.\nStretch.");
   await field.press("Enter");
   await expect(field).toHaveValue("");
-  const yours = page.getByRole("region", { name: "Yours" });
+  const yours = page.getByRole("region", { name: "Yours", exact: true });
   await expect(yours.getByRole("listitem")).toHaveCount(6);
   await expect(page.getByTestId("todays-line")).toHaveText(line);
 
@@ -607,6 +607,26 @@ test("Core reminds you has a page: add, change, remove and undo, with today's li
     await expect(yours.getByText("Stretch every hour.")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   }
+});
+
+test("refresh shows another reminder, and it stays for the day", async ({ page }) => {
+  await login(page);
+  await page.goto("/dashboard");
+  const line = page.locator("figure", { hasText: "Core reminds you" }).locator("blockquote");
+  const seen = [(await line.textContent())!];
+  for (let i = 0; i < 6; i++) {
+    await page.getByRole("button", { name: "Show another reminder" }).click();
+    await expect(line).not.toHaveText(seen.at(-1)!);
+    seen.push((await line.textContent())!);
+  }
+  expect(new Set(seen).size).toBe(7);
+  await page.reload();
+  await expect(line).toHaveText(seen.at(-1)!);
+  // The page has the same one, and its own refresh.
+  await page.getByRole("link", { name: "All reminder lines" }).click();
+  await expect(page.getByTestId("todays-line")).toHaveText(seen.at(-1)!);
+  await page.getByRole("button", { name: "Show another reminder" }).click();
+  await expect(page.getByTestId("todays-line")).not.toHaveText(seen.at(-1)!);
 });
 
 test("with no lines at all, Home still offers to add one", async ({ page }) => {

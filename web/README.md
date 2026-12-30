@@ -74,7 +74,7 @@ Under the sky, Home is what there is to do, then tiles (coregateway#238, #253,
   usual week, not by the day's income (see Money's Plan). Beside it, the next
   event, reminder or due card and when it is. With nothing left today it is the
   first thing on the days after (calendars are read 30 days ahead).
-- *Core reminds you*: a line a day, one of your own or a built-in one
+- *Core reminds you*: a line a day, or another when you tap refresh, one of your own or a built-in one
   (`src/lib/techniques.ts`): how to write an update, ask, push back or tell a
   story at work, and a few habits, most with words to try. **+** and **All**
   open its page (below).
@@ -93,10 +93,13 @@ one thin row under the quests (`src/components/home/budget-line.tsx`).
 ## Core reminds you
 
 `/dashboard/reminds-you` (`src/pages/dashboard/reminds-you.tsx`), opened from
-Home or Settings → Home: today's line, a field to add your own (Enter adds; a
+Home or Settings → Home: today's line with a refresh
+button for another, a field to add your own (Enter adds; a
 pasted list adds one a line), and every line there is, by topic. Tap one of
 yours to change it; the bin removes it, with Undo. A switch leaves out the
-built-in ones. Changing the list never changes today's line, unless that is the
+built-in ones, which leaves only yours (four to start with). A line stays for the day
+unless you refresh it, and doesn't come back until most of the others have been shown on
+that device (`src/lib/quotes.ts`). Changing the list never changes today's line, unless that is the
 one you remove. Your lines stay on that device. From 1024px today's line and the
 field stay on the left while the list scrolls.
 
