@@ -215,7 +215,15 @@ export default function KanbanBoardPage() {
       // Keeps the mark that an open card is its own history entry.
       { replace: true, state: location.state },
     );
-  const openCard = (id: string) =>
+  // Going back past a closed card's entry isn't instant. A card tapped
+  // before it is done waits for it, or that step back would close it.
+  const leaving = useRef(false);
+  const tapped = useRef<string | null>(null);
+  const openCard = (id: string) => {
+    if (leaving.current) {
+      tapped.current = id;
+      return;
+    }
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -224,9 +232,22 @@ export default function KanbanBoardPage() {
       },
       { state: { cardEntry: true } },
     );
+  };
+  const openCardRef = useRef(openCard);
+  openCardRef.current = openCard;
+  useEffect(() => {
+    leaving.current = false;
+    const id = tapped.current;
+    tapped.current = null;
+    if (id) openCardRef.current(id);
+  }, [location.key]);
   // Closing goes back past the card's entry, or, for one opened before it
   // had an entry, drops it from the URL.
-  const closeCard = () => (cardEntry ? navigate(-1) : setParam("card", null));
+  const closeCard = () => {
+    if (!cardEntry) return setParam("card", null);
+    leaving.current = true;
+    navigate(-1);
+  };
   // A link straight to a card (from the Feed or This week) puts the board
   // under it in history, so Back from the card lands on the board too.
   const linkedCard = useRef(!cardEntry && editingId !== null);

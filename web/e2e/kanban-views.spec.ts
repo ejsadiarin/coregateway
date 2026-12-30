@@ -78,6 +78,9 @@ test("Reminder adds one in a tap on a dated card, with Undo, and opens the picke
   await editor.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(reminders.getByRole("listitem")).toHaveCount(0);
 
+  // Its toast put away, so the Undo below is the other reminder's.
+  await page.getByRole("status").filter({ hasText: "Reminder set for" }).getByRole("button", { name: "Dismiss" }).click();
+
   // A date brings its default; without it, one tap puts it back.
   await editor.getByRole("button", { name: "Date", exact: true }).click();
   await editor.getByRole("button", { name: "Next week" }).click();
@@ -188,7 +191,8 @@ test("a month shows its neighbours' days dimmed, and tapping one stays on the mo
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("a card opens in the middle, closes with a tap outside, and the next opens at once", async ({ page }) => {
+  test("a card opens in the middle, closes with a tap outside or a swipe down, and the next opens at once", async ({ page }) => {
+    test.setTimeout(60_000);
     await login(page);
     const boards = `${API_URL}/api/coreban/boards`;
     const board = await (await page.request.post(boards, { data: { name: `Quick taps ${Date.now().toString(36)}` } })).json();
@@ -213,7 +217,52 @@ test.describe("on a phone", () => {
         await page.touchscreen.tap(195, 800);
         await expect(card).toHaveCount(0, { timeout: 300 });
       }
+      // A finger that slips as it taps outside closes it all the same, and
+      // the next card opens.
+      const finger = await page.context().newCDPSession(page);
       await page.touchscreen.tap(...spots[0]);
+      await expect(card).toBeVisible();
+      await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 195, y: 790 }] });
+      await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y: 765 }] });
+      await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect(card).toHaveCount(0, { timeout: 300 });
+
+      // A swipe down closes it too; a short one springs back, and text
+      // scrolled down scrolls back up first.
+      const cdp = await page.context().newCDPSession(page);
+      const swipe = async (y: number, by: number) => {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 195, y }] });
+        for (let i = 1; i <= 8; i++) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 195, y: y + (by * i) / 8 }] });
+          await page.waitForTimeout(25);
+        }
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      };
+      await page.touchscreen.tap(...spots[1]);
+      await expect(card).toBeVisible();
+      const top = (await card.boundingBox())!.y;
+      await swipe(top + 60, 50);
+      await expect.poll(async () => (await card.boundingBox())?.y).toBe(top);
+      await swipe(top + 60, 220);
+      await expect(card).toHaveCount(0);
+
+      const text = Array.from({ length: 60 }, (_, i) => `line ${i}  `).join("\n");
+      const long = await page.request.post(`${boards}/${board.id}/cards`, { data: { column_id: column, title: "Long" } });
+      const { id } = await long.json();
+      expect((await page.request.patch(`${boards}/${board.id}/cards/${id}`, { data: { description: text } })).ok()).toBe(true);
+      await page.goto(`/dashboard/kanban/${board.id}`);
+      await page.getByRole("button", { name: /^Long/ }).first().tap();
+      await card.getByRole("button", { name: "Show more" }).tap();
+      const scroller = card.locator(".overflow-y-auto").first();
+      await scroller.evaluate((el) => (el.scrollTop = 300));
+      await swipe(350, 220);
+      await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeLessThan(200);
+      await expect(card).toBeVisible();
+      await card.getByRole("button", { name: "Close" }).tap();
+      await expect(card).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`/kanban/${board.id}$`));
+
+      await page.getByRole("button", { name: /^One/ }).first().tap();
       await card.getByRole("button", { name: "Close" }).tap();
       await expect(card).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/kanban/${board.id}$`));

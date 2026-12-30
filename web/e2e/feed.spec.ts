@@ -178,9 +178,11 @@ test("Make card converts a note in place; archiving it archives the card and Res
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeVisible();
 
   // Deleting the card on its board leaves the note showing it, deleted.
+  const deleted = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/cards/"));
   await holdToConfirm(page, await cardOption(page.getByRole("dialog", { name: "Edit card" }), "Hold to delete"));
   // The delete is queued; wait for it to land before the Feed reads the card.
   await expect(page.getByRole("dialog", { name: "Edit card" })).toBeHidden({ timeout: 20_000 });
+  await deleted;
   await page.goto("/dashboard/feed");
   await expect(noteItem(page, title)).toContainText(`${title} (deleted)`);
 

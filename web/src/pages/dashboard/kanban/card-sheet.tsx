@@ -1,13 +1,14 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 
+import { useSwipeDown } from "@/hooks/use-swipe-down";
 import { cn } from "@/lib/utils";
 
 // CardSheet is the window a card opens in. The card editor, New card and a
 // phone's calendar event all open in it, so they look the same. It is a
 // plain pop-up: on a phone it floats in the middle, with room all round to
-// tap it away, and nothing slides, so one card after another opens as fast
-// as it is tapped. Callers close it through
+// tap it away, and a swipe down closes it too. Nothing slides by itself, so
+// one card after another opens as fast as it is tapped. Callers close it through
 // useSheetClose, instantly.
 export function CardSheet({
   open,
@@ -19,7 +20,7 @@ export function CardSheet({
   children,
 }: {
   open: boolean;
-  // Escape or a tap outside.
+  // Escape, a tap outside or a swipe down.
   onDismiss: () => void;
   // Left out when the content names itself with its own DialogTitle.
   title?: string;
@@ -33,11 +34,17 @@ export function CardSheet({
   const opener = useRef<HTMLElement | null>(null);
   if (open && !opener.current && typeof document !== "undefined") opener.current = document.activeElement as HTMLElement | null;
   if (!open && opener.current && !document.body.contains(opener.current)) opener.current = null;
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <Dialog.Root open={open} onOpenChange={(o) => !o && onDismiss()}>
+    // Not Radix's modal: that locks the page by restyling and hiding all of
+    // it, twice per card, which was half the time a card took to open on a
+    // phone. The dimmed layer covers the page instead, Tab stays in the
+    // window, and aria-modal tells a screen reader.
+    <Dialog.Root modal={false} open={open} onOpenChange={(o) => !o && onDismiss()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />
+        <Dim onTap={onDismiss} />
         <Dialog.Content
+          ref={box}
           // The window itself takes the focus, not its first field: that
           // would bring up a phone's keyboard.
           onOpenAutoFocus={(e) => {
@@ -53,10 +60,10 @@ export function CardSheet({
             opener.current = null;
           }}
           onKeyDown={onKeyDown}
-          // A toast's Undo is for the card: taking it leaves the card open.
-          onPointerDownOutside={(e) => {
-            if ((e.target as HTMLElement | null)?.closest("[data-toasts]")) e.preventDefault();
-          }}
+          aria-modal
+          // The dimmed layer closes it. Anything over that, such as a
+          // toast's Undo for the card, leaves it open.
+          onInteractOutside={(e) => e.preventDefault()}
           className={cn(
             // bottom-sheet: how its buttons press and size to a mouse (app.css).
             "bottom-sheet fixed z-50 flex flex-col border border-border bg-popover pt-1 shadow-lg outline-none",
@@ -68,6 +75,7 @@ export function CardSheet({
             className,
           )}
         >
+          <SwipeAway box={box} onClose={onDismiss} />
           {title && <Dialog.Title className="sr-only">{title}</Dialog.Title>}
           <Dialog.Description className="sr-only">{description}</Dialog.Description>
           {children}
@@ -75,4 +83,50 @@ export function CardSheet({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+// Dim covers the page behind the window; a tap on it closes the window. A
+// finger that slips makes no click, and the window seemed stuck, so lifting
+// it closes too. Its moves are held back, or the browser takes a quick slip
+// for a flick and swallows the next tap; so is the click that follows, which
+// would land on the page.
+function Dim({ onTap }: { onTap: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const hold = (e: TouchEvent) => e.cancelable && e.preventDefault();
+    el?.addEventListener("touchmove", hold, { passive: false });
+    return () => el?.removeEventListener("touchmove", hold);
+  }, []);
+  return (
+    <div
+      ref={ref}
+      aria-hidden
+      className="fixed inset-0 z-50 touch-none bg-black/80"
+      onClick={onTap}
+      onTouchEnd={(e) => {
+        if (e.cancelable) e.preventDefault();
+        onTap();
+      }}
+    />
+  );
+}
+
+// SwipeAway lets a finger pull the window down to close it, and shows a
+// phone that it can. The window follows the finger, fading, and springs back
+// when let go too soon. It draws straight on the element, so nothing in the
+// card renders again. It is inside the window for its box to be there.
+function SwipeAway({ box, onClose }: { box: RefObject<HTMLDivElement | null>; onClose: () => void }) {
+  const place = (distance: number, glide: boolean) => {
+    const el = box.current;
+    if (!el) return;
+    el.style.transition = glide ? "transform 160ms ease-out, opacity 160ms ease-out" : "none";
+    el.style.transform = distance ? `translateY(${distance}px)` : "";
+    el.style.opacity = distance ? String(Math.max(0.35, 1 - distance / 400)) : "";
+  };
+  useSwipeDown(box, true, {
+    move: (distance) => place(distance, false),
+    end: (closes) => (closes ? onClose() : place(0, !window.matchMedia("(prefers-reduced-motion: reduce)").matches)),
+  });
+  return <span aria-hidden className="mx-auto mt-1 h-1 w-10 shrink-0 rounded-full bg-foreground/25 sm:hidden" />;
 }
