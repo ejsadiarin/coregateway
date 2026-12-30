@@ -2,7 +2,7 @@
 type Panel = "backlog" | "review" | "archived" | "labels" | "templates" | "shortcuts" | "new";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -99,6 +99,9 @@ const typing = (e: KeyboardEvent) => {
 
 const noColumns: KanbanColumn[] = [];
 
+// historyIndex is where the page stands in the history, as the router counts.
+const historyIndex = () => (window.history.state as { idx?: number } | null)?.idx ?? 0;
+
 export default function KanbanBoardPage() {
   const { boardId = "" } = useParams();
   const queryClient = useQueryClient();
@@ -114,8 +117,9 @@ export default function KanbanBoardPage() {
   const editingId = searchParams.get("card");
   const location = useLocation();
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   // from: the card an open card was opened from, inside its editor.
-  const entry = location.state as { cardEntry?: boolean; panelEntry?: boolean; from?: string } | null;
+  const entry = location.state as { cardEntry?: boolean; panelEntry?: boolean; from?: string; spare?: boolean; overBoard?: boolean } | null;
   const cardEntry = entry?.cardEntry === true;
   // The board's dialogs are in the URL too, as ?panel=<name>, each its own
   // history entry: a phone's Back closes the dialog and stays on the board.
@@ -215,11 +219,12 @@ export default function KanbanBoardPage() {
       // Keeps the mark that an open card is its own history entry.
       { replace: true, state: location.state },
     );
-  // Going back past a closed card's entry isn't instant. A card tapped
-  // before it is done waits for it, or that step back would close it.
-  const leaving = useRef(false);
-  const tapped = useRef<string | null>(null);
+  // A closed card leaves its entry behind, spare, and the next card takes it.
+  // Closing by a step back made the next card wait for that step, which
+  // Chrome on Android can hold for seconds while nothing on screen moves.
+  const spare = entry?.spare === true;
   const openCard = (id: string) => {
+    // Still on its way back from a subtask: opened once it is there.
     if (leaving.current) {
       tapped.current = id;
       return;
@@ -230,9 +235,11 @@ export default function KanbanBoardPage() {
         next.set("card", id);
         return next;
       },
-      { state: { cardEntry: true } },
+      { replace: spare, state: { cardEntry: true, overBoard: true } },
     );
   };
+  const leaving = useRef(false);
+  const tapped = useRef<string | null>(null);
   const openCardRef = useRef(openCard);
   openCardRef.current = openCard;
   useEffect(() => {
@@ -241,13 +248,27 @@ export default function KanbanBoardPage() {
     tapped.current = null;
     if (id) openCardRef.current(id);
   }, [location.key]);
-  // Closing goes back past the card's entry, or, for one opened before it
-  // had an entry, drops it from the URL.
+  // Closing gives the card's entry back to the board under it (overBoard).
+  // A card opened from another card, or from another page such as Home, goes
+  // back there, and one opened before it had an entry drops out of the URL.
   const closeCard = () => {
-    if (!cardEntry) return setParam("card", null);
-    leaving.current = true;
-    navigate(-1);
+    if (cardEntry && (entry?.from || !entry?.overBoard)) {
+      leaving.current = true;
+      navigate(-1);
+      return;
+    }
+    const next = new URLSearchParams(window.location.search);
+    next.delete("card");
+    navigate({ search: next.toString() }, { replace: true, state: cardEntry ? { spare: true } : location.state });
   };
+  // Back from a spare entry lands on the board it already shows, so it goes
+  // on to what was before it.
+  const last = useRef({ spare, idx: historyIndex() });
+  useEffect(() => {
+    const was = last.current;
+    last.current = { spare, idx: historyIndex() };
+    if (navigationType === "POP" && was.spare && last.current.idx < was.idx) navigate(-1);
+  }, [location.key, spare, navigationType, navigate]);
   // A link straight to a card (from the Feed or This week) puts the board
   // under it in history, so Back from the card lands on the board too.
   const linkedCard = useRef(!cardEntry && editingId !== null);
@@ -258,7 +279,7 @@ export default function KanbanBoardPage() {
     const under = new URLSearchParams(card);
     under.delete("card");
     navigate({ search: under.toString() }, { replace: true });
-    navigate({ search: card.toString() }, { state: { cardEntry: true } });
+    navigate({ search: card.toString() }, { state: { cardEntry: true, overBoard: true } });
   });
   // openPanel opens one of the board's dialogs as a history entry over the
   // board (in place of another dialog already open, so Back still lands on
@@ -268,7 +289,7 @@ export default function KanbanBoardPage() {
     next.delete("backlog");
     next.set("panel", name);
     if (panel !== null) navigate({ search: next.toString() }, { replace: true, state: location.state });
-    else navigate({ search: next.toString() }, { state: { ...entry, panelEntry: true } });
+    else navigate({ search: next.toString() }, { state: { ...entry, spare: undefined, panelEntry: true } });
   };
   const openPanelRef = useRef(openPanel);
   openPanelRef.current = openPanel;
@@ -291,7 +312,7 @@ export default function KanbanBoardPage() {
     next.delete("panel");
     next.delete("backlog");
     next.set("card", id);
-    navigate({ search: next.toString() }, { replace: panelEntry, state: { cardEntry: true } });
+    navigate({ search: next.toString() }, { replace: panelEntry, state: { cardEntry: true, overBoard: true } });
   };
   // The Calendar view's cards: all the board's, every week's and the
   // Backlog's on a weekly board, under the filter. An open card reads them
@@ -1060,7 +1081,7 @@ export default function KanbanBoardPage() {
             const column = columns.find((c) => c.id === card.column_id)?.name;
             showToast(`Added “${card.title}”${column ? ` to ${column}` : ""}`, "success", {
               label: "Open",
-              onClick: () => navigate(`/dashboard/kanban/${boardId}?card=${encodeURIComponent(card.id)}`, { state: { cardEntry: true } }),
+              onClick: () => navigate(`/dashboard/kanban/${boardId}?card=${encodeURIComponent(card.id)}`, { state: { cardEntry: true, overBoard: true } }),
             });
           }, 700);
         }}
@@ -1096,7 +1117,7 @@ export default function KanbanBoardPage() {
         onTransferred={(target) => {
           if (!editing) return;
           navigate(`/dashboard/kanban/${target}`, { replace: true });
-          navigate(`/dashboard/kanban/${target}?card=${encodeURIComponent(editing.id)}`, { state: { cardEntry: true } });
+          navigate(`/dashboard/kanban/${target}?card=${encodeURIComponent(editing.id)}`, { state: { cardEntry: true, overBoard: true } });
         }}
         // New card over the open card, its parent picked: on a weekly
         // board, in the parent's week (the current one for an ended week).

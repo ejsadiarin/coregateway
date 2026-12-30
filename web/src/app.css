@@ -420,6 +420,9 @@
   .press-self:active, :is(.press, .bottom-sheet) :is(button, a):active { scale: none; }
 }
 
+/* A card that got the focus back after a tap (card-sheet.tsx). */
+[data-quiet]:focus-visible { outline: none; --tw-ring-shadow: 0 0 #0000; }
+
 /* The end of a scrolling list fades while there is more below it, and is clear
    once it is reached. A box that doesn't scroll has no timeline, so no fade;
    nor does a browser without scroll timelines. */

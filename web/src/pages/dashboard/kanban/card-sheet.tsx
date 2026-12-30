@@ -56,7 +56,7 @@ export function CardSheet({
           // where it was.
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            opener.current?.focus({ preventScroll: true });
+            if (opener.current) focusQuietly(opener.current);
             opener.current = null;
           }}
           onKeyDown={onKeyDown}
@@ -129,4 +129,21 @@ function SwipeAway({ box, onClose }: { box: RefObject<HTMLDivElement | null>; on
     end: (closes) => (closes ? onClose() : place(0, !window.matchMedia("(prefers-reduced-motion: reduce)").matches)),
   });
   return <span aria-hidden className="mx-auto mt-1 h-1 w-10 shrink-0 rounded-full bg-foreground/25 sm:hidden" />;
+}
+
+// focusQuietly hands the focus back to a card. After a tap it goes without
+// the outline (app.css, data-quiet), which is there for a keyboard: any key,
+// or leaving the card, brings it back.
+function focusQuietly(el: HTMLElement) {
+  if (window.matchMedia("(pointer: coarse)").matches) {
+    el.dataset.quiet = "";
+    const loud = () => {
+      delete el.dataset.quiet;
+      el.removeEventListener("blur", loud);
+      el.removeEventListener("keydown", loud);
+    };
+    el.addEventListener("blur", loud);
+    el.addEventListener("keydown", loud);
+  }
+  el.focus({ preventScroll: true });
 }

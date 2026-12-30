@@ -541,7 +541,10 @@ title on a phone, where one not set is only its icon, and in a column on the rig
 from 768px. Each opens one picker (`card-props.tsx`) that arrows and Enter work.
 Move to board, Archive and Hold to delete are in its **⋯**. It is a pop-up, in
 the middle of a phone's screen: ✕, Esc, a tap outside or a swipe down closes it, and it opens and closes with
-no animation, so cards can be tapped through quickly (`card-sheet.tsx`).
+no animation, so cards can be tapped through quickly (`card-sheet.tsx`). An open
+card is its own history entry, so a phone's Back closes it; a closed one's entry is
+kept and taken by the next card, not stepped back from, because Chrome on Android
+can hold a step back for seconds while the screen is still (`board.tsx`, `spare`).
 
 **Reminder** on a card with a date adds one in a tap, at the due time or 08:00 on
 the day, with Undo (coregateway#295). With no date, or when that moment has passed

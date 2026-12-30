@@ -373,6 +373,9 @@ function Row({
       data-card-id={card.id}
       className={cn(
         "flex items-stretch rounded-lg transition-[background-color,opacity] hover:bg-muted/40",
+        // The whole row is outlined, its status too, so the outline has room
+        // around the title.
+        "has-[[data-open]:focus-visible:not([data-quiet])]:bg-muted/40 has-[[data-open]:focus-visible:not([data-quiet])]:ring-2 has-[[data-open]:focus-visible:not([data-quiet])]:ring-inset has-[[data-open]:focus-visible:not([data-quiet])]:ring-ring",
         selected && "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]",
         dragged && "opacity-40",
       )}
@@ -408,6 +411,7 @@ function Row({
       <button
         ref={setNodeRef}
         type="button"
+        data-open=""
         // On a row that can't be dragged they would call it disabled.
         {...(draggable && attributes)}
         {...(draggable && listeners)}
@@ -418,7 +422,7 @@ function Row({
           if (!tap.onKeyDown(e)) onKey(e, card);
         }}
         className={cn(
-          "flex min-h-12 min-w-0 flex-1 select-none items-start gap-3 rounded-lg py-3 pr-3 text-left [-webkit-touch-callout:none] active:bg-muted/60 focus-visible:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9 md:py-2",
+          "flex min-h-12 min-w-0 flex-1 select-none items-start gap-3 rounded-lg py-3 pr-3 text-left [-webkit-touch-callout:none] active:bg-muted/60 focus-visible:outline-none md:min-h-9 md:py-2",
           draggable && "cursor-grab",
         )}
       >

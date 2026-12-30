@@ -266,6 +266,44 @@ test.describe("on a phone", () => {
       await card.getByRole("button", { name: "Close" }).tap();
       await expect(card).toHaveCount(0);
       await expect(page).toHaveURL(new RegExp(`/kanban/${board.id}$`));
+      // The card tapped has the focus back, with no outline for a finger.
+      const row = page.getByRole("button", { name: /^One/ }).first();
+      await expect(row).toBeFocused();
+      expect(await row.evaluate((el) => getComputedStyle(el.closest("li")!).boxShadow)).not.toMatch(/2px/);
+
+      // However slow the browser is to step back, the next card is there at
+      // once: none waits for the last one's history.
+      await page.evaluate(() => {
+        const go = History.prototype.go;
+        History.prototype.go = function (n) {
+          setTimeout(() => go.call(this, n), 2500);
+        };
+        History.prototype.back = function () {
+          this.go(-1);
+        };
+      });
+      for (const i of [1, 2, 0]) {
+        await page.touchscreen.tap(...spots[i]);
+        await expect(card).toBeVisible({ timeout: 1000 });
+        await page.touchscreen.tap(195, 830);
+        await expect(card).toHaveCount(0, { timeout: 300 });
+      }
+
+      // Back closes an open card, and with none open leaves the board, in
+      // one press however many were opened.
+      await page.goto("/dashboard/kanban");
+      await page.getByRole("main").getByText(board.name, { exact: true }).click();
+      await page.getByRole("button", { name: /^One/ }).first().tap();
+      await expect(card).toBeVisible();
+      await page.goBack();
+      await expect(card).toHaveCount(0);
+      for (const title of ["One", "Two", "Three"]) {
+        await page.getByRole("button", { name: new RegExp(`^${title}`) }).first().tap();
+        await card.getByRole("button", { name: "Close" }).tap();
+        await expect(card).toHaveCount(0);
+      }
+      await page.goBack();
+      await expect(page).toHaveURL(/\/dashboard\/kanban$/);
     } finally {
       await page.request.delete(`${boards}/${board.id}`);
     }
