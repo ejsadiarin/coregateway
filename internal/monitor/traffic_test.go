@@ -98,6 +98,34 @@ func TestClientErrorsAndSuccessesDoNotCount(t *testing.T) {
 	}
 }
 
+// A closed tab cancels its requests, and the proxy answers each with a 502.
+func TestARequestItsCallerLeftDoesNotCount(t *testing.T) {
+	statuses, _, list, _ := setupTraffic(t)
+	ctx, leave := context.WithCancel(context.Background())
+	h := statuses.Observe("corefinance", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		leave()
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/budget/expenses", nil))
+
+	if got := list(); got.CurrentStatus != "online" || got.RecentFailures != 0 {
+		t.Fatalf("status = %s with %d failures, want online with none", got.CurrentStatus, got.RecentFailures)
+	}
+}
+
+// One that ran out of time still does: the service was too slow.
+func TestATimedOutRequestCounts(t *testing.T) {
+	statuses, _, list, _ := setupTraffic(t)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	h := statuses.Observe("corefinance", respond(http.StatusBadGateway))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/budget/expenses", nil))
+
+	if got := list(); got.CurrentStatus != "degraded" {
+		t.Fatalf("status = %s, want degraded", got.CurrentStatus)
+	}
+}
+
 func TestFailuresAgeOutAfterTenMinutesNotOnAGreenCheck(t *testing.T) {
 	statuses, c, list, id := setupTraffic(t)
 	serve(statuses.Observe("corefinance", respond(http.StatusBadGateway)))

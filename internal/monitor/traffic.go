@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"time"
 )
@@ -12,7 +14,9 @@ const failureWindow = 10 * time.Minute
 
 // Observe wraps the proxy to the built-in service with this key and records
 // each request the downstream failed: a 5xx, including the gateway's 502
-// when it can't reach it. Client errors (4xx) never count. This is passive
+// when it can't reach it. Client errors (4xx) never count, nor does a request
+// its caller left (a closed tab, a page moved on from): the proxy answers that
+// with a 502 too, and it says nothing about the service. This is passive
 // health checking: real traffic shows a failure no liveness probe can,
 // without the monitor querying any database.
 func (s *Statuses) Observe(key string, next http.Handler) http.Handler {
@@ -22,7 +26,8 @@ func (s *Statuses) Observe(key string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
-		if rec.status >= http.StatusInternalServerError {
+		left := errors.Is(r.Context().Err(), context.Canceled)
+		if rec.status >= http.StatusInternalServerError && !left {
 			s.recordFailure(key)
 		}
 	})

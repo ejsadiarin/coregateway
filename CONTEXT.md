@@ -95,7 +95,7 @@ One probe of a monitored service: whether it answered as expected, how fast, and
 _Avoid_: ping, uptime check, probe
 
 **Service status**:
-What the dashboard says about a monitored service: **online** (its latest health check passed), **offline** (its latest health check failed), **degraded** (a built-in service whose real requests failed recently, or whose health check was slow), **unknown** (not checked since the gateway started), or **paused** (not being checked). Offline outranks degraded.
+What the dashboard says about a monitored service: **online** (its latest health check passed), **offline** (its latest health check failed), **degraded** (a built-in service whose real requests failed recently, not counting ones the caller left, or whose health check was slow), **unknown** (not checked since the gateway started), or **paused** (not being checked). Offline outranks degraded.
 _Avoid_: uptime, health, state
 
 **Built-in service**:
