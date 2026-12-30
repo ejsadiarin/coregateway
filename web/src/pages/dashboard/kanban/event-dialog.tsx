@@ -7,7 +7,7 @@ import { useSheetClose, useSheetIsPhone } from "@/components/budget/ledger/use-s
 import type { CalendarEvent, CalendarFeed } from "@/lib/calendar-feeds";
 import { eventText, eventWhen, linkParts, meetingName } from "@/lib/event-details";
 import { feedColor } from "./board-logic";
-import { CardSheet } from "./card-sheet";
+import { CARD_EXIT, CardSheet } from "./card-sheet";
 
 // EventDialog shows an external calendar event in full (coregateway#159):
 // when, where, the calendar it's from, a button to join it online, and its
@@ -43,7 +43,7 @@ export function EventDialog({
 
 // EventSheet is the event on a phone, in the window a card opens in.
 function EventSheet({ event, feed, year, onClose }: { event: CalendarEvent; feed?: CalendarFeed; year: number; onClose: () => void }) {
-  const sheet = useSheetClose(onClose, true);
+  const sheet = useSheetClose(onClose, CARD_EXIT);
   return (
     <CardSheet open={sheet.open} onDismiss={sheet.close} description={`An event from ${feed?.name ?? "a calendar"}`}>
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto overscroll-contain px-5 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))]">

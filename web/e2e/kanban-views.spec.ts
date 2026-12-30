@@ -51,6 +51,9 @@ test("the List groups by date: a day's + adds to it, a dated subtask shows on it
   await composer.getByRole("textbox", { name: "Title" }).fill("Buy milk");
   await composer.getByRole("button", { name: "Create" }).click();
   await expect(today.getByText("Buy milk", { exact: true })).toBeVisible();
+  // Gone from the URL too, which the reload below would open it from.
+  await expect(composer).toHaveCount(0);
+  await expect(page).not.toHaveURL(/panel=/);
 
   const heading = today.getByRole("button", { name: /^Today/ });
   await heading.click();
@@ -240,6 +243,7 @@ test.describe("on a phone", () => {
       };
       await page.touchscreen.tap(...spots[1]);
       await expect(card).toBeVisible();
+      await card.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
       const top = (await card.boundingBox())!.y;
       await swipe(top + 60, 50);
       await expect.poll(async () => (await card.boundingBox())?.y).toBe(top);
@@ -288,6 +292,51 @@ test.describe("on a phone", () => {
         await page.touchscreen.tap(195, 830);
         await expect(card).toHaveCount(0, { timeout: 300 });
       }
+
+      // Tapped while the last card is still fading out, the next opens, and
+      // that one stays.
+      await page.goto(`/dashboard/kanban/${board.id}`);
+      await expect(page.getByRole("button", { name: /^One/ }).first()).toBeVisible();
+      // On a slow phone, at different moments of the fade.
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+      await page.touchscreen.tap(...spots[0]);
+      await expect(card).toBeVisible();
+      for (const [i, pause] of [0, 20, 50, 80, 110, 140, 170].entries()) {
+        const next = i % 2 ? 0 : 2;
+        await page.touchscreen.tap(195, 830);
+        await page.waitForTimeout(pause);
+        await page.touchscreen.tap(...spots[next]);
+        await expect(card.getByRole("textbox", { name: "Title" })).toHaveValue(next ? "Three" : "One");
+        await page.waitForTimeout(400);
+        await expect(card).toHaveCount(1);
+      }
+      // A card tapped while New card fades out.
+      await page.touchscreen.tap(195, 830);
+      await expect(card).toHaveCount(0);
+      const composer = page.getByRole("dialog", { name: "New card" });
+      for (const pause of [0, 60, 120]) {
+        await page.getByRole("main").getByRole("button", { name: "New card" }).first().tap();
+        await expect(composer).toBeVisible();
+        await page.touchscreen.tap(195, 830);
+        await page.waitForTimeout(pause);
+        await page.touchscreen.tap(...spots[2]);
+        await page.waitForTimeout(700);
+        await expect(card.getByRole("textbox", { name: "Title" })).toHaveValue("Three");
+        await expect(composer).toHaveCount(0);
+        await page.touchscreen.tap(195, 830);
+        await expect(card).toHaveCount(0);
+      }
+      await page.touchscreen.tap(...spots[2]);
+      await expect(card).toBeVisible();
+      // The same card again, too.
+      await page.touchscreen.tap(195, 830);
+      await page.waitForTimeout(40);
+      await page.touchscreen.tap(...spots[2]);
+      await page.waitForTimeout(600);
+      await expect(card.getByRole("textbox", { name: "Title" })).toHaveValue("Three");
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      await page.goBack();
+      await expect(card).toHaveCount(0);
 
       // Back closes an open card, and with none open leaves the board, in
       // one press however many were opened.

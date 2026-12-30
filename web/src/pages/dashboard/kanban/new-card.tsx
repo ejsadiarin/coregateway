@@ -13,7 +13,7 @@ import { kanbanErrorText, type FeedNote } from "@/lib/kanban";
 import { columnOption, newCardColumn } from "@/lib/kanban-columns";
 import { weekLabel } from "@/lib/weeks";
 import type { KanbanCard, KanbanColumn, KanbanLabel } from "@/types/kanban";
-import { CardSheet } from "./card-sheet";
+import { CARD_EXIT, CardSheet } from "./card-sheet";
 import { BoardMark, LabelDot, StatusIcon } from "./kanban-ui";
 import { Kbd } from "@/components/ui/kbd";
 import { applyTemplate, useBoardTemplates } from "./template-logic";
@@ -113,7 +113,7 @@ export function NewCardSheet({
   children: (cancel: () => void, finish: (then: () => void) => void) => ReactNode;
 }) {
   const after = useRef(onClose);
-  const sheet = useSheetClose(() => after.current(), true);
+  const sheet = useSheetClose(() => after.current(), CARD_EXIT);
   const finish = (then: () => void) => {
     after.current = then;
     sheet.close();

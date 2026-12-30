@@ -14,13 +14,22 @@ import { useKanbanQueue } from "./use-kanban-queue";
 // A card to open, by its board and its id.
 export type CardRef = { boardId: string; cardId: string };
 
+// openingOf numbers each opening, so a card tapped again while it fades out
+// opens afresh rather than finishing its way out.
+const openings = new WeakMap<CardRef, number>();
+let opened = 0;
+const openingOf = (card: CardRef) => {
+  if (!openings.has(card)) openings.set(card, ++opened);
+  return openings.get(card)!;
+};
+
 // CardOpener opens a card in the card editor away from its board, as the
 // Feed does with a card note (coregateway#160): the same board, labels and
 // cards, through the same cache the board's page reads, so a change shows
-// on both. It shows once the card is loaded.
+// on both. It shows once the card is loaded. Each opening is a new CardRef.
 export function CardOpener({ card, onClose, onSaved }: { card: CardRef | null; onClose: () => void; onSaved?: () => void }) {
   if (!card) return null;
-  return <Opened key={`${card.boardId}|${card.cardId}`} target={card} onClose={onClose} onSaved={onSaved} />;
+  return <Opened key={openingOf(card)} target={card} onClose={onClose} onSaved={onSaved} />;
 }
 
 function Opened({ target, onClose, onSaved }: { target: CardRef; onClose: () => void; onSaved?: () => void }) {

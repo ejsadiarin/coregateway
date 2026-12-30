@@ -420,6 +420,24 @@
   .press-self:active, :is(.press, .bottom-sheet) :is(button, a):active { scale: none; }
 }
 
+/* The window a card opens in (card-sheet.tsx): it pops in from a little
+   smaller, and fades out taking no touches, so the page under it is live at
+   once. Its centring uses translate, so only scale, opacity and (pulled
+   down by a finger) transform move here. Times match CARD_EXIT. */
+@keyframes card-in { from { opacity: 0; scale: 0.94; } }
+@keyframes card-out { to { opacity: 0; scale: 0.96; } }
+@keyframes card-out-down { to { opacity: 0; transform: translateY(calc(var(--pulled, 0px) + 7rem)); } }
+@keyframes card-dim-in { from { opacity: 0; } }
+@keyframes card-dim-out { to { opacity: 0; } }
+.card-window[data-state=open] { animation: card-in 260ms cubic-bezier(0.2, 1.2, 0.35, 1) backwards; }
+.card-window[data-state=closed] { animation: card-out 150ms ease-in forwards; pointer-events: none; }
+.card-window[data-state=closed][data-pulled] { animation-name: card-out-down; }
+.card-dim[data-state=open]:not([data-dimmed]) { animation: card-dim-in 200ms ease-out backwards; }
+.card-dim[data-state=closed] { animation: card-dim-out 150ms ease-in forwards; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .card-window[data-state], .card-dim[data-state]:not(#_) { animation: none; }
+}
+
 /* A card that got the focus back after a tap (card-sheet.tsx). */
 [data-quiet]:focus-visible { outline: none; --tw-ring-shadow: 0 0 #0000; }
 

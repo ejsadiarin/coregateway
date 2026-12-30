@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type Ref, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 
 import { useSwipeDown } from "@/hooks/use-swipe-down";
@@ -7,9 +7,18 @@ import { cn } from "@/lib/utils";
 // CardSheet is the window a card opens in. The card editor, New card and a
 // phone's calendar event all open in it, so they look the same. It is a
 // plain pop-up: on a phone it floats in the middle, with room all round to
-// tap it away, and a swipe down closes it too. Nothing slides by itself, so
-// one card after another opens as fast as it is tapped. Callers close it through
-// useSheetClose, instantly.
+// tap it away, and a swipe down closes it too. It pops in and fades out
+// (app.css, card-window), and on its way out it takes no touches: the next
+// card can be tapped right through it. Callers close it through useSheetClose
+// with CARD_EXIT.
+
+// How long the window takes to leave, as in app.css.
+export const CARD_EXIT = 150;
+
+// How many windows are open. One that takes another's place (a subtask from
+// its card) finds the page dimmed already, and doesn't dim it afresh.
+let showing = 0;
+
 export function CardSheet({
   open,
   onDismiss,
@@ -35,6 +44,12 @@ export function CardSheet({
   if (open && !opener.current && typeof document !== "undefined") opener.current = document.activeElement as HTMLElement | null;
   if (!open && opener.current && !document.body.contains(opener.current)) opener.current = null;
   const box = useRef<HTMLDivElement>(null);
+  const [dimmed] = useState(() => showing > 0);
+  useEffect(() => {
+    if (!open) return;
+    showing++;
+    return () => void showing--;
+  }, [open]);
   return (
     // Not Radix's modal: that locks the page by restyling and hiding all of
     // it, twice per card, which was half the time a card took to open on a
@@ -42,7 +57,7 @@ export function CardSheet({
     // window, and aria-modal tells a screen reader.
     <Dialog.Root modal={false} open={open} onOpenChange={(o) => !o && onDismiss()}>
       <Dialog.Portal>
-        <Dim onTap={onDismiss} />
+        <Dim open={open} dimmed={dimmed} onTap={onDismiss} />
         <Dialog.Content
           ref={box}
           // The window itself takes the focus, not its first field: that
@@ -56,7 +71,8 @@ export function CardSheet({
           // where it was.
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (opener.current) focusQuietly(opener.current);
+            // Not from a card opened meanwhile.
+            if (opener.current && !document.querySelector("[data-card-window]")) focusQuietly(opener.current);
             opener.current = null;
           }}
           onKeyDown={onKeyDown}
@@ -66,7 +82,7 @@ export function CardSheet({
           onInteractOutside={(e) => e.preventDefault()}
           className={cn(
             // bottom-sheet: how its buttons press and size to a mouse (app.css).
-            "bottom-sheet fixed z-50 flex flex-col border border-border bg-popover pt-1 shadow-lg outline-none",
+            "card-window bottom-sheet fixed z-50 flex flex-col border border-border bg-popover pt-1 shadow-lg outline-none",
             "left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2",
             // A phone's floats in the middle; a keyboard shrinks the screen
             // it is in the middle of, so it moves up above it.
@@ -90,8 +106,8 @@ export function CardSheet({
 // it closes too. Its moves are held back, or the browser takes a quick slip
 // for a flick and swallows the next tap; so is the click that follows, which
 // would land on the page.
-function Dim({ onTap }: { onTap: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
+function Dim({ open, dimmed, onTap, ref: outer }: { open: boolean; dimmed: boolean; onTap: () => void; ref?: Ref<HTMLDivElement> }) {
+  const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = ref.current;
     const hold = (e: TouchEvent) => e.cancelable && e.preventDefault();
@@ -100,9 +116,16 @@ function Dim({ onTap }: { onTap: () => void }) {
   }, []);
   return (
     <div
-      ref={ref}
+      // The dialog's own ref too: it waits for the fade before removing this.
+      ref={(el) => {
+        ref.current = el;
+        if (typeof outer === "function") outer(el);
+        else if (outer) outer.current = el;
+      }}
       aria-hidden
-      className="fixed inset-0 z-50 touch-none bg-black/80"
+      data-state={open ? "open" : "closed"}
+      data-dimmed={dimmed || undefined}
+      className="card-dim fixed inset-0 z-50 touch-none bg-black/80"
       onClick={onTap}
       onTouchEnd={(e) => {
         if (e.cancelable) e.preventDefault();
@@ -123,6 +146,9 @@ function SwipeAway({ box, onClose }: { box: RefObject<HTMLDivElement | null>; on
     el.style.transition = glide ? "transform 160ms ease-out, opacity 160ms ease-out" : "none";
     el.style.transform = distance ? `translateY(${distance}px)` : "";
     el.style.opacity = distance ? String(Math.max(0.35, 1 - distance / 400)) : "";
+    // Let go, it leaves from where it was pulled to, downwards.
+    el.style.setProperty("--pulled", `${distance}px`);
+    el.toggleAttribute("data-pulled", distance > 0);
   };
   useSwipeDown(box, true, {
     move: (distance) => place(distance, false),

@@ -24,15 +24,15 @@ export const CLOSE_THRESHOLD = 0.25;
 
 // How long the sheet takes to leave: vaul's slide on a phone, the card's
 // fade (app.css, sheet-fade-out) from sm up.
-const exitMs = (phone: boolean) =>
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : phone ? 500 : 170;
+const exitMs = (phone: boolean, own?: number) =>
+  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : (own ?? (phone ? 500 : 170));
 
 // useSheetClose gives a sheet's own buttons (Cancel, Done, a finished save)
 // a close that plays the sheet's exit before onClose unmounts it. Callers
 // mount a sheet only while it is open, so closing it at once would cut the
-// animation off. Pass `open` to the BottomSheet and call `close`. instant is
-// for a window that plays no exit (CardSheet); it still closes only once.
-export function useSheetClose(onClose: () => void, instant = false): { open: boolean; close: () => void } {
+// animation off. Pass `open` to the BottomSheet and call `close`. exit is
+// how long another kind of window takes to leave (CARD_EXIT), in ms.
+export function useSheetClose(onClose: () => void, exit?: number): { open: boolean; close: () => void } {
   const phone = useSheetIsPhone();
   const [closing, setClosing] = useState(false);
   const latest = useRef(onClose);
@@ -41,8 +41,8 @@ export function useSheetClose(onClose: () => void, instant = false): { open: boo
   });
   useEffect(() => {
     if (!closing) return;
-    const t = window.setTimeout(() => latest.current(), instant ? 0 : exitMs(phone));
+    const t = window.setTimeout(() => latest.current(), exitMs(phone, exit));
     return () => window.clearTimeout(t);
-  }, [closing, phone, instant]);
+  }, [closing, phone, exit]);
   return { open: !closing, close: useCallback(() => setClosing(true), []) };
 }

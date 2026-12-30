@@ -46,7 +46,7 @@ import { DateProp } from "./card-dates";
 import { CardDependencies, cardItems, DependenciesProp, ParentProp, useBoardCards, useCardLinks } from "./card-links";
 import { PickList, PickRow, PropButton, PropPopover, usePropKeys } from "./card-props";
 import { CardReminders } from "./card-reminders";
-import { CardSheet } from "./card-sheet";
+import { CARD_EXIT, CardSheet } from "./card-sheet";
 import { BoardMark, LabelDot, ProgressBar, StatusIcon } from "./kanban-ui";
 import { progress, subtaskOptions } from "./subtask-logic";
 import { useKanbanQueue } from "./use-kanban-queue";
@@ -107,7 +107,7 @@ export function CardEditor({
   const formId = useId();
 
   const queue = useKanbanQueue(boardId, columns);
-  const sheet = useSheetClose(onClose, true);
+  const sheet = useSheetClose(onClose, CARD_EXIT);
   const close = sheet.close;
   const done = () => {
     onSaved();

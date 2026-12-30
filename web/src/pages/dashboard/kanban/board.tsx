@@ -223,19 +223,25 @@ export default function KanbanBoardPage() {
   // Closing by a step back made the next card wait for that step, which
   // Chrome on Android can hold for seconds while nothing on screen moves.
   const spare = entry?.spare === true;
+  const [again, setAgain] = useState(0);
   const openCard = (id: string) => {
     // Still on its way back from a subtask: opened once it is there.
     if (leaving.current) {
       tapped.current = id;
       return;
     }
+    // The same card, tapped while it fades out, opens afresh.
+    if (id === editingId) setAgain((n) => n + 1);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
+        next.delete("panel");
+        next.delete("backlog");
         next.set("card", id);
         return next;
       },
-      { replace: spare, state: { cardEntry: true, overBoard: true } },
+      // In place of a card or a dialog still fading out, too.
+      { replace: spare || panelEntry || (entry?.overBoard === true && !entry.from), state: { cardEntry: true, overBoard: true } },
     );
   };
   const leaving = useRef(false);
@@ -252,6 +258,9 @@ export default function KanbanBoardPage() {
   // A card opened from another card, or from another page such as Home, goes
   // back there, and one opened before it had an entry drops out of the URL.
   const closeCard = () => {
+    // It reports once it has faded out. A card tapped meanwhile is in the
+    // URL already, though not yet drawn: that one stays.
+    if (new URLSearchParams(window.location.search).get("card") !== editingId) return;
     if (cardEntry && (entry?.from || !entry?.overBoard)) {
       leaving.current = true;
       navigate(-1);
@@ -289,21 +298,26 @@ export default function KanbanBoardPage() {
     next.delete("backlog");
     next.set("panel", name);
     if (panel !== null) navigate({ search: next.toString() }, { replace: true, state: location.state });
-    else navigate({ search: next.toString() }, { state: { ...entry, spare: undefined, panelEntry: true } });
+    else navigate({ search: next.toString() }, { replace: spare, state: { ...entry, spare: undefined, panelEntry: true } });
   };
   const openPanelRef = useRef(openPanel);
   openPanelRef.current = openPanel;
-  // closePanel goes back past the dialog's entry, or, for one opened from a
-  // link, drops it from the URL.
+  // closePanel takes the dialog out of the URL.
   const closePanel = () => {
     if (panel === null) return;
-    if (panelEntry) navigate(-1);
-    else {
-      const next = new URLSearchParams(window.location.search);
-      next.delete("panel");
-      next.delete("backlog");
-      navigate({ search: next.toString() }, { replace: true, state: location.state });
+    // As with a card: one opened while this faded out has its entry.
+    const now = new URLSearchParams(window.location.search);
+    if ((now.get("panel") ?? (now.has("backlog") ? "backlog" : null)) !== panel) return;
+    // Over an open card, back to it; over the board, its entry is spare, as
+    // a closed card's is.
+    if (panelEntry && cardEntry) {
+      leaving.current = true;
+      navigate(-1);
+      return;
     }
+    now.delete("panel");
+    now.delete("backlog");
+    navigate({ search: now.toString() }, { replace: true, state: panelEntry ? { spare: true } : location.state });
   };
   // openCardFromPanel swaps the open dialog's entry for the card's, so Back
   // from the card goes to the board.
@@ -1090,7 +1104,7 @@ export default function KanbanBoardPage() {
       <ShortcutsDialog open={shortcutsOpen} onClose={closePanel} />
 
       <CardEditor
-        key={`card-${editing?.id ?? "none"}`}
+        key={`card-${editing?.id ?? "none"}-${again}`}
         boardId={boardId}
         boardName={board?.name}
         card={editing}
