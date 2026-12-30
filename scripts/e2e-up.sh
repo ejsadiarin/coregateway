@@ -73,6 +73,14 @@ done
 mkdir -p "$E2E/bin"
 : > "$E2E/pids"
 
+# An old checkout builds an old service, and its newer tests then fail for
+# nothing (the rates tests did, with corefinance 6 commits behind).
+for repo in coreban corefinance coredraw; do
+  timeout 15 git -C "$ROOT/services/$repo" fetch -q origin main 2>/dev/null || true
+  behind=$(git -C "$ROOT/services/$repo" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+  if [ "$behind" -gt 0 ]; then log "WARNING: services/$repo is $behind commits behind origin/main; tests of what is newer will fail"; fi
+done
+
 log "building gateway, coreban, corefinance, and coredraw"
 (cd "$ROOT" && go build -o "$E2E/bin/coregateway" ./cmd/coregateway)
 (cd "$ROOT/services/coreban" && go build -o "$E2E/bin/coreban" ./cmd/coreban)
