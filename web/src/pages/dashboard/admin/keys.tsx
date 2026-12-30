@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "motion/react";
 import { format, formatDistanceToNow } from "date-fns";
 import { AlertCircle, AlertTriangle, Check, Copy, KeyRound, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +30,8 @@ import {
     type LevelChoice,
 } from "@/lib/api-keys";
 import type { ApiKey, CreatedApiKey, ScopeCatalog } from "@/types/api";
+import { SectionReveal } from "@/components/budget/section-reveal";
+import { staggerDelay } from "@/lib/motion";
 
 const LEVELS: { value: LevelChoice; label: string }[] = [
     { value: "none", label: "None" },
@@ -403,7 +404,7 @@ export default function ApiKeysPage() {
 
     return (
         <div className="px-4 md:px-6 py-6">
-            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
+            <SectionReveal className="mb-8">
                 <div className="flex items-center gap-3 mb-2">
                     <KeyRound className="w-6 h-6 text-destructive" />
                     <h1 className="text-2xl text-primary">API keys</h1>
@@ -411,7 +412,7 @@ export default function ApiKeysPage() {
                 <p className="text-muted-foreground">
                     Keys for scripts and integrations, sent as <code className="font-mono text-sm">Authorization: Bearer</code>
                 </p>
-            </motion.div>
+            </SectionReveal>
 
             {(keys.error || catalog.error) && (
                 <Alert variant="destructive" className="mb-6">
@@ -420,12 +421,7 @@ export default function ApiKeysPage() {
                 </Alert>
             )}
 
-            <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1 }}
-                className="flex flex-wrap items-center gap-4 mb-6"
-            >
+            <SectionReveal className="flex flex-wrap items-center gap-4 mb-6" delay={staggerDelay(1)}>
                 <Button onClick={() => setCreateOpen(true)} className="bg-primary text-primary-foreground hover:bg-primary/90">
                     <Plus className="w-4 h-4" />
                     New key
@@ -441,14 +437,9 @@ export default function ApiKeysPage() {
                         Show revoked and expired ({inactive})
                     </label>
                 )}
-            </motion.div>
+            </SectionReveal>
 
-            <motion.div
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="rounded-lg border border-border bg-card/50"
-            >
+            <SectionReveal className="rounded-lg border border-border bg-card/50" delay={staggerDelay(2)}>
                 {shown.length === 0 ? (
                     <div className="py-10 text-center text-muted-foreground">
                         <KeyRound className="w-8 h-8 mx-auto mb-2 opacity-50" />
@@ -469,7 +460,7 @@ export default function ApiKeysPage() {
                         ))}
                     </ul>
                 )}
-            </motion.div>
+            </SectionReveal>
 
             <CreateKeyDialog open={createOpen} onOpenChange={setCreateOpen} catalog={catalog.data} />
 

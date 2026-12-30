@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useLocation, useMatch } from "react-router-dom";
+import { motion } from "motion/react";
 import { SidebarProvider } from "./sidebar-context";
 import { Sidebar } from "./sidebar";
 import { MobileBottomNav } from "./mobile-bottom-nav";
@@ -73,8 +74,12 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             animation the compositor runs on its own: the new page's mount
             blocks the main thread for a few frames, which a JS-driven
             slide stuttered through. */}
-        <main
+        {/* layoutScroll: the shared pills and underlines in a page are
+            measured without its scroll, or they fly in from wherever the
+            page was scrolled to. */}
+        <motion.main
           key={pathname}
+          layoutScroll
           className={cn(
             "route-enter flex-1 overflow-y-auto",
             // The Draw editor reads its canvas's offset as it mounts, which
@@ -87,7 +92,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           )}
         >
           <PageErrorBoundary>{children}</PageErrorBoundary>
-        </main>
+        </motion.main>
 
         {/* Vim's mode line, in a row of its own under the page; above the
             docked bar and the home indicator on a phone. */}

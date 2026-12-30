@@ -124,7 +124,7 @@ function MoreSheet({
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ delay: 0.03 + (gi * 3 + i) * 0.02, duration: 0.2 }}
                             className={cn(
-                              "flex h-[4.25rem] flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[11px] transition-colors active:scale-95",
+                              "flex h-[4.25rem] flex-col items-center justify-center gap-1.5 rounded-xl border px-1 text-[11px] transition-[color,background-color,border-color,scale] active:scale-95",
                               isActive
                                 ? "border-primary/40 bg-primary/10 text-primary"
                                 : "border-transparent bg-sidebar-accent/50 text-sidebar-foreground active:bg-sidebar-accent",
@@ -224,9 +224,8 @@ function SubTray({
                     initial={{ opacity: 0, y: 14 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ type: "spring", stiffness: 520, damping: 30, delay: 0.03 + i * 0.04 }}
-                    whileTap={{ scale: 0.95 }}
                     className={cn(
-                      "flex h-11 items-center gap-2.5 rounded-xl border px-3 text-sm shadow-lg shadow-black/30 transition-colors",
+                      "flex h-11 items-center gap-2.5 rounded-xl border px-3 text-sm shadow-lg shadow-black/30 transition-[color,background-color,border-color,scale] active:scale-95",
                       isActive
                         ? "border-primary/40 bg-sidebar text-primary"
                         : "border-sidebar-border bg-sidebar text-sidebar-foreground active:bg-sidebar-accent",

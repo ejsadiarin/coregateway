@@ -55,6 +55,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { useToast } from "@/components/ui/toast";
 import { ExpenseDetailDialog } from "@/components/budget/expense-detail-dialog";
 import type { BudgetPeriod, Expense, Income, UpdateIncomeRequest, CreateExpenseRequest, UpdateExpenseRequest } from "@/types/api";
+import { staggerDelay } from "@/lib/motion";
 
 const READ_ONLY = "Guest user is read-only. Create an account to save changes";
 // A card that shares its row with another.
@@ -236,12 +237,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
   return (
     <div className="px-4 md:px-6 py-6">
       {/* Header */}
-      <motion.div
-        className="mb-2"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-      >
+      <SectionReveal className="mb-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="text-primary">MONEY</h1>
@@ -253,7 +249,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
           </div>
           {isGuest && <p className="text-sm text-muted-foreground">Sample data. Register to keep your own.</p>}
         </div>
-      </motion.div>
+      </SectionReveal>
 
       {tabs}
       <Actions
@@ -292,12 +288,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
       </SectionReveal>
 
       {/* Recent Transactions */}
-      <motion.div
-        className="grid grid-cols-1 gap-3 lg:grid-cols-3"
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.25 }}
-      >
+      <SectionReveal className="grid grid-cols-1 gap-3 lg:grid-cols-3" delay={staggerDelay(4)}>
         {/* Recent Incomes */}
         <Card className="min-w-0 rounded-xl shadow-none">
           <CardHeader>
@@ -476,7 +467,7 @@ function BudgetDashboard({ tabs }: { tabs: ReactNode }) {
             )}
           </CardContent>
         </Card>
-      </motion.div>
+      </SectionReveal>
 
       {/* Edit Income Dialog */}
       <Dialog open={!!editingIncome} onOpenChange={() => setEditingIncome(null)}>

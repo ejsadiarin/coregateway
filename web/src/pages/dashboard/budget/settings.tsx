@@ -1,4 +1,3 @@
-import { motion } from "motion/react";
 import { useState } from "react";
 import {
   useExpenseCategories,
@@ -17,6 +16,8 @@ import { Badge } from "@/components/ui/badge";
 import type { Category, Tag } from "@/types/api";
 import { useToast } from "@/components/ui/toast";
 import { GuestBlockedError } from "@/hooks/use-budget";
+import { SectionReveal } from "@/components/budget/section-reveal";
+import { staggerDelay } from "@/lib/motion";
 
 function CategoryList({ categories, isLoading }: { categories?: Category[]; isLoading: boolean }) {
   if (isLoading) {
@@ -128,11 +129,7 @@ export function BudgetSettings() {
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         {/* Categories Section */}
         <div className="space-y-8">
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, delay: 0.1 }}
-          >
+          <SectionReveal>
             <Card>
               <CardHeader>
                 <CardTitle>Expense categories</CardTitle>
@@ -142,13 +139,9 @@ export function BudgetSettings() {
                 <CategoryList categories={expenseCategories} isLoading={expenseCategoriesLoading} />
               </CardContent>
             </Card>
-          </motion.div>
+          </SectionReveal>
 
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.25, delay: 0.15 }}
-          >
+          <SectionReveal delay={staggerDelay(1)}>
             <Card>
               <CardHeader>
                 <CardTitle>Income categories</CardTitle>
@@ -158,15 +151,11 @@ export function BudgetSettings() {
                 <CategoryList categories={incomeCategories} isLoading={incomeCategoriesLoading} />
               </CardContent>
             </Card>
-          </motion.div>
+          </SectionReveal>
         </div>
 
         {/* Tags Section */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-        >
+        <SectionReveal delay={staggerDelay(2)}>
           <Card>
             <CardHeader>
               <CardTitle>Tags</CardTitle>
@@ -274,7 +263,7 @@ export function BudgetSettings() {
               </div>
             </CardContent>
           </Card>
-        </motion.div>
+        </SectionReveal>
       </div>
     </div>
   );
