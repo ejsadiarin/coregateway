@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, MapPin, RefreshCw } from "lucide-react";
 import { BottomSheet } from "@/components/budget/ledger/bottom-sheet";
 import { useMinute } from "@/hooks/use-clock";
 import { useNextEclipses } from "@/hooks/use-eclipse";
 import type { EclipseNow } from "@/lib/eclipse";
+import { nextShower } from "@/lib/meteors";
 import { type SunDay, clockText } from "@/lib/sun";
 import { type City, type Weather, OPEN_METEO } from "@/lib/weather";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,7 @@ export function SkySheet({
   city,
   haze = 0,
   eclipse = null,
+  shower,
   weather,
   sun,
   light,
@@ -39,6 +41,8 @@ export function SkySheet({
   // What reddens the moon besides its height (hazeOf), and the eclipse on now.
   haze?: number;
   eclipse?: EclipseNow | null;
+  // Tonight's meteor shower, in words.
+  shower?: string;
   weather?: Weather;
   sun: SunDay | null;
   // First and last light: the sun 6° below the horizon.
@@ -117,7 +121,7 @@ export function SkySheet({
             className={cn(
               "grid shrink-0 grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-4",
               // As tall as the screen allows, the drawings growing into it.
-              weather && "lg:h-[min(680px,calc(100dvh-14rem))] lg:min-h-min lg:grid-rows-[minmax(min-content,1fr)_minmax(min-content,1fr)]",
+              weather && "lg:h-[min(680px,calc(100dvh-15.25rem))] lg:min-h-min lg:grid-rows-[minmax(min-content,1fr)_minmax(min-content,1fr)]",
             )}
           >
             {weather && city && <SkyNow weather={weather} city={city} now={now} sun={sun} haze={haze} eclipse={eclipse} className="h-44 max-md:order-1 md:h-auto md:min-h-56 lg:order-1" />}
@@ -166,7 +170,7 @@ export function SkySheet({
             {city && <MoonCard city={city} today={today} now={now} timeZone={timeZone} haze={haze} shade={eclipse?.body === "moon" ? eclipse.here : null} className={cn("md:order-2 lg:order-3", first === "moon" ? "max-md:order-2" : "max-md:order-5")} />}
           </div>
           <div className="flex shrink-0 flex-col gap-2 text-[11px] text-muted-foreground lg:flex-row lg:flex-wrap lg:gap-x-6 lg:gap-y-1">
-            {city && <Eclipses city={city} eclipse={eclipse} timeZone={timeZone} />}
+            {city && <Ahead city={city} eclipse={eclipse} shower={shower} timeZone={timeZone} />}
             <p>
               Forecast from{" "}
               <a href={OPEN_METEO} target="_blank" rel="noreferrer" className="underline underline-offset-2">
@@ -181,17 +185,20 @@ export function SkySheet({
   );
 }
 
-// Eclipses is a line for the eclipse going on, and for the next of the sun
-// and of the moon. Its room is kept while they are worked out.
-function Eclipses({ city, eclipse, timeZone }: { city: City; eclipse: EclipseNow | null; timeZone?: string }) {
+// Ahead is a line for the eclipse or meteor shower going on, and for the
+// next: of the sun, of the moon, and the next shower. Its room is kept while they are worked out.
+function Ahead({ city, eclipse, shower, timeZone }: { city: City; eclipse: EclipseNow | null; shower?: string; timeZone?: string }) {
   const next = useNextEclipses(city, timeZone);
+  const meteors = useMemo(() => nextShower(Date.now(), city, timeZone), [city, timeZone]);
   return (
-    <ul aria-label="Eclipses" className="flex min-h-9 flex-col gap-1 lg:min-h-4 lg:flex-row lg:flex-wrap lg:gap-x-6">
+    <ul aria-label="Eclipses and meteors" className="flex min-h-14 flex-col gap-1 lg:min-h-4 lg:flex-row lg:flex-wrap lg:gap-x-6">
       {eclipse && (
         <li className="text-foreground">
           {eclipse.text}.{eclipse.body === "sun" && eclipse.here && " Never look at it without eclipse glasses."}
         </li>
       )}
+      {shower && <li className="text-foreground">{shower}. City lights hide most.</li>}
+      {!shower && meteors && <li>{meteors}</li>}
       {next?.filter((e) => e.body !== eclipse?.body).map((e) => <li key={e.body}>{e.text}</li>)}
     </ul>
   );

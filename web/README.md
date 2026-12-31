@@ -566,6 +566,22 @@ It is all worked out on the device (`src/lib/eclipse.ts`) with
 [astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT), which loads after Home
 has shown. To see one, set the device's clock: 2 August 2027, 10:05 UTC is total over Luxor.
 
+### Meteor showers
+
+On a yearly shower's best night, from noon until dawn, the same small note says when to look
+(coregateway#303): "Quadrantid meteors tonight, best about 5:30 AM", or, when your city can
+hardly see it, that the moon hides most or that it is best from the north or south. Today's
+sky adds how many to expect: "up to 15 an hour". While the
+shower is up in a dark, clear sky, shooting stars cross Home's. The foot of Today's sky has
+the next shower worth seeing from your city. An eclipse's note comes first.
+
+The nine showers are the International Meteor Organization's
+([2027 calendar](https://www.imo.net/files/meteor-shower/cal2027.pdf)), in
+`src/lib/meteors.ts`. They return at the same place in the earth's orbit, so it holds for
+other years too, with no request. The number is an estimate for a dark place under a clear
+sky, from how high the shower stands, the moonlight and how near its peak is; city lights
+hide most of them. One-off outbursts aren't counted.
+
 ### Tapping the sky
 
 The sky answers a tap (coregateway#248). Only the sun and moon open something:

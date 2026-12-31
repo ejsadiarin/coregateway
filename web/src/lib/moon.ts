@@ -15,18 +15,18 @@ const J1970 = 2440588;
 const J2000 = 2451545;
 const TILT = RAD * 23.4397;
 
-const daysOf = (ms: number) => ms / DAY_MS - 0.5 + J1970 - J2000;
-const rightAscension = (l: number, b: number) => Math.atan2(Math.sin(l) * Math.cos(TILT) - Math.tan(b) * Math.sin(TILT), Math.cos(l));
-const declination = (l: number, b: number) => Math.asin(Math.sin(b) * Math.cos(TILT) + Math.cos(b) * Math.sin(TILT) * Math.sin(l));
-const altitude = (H: number, phi: number, dec: number) => Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
-const siderealTime = (d: number, lw: number) => RAD * (280.16 + 360.9856235 * d) - lw;
+export const daysOf = (ms: number) => ms / DAY_MS - 0.5 + J1970 - J2000;
+export const rightAscension = (l: number, b: number) => Math.atan2(Math.sin(l) * Math.cos(TILT) - Math.tan(b) * Math.sin(TILT), Math.cos(l));
+export const declination = (l: number, b: number) => Math.asin(Math.sin(b) * Math.cos(TILT) + Math.cos(b) * Math.sin(TILT) * Math.sin(l));
+export const altitude = (H: number, phi: number, dec: number) => Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H));
+export const siderealTime = (d: number, lw: number) => RAD * (280.16 + 360.9856235 * d) - lw;
 const refraction = (h: number) => {
   const a = Math.max(h, 0);
   return 0.0002967 / Math.tan(a + 0.00312536 / (a + 0.08901179));
 };
 
 // sunLongitude is the sun's ecliptic longitude (radians).
-function sunLongitude(d: number) {
+export function sunLongitude(d: number) {
   const M = RAD * (357.5291 + 0.98560028 * d);
   const C = RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
   return M + C + RAD * 102.9372 + Math.PI;

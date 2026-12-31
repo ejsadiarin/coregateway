@@ -500,8 +500,8 @@ test("eclipses show on the sun or moon where they are seen, and as a small note 
   // It is small, and a tap goes through it.
   expect((await note.boundingBox())!.height).toBeLessThan(32);
   await page.getByRole("button", { name: "Today's sky" }).click();
-  const list = page.getByRole("dialog").getByRole("list", { name: "Eclipses" });
-  await expect(list.getByRole("listitem")).toHaveText([/^Solar eclipse now, total over Luxor\.$/, /^Lunar eclipse, 12 Jan 2028: 3% covered from .+, not seen from Manila$/]);
+  const list = page.getByRole("dialog").getByRole("list", { name: "Eclipses and meteors" });
+  await expect(list.getByRole("listitem")).toHaveText([/^Solar eclipse now, total over Luxor\.$/, /^Meteors, \d+ Aug: Perseids, up to \d+ an hour from Manila, best about .+ AM$/, /^Lunar eclipse, 12 Jan 2028: 3% covered from .+, not seen from Manila$/]);
 
   // From Luxor itself, before and in totality.
   await open(luxor, "2027-08-02T09:30:00Z");
@@ -526,6 +526,33 @@ test("eclipses show on the sun or moon where they are seen, and as a small note 
   // Any other day has no note.
   await open(manila, "2027-01-01T01:30:00+08:00");
   await page.waitForTimeout(1500);
+  await expect(note).toHaveCount(0);
+});
+
+test("a meteor shower has a note on its best night, and shooting stars once it is up (coregateway#303)", async ({ page }) => {
+  const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+  await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
+  await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 25, weather_code: 0 } } }));
+  await login(page);
+  const note = page.getByTestId("meteor-note");
+  const meteors = page.getByTestId("meteor");
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.clock.setFixedTime(new Date("2027-01-03T20:00:00+08:00"));
+  await page.goto("/dashboard?sky=hills");
+  await expect(note).toHaveText(/^Quadrantid meteors tonight, best about .+ AM$/);
+  expect((await note.boundingBox())!.height).toBeLessThan(32);
+  await expect(meteors).toHaveCount(0);
+  await page.getByRole("button", { name: "Today's sky" }).click();
+  await expect(page.getByRole("list", { name: "Eclipses and meteors" }).getByRole("listitem").first()).toHaveText(/^Quadrantid meteors tonight: up to \d+ an hour, .+ City lights hide most\.$/);
+
+  await page.clock.setFixedTime(new Date("2027-01-04T04:00:00+08:00"));
+  await page.goto("/dashboard?sky=hills");
+  await expect(meteors.first()).toBeAttached();
+
+  await page.clock.setFixedTime(new Date("2027-01-04T12:30:00+08:00"));
+  await page.goto("/dashboard?sky=hills");
+  await expect(page.getByTestId("day-line")).toBeVisible();
   await expect(note).toHaveCount(0);
 });
 

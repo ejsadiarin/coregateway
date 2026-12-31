@@ -1,6 +1,6 @@
 import { useId } from "react";
-import { Eclipse } from "lucide-react";
-import type { Cover, EclipseNow } from "@/lib/eclipse";
+import { Eclipse, Sparkles } from "lucide-react";
+import type { Cover } from "@/lib/eclipse";
 import { ECLIPSE } from "@/lib/sky-colors";
 
 // An eclipse as it looks from the city (coregateway#302): the moon over the
@@ -49,17 +49,18 @@ export function Umbra({ cover, r }: { cover: Cover; r: number }) {
   );
 }
 
-// EclipseNote says there is one, in a small pill at the top of Home's sky,
-// wherever it is; taps go through it to the sky.
-export function EclipseNote({ eclipse }: { eclipse: EclipseNow }) {
+// SkyNote says what is in the sky, an eclipse or a meteor shower, in a small
+// pill at the top of Home's; taps go through it to the sky.
+export function SkyNote({ of, text }: { of: "eclipse" | "meteor"; text: string }) {
+  const Icon = of === "eclipse" ? Eclipse : Sparkles;
   return (
     <p
-      data-testid="eclipse-note"
+      data-testid={`${of}-note`}
       className="sky-fade-in pointer-events-none absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-1.5 rounded-full px-2.5 py-1 text-xs md:left-5"
       style={{ background: "color-mix(in srgb, var(--land) 72%, transparent)" }}
     >
-      <Eclipse className="size-3.5 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden />
-      {eclipse.text}
+      <Icon className="size-3.5 shrink-0 opacity-80" strokeWidth={1.75} aria-hidden />
+      {text}
     </p>
   );
 }

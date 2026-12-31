@@ -6,6 +6,7 @@ import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { addDays } from "@/lib/daily";
 import { TWILIGHT, sunOf } from "@/lib/sun";
+import { showerTonight } from "@/lib/meteors";
 import { moonLightAt, moonShown } from "@/lib/moon";
 import { useEclipse } from "@/hooks/use-eclipse";
 import { DayLine } from "./day-line";
@@ -15,7 +16,7 @@ import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/s
 import { dealVisit, rememberVisit } from "@/lib/sky-visit";
 import { AIR_LASTS, WEATHER_LASTS, fetchAir, fetchWeather, hazeOf, keepWeather, lastWeather, rainToday, useCities } from "@/lib/weather";
 import { holidayGreeting, holidayOf, isBirthday, useBirthday, useHolidayEffects } from "@/lib/holiday";
-import { EclipseNote } from "./eclipsed";
+import { SkyNote } from "./eclipsed";
 import { type Orb, OrbFlight } from "./orb-flight";
 import { SkyScene } from "./sky-scene";
 import { SkySheet } from "./sky-sheet";
@@ -80,6 +81,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   });
   const haze = hazeOf(air);
   const eclipse = useEclipse(city, timezone);
+  // The minute moves it on.
+  const shower = useMemo(() => (city && minute >= 0 ? showerTonight(Date.now(), city, timezone) : null), [city, timezone, minute]);
   // Refresh in Today's sky reads the weather again now (coregateway#219). A
   // failed refresh keeps what is shown, which is still within its quarter
   // of an hour, and says so.
@@ -148,7 +151,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           )
         }
         moon={moon}
-        noted={eclipse !== null}
+        noted={eclipse !== null || shower !== null}
+        meteors={shower?.rate}
         cover={eclipse?.body === "sun" ? eclipse.here : null}
         sky={now?.sky}
         scene={scene}
@@ -159,7 +163,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         onOrb={city ? openWith : undefined}
         away={open && orb !== null && !still}
       >
-        {eclipse && <EclipseNote eclipse={eclipse} />}
+        {eclipse ? <SkyNote of="eclipse" text={eclipse.text} /> : shower && <SkyNote of="meteor" text={shower.note} />}
         {/* Taps on the words reach the sky beneath. */}
         <header className="pointer-events-none relative px-4 pb-3 md:px-6 md:pb-4">
           {demo && <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em]">Demo</p>}
@@ -190,6 +194,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           city={city}
           haze={haze}
           eclipse={eclipse}
+          shower={shower?.text}
           weather={now}
           sun={sun}
           light={city ? sunOf(today, city.latitude, city.longitude, TWILIGHT) : null}

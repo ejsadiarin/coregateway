@@ -42,6 +42,10 @@ function drops(count: number, w: number, h: number, slant: number, name: string)
   return Array.from({ length: count }, () => ({ x: random() * (w + Math.abs(slant)), y: random() * h, size: random() }));
 }
 
+// Where a shower's meteors start, across and down, and their beat and first
+// wait in seconds.
+const METEORS = [[0.86, 0.1, 17, 2], [0.55, 0.06, 23, 9], [0.95, 0.24, 29, 15]] as const;
+
 export function SkyScene({
   time,
   minute,
@@ -50,6 +54,7 @@ export function SkyScene({
   moon,
   cover = null,
   noted = false,
+  meteors = 0,
   sky,
   scene,
   lit,
@@ -71,8 +76,10 @@ export function SkyScene({
   moon: { phase: number; facing?: number; red: number; shade?: Cover | null };
   // The moon over the sun, in an eclipse seen from here.
   cover?: Cover | null;
-  // A note stands at the top of the sky (EclipseNote).
+  // A note stands at the top of the sky (SkyNote).
   noted?: boolean;
+  // Meteors an hour from a shower, now.
+  meteors?: number;
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -301,6 +308,13 @@ export function SkyScene({
               <path d={`M${w * 0.62} ${h * 0.12}l84 -32`} stroke={STAR.bright} strokeWidth="1.8" strokeLinecap="round" />
             </g>
           )}
+          {/* A shower's come from one side of the sky, the more the richer it is. */}
+          {dark && meteors >= 1 && (sky === undefined || sky === "clear") &&
+            METEORS.slice(0, meteors >= 20 ? 3 : meteors >= 5 ? 2 : 1).map(([x, y, lasts, late]) => (
+              <g key={x} data-testid="meteor" className="sky-shooting" style={{ animationDuration: `${lasts}s`, animationDelay: `${late}s` }}>
+                <path d={`M${w * x} ${h * y}l58 -22`} stroke={STAR.bright} strokeWidth="1.5" strokeLinecap="round" />
+              </g>
+            ))}
           {scene.details.includes("lightning") && <Lightning w={w} h={h} seed={seed} />}
           {/* A detail that comes in as the day turns fades in. */}
           <g key={`far-${scene.details.join()}`} className="sky-fade-in">
