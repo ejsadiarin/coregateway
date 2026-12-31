@@ -1,10 +1,12 @@
 // The moon at a place, worked out on the device as sun.ts works out the sun:
-// when it rises and sets, how much of it is lit, its phase, and the next
-// full and new moons. Rise and set are found as SunCalc finds them (Vladimir
+// when it rises and sets, how much of it is lit and from which side, how red
+// it looks, its phase, and the next full and new moons. Rise and set are found as SunCalc finds them (Vladimir
 // Agafonkin, BSD-2-Clause); the moon's place is the low-precision series of
 // Meeus's Astronomical Algorithms (its six largest terms), good to a few
 // minutes for rise and set and an hour or so for the phases: plenty for a
 // glance at the sky.
+
+import { clockText } from "./sun";
 
 const RAD = Math.PI / 180;
 const DAY_MS = 86_400_000;
@@ -90,6 +92,128 @@ export function phaseName(phase: number): string {
   if (p < 0.716) return "Waning gibbous";
   if (p < 0.783) return "Last quarter";
   return "Waning crescent";
+}
+
+// brightLimb is where round the moon's edge the middle of its lit side is,
+// counterclockwise from celestial north (radians): Meeus's chapter 48.
+function brightLimb(d: number, moon: { ra: number; dec: number }): number {
+  const l = sunLongitude(d);
+  const [ra, dec] = [rightAscension(l, 0), declination(l, 0)];
+  return Math.atan2(Math.cos(dec) * Math.sin(ra - moon.ra), Math.sin(dec) * Math.cos(moon.dec) - Math.cos(dec) * Math.sin(moon.dec) * Math.cos(ra - moon.ra));
+}
+
+export const brightLimbAt = (at: Date) => {
+  const d = daysOf(at.getTime());
+  return brightLimb(d, moonCoords(d)) / RAD;
+};
+
+// The moon is up from this height: its upper edge, seen from the ground.
+const UP = 0.133;
+// Air reddens the moon under this height (degrees).
+export const PALE = 28;
+const MINUTE = 60_000;
+
+// MoonLook is the moon as it looks from a place (coregateway#301).
+export interface MoonLook extends MoonLight {
+  up: boolean;
+  // Degrees over the horizon, and round from north by east.
+  altitude: number;
+  azimuth: number;
+  // Which way the lit side faces, in degrees clockwise from the top.
+  facing: number;
+  // How far the air reddens it: 1 on the horizon, 0 from PALE up, by day
+  // and when it is down.
+  red: number;
+}
+
+// moonLookAt reads the moon from a place. While it is down it is pale.
+export function moonLookAt(at: Date, latitude: number, longitude: number): MoonLook {
+  const d = daysOf(at.getTime());
+  const phi = RAD * latitude;
+  const moon = moonCoords(d);
+  const sidereal = siderealTime(d, RAD * -longitude);
+  const H = sidereal - moon.ra;
+  const height = altitude(H, phi, moon.dec);
+  const over = (height + refraction(height)) / RAD;
+  // From celestial north round to straight up.
+  const parallactic = Math.atan2(Math.sin(H) * Math.cos(phi), Math.sin(phi) * Math.cos(moon.dec) - Math.cos(phi) * Math.sin(moon.dec) * Math.cos(H));
+  const azimuth = Math.atan2(Math.sin(H) * Math.cos(phi), Math.cos(H) * Math.sin(phi) * Math.cos(phi) - Math.tan(moon.dec) * Math.cos(phi) * Math.cos(phi)) / RAD + 180;
+  const l = sunLongitude(d);
+  const sun = altitude(sidereal - rightAscension(l, 0), phi, declination(l, 0)) / RAD;
+  const up = over > UP;
+  // A low moon washes out to pale as the sun climbs its first few degrees.
+  const dark = Math.min(1, Math.max(0, 1 - sun / 6));
+  return {
+    ...moonLightAt(at),
+    up,
+    altitude: over,
+    azimuth: (azimuth + 360) % 360,
+    facing: ((((parallactic - brightLimb(d, moon)) / RAD) % 360) + 360) % 360,
+    red: up ? Math.min(1, Math.max(0, 1 - over / PALE)) * dark : 0,
+  };
+}
+
+// nextRise is when the moon next comes up, to a minute; null when it won't
+// within the day or so, far north or south.
+function nextRise(from: number, latitude: number, longitude: number): number | null {
+  const up = (ms: number) => moonAltitude(ms, latitude, longitude) > UP * RAD;
+  const step = 10 * MINUTE;
+  let was = up(from);
+  for (let t = from + step; t <= from + 26 * HOUR_MS; t += step) {
+    const is = up(t);
+    if (is && !was) {
+      let [a, b] = [t - step, t];
+      while (b - a > MINUTE) {
+        const mid = (a + b) / 2;
+        if (up(mid)) b = mid;
+        else a = mid;
+      }
+      return b;
+    }
+    was = is;
+  }
+  return null;
+}
+
+// moonShown is the moon as Home draws it, which it does all night: while the
+// real one is down, pale, and facing as it will when it next rises.
+export function moonShown(at: Date, latitude: number, longitude: number): MoonLook {
+  const look = moonLookAt(at, latitude, longitude);
+  if (look.up) return look;
+  const rise = nextRise(at.getTime(), latitude, longitude);
+  return rise === null ? look : { ...look, facing: moonLookAt(new Date(rise), latitude, longitude).facing };
+}
+
+const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+const SIDES = ["above", "the upper right", "the right", "the lower right", "below", "the lower left", "the left", "the upper left"];
+const eighth = (degrees: number) => Math.round(degrees / 45) % 8;
+
+// moonWords says how the moon looks from a place: where it is, its colour,
+// which side is lit, and when a red one turns pale.
+export function moonWords(at: Date, latitude: number, longitude: number, timeZone?: string): string | null {
+  const now = at.getTime();
+  const read = (ms: number) => moonLookAt(new Date(ms), latitude, longitude);
+  const look = read(now);
+  if (look.lit < 0.01) return "Too close to the sun to see.";
+  // Nearly full, it has no lit side to speak of.
+  const side = (l: MoonLook) => (l.lit > 0.97 ? "" : `, lit from ${SIDES[eighth(l.facing)]}`);
+  if (!look.up) {
+    const rise = nextRise(now, latitude, longitude);
+    if (rise === null) return null;
+    const then = read(rise);
+    return `It will rise ${then.red > 0.5 ? "red " : ""}in the ${COMPASS[eighth(then.azimuth)]}${side(then)}.`;
+  }
+  const where = look.altitude > 65 ? "High overhead" : `${look.altitude < PALE ? "Low" : "Up"}${look.red > 0.5 ? " and red" : look.red > 0.1 ? " and amber" : ""} in the ${COMPASS[eighth(look.azimuth)]}`;
+  const line = `${where}${side(look)}.`;
+  if (look.red <= 0.1) return line;
+  if (read(now + 5 * MINUTE).altitude < look.altitude) return `${line} It reddens as it sinks.`;
+  for (let t = now + 5 * MINUTE; t < now + 12 * HOUR_MS; t += 5 * MINUTE) {
+    const then = read(t);
+    if (then.altitude < look.altitude) break;
+    // About: to the quarter of an hour, which every timezone's clock shares.
+    if (then.red === 0) return `${line} It turns pale as it climbs, by about ${clockText(new Date(Math.ceil(t / (15 * MINUTE)) * 15 * MINUTE), timeZone)}.`;
+  }
+  return line;
 }
 
 export interface MoonDay {

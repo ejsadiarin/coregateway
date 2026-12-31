@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { LIGHT } from "@/lib/sky-colors";
+import { LIGHT, moonColour } from "@/lib/sky-colors";
 import { BigMoon } from "./moon-phase";
 
 // Tapping the sun or moon in Home's sky opens Today's sky, and the sun or
@@ -23,13 +23,14 @@ const middleOf = (el: Element) => {
 // OrbFlight follows its landing place frame by frame, because the sheet is
 // still sliding in while it flies. The place is marked data-orb in the
 // sheet; its drawing waits, unseen, until the flight lands on it.
-export function OrbFlight({ orb, phase, south, onLanded }: { orb: Orb; phase: number; south: boolean; onLanded: () => void }) {
+export function OrbFlight({ orb, moon, onLanded }: { orb: Orb; moon: { phase: number; facing?: number; red: number }; onLanded: () => void }) {
   const flyer = useRef<HTMLDivElement>(null);
   const landed = useRef(onLanded);
   useEffect(() => {
     landed.current = onLanded;
   });
   const { what, from } = orb;
+  const { red } = moon;
   useEffect(() => {
     let frame = 0;
     let began = 0;
@@ -40,7 +41,7 @@ export function OrbFlight({ orb, phase, south, onLanded }: { orb: Orb; phase: nu
       place ??= document.querySelector<SVGElement>(`[role="dialog"] [data-orb="${what}"]`);
       const el = flyer.current;
       if (el && place) {
-        el.style.color = what === "moon" ? "var(--sky-light)" : "var(--primary)";
+        el.style.color = what === "moon" ? moonColour(red, "var(--sky-light)") : "var(--primary)";
         place.style.opacity = "0";
         const to = middleOf(place);
         const k = ease(t);
@@ -57,7 +58,7 @@ export function OrbFlight({ orb, phase, south, onLanded }: { orb: Orb; phase: nu
       cancelAnimationFrame(frame);
       if (place) place.style.opacity = "";
     };
-  }, [what, from]);
+  }, [what, from, red]);
 
   return createPortal(
     <div
@@ -65,11 +66,11 @@ export function OrbFlight({ orb, phase, south, onLanded }: { orb: Orb; phase: nu
       data-testid="orb-flight"
       // Its colour turns into the sheet's own on the way.
       className="today-sky pointer-events-none fixed top-0 left-0 z-60 size-0 transition-[color] duration-700 ease-in"
-      style={{ color: what === "moon" ? LIGHT.moon : LIGHT.sun, transform: `translate(${from.x}px, ${from.y}px) scale(${from.size / 56})` }}
+      style={{ color: what === "moon" ? moonColour(red, LIGHT.moon) : LIGHT.sun, transform: `translate(${from.x}px, ${from.y}px) scale(${from.size / 56})` }}
       aria-hidden
     >
       <svg viewBox="-28 -28 56 56" className="absolute -top-7 -left-7 size-14 overflow-visible">
-        {what === "moon" ? <BigMoon phase={phase} south={south} colour="currentColor" /> : <circle r="28" fill="currentColor" />}
+        {what === "moon" ? <BigMoon phase={moon.phase} facing={moon.facing} colour="currentColor" /> : <circle r="28" fill="currentColor" />}
       </svg>
     </div>,
     document.body,

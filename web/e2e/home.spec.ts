@@ -443,6 +443,42 @@ test("the day line follows the sun by day and the moon by night (coregateway#226
     .toBeCloseTo(0.5, 1);
 });
 
+test("the moon is red and lit from below as it rises, as it was over Manila (coregateway#301)", async ({ page }) => {
+  const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+  await page.addInitScript((city) => localStorage.setItem("home:cities", JSON.stringify({ current: city, recent: [city] })), manila);
+  await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 25, weather_code: 0 } } }));
+  await login(page);
+  const moons = page.locator('[data-touch="moon"]');
+  // Red is far more red than blue; pale is nearly even.
+  const warmth = (i: number) =>
+    moons.nth(i).evaluate((el) => {
+      const c = document.createElement("canvas").getContext("2d")!;
+      c.fillStyle = getComputedStyle(el).fill;
+      c.fillRect(0, 0, 1, 1);
+      const [r, , b] = c.getImageData(0, 0, 1, 1).data;
+      return r - b;
+    });
+
+  await page.clock.setFixedTime(new Date("2027-01-01T01:30:00+08:00"));
+  await page.goto("/dashboard?sky=hills");
+  await expect(moons.first()).toHaveAttribute("data-facing", /^1(7\d|8\d)$/);
+  expect(await warmth(0)).toBeGreaterThan(90);
+  await page.getByRole("button", { name: "Today's sky" }).click();
+  const card = page.getByRole("dialog").getByRole("region", { name: "The moon" });
+  await expect(card).toContainText("Low and red in the east, lit from below. It turns pale as it climbs, by about 3:00 AM.");
+  // Home's sky, now, and the card all draw the same moon.
+  await expect(moons).toHaveCount(3);
+  for (const i of [1, 2]) {
+    await expect(moons.nth(i)).toHaveAttribute("data-facing", (await moons.first().getAttribute("data-facing"))!);
+    expect(await warmth(i)).toBeGreaterThan(90);
+  }
+
+  await page.clock.setFixedTime(new Date("2027-01-01T03:30:00+08:00"));
+  await page.goto("/dashboard?sky=hills");
+  await expect(moons.first()).toBeVisible();
+  expect(await warmth(0)).toBeLessThan(40);
+});
+
 // Every scene in Home's sky, by kind, so no one test opens Home too often.
 const KINDS = [["wilds", WILDS], ["villages", VILLAGES], ["stories", [...ROOMS, ...OUTINGS]]] as const;
 

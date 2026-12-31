@@ -4,7 +4,7 @@ import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
 import { type Land, type Outing, type Room, type Scene, type Sky, type TimeOfDay, hasWater, isAfloat, isDark, isRoom, isVillage, isWet, isWild, orbAt } from "@/lib/sky";
 import type { Holiday } from "@/lib/holiday";
-import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPACE, SPOOKY, STAR, inkOf, skyAt, tonesOf } from "@/lib/sky-colors";
+import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPACE, SPOOKY, STAR, inkOf, moonColour, skyAt, tonesOf } from "@/lib/sky-colors";
 import { Garland } from "./garland";
 import { BigMoon } from "./moon-phase";
 import { RAIL, along, isWide, sizeOf } from "./sky-land";
@@ -64,7 +64,7 @@ export function SkyScene({
   // A strip on the same ground under the sky.
   below?: ReactNode;
   // The moon as it looks now.
-  moon: { phase: number; south: boolean };
+  moon: { phase: number; facing?: number; red: number };
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -101,6 +101,7 @@ export function SkyScene({
   }, []);
 
   const dark = isDark(time);
+  const moonlight = moonColour(moon.red, LIGHT.moon);
   const grey = sky !== undefined && sky !== "clear";
   const { land, seed } = scene;
   const wide = isWide(w);
@@ -209,8 +210,8 @@ export function SkyScene({
               <stop offset="1" stopColor={LIGHT.lampGlow} stopOpacity="0" />
             </radialGradient>
             <radialGradient id="orb-glow">
-              <stop offset="0.2" stopColor={dark ? LIGHT.moon : LIGHT.sun} stopOpacity={dark ? 0.2 : 0.45} />
-              <stop offset="1" stopColor={dark ? LIGHT.moon : LIGHT.sun} stopOpacity="0" />
+              <stop offset="0.2" stopColor={dark ? moonlight : LIGHT.sun} stopOpacity={dark ? 0.2 : 0.45} />
+              <stop offset="1" stopColor={dark ? moonlight : LIGHT.sun} stopOpacity="0" />
             </radialGradient>
             {/* The words stand on a dark ground at every hour: across a phone,
                 and on a wide screen on the left, so the scene keeps its
@@ -274,7 +275,7 @@ export function SkyScene({
                 </g>
               )}
               {at.moon ? (
-                <BigMoon {...moon} colour={LIGHT.moon} />
+                <BigMoon phase={moon.phase} facing={moon.facing} colour={moonlight} />
               ) : (
                 <circle data-touch="sun" r="28" fill={LIGHT.sun} />
               )}

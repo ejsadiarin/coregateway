@@ -6,7 +6,7 @@ import { minuteIn, useMinuteOfDay } from "@/hooks/use-clock";
 import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { addDays } from "@/lib/daily";
 import { TWILIGHT, sunOf } from "@/lib/sun";
-import { moonLightAt } from "@/lib/moon";
+import { moonLightAt, moonShown } from "@/lib/moon";
 import { DayLine } from "./day-line";
 import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
@@ -92,7 +92,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   useEffect(() => rememberVisit(visit), [visit]);
   const scene = useMemo(() => sceneOf(visit, time, now?.sky), [visit, time, now?.sky]);
 
-  const moon = { phase: moonLightAt(new Date()).phase, south: (city?.latitude ?? 0) < 0 };
+  // As it looks from the city; with none, only its phase is known.
+  const moon = city ? moonShown(new Date(), city.latitude, city.longitude) : { ...moonLightAt(new Date()), facing: undefined, red: 0 };
 
   const todays = questsOn(quests ?? [], today);
   const cleared = todays.filter((q) => isCleared(q, today)).length;
@@ -121,7 +122,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         below={
           sun && (
             <div className="relative">
-              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} south={(city?.latitude ?? 0) < 0} hours={now?.hours} />
+              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} city={city ?? undefined} hours={now?.hours} />
               <button
                 type="button"
                 aria-label="Today's sky"
@@ -165,7 +166,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           )}
         </header>
       </SkyScene>
-      {open && orb && flying && <OrbFlight orb={orb} phase={moon.phase} south={moon.south} onLanded={landed} />}
+      {open && orb && flying && <OrbFlight orb={orb} moon={moon} onLanded={landed} />}
       {open && (
         <SkySheet
           city={city}

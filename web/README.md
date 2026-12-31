@@ -379,7 +379,7 @@ their icons, the sun's place on a small arc between them, and what comes
 next ("Sunset in 2h 14m", the golden hour after sunrise and before sunset).
 At night the line turns into the night itself (coregateway#226): from the
 last sunset on the left to the next sunrise on the right, dipping under the
-horizon, with the moon drawn in today's phase as far along it as the night
+horizon, with the moon, as it looks from your city, as far along it as the night
 has gone, and the caption naming the phase ("Sunrise in 6h 16m · Waxing
 gibbous"). As Home opens the part travelled draws in and the sun or moon
 glides to its place (at once with reduced motion).
@@ -464,7 +464,7 @@ scene; the scene shown is in `data-land` and `data-seed`.
 
 On a phone or a tablet the lights stand across the width, above the greeting;
 from 760px of sky they start past it. At Christmas each home has a parol. The moon is
-drawn in its phase. In `src/components/home/`:
+drawn as it looks from your city ([the moon](#the-moon-as-it-looks)). In `src/components/home/`:
 
 | Kind | Where things stand | The drawings | The five lights |
 | --- | --- | --- | --- |
@@ -500,7 +500,8 @@ It is drawn to be read at a glance:
 - **The sun**: its path from midnight to midnight and where it is on it, the
   golden hours in bold, sunrise and sunset, the length of the daylight, and first
   and last light (civil twilight, the sun 6° down).
-- **The moon** in its phase, how much of it is lit, its next rise and set, and the
+- **The moon** as it looks from your city, how much of it is lit, a line saying where it
+  is and how it looks (below), its next rise and set, and the
   next full and new moons, worked out on the device too (`src/lib/moon.ts`,
   Meeus's low-precision series, within an hour of the almanac for the phases).
   Both are in `sky-bodies.tsx`.
@@ -523,6 +524,23 @@ Under the quests, on a wider screen, **Coming up** lists what is left of today: 
 reminders and due cards. Reminders of one name, and a due card of that name,
 share a row: the next time first, the others under it. From Friday it also warns of cards that will slip when
 a weekly board's week ends.
+
+### The moon as it looks
+
+The moon is drawn as you would see it from your city (coregateway#301), worked out
+on the device by `moonLookAt` in `src/lib/moon.ts`:
+
+- **Which side is lit**: it turns through the night, so a waning moon that rises lit
+  from below is lit from the left by morning.
+- **Its colour**: deep red-orange on the horizon, through amber, to pale from 28° up.
+  By day a low moon stays pale. The colours are `moonColour` in `src/lib/sky-colors.ts`.
+- **In words**, on the moon's card: "Low and red in the east, lit from below. It turns
+  pale as it climbs, by about 3:00 AM."
+
+Home's sky, the day line and Today's sky draw the same moon. Home's sky and the day line
+show one all night, so while the real one is down it is pale and faces as it will when it
+next rises; the card says it is below the horizon. With no city chosen it has only its
+phase. Haze, smoke and lunar eclipses redden the moon too, and are not counted.
 
 ### Tapping the sky
 

@@ -30,6 +30,18 @@ export const NEAR: Record<TimeOfDay, string> = {
 };
 export const LIGHT = { moon: "#f3ead7", sun: "#ffe2ae", dawn: "#f2a07b", lamp: "#ffd08a", lampGlow: "#ffbf6b", firefly: "#e9f59a", water: "#dfe9ff" };
 
+// The moon through the air (coregateway#301): ember on the horizon, amber
+// over it, and the pale it is given once high (red is MoonLook's, 1 to 0).
+// The one light of the sky's own that Today's sky borrows.
+const EMBER = "#d64a2c";
+const AMBER = "#f0a350";
+export function moonColour(red: number, pale: string): string {
+  if (red <= 0) return pale;
+  // Ember down to 0.65 (about 10 degrees up), amber at 0.45, then to pale.
+  if (red > 0.45) return mix(AMBER, EMBER, Math.min(1, (red - 0.45) / 0.2));
+  return `color-mix(in srgb, ${AMBER} ${Math.round((red / 0.45) * 100)}%, ${pale})`;
+}
+
 // What moves over the sky (coregateway#246, #248): snow, cooler than the
 // stars or by night it reads as more of them; lights, fireworks and
 // confetti; Valentine's; Halloween; and leaves off the ground.
