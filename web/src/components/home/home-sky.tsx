@@ -7,13 +7,15 @@ import { useUserTimezone } from "@/hooks/use-user-timezone";
 import { addDays } from "@/lib/daily";
 import { TWILIGHT, sunOf } from "@/lib/sun";
 import { moonLightAt, moonShown } from "@/lib/moon";
+import { useEclipse } from "@/hooks/use-eclipse";
 import { DayLine } from "./day-line";
 import { useQuests } from "@/hooks/use-quests";
 import { isCleared, questsOn } from "@/lib/quests";
 import { greetingOf, litWindows, sceneOf, timeOfDay, weatherText } from "@/lib/sky";
 import { dealVisit, rememberVisit } from "@/lib/sky-visit";
-import { WEATHER_LASTS, fetchWeather, keepWeather, lastWeather, rainToday, useCities } from "@/lib/weather";
+import { AIR_LASTS, WEATHER_LASTS, fetchAir, fetchWeather, hazeOf, keepWeather, lastWeather, rainToday, useCities } from "@/lib/weather";
 import { holidayGreeting, holidayOf, isBirthday, useBirthday, useHolidayEffects } from "@/lib/holiday";
+import { EclipseNote } from "./eclipsed";
 import { type Orb, OrbFlight } from "./orb-flight";
 import { SkyScene } from "./sky-scene";
 import { SkySheet } from "./sky-sheet";
@@ -67,6 +69,17 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   });
   // After a failed read the last answer is too old to show as now.
   const now = city && !isError ? weather : undefined;
+  // The air, for the moon's colour alone: without it the moon is as in clear air.
+  const { data: air } = useQuery({
+    queryKey: ["air", city?.latitude, city?.longitude],
+    queryFn: ({ signal }) => fetchAir(city!, signal),
+    enabled: city !== null,
+    staleTime: AIR_LASTS,
+    refetchInterval: AIR_LASTS,
+    retry: false,
+  });
+  const haze = hazeOf(air);
+  const eclipse = useEclipse(city, timezone);
   // Refresh in Today's sky reads the weather again now (coregateway#219). A
   // failed refresh keeps what is shown, which is still within its quarter
   // of an hour, and says so.
@@ -93,7 +106,9 @@ export function HomeSky({ demo }: { demo?: boolean }) {
   const scene = useMemo(() => sceneOf(visit, time, now?.sky), [visit, time, now?.sky]);
 
   // As it looks from the city; with none, only its phase is known.
-  const moon = city ? moonShown(new Date(), city.latitude, city.longitude) : { ...moonLightAt(new Date()), facing: undefined, red: 0 };
+  const shade = eclipse?.body === "moon" ? eclipse.here : null;
+  const look = city ? moonShown(new Date(), city.latitude, city.longitude, haze) : { ...moonLightAt(new Date()), facing: undefined, red: 0 };
+  const moon = { ...look, shade };
 
   const todays = questsOn(quests ?? [], today);
   const cleared = todays.filter((q) => isCleared(q, today)).length;
@@ -122,7 +137,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         below={
           sun && (
             <div className="relative">
-              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} city={city ?? undefined} hours={now?.hours} />
+              <DayLine today={sun} tomorrow={sunTomorrow} yesterday={sunYesterday} timeZone={timezone} city={city ?? undefined} haze={haze} shade={shade} hours={now?.hours} />
               <button
                 type="button"
                 aria-label="Today's sky"
@@ -133,6 +148,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
           )
         }
         moon={moon}
+        noted={eclipse !== null}
+        cover={eclipse?.body === "sun" ? eclipse.here : null}
         sky={now?.sky}
         scene={scene}
         lit={litWindows(cleared, todays.length)}
@@ -142,6 +159,7 @@ export function HomeSky({ demo }: { demo?: boolean }) {
         onOrb={city ? openWith : undefined}
         away={open && orb !== null && !still}
       >
+        {eclipse && <EclipseNote eclipse={eclipse} />}
         {/* Taps on the words reach the sky beneath. */}
         <header className="pointer-events-none relative px-4 pb-3 md:px-6 md:pb-4">
           {demo && <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.18em]">Demo</p>}
@@ -170,6 +188,8 @@ export function HomeSky({ demo }: { demo?: boolean }) {
       {open && (
         <SkySheet
           city={city}
+          haze={haze}
+          eclipse={eclipse}
           weather={now}
           sun={sun}
           light={city ? sunOf(today, city.latitude, city.longitude, TWILIGHT) : null}

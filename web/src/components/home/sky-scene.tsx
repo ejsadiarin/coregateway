@@ -4,8 +4,10 @@ import { starfield } from "@/lib/constellation";
 import { hash, seeded } from "@/lib/daily";
 import { type Land, type Outing, type Room, type Scene, type Sky, type TimeOfDay, hasWater, isAfloat, isDark, isRoom, isVillage, isWet, isWild, orbAt } from "@/lib/sky";
 import type { Holiday } from "@/lib/holiday";
-import { CAKE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPACE, SPOOKY, STAR, inkOf, moonColour, skyAt, tonesOf } from "@/lib/sky-colors";
+import type { Cover } from "@/lib/eclipse";
+import { CAKE, ECLIPSE, FESTIVE, LAND, LIGHT, SKY_TEXT, SPACE, SPOOKY, STAR, inkOf, moonColour, skyAt, tonesOf } from "@/lib/sky-colors";
 import { Garland } from "./garland";
+import { EclipsedSun } from "./eclipsed";
 import { BigMoon } from "./moon-phase";
 import { RAIL, along, isWide, sizeOf } from "./sky-land";
 import { groundOf, openTo, spotsOf } from "./sky-stage";
@@ -46,6 +48,8 @@ export function SkyScene({
   day,
   below,
   moon,
+  cover = null,
+  noted = false,
   sky,
   scene,
   lit,
@@ -64,7 +68,11 @@ export function SkyScene({
   // A strip on the same ground under the sky.
   below?: ReactNode;
   // The moon as it looks now.
-  moon: { phase: number; facing?: number; red: number };
+  moon: { phase: number; facing?: number; red: number; shade?: Cover | null };
+  // The moon over the sun, in an eclipse seen from here.
+  cover?: Cover | null;
+  // A note stands at the top of the sky (EclipseNote).
+  noted?: boolean;
   // Left out when the weather isn't known.
   sky?: Sky;
   scene: Scene;
@@ -101,7 +109,9 @@ export function SkyScene({
   }, []);
 
   const dark = isDark(time);
-  const moonlight = moonColour(moon.red, LIGHT.moon);
+  const moonlight = (moon.shade?.amount ?? 0) > 0.9999 ? ECLIPSE.copper : moonColour(moon.red, LIGHT.moon);
+  // The day hardly dims until most of the sun is gone.
+  const dusk = dark || !cover ? 0 : Math.max(0, (cover.amount - 0.6) / 0.4) ** 2 * 0.78;
   const grey = sky !== undefined && sky !== "clear";
   const { land, seed } = scene;
   const wide = isWide(w);
@@ -142,9 +152,10 @@ export function SkyScene({
   const on = houses.map((_, i) => i < lit !== flipped.includes(i));
   const telling = { w, h, seed, time, sky, lights, wet: isWet(sky) || sky === "snow", ...stage };
   const at = orbAt(minute, day);
-  const orb = { x: wide ? RAIL + at.through * (w - RAIL * 2) : w * at.x, y: h * at.y };
+  // Clear of the note, when there is one.
+  const orb = { x: wide ? RAIL + at.through * (w - RAIL * 2) : w * at.x, y: Math.max(h * at.y, noted ? 74 : 0) };
   // Rays turn round a high sun in a clear sky.
-  const rays = !at.moon && !grey && (time === "midday" || time === "afternoon");
+  const rays = !at.moon && !grey && !cover && (time === "midday" || time === "afternoon");
 
   // What stands before the weather: for a room, the room.
   const front = (
@@ -265,7 +276,7 @@ export function SkyScene({
           {sky !== "storm" && (
             // Moved by CSS, so a phone waking hours later sees it glide there.
             <g className={settled ? "sky-orb" : undefined} style={{ transform: `translate(${orb.x}px, ${orb.y}px)` }} opacity={grey ? 0.6 : 1}>
-              <circle className="sky-breathe" r="78" fill="url(#orb-glow)" />
+              <circle className="sky-breathe" r="78" fill="url(#orb-glow)" opacity={dusk ? 1 - dusk : undefined} />
               <g className="sky-away" data-away={away || undefined}>
               {rays && (
                 <g className="sky-rays" stroke={LIGHT.sun} strokeLinecap="round" strokeWidth="2" opacity="0.32">
@@ -275,9 +286,9 @@ export function SkyScene({
                 </g>
               )}
               {at.moon ? (
-                <BigMoon phase={moon.phase} facing={moon.facing} colour={moonlight} />
+                <BigMoon phase={moon.phase} facing={moon.facing} colour={moonColour(moon.red, LIGHT.moon)} shade={moon.shade} />
               ) : (
-                <circle data-touch="sun" r="28" fill={LIGHT.sun} />
+                <EclipsedSun cover={cover} r={28} colour={LIGHT.sun} />
               )}
               </g>
             </g>
@@ -326,6 +337,13 @@ export function SkyScene({
           <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="absolute inset-0 -z-[5] size-full" aria-hidden>
             {front}
           </svg>
+        )}
+        {dusk > 0 && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 -z-[4]"
+            style={{ background: `radial-gradient(circle at ${orb.x}px ${orb.y}px, transparent 40px, ${ECLIPSE.disc} 260px)`, opacity: dusk, maskImage: "linear-gradient(#000 62%, transparent)" }}
+          />
         )}
         <SkyPlay
           setting={{ effect, time, dark, sky, land, year: Number(date.slice(0, 4)) + (date.slice(5, 7) === "12" ? 1 : 0), opening: date.endsWith("-01-01"), ground: floor }}

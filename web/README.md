@@ -540,7 +540,31 @@ on the device by `moonLookAt` in `src/lib/moon.ts`:
 Home's sky, the day line and Today's sky draw the same moon. Home's sky and the day line
 show one all night, so while the real one is down it is pale and faces as it will when it
 next rises; the card says it is below the horizon. With no city chosen it has only its
-phase. Haze, smoke and lunar eclipses redden the moon too, and are not counted.
+phase.
+
+Haze, smoke and dust redden it too, at any height (coregateway#302): `hazeOf` in
+`src/lib/weather.ts` adds to its red from Open-Meteo's air quality forecast (the CAMS
+model: how much light the air stops, and PM2.5), read once an hour for the city, to 0.1
+degrees. It is an estimate for the area, so it can miss local smoke such as fireworks.
+When it can't be read, the moon is as in clear air.
+
+### Eclipses
+
+While an eclipse of the sun or moon is on (coregateway#302), a small note at the top of
+Home's sky says so:
+
+- **Seen from your city**: "Solar eclipse here now: 13% covered, until 11:03 AM". Home's
+  sun has the moon's bite out of it where it really is, a ring, or a corona in a darkened
+  sky; the moon has the earth's shadow on it, copper once it is wholly in. Today's sky
+  draws the same.
+- **Seen elsewhere**: "Solar eclipse now, total over Luxor", naming the city that sees it
+  best at that minute, from about 130 in `src/lib/eclipse-cities.ts`.
+
+The foot of Today's sky has the next eclipse of the sun and of the moon, and whether your
+city sees them. Penumbral eclipses of the moon are left out, as the eye can hardly tell.
+It is all worked out on the device (`src/lib/eclipse.ts`) with
+[astronomy-engine](https://github.com/cosinekitty/astronomy) (MIT), which loads after Home
+has shown. To see one, set the device's clock: 2 August 2027, 10:05 UTC is total over Luxor.
 
 ### Tapping the sky
 

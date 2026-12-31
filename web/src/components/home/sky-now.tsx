@@ -1,18 +1,20 @@
 import { Droplets, Wind } from "lucide-react";
 import { useSize } from "@/hooks/use-size";
+import type { EclipseNow } from "@/lib/eclipse";
 import { type MoonLook, moonShown } from "@/lib/moon";
 import { SKY_WORDS, type Sky, isWet } from "@/lib/sky";
 import { moonColour } from "@/lib/sky-colors";
 import type { SunDay } from "@/lib/sun";
 import type { City, Weather } from "@/lib/weather";
 import { cn } from "@/lib/utils";
+import { EclipsedSun } from "./eclipsed";
 import { BigMoon } from "./moon-phase";
 
 // SkyNow is the weather now, as a small drawn sky in the theme's colours
 // (.today-sky in app.css): the sun, or the moon as it looks from the city, with what is
 // falling or passing over it, and the figures on the ground below. It fills
 // the place it is given, and the drawing grows with it.
-export function SkyNow({ weather, city, now, sun, className }: { weather: Weather; city: City; now: number; sun: SunDay | null; className?: string }) {
+export function SkyNow({ weather, city, now, sun, haze = 0, eclipse, className }: { weather: Weather; city: City; now: number; sun: SunDay | null; haze?: number; eclipse?: EclipseNow | null; className?: string }) {
   const [box, { w, h }] = useSize<HTMLElement>(358, 176);
   const ground = h * 0.67;
   const scale = Math.min(1.8, Math.max(1, Math.min(h / 176, w / 230)));
@@ -35,7 +37,7 @@ export function SkyNow({ weather, city, now, sun, className }: { weather: Weathe
         <rect width={w} height={h} fill="url(#now-sky)" />
         {dark && sky === "clear" && STARS.map(([x, y, r]) => <circle key={x} cx={x * w} cy={(y / 118) * ground} r={r} fill="var(--sky-light)" opacity="0.7" />)}
         <g transform={`translate(${w - 76 * scale} ${ground * 0.52}) scale(${scale})`}>
-          <Picture sky={sky} dark={dark} moon={moonShown(new Date(now), city.latitude, city.longitude)} />
+          <Picture sky={sky} dark={dark} moon={moonShown(new Date(now), city.latitude, city.longitude, haze)} eclipse={eclipse} />
         </g>
         <path d={`M0 ${ground + 6}C${w * 0.2} ${ground - 8} ${w * 0.38} ${ground + 8} ${w * 0.6} ${ground}S${w * 0.88} ${ground - 10} ${w} ${ground - 2}V${h}H0Z`} fill="var(--sky-ground)" />
       </svg>
@@ -77,19 +79,21 @@ const STARS = [
 const CLOUD = "M-30 18a14 14 0 0 1 1-28a21 21 0 0 1 39-7a16 16 0 0 1 20 35Z";
 
 // Picture is the sky in one drawing, about 100px across from its middle.
-function Picture({ sky, dark, moon }: { sky: Sky; dark: boolean; moon: MoonLook }) {
+function Picture({ sky, dark, moon, eclipse }: { sky: Sky; dark: boolean; moon: MoonLook; eclipse?: EclipseNow | null }) {
   const wet = isWet(sky);
   const clouded = sky !== "clear" && sky !== "fog";
   // Under a full cloud the sun or moon only looks out from behind it.
   const body = (
     <g transform={clouded ? "translate(20 -16) scale(0.8)" : undefined} opacity={wet || sky === "snow" ? 0.45 : sky === "fog" ? 0.6 : 1}>
       {dark ? (
-        <BigMoon phase={moon.phase} facing={moon.facing} colour={moonColour(moon.red, "var(--sky-light)")} />
+        <BigMoon phase={moon.phase} facing={moon.facing} colour={moonColour(moon.red, "var(--sky-light)")} shade={eclipse?.body === "moon" ? eclipse.here : null} />
       ) : (
         <>
           <circle r="46" fill="var(--primary)" opacity="0.12" />
           <circle r="34" fill="var(--primary)" opacity="0.2" />
-          <circle data-orb="sun" r="24" fill="var(--primary)" />
+          <g data-orb="sun">
+            <EclipsedSun cover={eclipse?.body === "sun" ? eclipse.here : null} r={24} colour="var(--primary)" />
+          </g>
         </>
       )}
     </g>

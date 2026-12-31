@@ -121,13 +121,14 @@ export interface MoonLook extends MoonLight {
   azimuth: number;
   // Which way the lit side faces, in degrees clockwise from the top.
   facing: number;
-  // How far the air reddens it: 1 on the horizon, 0 from PALE up, by day
-  // and when it is down.
+  // How far the air reddens it: 1 on the horizon, 0 from PALE up unless
+  // there is haze, by day and when it is down.
   red: number;
 }
 
-// moonLookAt reads the moon from a place. While it is down it is pale.
-export function moonLookAt(at: Date, latitude: number, longitude: number): MoonLook {
+// moonLookAt reads the moon from a place, haze (hazeOf, weather.ts) adding
+// to its red at any height. While it is down it is pale.
+export function moonLookAt(at: Date, latitude: number, longitude: number, haze = 0): MoonLook {
   const d = daysOf(at.getTime());
   const phi = RAD * latitude;
   const moon = moonCoords(d);
@@ -149,7 +150,7 @@ export function moonLookAt(at: Date, latitude: number, longitude: number): MoonL
     altitude: over,
     azimuth: (azimuth + 360) % 360,
     facing: ((((parallactic - brightLimb(d, moon)) / RAD) % 360) + 360) % 360,
-    red: up ? Math.min(1, Math.max(0, 1 - over / PALE)) * dark : 0,
+    red: up ? Math.min(1, Math.max(0, 1 - over / PALE) + haze) * dark : 0,
   };
 }
 
@@ -177,8 +178,8 @@ function nextRise(from: number, latitude: number, longitude: number): number | n
 
 // moonShown is the moon as Home draws it, which it does all night: while the
 // real one is down, pale, and facing as it will when it next rises.
-export function moonShown(at: Date, latitude: number, longitude: number): MoonLook {
-  const look = moonLookAt(at, latitude, longitude);
+export function moonShown(at: Date, latitude: number, longitude: number, haze = 0): MoonLook {
+  const look = moonLookAt(at, latitude, longitude, haze);
   if (look.up) return look;
   const rise = nextRise(at.getTime(), latitude, longitude);
   return rise === null ? look : { ...look, facing: moonLookAt(new Date(rise), latitude, longitude).facing };
@@ -190,9 +191,9 @@ const eighth = (degrees: number) => Math.round(degrees / 45) % 8;
 
 // moonWords says how the moon looks from a place: where it is, its colour,
 // which side is lit, and when a red one turns pale.
-export function moonWords(at: Date, latitude: number, longitude: number, timeZone?: string): string | null {
+export function moonWords(at: Date, latitude: number, longitude: number, timeZone?: string, haze = 0): string | null {
   const now = at.getTime();
-  const read = (ms: number) => moonLookAt(new Date(ms), latitude, longitude);
+  const read = (ms: number) => moonLookAt(new Date(ms), latitude, longitude, haze);
   const look = read(now);
   if (look.lit < 0.01) return "Too close to the sun to see.";
   // Nearly full, it has no lit side to speak of.
@@ -206,12 +207,14 @@ export function moonWords(at: Date, latitude: number, longitude: number, timeZon
   const where = look.altitude > 65 ? "High overhead" : `${look.altitude < PALE ? "Low" : "Up"}${look.red > 0.5 ? " and red" : look.red > 0.1 ? " and amber" : ""} in the ${COMPASS[eighth(look.azimuth)]}`;
   const line = `${where}${side(look)}.`;
   if (look.red <= 0.1) return line;
+  // It won't turn pale by climbing out of haze.
+  if (haze > 0.1) return `${line} Haze in the air reddens it.`;
   if (read(now + 5 * MINUTE).altitude < look.altitude) return `${line} It reddens as it sinks.`;
   for (let t = now + 5 * MINUTE; t < now + 12 * HOUR_MS; t += 5 * MINUTE) {
     const then = read(t);
     if (then.altitude < look.altitude) break;
     // About: to the quarter of an hour, which every timezone's clock shares.
-    if (then.red === 0) return `${line} It turns pale as it climbs, by about ${clockText(new Date(Math.ceil(t / (15 * MINUTE)) * 15 * MINUTE), timeZone)}.`;
+    if (then.red <= haze) return `${line} It turns pale as it climbs, by about ${clockText(new Date(Math.ceil(t / (15 * MINUTE)) * 15 * MINUTE), timeZone)}.`;
   }
   return line;
 }

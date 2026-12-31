@@ -479,6 +479,56 @@ test("the moon is red and lit from below as it rises, as it was over Manila (cor
   expect(await warmth(0)).toBeLessThan(40);
 });
 
+test("eclipses show on the sun or moon where they are seen, and as a small note elsewhere (coregateway#302)", async ({ page }) => {
+  test.slow();
+  const manila = { id: 1, name: "Manila", region: "Metro Manila, Philippines", latitude: 14.6042, longitude: 120.9822 };
+  const luxor = { id: 2, name: "Luxor", region: "Egypt", latitude: 25.7, longitude: 32.6 };
+  await page.route("https://api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { temperature_2m: 25, weather_code: 0 } } }));
+  await login(page);
+  const sky = page.getByTestId("home-sky");
+  const note = page.getByTestId("eclipse-note");
+  const open = async (city: typeof manila, at: string) => {
+    await page.evaluate((c) => localStorage.setItem("home:cities", JSON.stringify({ current: c, recent: [c] })), city);
+    await page.clock.setFixedTime(new Date(at));
+    await page.goto("/dashboard?sky=hills");
+  };
+
+  // Total over Egypt, when the sun is down in Manila.
+  await open(manila, "2027-08-02T10:05:00Z");
+  await expect(note).toHaveText("Solar eclipse now, total over Luxor");
+  await expect(sky.locator("[data-eclipse]")).toHaveCount(0);
+  // It is small, and a tap goes through it.
+  expect((await note.boundingBox())!.height).toBeLessThan(32);
+  await page.getByRole("button", { name: "Today's sky" }).click();
+  const list = page.getByRole("dialog").getByRole("list", { name: "Eclipses" });
+  await expect(list.getByRole("listitem")).toHaveText([/^Solar eclipse now, total over Luxor\.$/, /^Lunar eclipse, 12 Jan 2028: 3% covered from .+, not seen from Manila$/]);
+
+  // From Luxor itself, before and in totality.
+  await open(luxor, "2027-08-02T09:30:00Z");
+  await expect(note).toHaveText(/^Solar eclipse here now: \d\d% covered, until /);
+  await expect(sky.locator('[data-eclipse="partial"]')).toHaveCount(1);
+  await open(luxor, "2027-08-02T10:05:00Z");
+  await expect(note).toHaveText(/^Solar eclipse here now: total, until /);
+  await expect(sky.locator('[data-eclipse="total"]')).toHaveCount(1);
+
+  // The moon in the earth's shadow over Manila, on New Year's night.
+  await open(manila, "2028-12-31T16:52:00Z");
+  await expect(note).toHaveText(/^Lunar eclipse here now: total, until 2:3\d AM$/);
+  await expect(sky.locator('[data-touch="moon"] [data-eclipse="total"]')).toHaveCount(1);
+  // The wide shadow doesn't make the moon any bigger to a tap.
+  expect((await sky.locator('[data-touch="moon"]').boundingBox())!.width).toBeLessThan(60);
+  // The note never covers it, on a phone either.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => (await sky.locator('[data-touch="moon"]').boundingBox())!.y - (await note.boundingBox())!.y - (await note.boundingBox())!.height)
+    .toBeGreaterThan(0);
+
+  // Any other day has no note.
+  await open(manila, "2027-01-01T01:30:00+08:00");
+  await page.waitForTimeout(1500);
+  await expect(note).toHaveCount(0);
+});
+
 // Every scene in Home's sky, by kind, so no one test opens Home too often.
 const KINDS = [["wilds", WILDS], ["villages", VILLAGES], ["stories", [...ROOMS, ...OUTINGS]]] as const;
 

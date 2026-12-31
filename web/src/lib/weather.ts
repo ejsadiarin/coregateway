@@ -198,6 +198,45 @@ export async function fetchWeather(city: City, signal?: AbortSignal): Promise<We
   };
 }
 
+// Air is what is in the air: how much light haze, smoke and dust stop (the
+// aerosol optical depth: under 0.2 is clear, over 1 is thick), and the fine
+// smoke near the ground (PM2.5, µg/m³).
+export interface Air {
+  depth: number;
+  smoke: number;
+}
+
+// AIR_LASTS: the model has one value an hour.
+export const AIR_LASTS = 60 * 60_000;
+
+// fetchAir reads the air over a city (coregateway#302). Only the moon's
+// colour waits for it, so it gives up after ten seconds.
+export async function fetchAir(city: City, signal?: AbortSignal): Promise<Air> {
+  const query = new URLSearchParams({
+    latitude: String(tenth(city.latitude)),
+    longitude: String(tenth(city.longitude)),
+    current: "aerosol_optical_depth,pm2_5",
+  });
+  const limit = new AbortController();
+  const stop = () => limit.abort();
+  const timer = setTimeout(stop, 10_000);
+  signal?.addEventListener("abort", stop);
+  try {
+    const { current } = await ask<{ current?: { aerosol_optical_depth?: number | null; pm2_5?: number | null } }>(
+      `https://air-quality-api.open-meteo.com/v1/air-quality?${query}`,
+      limit.signal,
+    );
+    return { depth: current?.aerosol_optical_depth ?? 0, smoke: current?.pm2_5 ?? 0 };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+// hazeOf is how much the air adds to a moon's red, 0 to 0.7: nothing on a
+// clear day, amber in thick haze, red in smoke or a dust storm.
+export const hazeOf = (air: Air | undefined): number => (air ? Math.min(0.7, Math.max(0, (air.depth - 0.3) * 0.5, (air.smoke - 50) / 300)) : 0);
+
 interface HourlyAnswer {
   time?: number[];
   temperature_2m?: (number | null)[];

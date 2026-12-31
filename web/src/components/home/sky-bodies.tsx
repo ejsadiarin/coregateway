@@ -2,6 +2,7 @@ import { Sunrise, Sunset } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSize } from "@/hooks/use-size";
 import { addDays } from "@/lib/daily";
+import type { Cover } from "@/lib/eclipse";
 import { midnightIn, moonOf, moonShown, moonWords, nextPhase, phaseName } from "@/lib/moon";
 import { moonColour } from "@/lib/sky-colors";
 import { type SunDay, GOLDEN, clockText, dayLineOf, lengthText } from "@/lib/sun";
@@ -154,9 +155,9 @@ const STARS = [[14, 18, 1], [84, 14, 1.2], [90, 60, 0.9], [20, 84, 1.1], [74, 90
 // MoonCard is the moon as it looks from the city, on a patch of the theme's
 // own sky: its phase, how much is lit and from where, when it next rises and
 // sets, and the full and new moons to come.
-export function MoonCard({ city, today, now, timeZone, className }: { city: City; today: string; now: number; timeZone?: string; className?: string }) {
-  const { phase, lit, facing, red } = moonShown(new Date(now), city.latitude, city.longitude);
-  const words = moonWords(new Date(now), city.latitude, city.longitude, timeZone);
+export function MoonCard({ city, today, now, timeZone, haze = 0, shade, className }: { city: City; today: string; now: number; timeZone?: string; haze?: number; shade?: Cover | null; className?: string }) {
+  const { phase, lit, facing, red } = moonShown(new Date(now), city.latitude, city.longitude, haze);
+  const words = moonWords(new Date(now), city.latitude, city.longitude, timeZone, haze);
   const south = city.latitude < 0;
   // The next rise and set still to come: some days have only one of them.
   const days = [0, 1, 2].map((n) => moonOf(midnightIn(addDays(today, n), timeZone), city.latitude, city.longitude));
@@ -194,7 +195,7 @@ export function MoonCard({ city, today, now, timeZone, className }: { city: City
             <circle key={x} cx={x} cy={y} r={r} fill="var(--sky-light)" opacity="0.7" />
           ))}
           <g data-orb="moon" transform="translate(50 50) scale(1.1)">
-            <BigMoon phase={phase} facing={facing} colour={moonColour(red, "var(--sky-light)")} />
+            <BigMoon phase={phase} facing={facing} colour={moonColour(red, "var(--sky-light)")} shade={shade} />
           </g>
         </svg>
         <div className="min-w-0 space-y-1.5">
@@ -214,7 +215,7 @@ export function MoonCard({ city, today, now, timeZone, className }: { city: City
           ))}
         </div>
       </div>
-      {words && <p className="mt-3 text-xs text-pretty text-muted-foreground">{words}</p>}
+      {words && <p className="mt-3 text-xs text-pretty text-muted-foreground">{shade ? "The earth's shadow is on it, and turns it copper." : words}</p>}
       <ul className="mt-3 flex justify-between gap-3 border-t border-border pt-3 text-xs">
         {ahead.map((a) => (
           <li key={a.name} className="flex items-center gap-2">

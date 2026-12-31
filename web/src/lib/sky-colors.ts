@@ -42,6 +42,10 @@ export function moonColour(red: number, pale: string): string {
   return `color-mix(in srgb, ${AMBER} ${Math.round((red / 0.45) * 100)}%, ${pale})`;
 }
 
+// An eclipse (coregateway#302): the corona round the moon's dark disc, and
+// the moon in the earth's shadow.
+export const ECLIPSE = { corona: "#f4f1ff", disc: "#0a0c16", copper: "#9c3a22" };
+
 // What moves over the sky (coregateway#246, #248): snow, cooler than the
 // stars or by night it reads as more of them; lights, fireworks and
 // confetti; Valentine's; Halloween; and leaves off the ground.

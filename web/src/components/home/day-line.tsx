@@ -3,7 +3,8 @@ import { motion, useReducedMotion } from "motion/react";
 import { Sunrise, Sunset } from "lucide-react";
 import { minuteIn, useMinute } from "@/hooks/use-clock";
 import { moonLightAt, moonShown, phaseName } from "@/lib/moon";
-import { LIGHT, SKY_TEXT, STAR, moonColour } from "@/lib/sky-colors";
+import type { Cover } from "@/lib/eclipse";
+import { ECLIPSE, LIGHT, SKY_TEXT, STAR, moonColour } from "@/lib/sky-colors";
 import { type SunDay, clockText, dayLineOf } from "@/lib/sun";
 import type { City, Hour } from "@/lib/weather";
 import { MoonPhase } from "./moon-phase";
@@ -50,6 +51,8 @@ export function DayLine({
   yesterday = null,
   timeZone,
   city,
+  haze = 0,
+  shade = null,
   hours = [],
 }: {
   today: SunDay;
@@ -58,6 +61,9 @@ export function DayLine({
   timeZone?: string;
   // Where the moon is seen from.
   city?: City;
+  // What reddens it besides its height (hazeOf), and the earth's shadow on it.
+  haze?: number;
+  shade?: Cover | null;
   hours?: Hour[];
 }) {
   const now = useMinute();
@@ -79,7 +85,7 @@ export function DayLine({
   const isDay = line.through !== null;
   const night = line.night;
   const golden = line.caption.startsWith("Golden");
-  const moon = !night ? null : city ? moonShown(now, city.latitude, city.longitude) : { ...moonLightAt(now), facing: undefined, red: 0 };
+  const moon = !night ? null : city ? moonShown(now, city.latitude, city.longitude, haze) : { ...moonLightAt(now), facing: undefined, red: 0 };
 
   const curve = isDay ? DAY : NIGHT;
   const t = isDay ? line.through! : (night?.through ?? null);
@@ -172,7 +178,7 @@ export function DayLine({
             />
           ) : (
             // On a wide line the moon hides the line and the hours behind it.
-            <span className={wide ? "rounded-full bg-[var(--ground)]" : undefined} style={{ color: moonColour(moon!.red, LIGHT.moon), filter: `drop-shadow(0 0 4px ${STAR.glow}66)` }}>
+            <span className={wide ? "rounded-full bg-[var(--ground)]" : undefined} style={{ color: shade && shade.amount > 0.9999 ? ECLIPSE.copper : moonColour(moon!.red, LIGHT.moon), filter: `drop-shadow(0 0 4px ${STAR.glow}66)` }}>
               <MoonPhase phase={moon!.phase} facing={moon!.facing} className={wide ? "size-5.5" : "size-3.5"} />
             </span>
           )}

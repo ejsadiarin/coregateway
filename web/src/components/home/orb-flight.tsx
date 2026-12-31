@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import type { Cover } from "@/lib/eclipse";
 import { LIGHT, moonColour } from "@/lib/sky-colors";
 import { BigMoon } from "./moon-phase";
 
@@ -23,7 +24,7 @@ const middleOf = (el: Element) => {
 // OrbFlight follows its landing place frame by frame, because the sheet is
 // still sliding in while it flies. The place is marked data-orb in the
 // sheet; its drawing waits, unseen, until the flight lands on it.
-export function OrbFlight({ orb, moon, onLanded }: { orb: Orb; moon: { phase: number; facing?: number; red: number }; onLanded: () => void }) {
+export function OrbFlight({ orb, moon, onLanded }: { orb: Orb; moon: { phase: number; facing?: number; red: number; shade?: Cover | null }; onLanded: () => void }) {
   const flyer = useRef<HTMLDivElement>(null);
   const landed = useRef(onLanded);
   useEffect(() => {
@@ -70,7 +71,7 @@ export function OrbFlight({ orb, moon, onLanded }: { orb: Orb; moon: { phase: nu
       aria-hidden
     >
       <svg viewBox="-28 -28 56 56" className="absolute -top-7 -left-7 size-14 overflow-visible">
-        {what === "moon" ? <BigMoon phase={moon.phase} facing={moon.facing} colour="currentColor" /> : <circle r="28" fill="currentColor" />}
+        {what === "moon" ? <BigMoon phase={moon.phase} facing={moon.facing} colour="currentColor" shade={moon.shade} /> : <circle r="28" fill="currentColor" />}
       </svg>
     </div>,
     document.body,

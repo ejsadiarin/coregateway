@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type City, WEATHER_LASTS, chosen, cityOf, fetchWeather, hoursOf, keepWeather, lastWeather, parseCities, rainToday, searchCities, skyNow } from "./weather";
+import { type City, WEATHER_LASTS, chosen, cityOf, fetchAir, fetchWeather, hazeOf, hoursOf, keepWeather, lastWeather, parseCities, rainToday, searchCities, skyNow } from "./weather";
 
 const city = (id: number, name = `City ${id}`): City => ({ id, name, region: "", latitude: 14.6, longitude: 121 });
 
@@ -100,6 +100,25 @@ it("doesn't call a trace of rain rain", () => {
   expect(skyNow(61, 0.5, 90)).toBe("rain");
   expect(skyNow(95, 0, 90)).toBe("storm");
   expect(skyNow(63)).toBe("rain");
+});
+
+describe("the air (coregateway#302)", () => {
+  it("reddens the moon in haze or smoke, never on a clear day", () => {
+    expect(hazeOf(undefined)).toBe(0);
+    expect(hazeOf({ depth: 0.06, smoke: 6.8 })).toBe(0);
+    expect(hazeOf({ depth: 1.1, smoke: 40 })).toBeCloseTo(0.4);
+    expect(hazeOf({ depth: 0.2, smoke: 230 })).toBeCloseTo(0.6);
+    expect(hazeOf({ depth: 4, smoke: 900 })).toBe(0.7);
+  });
+
+  it("is read for the city to a tenth of a degree, a gap counting as clear", async () => {
+    const ask = vi.fn(async (_url: string) => new Response(JSON.stringify({ current: { aerosol_optical_depth: 0.8, pm2_5: null } })));
+    vi.stubGlobal("fetch", ask);
+    const city: City = { id: 1, name: "Manila", region: "", latitude: 14.6042, longitude: 120.9822 };
+    expect(await fetchAir(city)).toEqual({ depth: 0.8, smoke: 0 });
+    expect(ask.mock.calls[0][0]).toContain("latitude=14.6&longitude=121&");
+    vi.unstubAllGlobals();
+  });
 });
 
 describe("searching", () => {

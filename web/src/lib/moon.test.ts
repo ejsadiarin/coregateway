@@ -64,6 +64,15 @@ describe("the moon as it looks from a place (coregateway#301)", () => {
     );
   });
 
+  it("is red high up too, through haze", () => {
+    expect(moonLookAt(at("04:00"), ...MANILA).red).toBe(0);
+    expect(moonLookAt(at("04:00"), ...MANILA, 0.6).red).toBeCloseTo(0.6);
+    expect(moonWords(at("04:00"), ...MANILA, "Asia/Manila", 0.6)).toMatch(/^Up and red in the \S+, lit from .+\. Haze in the air reddens it\.$/);
+    expect(moonLookAt(at("11:45"), ...MANILA, 0.6).red).toBe(0);
+    // A trace of it isn't worth saying.
+    expect(moonWords(at("01:30"), ...MANILA, "Asia/Manila", 0.05)).toContain("turns pale");
+  });
+
   it("stays pale by day, however low", () => {
     const low = moonLookAt(at("11:45"), ...MANILA);
     expect(low.up).toBe(true);

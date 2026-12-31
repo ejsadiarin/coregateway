@@ -21,6 +21,8 @@ export const test = base.extend<{ consoleErrors: string[] }>({
       // Money nudges become messages and pushes: what one test spends must
       // not reach another's bell. money-plan.spec.ts lets them through.
       await page.route("**/api/coreban/messages/money", (route) => route.fulfill({ status: 204 }));
+      // Clear air, whatever it is like outside today.
+      await page.route("https://air-quality-api.open-meteo.com/**", (route) => route.fulfill({ json: { current: { aerosol_optical_depth: 0.05, pm2_5: 5 } } }));
       await use(errors);
       expect(errors, "console errors").toEqual([]);
     },

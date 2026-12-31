@@ -60,6 +60,7 @@
     "@shikijs/transformers": "^3.20.0",
     "@tanstack/react-query": "^5.90.12",
     "@tanstack/react-query-persist-client": "5.102.8",
+    "astronomy-engine": "2.1.19",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
