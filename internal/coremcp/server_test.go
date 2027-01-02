@@ -3,6 +3,7 @@ package coremcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -268,6 +269,42 @@ func TestUpcomingDue(t *testing.T) {
 	call(t, cs, "upcoming_due", map[string]any{"days": 7, "include_overdue": false}, &out)
 	if len(out.Cards) != 2 || out.Cards[0].Title != "Pay rent" {
 		t.Errorf("without overdue = %+v", out.Cards)
+	}
+}
+
+// A due with a time is overdue once it passes, as the board marks it; a
+// whole-day one only the day after. It is noon in Manila here.
+func TestUpcomingDueKnowsATimeThatPassedToday(t *testing.T) {
+	const path = "/api/coreban/boards/b2/cards"
+	old := fakeRoutes[path]
+	t.Cleanup(func() { fakeRoutes[path] = old })
+	fakeRoutes[path] = `[
+		{"id":"d1","title":"All day","status":"todo","due":{"date":"2026-12-15"}},
+		{"id":"d2","title":"At three","status":"todo","due":{"at":"2026-12-15T07:00:00Z"}},
+		{"id":"d3","title":"At nine","status":"todo","due":{"at":"2026-12-15T01:00:00Z"}}]`
+	var out UpcomingDueOutput
+	call(t, connect(t, &fakeGateway{}, testKey), "upcoming_due", map[string]any{"days": 0}, &out)
+	var got []string
+	for _, c := range out.Cards {
+		if c.Board == "Home" {
+			got = append(got, fmt.Sprintf("%s %v", c.Title, c.Overdue))
+		}
+	}
+	if want := "At nine true|All day false|At three false"; strings.Join(got, "|") != want {
+		t.Errorf("cards = %v, want %s", got, want)
+	}
+}
+
+// A total missing the oldest records would be wrong without saying so.
+func TestListExpensesRefusesMoreThanItReads(t *testing.T) {
+	const path = "/api/budget/expenses"
+	old := fakeRoutes[path]
+	t.Cleanup(func() { fakeRoutes[path] = old })
+	one := `{"description":"x","amount":"1","currency":"PHP","amount_php":"1","expense_date":"2026-11-03","status":"posted"}`
+	fakeRoutes[path] = "[" + strings.Repeat(one+",", 199) + one + "]" // every page is full
+	res := callRaw(t, connect(t, &fakeGateway{}, testKey), "list_expenses", map[string]any{"start_date": "2026-01-01", "end_date": "2026-12-31"})
+	if !res.IsError || !strings.Contains(text(res), "shorter range") {
+		t.Errorf("result = %s", text(res))
 	}
 }
 

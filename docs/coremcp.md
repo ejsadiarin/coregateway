@@ -391,7 +391,9 @@ entry of its own with `parent`, and a card's `subtasks` carry only `title`,
 `status` and their own `subtasks`.
 
 **`upcoming_due`** (`days`, default 7, at most 90; `include_overdue`, default
-true): open cards due from today to `until` on every board, overdue first.
+true): open cards due from today to `until` on every board, overdue first. A
+card due at a time is `overdue` once that time has passed, as on the board; one
+due on a day, from the next day.
 
 ```json
 {

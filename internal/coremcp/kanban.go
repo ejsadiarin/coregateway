@@ -176,6 +176,15 @@ func dueDay(d *cbDue, loc *time.Location) (time.Time, bool) {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc), true
 }
 
+// passed is whether a due with a time of day is over, as the board marks it.
+func passed(d *cbDue, now time.Time) bool {
+	if d == nil || d.Date != "" {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, d.At)
+	return err == nil && at.Before(now)
+}
+
 func (g *Gateway) boards(ctx context.Context, key string) ([]cbBoard, error) {
 	var boards []cbBoard
 	err := g.get(ctx, key, "/api/coreban/boards", nil, &boards)
@@ -370,11 +379,19 @@ func (g *Gateway) UpcomingDue(ctx context.Context, key string, in UpcomingDueInp
 				continue
 			}
 			card := toCard(c, b.Name)
-			card.Overdue = day.Before(today)
+			card.Overdue = day.Before(today) || passed(c.Due, now)
 			found = append(found, dated{day, card})
 		}
 	}
-	slices.SortStableFunc(found, func(a, b dated) int { return a.day.Compare(b.day) })
+	slices.SortStableFunc(found, func(a, b dated) int {
+		if d := a.day.Compare(b.day); d != 0 || a.card.Overdue == b.card.Overdue {
+			return d
+		}
+		if a.card.Overdue {
+			return -1
+		}
+		return 1
+	})
 	out := UpcomingDueOutput{Today: today.Format(time.DateOnly), Until: until.Format(time.DateOnly), Cards: []Card{}}
 	for _, d := range found {
 		out.Cards = append(out.Cards, d.card)

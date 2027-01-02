@@ -150,13 +150,17 @@ func (g *Gateway) ListExpenses(ctx context.Context, key string, in ListExpensesI
 	limit := cmp.Or(in.Limit, 50)
 	limit = min(max(limit, 1), 200)
 	var all []cfExpense
-	for page := 1; page <= expensePages; page++ {
+	for page := 1; ; page++ {
 		q := in.query()
 		q.Set("page", strconv.Itoa(page))
 		q.Set("page_size", "200")
 		var batch []cfExpense
 		if err := g.get(ctx, key, "/api/budget/expenses", q, &batch); err != nil {
 			return ListExpensesOutput{}, err
+		}
+		// A total that leaves some out would be wrong without saying so.
+		if page > expensePages && len(batch) > 0 {
+			return ListExpensesOutput{}, fmt.Errorf("more than %d expenses between these dates: ask for a shorter range, or use spending_summary for totals", expensePages*200)
 		}
 		all = append(all, batch...)
 		if len(batch) < 200 {
