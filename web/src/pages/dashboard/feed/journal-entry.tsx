@@ -33,6 +33,7 @@ import {
 } from "@/lib/journal";
 import type { Embed } from "@/lib/markdown-embeds";
 import { linkedFiles } from "@/lib/page-attachments";
+import type { OutboxItem } from "@/lib/outbox";
 import { nextSeq } from "@/lib/outbox-notes";
 import { useVimSettings } from "@/lib/vim-settings";
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/components/markdown/markdown-editor";
@@ -150,15 +151,27 @@ export default function JournalEntryPage() {
     if (fresh && current !== undefined) editor.current?.focus();
   }, [fresh, current !== undefined]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // send queues the text, from what was last saved.
-  const send = async (text: string, base: string) => {
+  // send queues the text, from what was last saved, and a new name for the
+  // file with it: both or neither, so closing the tab can't leave the text
+  // saying one name and the file another (coregateway#283, H11).
+  const send = async (text: string | null, base: string | null, to?: string) => {
+    const writes = text !== null && base !== null && text !== base;
     if (!outbox.enabled || !user) {
-      const done = await writeJournalEntry(name, text, base);
-      queryClient.setQueryData(journalKeys.entry(name), done.entry);
-      if (done.conflict_copy) queryClient.setQueryData(journalKeys.conflict(name), done.conflict_copy);
+      if (writes) {
+        const done = await writeJournalEntry(name, text, base);
+        queryClient.setQueryData(journalKeys.entry(name), done.entry);
+        if (done.conflict_copy) queryClient.setQueryData(journalKeys.conflict(name), done.conflict_copy);
+      }
+      if (to) queryClient.setQueryData(journalKeys.entry(to), await renameJournalEntry(name, to));
       return;
     }
-    await outbox.enqueue(journalWriteItem({ account: user.id, name, text, base, queue: outbox.items, now: new Date(), seq: nextSeq() }));
+    const items: OutboxItem[] = [];
+    if (writes) items.push(journalWriteItem({ account: user.id, name, text, base, queue: outbox.items, now: new Date(), seq: nextSeq() }));
+    if (to) {
+      const queue = [...outbox.items, ...items];
+      items.push(journalRenameItem({ account: user.id, from: name, to, queue, now: new Date(), seq: nextSeq() }));
+    }
+    await outbox.enqueueAll(items);
   };
   const latest = useRef({ draft, send });
   latest.current = { draft, send };
@@ -191,20 +204,20 @@ export default function JournalEntryPage() {
   }, [flush]);
 
   // commit saves an edit of the whole file at once, after any typing
-  // still waiting: a property change, or an id moved with the name.
-  const commit = async (edit: (text: string) => string) => {
+  // still waiting: a property change, or an id moved with the name (to).
+  const commit = async (edit: (text: string) => string, to?: string) => {
     if (timer.current) clearTimeout(timer.current);
     flush();
     const base = saved.current;
-    if (base === null) return;
+    if (base === null) return to ? send(null, null, to) : undefined;
     const next = edit(base);
-    if (next === base) return;
+    if (next === base && !to) return;
     saved.current = next;
     latest.current.draft = next;
     setDraft(next);
     setError("");
     try {
-      await send(next, base);
+      await send(next, base, to);
     } catch (e) {
       if (saved.current === next) saved.current = base;
       throw e;
@@ -224,28 +237,21 @@ export default function JournalEntryPage() {
   );
 
   // renameTo changes the file's name; an id in the front matter that
-  // named it follows, as older entries carry one.
-  const renameTo = async (to: string) => {
+  // named it follows, as older entries carry one. change is an edit of the
+  // text that goes with it; it is saved even if the name can't be used.
+  const renameTo = async (to: string, change?: (text: string) => string) => {
     if (to === name) return;
-    if (!to || !validName(to)) {
-      setError(to ? NAME_RULE.replace("A title", "A name") : "An entry needs a name.");
+    const refuse = async (why: string) => {
+      if (change) await commit(change);
+      setError(why);
       setTitle(name);
-      return;
-    }
-    if (to.toLowerCase() !== name.toLowerCase() && (known ?? []).some((e) => e.name.toLowerCase() === to.toLowerCase())) {
-      setError(`There is already an entry named “${to}”.`);
-      setTitle(name);
-      return;
-    }
+    };
     setError("");
     try {
-      await commit((t) => withId(t, name, to));
-      if (!outbox.enabled || !user) {
-        const done = await renameJournalEntry(name, to);
-        queryClient.setQueryData(journalKeys.entry(to), done);
-      } else {
-        await outbox.enqueue(journalRenameItem({ account: user.id, from: name, to, queue: outbox.items, now: new Date(), seq: nextSeq() }));
-      }
+      if (!to || !validName(to)) return await refuse(to ? NAME_RULE.replace("A title", "A name") : "An entry needs a name.");
+      if (to.toLowerCase() !== name.toLowerCase() && (known ?? []).some((e) => e.name.toLowerCase() === to.toLowerCase()))
+        return await refuse(`There is already an entry named “${to}”.`);
+      await commit((t) => withId(change ? change(t) : t, name, to), to);
       properties.follow(to);
       navigate(journalLink(to), { replace: true, state: location.state });
     } catch (e) {
@@ -256,16 +262,13 @@ export default function JournalEntryPage() {
 
   // A property change saves at once. A new date moves the name's day with
   // it, when the name had the old date's day, as Templater names entries.
-  const edit = (change: (text: string) => string, after?: () => Promise<void>) =>
+  const edit = (change: (text: string) => string) =>
     commit(change)
-      .then(after)
       .catch((e: Error) => setError(e.message || "Couldn't save this entry"));
   const changeDate = (wall: string) => {
     const to = withDay(name, date, wall);
-    void edit(
-      (t) => withDate(t, wall),
-      to !== name ? () => renameTo(to) : undefined,
-    );
+    if (to !== name) void renameTo(to, (t) => withDate(t, wall));
+    else void edit((t) => withDate(t, wall));
   };
 
   // remove deletes the entry: coreban moves its file to the journal

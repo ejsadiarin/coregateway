@@ -878,15 +878,20 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       setConfirming(null);
       if (stay) return false;
     }
-    await logout();
-    // Not awaited: signing out resolves as it did before the queue, so
-    // the sign-in page still learns where the owner signed out from.
-    if (account) {
-      void loadItems(account)
-        .then((mine) => Promise.all([...mine.map((i) => del(i.key, db)), del(CURRENT, db)]))
-        .catch(() => {})
-        .then(announce);
+    // Deleted before signing out, so closing the tab right after can't leave
+    // them on the device (coregateway#283, H13); put back if that fails.
+    const mine = account ? await loadItems(account).catch(() => []) : [];
+    await Promise.all(mine.map((i) => del(i.key, db))).catch(() => {});
+    try {
+      await logout();
+    } catch (e) {
+      await Promise.all(mine.map((i) => set(i.key, i, db))).catch(() => {});
+      announce();
+      throw e;
     }
+    void del(CURRENT, db)
+      .catch(() => {})
+      .then(announce);
     return true;
   }, [account, logout]);
 

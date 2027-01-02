@@ -130,7 +130,8 @@ describe("sendFiles", () => {
   it("retries an upload the bucket refused, with a fresh link next time", async () => {
     const f = fake({ put: 403 });
     const r = await sendFiles(withFiles([photo("a")]), f.io);
-    expect(r).toMatchObject({ ok: false, status: undefined, file: "a" });
+    // A 502 is tried again, and isn't taken for no connection; why goes with it.
+    expect(r).toMatchObject({ ok: false, status: 502, body: { error: "The photo storage refused it (403)." }, file: "a" });
   });
 
   it("stops at a network error with no status", async () => {

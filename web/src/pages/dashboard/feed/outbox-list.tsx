@@ -277,6 +277,7 @@ export function OutboxCount({
                   item.attempts > 0 && (
                     <div className="flex items-center justify-end gap-2">
                       <p className="text-right text-xs text-muted-foreground">
+                        {item.reason && `${item.reason} `}
                         Tried {item.attempts} {item.attempts === 1 ? "time" : "times"}; trying again soon.
                       </p>
                       {/* Sends it now instead of waiting out the backoff. */}

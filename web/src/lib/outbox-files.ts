@@ -102,9 +102,12 @@ export async function sendFiles(item: OutboxItem, io: FileIO): Promise<FilesSent
         // is part of the same upload.
         const status = await io.put(link, blob, i === 0 ? (sent) => io.report?.(before + sent) : undefined);
         // A signed link the bucket turned down (a clock off, a link gone
-        // stale) is tried again with a fresh one, not refused for good.
+        // stale) is tried again with a fresh one, not refused for good. It is
+        // an answer all the same: 502, so the queue doesn't take its services
+        // for unreachable, with why, for the item to say (coregateway#283, F11).
         const outcome = outcomeOf(status);
-        if (outcome !== "sent") return fail(outcome === "refused" ? undefined : status);
+        if (outcome === "refused" || outcome === "signed-out") return fail(502, { error: `The photo storage refused it (${status}).` });
+        if (outcome !== "sent") return fail(status);
       }
     }
     if (!f.uploaded) {
