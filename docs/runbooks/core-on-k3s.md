@@ -16,7 +16,8 @@ make prod-status                                          # Flux, versions, pods
 ```
 
 Run them in this repository. After a migration, `make deploy` also needs
-`MIGRATED=corefinance`. `make help` lists the rest. Section 3 has what a deploy does.
+`MIGRATED=corefinance`. They use `~/.kube/homelab.yaml` whatever `KUBECONFIG` the shell has
+(`PROD_KUBECONFIG=<file>` picks another). `make help` lists the rest. Section 3 has what a deploy does.
 
 Two machines are set up for it, each with `core-infra` in
 `~/personal/core-infra`:

@@ -179,6 +179,11 @@ help:
 CORE_INFRA ?= $(abspath $(CURDIR)/../core-infra)
 export CORE_INFRA
 
+# Always the homelab cluster, whatever KUBECONFIG the shell has: a migration
+# must not land on another one.
+PROD_KUBECONFIG ?= $(HOME)/.kube/homelab.yaml
+deploy deploy-check prod-migrate-status prod-migrate-up prod-backup prod-status: export KUBECONFIG = $(PROD_KUBECONFIG)
+
 deploy-check:
 	@./scripts/deploy.sh --check $$S
 

@@ -17,7 +17,8 @@ set -uo pipefail
 root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 infra=${CORE_INFRA:-$root/../core-infra}
 port=${PROD_DB_PORT:-5434}
-export KUBECONFIG=${KUBECONFIG:-$HOME/.kube/homelab.yaml} PATH=$PATH:$HOME/go/bin
+# Not the shell's own KUBECONFIG: that can be another cluster.
+export KUBECONFIG=${PROD_KUBECONFIG:-$HOME/.kube/homelab.yaml} PATH=$PATH:$HOME/go/bin
 # Called from make: its flags and variables are not for the services' Makefiles.
 unset MAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL
 all=(coregateway corefinance coredraw coreban)
