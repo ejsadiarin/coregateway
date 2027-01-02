@@ -60,6 +60,7 @@ check_token() { # file line token
     coverage.out|coverage.html|cpu.prof|mem.prof|api.log) return 0 ;;  # generated at runtime
     export.json) return 0 ;;  # file inside an export zip, not in the repo
     ./bin) return 0 ;;  # created by `make build`
+    /.kube/*|.kube/*|homelab.yaml) return 0 ;;  # the cluster's kubeconfig, in the home folder
   esac
   case "$path" in
     ./*) path="${path#./}" ;;
