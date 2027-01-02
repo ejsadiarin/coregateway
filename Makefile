@@ -31,6 +31,9 @@
 # Override on the command line: make migrate-up MIGRATION_URL=...
 -include .env
 
+# The recipes use bash's echo -e; Debian's sh prints the -e.
+SHELL := bash
+
 # Colors for output
 RED = \033[0;31m
 GREEN = \033[0;32m
@@ -66,6 +69,16 @@ help:
 	@echo ""
 	@echo -e "${BLUE}coregateway - Available Commands${NC}"
 	@echo ""
+	@echo -e "${GREEN}Production (the k3s cluster; S = coregateway, coreban, corefinance, coredraw)${NC}"
+	@echo "  make deploy-check     What is live, what a deploy would change (S=<repos>, default all)"
+	@echo "  make deploy           Deploy repos: S=\"corefinance coregateway\" WHY=\"what changed\""
+	@echo "                        after a migration, add MIGRATED=corefinance"
+	@echo "  make prod-migrate-status  Applied and pending migrations (orion; S=<repos>, default all)"
+	@echo "  make prod-migrate-up  Ask, back up, and run S=<repos> migrations (orion, the owner)"
+	@echo "  make prod-backup      Back up the cluster now (orion)"
+	@echo "  make prod-status      Flux, versions, pods, database (APP=<app> for one)"
+	@echo "  coregateway is the gateway, the web and coremcp. See docs/runbooks/core-on-k3s.md"
+	@echo ""
 	@echo -e "${GREEN}Development${NC}"
 	@echo "  make run              Run in development mode"
 	@echo "  make dev              Run with live reload (requires air)"
@@ -97,7 +110,7 @@ help:
 	@echo "  make start            Run built binary"
 	@echo "  make run-background   Run in background"
 	@echo ""
-	@echo -e "${GREEN}Database Migrations${NC}"
+	@echo -e "${GREEN}Database Migrations (this repo, on the database in .env; production is prod-migrate-*)${NC}"
 	@echo "  make migrate-up       Run migrations"
 	@echo "  make migrate-down     Rollback last migration"
 	@echo "  make migrate-redo     Rollback and re-run last migration"
@@ -121,7 +134,12 @@ help:
 	@echo ""
 	@echo -e "${GREEN}Cross-Service (x- = composed stack, outside both modules' suites)${NC}"
 	@echo "  make x-test-integration  Run live gateway+downstream checks (needs compose+Docker)"
+	@echo "  make x-test-key-scopes   Check API key scopes on a running stack (ADMIN_EMAIL, ADMIN_PASSWORD)"
 	@echo ""
+	@echo -e "${GREEN}Browser Tests (a throwaway stack, never the databases in .env)${NC}"
+	@echo "  make e2e-up           Start the stack (empty databases every time)"
+	@echo "  make e2e              Run the browser tests (T=<spec> for some)"
+	@echo "  make e2e-down         Stop the stack"
 	@echo ""
 	@echo -e "${GREEN}Code Quality${NC}"
 	@echo "  make lint             Run linter (golangci-lint)"
@@ -147,8 +165,43 @@ help:
 	@echo -e "${GREEN}Environment${NC}"
 	@echo "  ENV=$(ENV)"
 	@echo "  PORT=$(PORT)"
-	@echo "  DATABASE_URL=$(shell echo $(DATABASE_URL) | cut -c1-50)..."
+	@echo "  DATABASE_URL is $(if $(DATABASE_URL),set,not set)"
 	@echo ""
+
+# ==============================================================================
+# Production (the k3s cluster; docs/runbooks/core-on-k3s.md)
+# ==============================================================================
+#
+# The work is in scripts/ and core-infra's scripts. S, WHY, MIGRATED, APP and
+# BACKUP come from the command line; the recipes read them from the environment,
+# where they are put by make, so quotes in WHY reach the script as typed.
+
+CORE_INFRA ?= $(abspath $(CURDIR)/../core-infra)
+export CORE_INFRA
+
+deploy-check:
+	@./scripts/deploy.sh --check $$S
+
+deploy:
+	@if [ -z "$$S" ] || [ -z "$$WHY" ]; then \
+		echo 'usage: make deploy S="corefinance coregateway" WHY="what changed" [MIGRATED=corefinance]'; exit 2; \
+	fi; \
+	flags=(); for r in $$MIGRATED; do flags+=(--migrated "$$r"); done; \
+	./scripts/deploy.sh "$${flags[@]}" "$$WHY" $$S
+
+prod-migrate-status:
+	@./scripts/prod-migrate.sh status $$S
+
+# The owner runs this one: it changes production's database.
+prod-migrate-up:
+	@if [ -z "$$S" ]; then echo 'usage: make prod-migrate-up S=corefinance [BACKUP=0]'; exit 2; fi; \
+	./scripts/prod-migrate.sh up $$S
+
+prod-backup:
+	@"$$CORE_INFRA/scripts/,backup-now" --no-restic
+
+prod-status:
+	@"$$CORE_INFRA/scripts/,core-status" $$APP
 
 # ==============================================================================
 # Development
@@ -322,6 +375,9 @@ watch-test:
 STACK = TAILSCALE_IP=$$(tailscale ip -4 2>/dev/null | head -n1) docker compose -f compose.yml
 
 stack-up:
+	@if [ "$$(hostname)" = homelab ]; then \
+		echo "STOP: on homelab this starts a second CORE on the old database. Production: make deploy"; exit 1; \
+	fi
 	@$(STACK) up -d --build
 	@ip=$$(tailscale ip -4 2>/dev/null | head -n1); echo -e "${GREEN}Web: http://$${ip:-127.0.0.1}:3000${NC}"
 
@@ -351,6 +407,22 @@ stack-ps:
 x-test-integration:
 	@echo -e "${YELLOW}Running cross-service integration (compose stack)...${NC}"
 	@./scripts/x-test-integration.sh
+
+x-test-key-scopes:
+	@./scripts/x-test-key-scopes.sh
+
+# ==============================================================================
+# Browser Tests (web/e2e, on a throwaway stack)
+# ==============================================================================
+
+e2e-up:
+	@./scripts/e2e-up.sh
+
+e2e:
+	@cd web && pnpm e2e $$T
+
+e2e-down:
+	@./scripts/e2e-down.sh
 
 # ==============================================================================
 # Code Quality
@@ -476,12 +548,14 @@ env-check:
 	@echo -e "${YELLOW}Environment configuration:${NC}"
 	@echo "ENV=$(ENV)"
 	@echo "PORT=$(PORT)"
-	@echo "DATABASE_URL=$(shell echo $(DATABASE_URL) | cut -c1-50)..."
+	@echo "DATABASE_URL is $(if $(DATABASE_URL),set,not set)"
 	@echo "GOPATH=$(shell go env GOPATH)"
 	@echo "GOVERSION=$(shell go version)"
 
 # Phony targets
-.PHONY: help pull run dev build build-docker start run-background web-audit \
+.PHONY: deploy deploy-check prod-migrate-status prod-migrate-up prod-backup prod-status \
+        e2e-up e2e e2e-down x-test-key-scopes \
+        help pull run dev build build-docker start run-background web-audit \
         local-up local-down local-reset local-logs local-ps local-migrate local-check local-smoke \
         stack-up stack-down stack-logs stack-ps \
         migrate-up migrate-down migrate-redo migrate-status \

@@ -34,10 +34,10 @@ Explain a thing fully in one of them and link to it from the others. Run `make c
 
 CORE's production is the k3s cluster (`https://core.lab.ejsadiarin.com`), deployed by Flux from the `core-infra` repository (`~/personal/core-infra`, `apps/coregateway/`). To "redeploy" means to run new images there. A push to `main` only builds images tagged `sha-<commit>`; nothing in production changes until the tag does.
 
-After each commit and push to `main` that changes what an image contains (docs-only pushes need no deploy), run `scripts/deploy.sh "<why>" <repo>...` (repos: `coregateway`, `coreban`, `corefinance`, `coredraw`; `--check` changes nothing; put your attribution line in `DEPLOY_TRAILER`). It does steps 1 to 4 below, services before the gateway and web. By hand, or when it stops: `docs/runbooks/core-on-k3s.md` section 3.
+After each commit and push to `main` that changes what an image contains (docs-only pushes need no deploy), run `make deploy S="<repo>..." WHY="<why>"` (repos: `coregateway`, `coreban`, `corefinance`, `coredraw`; `make deploy-check` changes nothing; put your attribution line in `DEPLOY_TRAILER`). It does steps 1 to 4 below, services before the gateway and web. By hand, or when it stops: `docs/runbooks/core-on-k3s.md` section 3.
 
 1. Wait for the repo's `image` workflow to pass.
-2. **If any commit since the running version adds a goose migration, stop:** give the user the runbook's section 4 block and wait until they have run it; then add `--migrated <repo>`. Never run migrations against that database yourself.
+2. **If any commit since the running version adds a goose migration, stop:** ask the user to run `make prod-migrate-up S=<repo>` on `orion` and wait until they have; then add `MIGRATED=<repo>`. Never run migrations against that database yourself.
 3. Set the new tag on every image of that repo in `core-infra/apps/coregateway/`, commit, push.
 4. Check that Flux applied the commit and every rollout finished (`,core-status` in `core-infra/scripts`), and report it. If a rollout fails, revert the tag commit and say so.
 

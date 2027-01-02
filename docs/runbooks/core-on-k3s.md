@@ -9,11 +9,14 @@ CORE; the platform itself is in
 **In short:** push the code to `main` of its repo, then
 
 ```sh
-scripts/deploy.sh --check                       # what is live, what would change. Changes nothing
-scripts/deploy.sh "<why>" <repo>...             # coregateway, coreban, corefinance, coredraw
+make deploy-check                                         # what is live, what would change. Changes nothing
+make prod-migrate-up S=corefinance                        # only with a new migration: the owner, on orion (section 4)
+make deploy S="corefinance coregateway" WHY="<why>"       # coregateway, coreban, corefinance, coredraw
+make prod-status                                          # Flux, versions, pods, database (APP=<app> for one)
 ```
 
-A new migration comes first, and the owner runs it (section 4). Section 3 has the rest.
+Run them in this repository. After a migration, `make deploy` also needs
+`MIGRATED=corefinance`. `make help` lists the rest. Section 3 has what a deploy does.
 
 Two machines are set up for it, each with `core-infra` in
 `~/personal/core-infra`:
@@ -70,13 +73,13 @@ alias kc='kubectl -n coregateway'        # used below
 
 ## 3. Deploy a change
 
-`scripts/deploy.sh "<why>" <repo>...` does steps 2 to 6 for you, with the services
+`make deploy S="<repos>" WHY="<why>"` (`scripts/deploy.sh`) does steps 2 to 6 for you, with the services
 first and coregateway last. It stops, and says why, when an image did not build,
 when a migration has not been run, or when `core-infra` has uncommitted changes. If
 a rollout fails it prints the command to go back, and changes nothing more. On
 `orion` it also has the cluster check the manifests before the push; on `homelab` it
 waits for Flux instead. After the owner has run a migration:
-`scripts/deploy.sh --migrated coreban "<why>" coreban`.
+`make deploy S=coreban WHY="<why>" MIGRATED=coreban`.
 
 The same by hand, and what each step is for:
 
@@ -179,36 +182,31 @@ status` times out. Go to section 5 or 7.
 
 Nothing migrates by itself. Run them **before** the tag changes, and keep them
 backward compatible: the old pods still run on the new schema for a while.
-Take a backup first (`,backup-now --no-restic` in `core-infra/scripts`).
+The owner runs them, on `orion`:
 
 ```sh
-(
-  svc=coreban            # coregateway, corefinance, coredraw or coreban
-  cmd=migrate-status     # look first; then the same block with migrate-up
-  case $svc in coregateway) dir=~/personal/coregateway;; *) dir=~/personal/coregateway/services/$svc;; esac
-  git -C "$dir" fetch -q origin || { echo "STOP: could not fetch $svc"; exit 1; }
-  [ "$(git -C "$dir" rev-parse HEAD)" = "$(git -C "$dir" rev-parse origin/main)" ] || { echo "STOP: $dir is not at the newest main"; exit 1; }
-  export KUBECONFIG=~/.kube/homelab.yaml PATH=$PATH:~/go/bin
-  url=$(sops -d --extract '["stringData"]["MIGRATION_URL"]' ~/personal/core-infra/apps/coregateway/coregateway-api.sops.yaml) || exit 1
-  url="$(printf '%s' "$url" | sed 's#@[^/]*/#@127.0.0.1:5434/#')?options=-c%20search_path%3D$svc"
-  kubectl -n coregateway port-forward svc/coredb-rw 5434:5432 >/dev/null & pf=$!
-  trap 'kill $pf' EXIT; sleep 3
-  make -C "$dir" "$cmd" MIGRATION_URL="$url" 2>&1 | sed -E 's#://[^@]*@#://***@#'
-)
+make pull                                  # this repository and every service, at the newest main
+make prod-migrate-status                   # applied and pending, every service (S=<service> for one)
+make prod-migrate-up S=corefinance         # coregateway, corefinance, coredraw or coreban
 ```
 
-It runs as the database owner, straight to the primary (never the pooler: goose
-holds a lock for its whole session). The checkout must be at the commit you are
-deploying, or a missing migration shows as nothing pending; the block stops if
-it isn't at the newest `main`: `git -C <that folder> pull --ff-only` first. If it shows
-"lost connection to pod", run `migrate-status` before anything else. That line also comes
-after a migration that worked, when the tunnel closes: then the log says "migrations
-applied" above it, and nothing is pending.
+`prod-migrate-up` (`scripts/prod-migrate.sh`) shows what is pending and asks for the
+service's name. Then it takes a backup (`make prod-backup`), runs the migrations and
+checks that nothing is pending. `BACKUP=0` skips the backup, when there is a fresh one.
+With nothing pending it does nothing.
+
+It runs as the database owner, through a tunnel straight to the primary (never the
+pooler: goose holds a lock for its whole session). It stops when the checkout isn't at
+the newest `main`, where a missing migration would show as nothing pending. If it shows
+"lost connection to pod", run `make prod-migrate-status` before anything else.
+
+`make migrate-up`, here or in a service's repository, is for the database in that
+`.env`, not for production.
 
 A service whose newest migration has not run refuses to start, so a deploy that
 got ahead of its migration stops at the first new pod: it shows
 `CrashLoopBackOff`, its log names the migration, and the old pods keep serving.
-Run the block above and the pod starts by itself within a few minutes. Two are
+Run `make prod-migrate-up` and the pod starts by itself within a few minutes. Two are
 not covered by an old pod meanwhile: `coreban-vault-worker`, which has one pod
 and stops before the new one starts, and `corefinance-worker`, whose hourly run
 fails. Both catch up afterwards. A database that is ahead, as after section 5,
@@ -234,11 +232,11 @@ for the database at a given time.
 
 ## 6. Watch it
 
-Start with the script; it only reads:
+Start with this; it only reads (`core-infra/scripts/,core-status`):
 
 ```sh
-~/personal/core-infra/scripts/,core-status                # everything
-~/personal/core-infra/scripts/,core-status coreban-api    # one app: pods, events, errors, log
+make prod-status                     # everything
+make prod-status APP=coreban-api     # one app: pods, events, errors, log
 ```
 
 By hand:
@@ -303,7 +301,7 @@ sets it. Push the manifest with the new tag, in one commit.
 ## 9. Developing
 
 Develop as before, against a throwaway stack and never against production's
-database: `make local-up` (own Postgres and S3) or `scripts/e2e-up.sh`
+database: `make local-up` (own Postgres and S3) or `make e2e-up`
 ([README](../../README.md)). Production is only ever the cluster.
 A new service: [`adding-a-service.md`](../adding-a-service.md) for the code,
 then a manifest in `core-infra/apps/coregateway` shaped like

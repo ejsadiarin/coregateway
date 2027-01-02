@@ -78,11 +78,13 @@ the new tag is pushed to `core-infra`; Flux then applies it within a minute or t
 With `core-infra` cloned beside this repository:
 
 ```bash
-scripts/deploy.sh --check                              # what is live, and what is new on main
-scripts/deploy.sh "what changed" coreban coregateway   # waits for the images, sets the tags, watches it land
+make deploy-check                                      # what is live, and what is new on main
+make deploy S="coreban coregateway" WHY="what changed" # waits for the images, sets the tags, watches it land
+make prod-status                                       # Flux, versions, pods, database
 ```
 
-It stops when a new migration has not been run: the owner runs those first, on `orion`
+It stops when a new migration has not been run: the owner runs those first, on `orion`,
+with `make prod-migrate-up S=<service>`, and adds `MIGRATED=<service>` to the deploy
 ([runbook](docs/runbooks/core-on-k3s.md) section 4). The same steps by hand, going back,
 and what a new machine needs are in the runbook too.
 
@@ -264,7 +266,7 @@ one whose newest migration has not run exits and says which.
    applied.
 
 Later releases need only that repo's new migrations, before its new image goes out. In
-production: [the runbook](docs/runbooks/core-on-k3s.md#4-migrations), section 4.
+production: `make prod-migrate-up`, [the runbook](docs/runbooks/core-on-k3s.md#4-migrations) section 4.
 
 ### The `.env` files
 
@@ -492,9 +494,9 @@ the real gateway and coreban. It runs against a disposable stack, never the
 databases in `.env`:
 
 ```bash
-scripts/e2e-up.sh     # throwaway Postgres + ntfy in Docker; gateway, coreban, web run natively
-cd web && pnpm e2e    # headless Chromium; report in web/playwright-report/
-scripts/e2e-down.sh   # stop it all (logs stay in .e2e/)
+make e2e-up           # throwaway Postgres + ntfy in Docker; gateway, coreban, web run natively
+make e2e              # headless Chromium; report in web/playwright-report/
+make e2e-down         # stop it all (logs stay in .e2e/)
 ```
 
 The stack uses the native-run ports (web `:3001`, gateway `:18080`, coreban

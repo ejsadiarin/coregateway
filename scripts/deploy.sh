@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Deploy CORE to production: docs/runbooks/core-on-k3s.md section 3, as one
-# command. Run it after your change is on main.
+# command. Run it after your change is on main. From make: make deploy-check, and
+# make deploy S="<repos>" WHY="<why>" [MIGRATED="<repos>"].
 #
 #   scripts/deploy.sh --check                      what is live, what would change; changes nothing
 #   scripts/deploy.sh "<why>" coreban coregateway  these repos (coregateway, coreban, corefinance, coredraw)
@@ -73,7 +74,7 @@ look() {
   m=$(grep -E '(^|/)migrations?/' <<<"$files")
   if [ -n "$m" ]; then
     sed 's/^/      migration: /' <<<"$m"
-    [[ $migrated == *" $r "* ]] || { echo "STOP  $r: the owner runs these first (runbook section 4), then add --migrated $r"; return 1; }
+    [[ $migrated == *" $r "* ]] || { echo "STOP  $r: the owner runs these first, on orion: make prod-migrate-up S=$r. Then deploy with MIGRATED=$r"; return 1; }
   fi
 }
 
