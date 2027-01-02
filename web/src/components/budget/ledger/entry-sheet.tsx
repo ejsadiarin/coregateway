@@ -46,6 +46,7 @@ import {
   type Share,
   type ShareInput,
 } from "@/lib/ledger";
+import { keepRate, ownAmounts, ownConversionOf, type OwnDraft } from "@/lib/own-rate";
 import { staleReport, type StaleReport } from "@/lib/rule-review";
 import { newId } from "@/lib/new-id";
 
@@ -165,15 +166,27 @@ function EntryForm({
   const { showToast } = useToast();
   const busy = saveEntry.isPending || saveRule.isPending;
   const [done, setDone] = useState(false);
+  const [own, setOwn] = useState<OwnDraft | null>(
+    entry?.conversion?.own ? { by: "pesos", text: String(entry.conversion.amountPHP) } : null,
+  );
 
   const isNew = target.mode === "new";
   const value = Number(amount.replace(/,/g, ""));
   // What it comes to in pesos: at the rate the entry already has while its
   // currency and date stay (ADR-0003), else at the date's rate, or the live one.
   const { data: series } = useExchangeRates();
-  const fixed = entry?.conversion && entry.currency === currency && entry.date === date ? entry.conversion.exchangeRate : undefined;
+  const fixed =
+    entry?.conversion && !entry.conversion.own && entry.currency === currency && entry.date === date ? entry.conversion.exchangeRate : undefined;
   const rate = fixed ?? pesoRate(currency, series, repeat ? undefined : date);
   const pesos = rate === undefined ? undefined : value * rate;
+  // The owner's own pesos or rate, when they set one (corefinance ADR-0007).
+  const canOwn = currency !== "PHP" && !repeat;
+  const ownSent = canOwn ? ownConversionOf(own) : undefined;
+  const ownNow = ownAmounts(value, ownSent);
+  const changeAmount = (text: string) => {
+    setOwn((o) => keepRate(o, value));
+    setAmount(text);
+  };
   const expense = kind === "expense";
   const sharesTotal = shares.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
   const anyPaidShare = shares.some((s) => s.paid);
@@ -227,6 +240,7 @@ function EntryForm({
             description: description.trim(),
             amount: value,
             currency,
+            own: ownSent ?? (entry?.conversion?.own ? null : undefined),
             date,
             time,
             categoryId,
@@ -416,7 +430,7 @@ function EntryForm({
                 autoFocus={isNew}
                 placeholder="0"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+                onChange={(e) => changeAmount(e.target.value.replace(/[^\d.,]/g, ""))}
                 className="min-w-0 bg-transparent text-left font-mono text-[44px] leading-[1.15] font-medium tracking-tight text-transparent caret-primary outline-none placeholder:text-foreground/25"
                 style={{ width: `${Math.max(1, amount.length) + 0.4}ch` }}
               />
@@ -444,7 +458,10 @@ function EntryForm({
           <select
             id="entry-currency"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
+            onChange={(e) => {
+              setCurrency(e.target.value);
+              setOwn(null);
+            }}
             className="h-7 rounded-full border border-foreground/12 bg-transparent px-2.5 text-xs font-medium text-muted-foreground"
           >
             {CURRENCIES.map((c) => (
@@ -453,7 +470,8 @@ function EntryForm({
               </option>
             ))}
           </select>
-          {value > 0 && <InPesos currency={currency} php={pesos} approx={!fixed} className="text-center text-xs" />}
+          {value > 0 && !ownNow && <InPesos currency={currency} php={pesos} approx={!fixed} className="text-center text-xs" />}
+          {value > 0 && canOwn && <ActualPesos currency={currency} draft={own} now={ownNow} pesos={pesos} rate={rate} onChange={setOwn} />}
           {entry?.ruleId && (
             <p className="max-w-xs text-center text-xs leading-relaxed text-muted-foreground">
               Made by a rule. Changes here apply to this entry only; the rule keeps its own amount and schedule. To drop just this date,
@@ -481,7 +499,7 @@ function EntryForm({
                   type="button"
                   onClick={() => {
                     setDescription(r.description);
-                    setAmount(String(r.amount));
+                    changeAmount(String(r.amount));
                     setCategoryId(r.categoryId);
                     setPriority(r.priority);
                   }}
@@ -923,5 +941,61 @@ function TagField({ tags, allTags, onChange }: { tags: TagPick[]; allTags: { id:
         )}
       </div>
     </Field>
+  );
+}
+
+// ActualPesos is where the owner says what an amount in another currency
+// really came to: the pesos, or the rate. Until they do, both show CORE's; an
+// emptied field is CORE's again.
+function ActualPesos({
+  currency,
+  draft,
+  now,
+  pesos,
+  rate,
+  onChange,
+}: {
+  currency: string;
+  draft: OwnDraft | null;
+  now: { pesos: number; rate: number } | undefined;
+  pesos: number | undefined;
+  rate: number | undefined;
+  onChange: (draft: OwnDraft | null) => void;
+}) {
+  const text = (by: OwnDraft["by"]) => {
+    if (draft?.by === by) return draft.text;
+    if (now) return by === "pesos" ? now.pesos.toFixed(2) : String(Number(now.rate.toFixed(4)));
+    return "";
+  };
+  const field = (by: OwnDraft["by"], label: string, core: string) => (
+    <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">
+      {label}
+      <input
+        inputMode="decimal"
+        autoComplete="off"
+        value={text(by)}
+        placeholder={core}
+        onChange={(e) => onChange({ by, text: e.target.value.replace(/[^\d.,]/g, "") })}
+        className="min-h-11 w-full rounded-xl border border-foreground/12 bg-background px-3 font-mono text-base text-foreground tabular-nums outline-none placeholder:text-foreground/40 focus:border-primary/60"
+      />
+    </label>
+  );
+  return (
+    <div role="group" aria-label="Actual pesos" className="mt-1 flex w-full max-w-xs flex-col gap-1.5">
+      <div className="flex gap-2">
+        {field("pesos", "Actual pesos", pesos === undefined ? "" : pesos.toFixed(2))}
+        {field("rate", `Pesos per ${currency}`, rate === undefined ? "" : String(Number(rate.toFixed(4))))}
+      </div>
+      {now ? (
+        <p className="flex items-center justify-between text-xs text-muted-foreground">
+          Your rate
+          <button type="button" onClick={() => onChange(null)} className="min-h-8 font-medium text-foreground/85 underline underline-offset-2">
+            Use CORE's rate
+          </button>
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">Paid or got a different amount? Change either one.</p>
+      )}
+    </div>
   );
 }

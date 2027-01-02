@@ -175,6 +175,11 @@ filters and sort. What they match is in `src/lib/ledger-filter.ts`.
 - **Pesos under other currencies**: a saved entry shows the peso amount fixed
   when it was saved. `≈` marks one at the latest rate, which can still move: a
   rule, an entry not sent yet, or the amount being typed in the sheet.
+- **Actual pesos**: on an entry in another currency, the sheet takes the pesos
+  you really paid or got, or the rate (`src/lib/own-rate.ts`, coregateway#304);
+  the other follows. The entry then says "your rate", and keeps it through a new
+  date or amount. A new currency, or **Use CORE's rate**, ends it. Rules have
+  none: set it on the entry a rule made.
 
 ## Exchange rates
 

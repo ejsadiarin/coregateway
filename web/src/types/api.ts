@@ -97,6 +97,8 @@ export interface Expense {
     exchange_rate?: string | number;
     amount_php?: string | number;
     rate_date?: string;
+    // The owner set this conversion themselves (corefinance ADR-0007).
+    own_rate?: boolean;
     category_id?: string;
     expense_date: string;
     // When it happened (corefinance#28): a UTC moment, or null for a record
@@ -201,6 +203,8 @@ export interface Income {
     exchange_rate?: string | number;
     amount_php?: string | number;
     rate_date?: string;
+    // The owner set this conversion themselves (corefinance ADR-0007).
+    own_rate?: boolean;
     date: string;
     occurred_at?: string | null;
     description?: string;

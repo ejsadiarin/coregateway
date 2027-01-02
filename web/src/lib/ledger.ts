@@ -16,6 +16,7 @@ export interface Conversion {
   exchangeRate: number;
   amountPHP: number;
   rateDate: string; // YYYY-MM-DD
+  own?: true; // the owner set it themselves (corefinance ADR-0007)
 }
 
 // Share is part of an expense the owner fronted for someone else
@@ -136,7 +137,7 @@ export function entryOf(kind: LedgerKind, r: Expense | Income): Entry {
     rateDate &&
     Number.isFinite(exchangeRate) &&
     exchangeRate > 0
-      ? { exchangeRate, amountPHP, rateDate }
+      ? { exchangeRate, amountPHP, rateDate, ...(r.own_rate && { own: true as const }) }
       : undefined;
   const shares = kind === "expense" ? sharesOf(r as Expense) : undefined;
   const totals = shares === undefined ? {} : { shares, ...shareTotals(Number(r.amount), shares) };

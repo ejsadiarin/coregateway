@@ -1,3 +1,4 @@
+import { ownRecordFields } from "./own-rate";
 import { notYet, syncRecordOf } from "@/lib/budget-sync";
 import { compareRates, type RateSeries } from "@/lib/exchange";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
@@ -113,7 +114,9 @@ export function recordItems({
   const at = now.toISOString();
   const date = (kind === "expense" ? request.expense_date : request.date) ?? "";
   const occurred_at = request.time ? zonedMoment(date, request.time, zone) : undefined;
-  const amount_php = request.currency !== "PHP" ? (pesoEstimate(request.amount, request.currency, rates) ?? 0) : undefined;
+  const own = ownRecordFields(request.amount, date, request.own_conversion);
+  // With the owner's own pesos there is nothing to estimate.
+  const amount_php = request.currency !== "PHP" && !own.own_rate ? (pesoEstimate(request.amount, request.currency, rates) ?? 0) : undefined;
   const record = {
     ...request,
     id,
@@ -121,6 +124,7 @@ export function recordItems({
     updated_at: at,
     occurred_at: occurred_at ?? null,
     ...(amount_php !== undefined && { amount_php }),
+    ...own,
   } as unknown as Expense | Income;
   const shows: RecordShows = {
     kind,
@@ -218,6 +222,7 @@ export function waitingEntries(items: OutboxItem[], kind: LedgerKind): Entry[] {
         created_at: item.made_at,
         updated_at: item.made_at,
         occurred_at: shows.occurred_at ?? null,
+        ...ownRecordFields(body.amount, body.expense_date ?? body.date ?? "", body.own_conversion),
       } as unknown as Expense | Income);
     const entry = entryOf(kind, raw);
     const estimated = !shown && shows.amount_php !== undefined;

@@ -1,3 +1,4 @@
+import { ownRecordFields, type OwnConversion } from "@/lib/own-rate";
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, isRateUnavailableError, createExpense, createIncome, createTag, deleteExpense, deleteIncome, fetchExpenseCategories, fetchIncome, fetchExpenses, fetchIncomeCategories, fetchIncomes, isUnknownCategoryError, setExpenseSharePaid } from "@/lib/api";
@@ -130,6 +131,9 @@ export interface EntryInput {
   description: string;
   amount: number;
   currency: string;
+  // own is the pesos or rate the owner set (corefinance ADR-0007): null goes
+  // back to CORE's, absent says nothing.
+  own?: OwnConversion | null;
   date: string;
   // time is when on date it happened, HH:mm in the owner's zone; empty or
   // absent for no time.
@@ -154,6 +158,7 @@ export function entryRequest(kind: LedgerKind, e: EntryInput) {
     description: e.description,
     amount: e.amount,
     currency: e.currency,
+    ...(e.own !== undefined && { own_conversion: e.own ?? {} }),
     category_id: e.categoryId,
     notes: [e.marker, e.notes].filter(Boolean).join(" ") || undefined,
     priority: e.priority,
@@ -260,6 +265,7 @@ export function useSaveEntry(kind: LedgerKind) {
           updated_at: at,
           occurred_at: (input.time && zonedMoment(input.date, input.time, zone)) || null,
           ...(amount_php !== undefined && { amount_php }),
+          ...ownRecordFields(input.amount, input.date, input.own),
         } as unknown as Expense | Income;
         const items: OutboxItem[] = [];
         const edit =
@@ -573,6 +579,7 @@ export function entryInput(e: Entry, change: Partial<EntryInput> = {}, timeZone?
     description: e.description,
     amount: e.amount,
     currency: e.currency,
+    ...(e.conversion?.own && { own: { amount_php: e.conversion.amountPHP } }),
     date: e.date,
     time: clockOf(e.occurredAt, timeZone),
     categoryId: e.categoryId,
