@@ -288,11 +288,17 @@ migrate-up:
 	@echo -e "${YELLOW}Running database migrations...${NC}"
 	@goose -dir $(GOOSE_MIGRATION_DIR) $(GOOSE_DRIVER) "$(MIGRATION_URL)" up
 
+# Down undoes the last migration and drops what it made, with the data in it.
+# Never on production: fix forward with a new migration.
+CONFIRM_DOWN = @printf 'This can erase data in %s. Type "erase" to go on: ' "$$(printf '%s' "$(MIGRATION_URL)" | sed -E 's|^[^@]*@||; s|\?.*||')"; read -r a && [ "$$a" = erase ] || { echo "nothing was run"; exit 1; }
+
 migrate-down:
+	$(CONFIRM_DOWN)
 	@echo -e "${YELLOW}Rolling back last migration...${NC}"
 	@goose -dir $(GOOSE_MIGRATION_DIR) $(GOOSE_DRIVER) "$(MIGRATION_URL)" down
 
 migrate-redo:
+	$(CONFIRM_DOWN)
 	@echo -e "${YELLOW}Redo last migration...${NC}"
 	@goose -dir $(GOOSE_MIGRATION_DIR) $(GOOSE_DRIVER) "$(MIGRATION_URL)" redo
 

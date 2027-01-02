@@ -62,9 +62,10 @@ done
 listening || stop "the tunnel to the database did not open in 15 seconds"
 
 # run <service> <target>: that service's own make target, on production, with the
-# password masked. Fails when it does.
+# password masked. Fails when it does. A migration waits for a lock for 10 seconds
+# at most: a pg_dump can hold one, and every query on the table queues behind it.
 run() {
-  make --no-print-directory -C "$(dir_of "$1")" "$2" MIGRATION_URL="$url?options=-c%20search_path%3D$1" 2>&1 | sed -E 's#://[^@]*@#://***@#g'
+  make --no-print-directory -C "$(dir_of "$1")" "$2" MIGRATION_URL="$url?options=-c%20search_path%3D$1%20-c%20lock_timeout%3D10s" 2>&1 | sed -E 's#://[^@]*@#://***@#g'
 }
 pending() { grep -E '(^|[[:space:]])Pending[[:space:]]+--' <<<"$1" | sed -E 's/.*--[[:space:]]*//'; }
 

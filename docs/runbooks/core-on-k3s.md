@@ -201,6 +201,22 @@ pooler: goose holds a lock for its whole session). It stops when the checkout is
 the newest `main`, where a missing migration would show as nothing pending. If it shows
 "lost connection to pod", run `make prod-migrate-status` before anything else.
 
+A migration waits for a lock for 10 seconds at most, then fails cleanly and can be run
+again. The nightly `pg_dump` can hold one, and every query on that table would queue
+behind the wait.
+
+**Removing something takes two releases.** A column, table or constraint that code
+still uses can't go in the release that stops using it: the old pods break during the
+rollout, and going back breaks for good.
+
+1. Ship and deploy the code that no longer reads or writes it.
+2. In a later release, once that is live, ship the migration that drops it. Start the
+   file with `-- contract: needs <sha> live`, the commit of step 1.
+
+A rename is the same: add the new one, move the code and the data, drop the old one
+later. In one release, a new `NOT NULL` column needs a default, and a new `CHECK` must
+hold for the rows the old code writes: otherwise add it a release later.
+
 `make migrate-up`, here or in a service's repository, is for the database in that
 `.env`, not for production.
 
@@ -214,6 +230,10 @@ fails. Both catch up afterwards. A database that is ahead, as after section 5,
 is fine.
 
 ## 5. Go back
+
+Never run a migration's Down on production (`make migrate-down`, `migrate-redo`): it
+drops tables with what is in them. Fix forward with a new migration. The targets ask for
+a typed "erase" first.
 
 ```sh
 cd ~/personal/core-infra && git log --oneline -5 -- apps/coregateway
