@@ -30,6 +30,21 @@ A change to what a service does, or to how it is set up, configured, deployed or
 
 Explain a thing fully in one of them and link to it from the others. Run `make check-refs` after editing `README.md`.
 
+### Where knowledge goes
+
+What someone needs to know to work here is written in this repository, where any person or agent can read it. An agent's private memory is not used: when you learn something that lasts (a rule, a preference, a trap), write it in the same push.
+
+| What | Where |
+|---|---|
+| How to work here and with the owner | this file |
+| How a feature behaves, and how its owner wants it | `web/README.md`, or the service's README |
+| Deploying, operating, fixing | `docs/deploy/`, `docs/runbooks/` |
+| A decision and why | `docs/adr/` |
+| What a word means | `CONTEXT.md` |
+| Work to do | a GitHub issue |
+
+This repository is **public**: no secrets, and nothing personal about the owner. Leave such a thing out and tell them.
+
 ### Working with the owner
 
 - **Finish the job.** Once a requested change works and its tests pass, commit, push to `main` and deploy it without asking: the owner tries it on their own devices, in production. For a service, push its repo first, then this repo with the submodule moved to that commit.
@@ -37,8 +52,8 @@ Explain a thing fully in one of them and link to it from the others. Run `make c
 - **Leave the issue open** until the owner says the change works for them. Comment what was pushed and deployed.
 - **Say plainly what they have to do**, with the exact command and the machine (`orion` or `homelab`), and what you didn't test. Their shell is zsh, so commands must work there.
 - **Prefer designs without manual steps**: no new environment variable, key or runbook, and no fixed deploy order, unless there is no good way around it. If a design needs one, offer the one without it first.
-- **Never read `.env` or credential files**, here or under `~/services`, and never print a secret. Ask for a value, or give the owner a command to run.
-- **Keep diffs to the change.** Run `gofmt` only on files you changed, and never prettier in `web/`: its config doesn't match the code. Leave changes that aren't yours alone.
+- **Never read `.env` or credential files**, here or under `~/services`, and never print a secret. Ask for a value, or give the owner a command to run. `docker inspect` is fine without `Env`.
+- **Keep diffs to the change.** Run `gofmt` only on files you changed that were formatted before, because several committed ones are not. Never run prettier in `web/`: its config doesn't match the code, so match the style by hand (`tsc -b` and eslint are the checks). Leave changes that aren't yours alone.
 
 ### Use `make`
 

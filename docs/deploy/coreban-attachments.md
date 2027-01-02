@@ -48,6 +48,8 @@ it need not be public: the browser talks to both.
   deletion through its own cleaner. Any other environment gets its own
   bucket, or a read-only token as the restore drill does
   ([`homelab-backup-restore.md`](https://github.com/ejsadiarin/core-infra/blob/main/docs/homelab-backup-restore.md) section 4.1).
+  That drill's cluster has internet access, so its `coreban-api` can send real
+  push notifications (coregateway#179).
 - Each user has a 5 GB quota (`ATTACHMENT_QUOTA`); admins have none. Files
   waiting to be deleted still count.
 - The cleaner runs inside `coreban-api`. When a note is permanently deleted,

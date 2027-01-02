@@ -434,6 +434,9 @@ See `docs/auth-flow.md` and `.env.example` for the full auth picture.
 
 ## Development
 
+[`AGENTS.md`](AGENTS.md) has the working rules, for people and agents: where things are
+written down, which commands to use, and who may run what. `make help` lists the commands.
+
 ### Add a new SQL query
 
 1. Edit files in `internal/db/queries/`

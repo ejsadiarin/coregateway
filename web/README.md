@@ -460,6 +460,10 @@ larger in the rooms, which are close-ups, than outdoors (`stageOf`). To change h
 looks, see `SKIN`, `HAIR` and `WEAR` in `src/lib/sky-colors.ts` and `personOf` in
 `story-cast.tsx`. In the rain, most of those outdoors have an umbrella.
 
+**Changing the sky:** add to it, don't replace. Every kind stays in the mix, so each
+open can be a fresh one, and no drawing is dropped without asking: the villages and
+their trains were once removed (coregateway#285) and had to come back. Keep the rain.
+
 In six of ten wilds and stories one thing is in the air (a plane, a kite, balloons,
 a blimp or a paraglider by day; lanterns, a satellite, a comet and, rarely, a
 flying saucer by night).
