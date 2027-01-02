@@ -10,7 +10,7 @@ Default five triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `re
 
 ### Domain docs
 
-Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. Directories under `services/` are separate repos with their own `CONTEXT.md` and issues — read that repo's context before changing its code. See `docs/agents/domain.md`.
+Single-context: `CONTEXT.md` + `docs/adr/` at the repo root. Directories under `services/` are separate repos with their own `AGENTS.md`, `CONTEXT.md` and issues — read that repo's context before changing its code. See `docs/agents/domain.md`.
 
 ### Homelab vault: `~/vault/core`, and the journal's metadata only
 
@@ -70,7 +70,7 @@ Start from the Makefile: `make help` lists every target. The work itself is in b
 | Browser tests on a throwaway stack | `make e2e-up`, `make e2e T=<spec>`, `make e2e-down` | yes; if a stack is already up it may be another session's, so ask before stopping it |
 | Go tests | `make test-unit`, `make test` (here and in each service) | yes |
 
-`make migrate-*` works on the database in that repo's `.env`, never on production. Agents don't run those either unless asked: that `.env` can name a database that matters. Test migrations on a throwaway Postgres (`make e2e-up`, or the services' integration tests).
+The Makefile's own `migrate-…` targets work on the database in that repo's `.env`, never on production. Agents don't run those either unless asked: that `.env` can name a database that matters. Test migrations on a throwaway Postgres (`make e2e-up`, or the services' integration tests).
 
 ### Production: Flux, not Compose
 
