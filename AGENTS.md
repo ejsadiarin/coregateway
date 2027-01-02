@@ -30,19 +30,55 @@ A change to what a service does, or to how it is set up, configured, deployed or
 
 Explain a thing fully in one of them and link to it from the others. Run `make check-refs` after editing `README.md`.
 
-### Redeploy after every push: Flux, not Compose
+### Working with the owner
 
-CORE's production is the k3s cluster (`https://core.lab.ejsadiarin.com`), deployed by Flux from the `core-infra` repository (`~/personal/core-infra`, `apps/coregateway/`). To "redeploy" means to run new images there. A push to `main` only builds images tagged `sha-<commit>`; nothing in production changes until the tag does.
+- **Finish the job.** Once a requested change works and its tests pass, commit, push to `main` and deploy it without asking: the owner tries it on their own devices, in production. For a service, push its repo first, then this repo with the submodule moved to that commit.
+- **The owner runs every production migration**, and anything else that writes to the production database. See "Production" below.
+- **Leave the issue open** until the owner says the change works for them. Comment what was pushed and deployed.
+- **Say plainly what they have to do**, with the exact command and the machine (`orion` or `homelab`), and what you didn't test. Their shell is zsh, so commands must work there.
+- **Prefer designs without manual steps**: no new environment variable, key or runbook, and no fixed deploy order, unless there is no good way around it. If a design needs one, offer the one without it first.
+- **Never read `.env` or credential files**, here or under `~/services`, and never print a secret. Ask for a value, or give the owner a command to run.
+- **Keep diffs to the change.** Run `gofmt` only on files you changed, and never prettier in `web/`: its config doesn't match the code. Leave changes that aren't yours alone.
 
-After each commit and push to `main` that changes what an image contains (docs-only pushes need no deploy), run `make deploy S="<repo>..." WHY="<why>"` (repos: `coregateway`, `coreban`, `corefinance`, `coredraw`; `make deploy-check` changes nothing; put your attribution line in `DEPLOY_TRAILER`). It does steps 1 to 4 below, services before the gateway and web. By hand, or when it stops: `docs/runbooks/core-on-k3s.md` section 3.
+### Use `make`
 
-1. Wait for the repo's `image` workflow to pass.
-2. **If any commit since the running version adds a goose migration, stop:** ask the user to run `make prod-migrate-up S=<repo>` on `orion` and wait until they have; then add `MIGRATED=<repo>`. Never run migrations against that database yourself.
-3. Set the new tag on every image of that repo in `core-infra/apps/coregateway/`, commit, push.
-4. Check that Flux applied the commit and every rollout finished (`,core-status` in `core-infra/scripts`), and report it. If a rollout fails, revert the tag commit and say so.
+Start from the Makefile: `make help` lists every target. The work itself is in bash scripts under `scripts/` that the Makefile calls. A new routine task gets a script, a target, a line in `make help` and an entry in `.PHONY`, not a block to paste from a document. Run `make check-refs` after editing the Makefile.
 
-This works on `homelab` and on the laptop (`orion`): check `hostname`. `homelab` has read-only access to the cluster, enough to check a deploy, not to run `flux reconcile`: Flux applies a push within a minute or two. Migrations run on `orion` only, by the user. On any other machine, stop after step 1 and say so.
+| To | Run | Agents |
+|---|---|---|
+| See what is live and what a deploy would change | `make deploy-check` | yes |
+| Deploy | `make deploy S="<repo>..." WHY="<why>" [MIGRATED="<repo>"]` | yes |
+| See versions, pods and the database | `make prod-status [APP=<app>]` | yes, but never `APP=coreban-journal` |
+| See production's applied and pending migrations | `make prod-migrate-status` | on `orion` |
+| **Run production's migrations** | `make prod-migrate-up S=<repo>` | **never: the owner, on `orion`** |
+| Back up the cluster | `make prod-backup` | only when asked, on `orion` |
+| Browser tests on a throwaway stack | `make e2e-up`, `make e2e T=<spec>`, `make e2e-down` | yes; if a stack is already up it may be another session's, so ask before stopping it |
+| Go tests | `make test-unit`, `make test` (here and in each service) | yes |
+
+`make migrate-*` works on the database in that repo's `.env`, never on production. Agents don't run those either unless asked: that `.env` can name a database that matters. Test migrations on a throwaway Postgres (`make e2e-up`, or the services' integration tests).
+
+### Production: Flux, not Compose
+
+CORE's production is the k3s cluster (`https://core.lab.ejsadiarin.com`), deployed by Flux from the `core-infra` repository (`~/personal/core-infra`, `apps/coregateway/`). A push to `main` only builds images tagged `sha-<commit>`; nothing in production changes until the tag does.
+
+After a push that changes what an image contains (docs, scripts and tests need no deploy), run `make deploy`. `S` is one or more of `coregateway` (the gateway, the web and coremcp), `coreban`, `corefinance` and `coredraw`. Put your attribution line in `DEPLOY_TRAILER`. It waits for the images, sets the tags in `core-infra`, pushes, and watches Flux and every rollout, services before the gateway and web. Report what it says. If a rollout fails, run the command it prints to go back, and say so. By hand, or when it stops: `docs/runbooks/core-on-k3s.md` section 3.
+
+**When there is a migration** (`make deploy-check` lists it, and `make deploy` stops):
+
+1. Keep it backward compatible: old pods run on the new schema for a while, and going back doesn't undo it.
+2. Push, and check that the image built. Don't deploy: a service whose migration hasn't run refuses to start.
+3. Tell the owner what it changes, and give them this for `orion`:
+   ```sh
+   make pull
+   make prod-migrate-up S=<repo>
+   ```
+   It shows what is pending, asks, backs up, runs it and checks the result.
+4. Wait until they say it ran. Only then `make deploy S="<repo> ..." MIGRATED=<repo> WHY="<why>"`. Never pass `MIGRATED` on a guess. They may have deployed too: `make deploy-check` says.
+
+Don't work around that script's checks (a fake terminal, calling goose, psql or `make migrate-up` with production's address).
+
+**Machines** (check `hostname`): `homelab` reads the cluster and can deploy; Flux applies a push within a minute or two. `orion`, the laptop, is the cluster's admin and has the key for the secrets, so migrations and backups run there. On any other machine, stop after the push and say so.
 
 **Never run `make stack-up`, or `docker compose up` for this stack, on `homelab`:** it would start a second CORE on the old database. On `orion`, don't run `make stack-up` or start `compose.local.yml` unless the user asks.
 
-To look at logs, events or pods: the runbook's section 6. Never print `coreban-journal`'s log, or lines about the journal from other logs: they can contain journal file names.
+To look at logs, events or pods: the runbook's section 6. Never print `coreban-journal`'s log, or lines about the journal from other logs: they can contain journal file names. Add `| grep -vi journal`.
