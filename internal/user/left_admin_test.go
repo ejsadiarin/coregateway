@@ -3,6 +3,8 @@ package user
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -49,6 +51,24 @@ func TestARoleChangeWaitsForTheRelease(t *testing.T) {
 	_, err := s.UpdateUser(context.Background(), uuid.New(), UpdateParams{Role: &user}, true)
 	if !errors.Is(err, ErrAdminRelease) || updated {
 		t.Fatalf("err %v, updated %v", err, updated)
+	}
+}
+
+// The vault goes first: when the journal then fails, the admin is told that
+// their vault is off though they are still an admin (#283, H12).
+func TestAHalfReleaseSaysTheVaultIsOff(t *testing.T) {
+	var updated bool
+	s := NewService(adminStore(auth.RoleAdmin, &updated))
+	s.LeftAdmin = func(context.Context, uuid.UUID) error {
+		return fmt.Errorf("%w (%w)", ErrHalfReleased, errors.New("timeout"))
+	}
+	role := "user"
+	_, err := s.UpdateUser(context.Background(), uuid.New(), UpdateParams{Role: &role}, true)
+	if !errors.Is(err, ErrAdminRelease) || updated {
+		t.Fatalf("err %v, updated %v", err, updated)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "vault is off now") || strings.Contains(msg, "timeout") {
+		t.Errorf("message = %q", msg)
 	}
 }
 

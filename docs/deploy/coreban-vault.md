@@ -32,7 +32,9 @@ The worker is the only thing that touches the folder. The API never does.
 | What | Interval | Where it's set |
 |---|---|---|
 | **Sync pass** (disk to Core, then Core to disk) | **every 5 s** | `vault.Worker.Every`, defaulted in `Run`. No environment variable. |
-| Worker heartbeat (`vault.worker_seen_at`) | at most once a minute | `Pass` |
+| Worker heartbeat (`vault.worker_seen_at`) | once a minute, however long a pass takes | `hold` and `Pass`; `Worker.SeenEvery` |
+| The attachment storage (R2) doesn't answer | the pass waits 10 s once, leaves attachments alone for a minute, and the pages still sync | `Worker.BucketWait`, `bucketRest` |
+| `.core-*.tmp` files a killed worker left | removed when a worker starts, once a day old | `tidy` in `worker.go` |
 | Settings says "The vault worker isn't running" | after 3 min with no heartbeat | `workerGone` in `internal/vault/handler.go` |
 | Settings → Vault refreshes its status | every 30 s while open | `refetchInterval` in `web/src/pages/dashboard/vault-settings.tsx` |
 | The running worker checks it still holds the lock | every 5 s; a pass stops at once if not | `lockCheck` in `internal/vault/worker.go` |
@@ -71,7 +73,11 @@ keep it awake: raise `Every` there.
   - a renamed page's file is moved **before** it is rewritten, so the next
     pass finds it as moved;
   - an upload reserved but not attached is swept by `coreban-api` after
-    24 h, and the file is uploaded again on the next pass.
+    24 h, and the file is uploaded again on the next pass;
+  - an attachment from a file has an id made from the page, the path and the
+    content, so a pass that attached it and died finds it attached;
+  - an attachment's path is recorded, with no hash, **before** its file is
+    written, so the next pass doesn't write it again as `name 2`.
 - Two or three workers (compose and k3s both up, or `replicas: 3`): one
   holds a Postgres advisory lock and syncs. The others log "another worker
   keeps the vault; waiting" and try again every 30 s. If the first one dies,
@@ -313,9 +319,10 @@ Nothing in the vault depends on where the worker runs.
 | Settings shows "…changed since Core last wrote it, so it was kept" | A page was archived or deleted in Core while its file had unsynced edits. Bring the edits back by hand, or delete the file. |
 | Settings shows "…names another account's page; left alone" | A file from the previous holder. Delete it, or remove its `core_id` to adopt it as a new page. |
 | Settings shows "…links …, but attachments aren't set up" | The worker has no `S3_ENDPOINT`: pages sync, attachments don't. |
+| Settings shows "the attachment storage can't be reached…" | R2 didn't answer. Pages still sync, and attachments follow within a minute of it being back. If it stays, check the worker's log and the R2 status. |
 | Settings shows "…stops uploading once your attachments reach 10 GB" | The holder's attachments hit `MaxVaultStorage`. Delete attachments you don't need, or raise the constant. |
 | Settings shows "…path escapes from parent" | Something in the vault is a symbolic link to outside it. Replace it with a real folder. |
-| Demoting or deleting an admin answers 503 "couldn't release what this admin holds" | The gateway couldn't reach coreban to turn their vault off. Bring coreban up and try again. |
+| Demoting or deleting an admin answers 503 "couldn't release what this admin holds" | The gateway couldn't reach coreban to turn their vault off. Bring coreban up and try again. When it says their page vault is off now, the journal's release failed after the vault's: try again, or turn the vault back on in their Settings. |
 | A `permission denied` writing a file | Something in the folder isn't owned by 1000:1000 (for example, created by root). `chown -R 1000:1000 ~/vault/core`. |
 | Obsidian shows `.core-*.tmp` files briefly, or Syncthing syncs them | Harmless. They are renamed within milliseconds. To keep Syncthing from ever seeing them, the owner can add `.core-*.tmp` to `~/vault/.stignore`. Agents don't edit that file. |
 

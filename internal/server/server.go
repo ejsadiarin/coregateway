@@ -86,7 +86,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, queries *db.Queries, statuses *
 		if err := s.CorebanClient.ReleaseVault(ctx, id, sign); err != nil {
 			return err
 		}
-		return s.CorebanClient.ReleaseJournal(ctx, id, sign)
+		if err := s.CorebanClient.ReleaseJournal(ctx, id, sign); err != nil {
+			return fmt.Errorf("%w (%w)", user.ErrHalfReleased, err)
+		}
+		return nil
 	}
 	s.UserHandler = user.NewHandler(users)
 	s.Statuses = statuses

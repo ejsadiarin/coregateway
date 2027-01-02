@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -34,6 +35,10 @@ type Service struct {
 // of, so their role change didn't happen.
 var ErrAdminRelease = errors.New("couldn't release what this admin holds (the page vault or the journal); try again")
 
+// ErrHalfReleased is the same, once the page vault was let go of and the
+// journal wasn't. LeftAdmin returns it, so the answer says what changed.
+var ErrHalfReleased = fmt.Errorf("their page vault is off now, if it was on, but the journal couldn't be released: %w, or turn the vault on again in Settings", ErrAdminRelease)
+
 // leaveAdmin runs LeftAdmin for an admin about to stop being one.
 func (s *Service) leaveAdmin(ctx context.Context, id uuid.UUID) error {
 	if s.LeftAdmin == nil {
@@ -41,6 +46,9 @@ func (s *Service) leaveAdmin(ctx context.Context, id uuid.UUID) error {
 	}
 	if err := s.LeftAdmin(ctx, id); err != nil {
 		slog.Error("user.Service: releasing what an admin holds failed", "error", err, "id", id)
+		if errors.Is(err, ErrHalfReleased) {
+			return ErrHalfReleased
+		}
 		return ErrAdminRelease
 	}
 	return nil

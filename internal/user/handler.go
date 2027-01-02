@@ -158,7 +158,7 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 			helper.RespondErrorJSON(w, http.StatusNotFound, err.Error())
 		case ErrBeingDeleted.Error():
 			helper.RespondErrorJSON(w, http.StatusConflict, err.Error())
-		case ErrAdminRelease.Error():
+		case ErrAdminRelease.Error(), ErrHalfReleased.Error():
 			helper.RespondErrorJSON(w, http.StatusServiceUnavailable, err.Error())
 		default:
 			helper.RespondErrorJSON(w, http.StatusInternalServerError, "Failed to update user")
