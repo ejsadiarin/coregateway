@@ -55,8 +55,8 @@ test("editing a card saves its title, description, and due", async ({ page }) =>
   const todo = column(page, "Todo", "Todo");
   await expect(todo.getByText("Renew TLS cert for gateway", { exact: true })).toBeVisible();
   // The card shows the due by its calendar mark; its name says it in words.
-  await expect(todo.getByRole("button", { name: /Due Tue 1 Dec, \d{1,2}:30 (AM|PM)/i })).toBeVisible();
-  await expect(todo).toContainText(/Tue 1 Dec, \d{1,2}:30 (AM|PM)/i);
+  await expect(todo.getByRole("button", { name: /Due Tue 1 Dec( 2026)?, \d{1,2}:30 (AM|PM)/i })).toBeVisible();
+  await expect(todo).toContainText(/Tue 1 Dec( 2026)?, \d{1,2}:30 (AM|PM)/i);
 
   // Clearing the due drops it from the card.
   await page.getByRole("main").getByText("Renew TLS cert for gateway", { exact: true }).click();
