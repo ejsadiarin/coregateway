@@ -302,6 +302,8 @@ every target.
 
 ## Project Structure
 
+The gateway at a glance. [`docs/MODULE_MAP.md`](docs/MODULE_MAP.md) covers every area, the web included.
+
 ```
 coregateway/
 ├── cmd/
