@@ -10,6 +10,7 @@ import {
   isFeedData,
   noteLimit,
   MAX_PAGE_LENGTH,
+  longerThan,
   noteKey,
   replaceNote,
   setNotePage,
@@ -223,7 +224,7 @@ export default function NotePage() {
     const { note, draft, save, sendText } = latest.current;
     if (!note || draft === null || note.archived_at || note.link) return;
     const trimmed = draft.trim();
-    if (trimmed === (saved.current ?? "").trim() || !trimmed || trimmed.length > MAX_PAGE_LENGTH) return;
+    if (trimmed === (saved.current ?? "").trim() || !trimmed || longerThan(trimmed, MAX_PAGE_LENGTH)) return;
     saved.current = draft;
     if (leaving) return void sendText(note, draft).catch(() => {});
     setError("");
@@ -383,13 +384,13 @@ export default function NotePage() {
   const hasProperties = note.front !== undefined && !!note.page_made_at;
   const date = pageDate(note, zone);
   const tags = pageTags(note);
-  const tooLong = text.length > MAX_PAGE_LENGTH;
+  const tooLong = longerThan(text, MAX_PAGE_LENGTH);
   // A page longer than a note can't be a note again until it is shorter, so
   // its menu doesn't offer it.
-  const tooLongForNote = !!note.page_made_at && text.trim().length > noteLimit(isAdmin);
+  const tooLongForNote = !!note.page_made_at && longerThan(text.trim(), noteLimit(isAdmin));
   const waiting = queuedEdits.some((i) => (i.shows as EditShows | undefined)?.note?.id === note.id);
   const status = tooLong
-    ? `Too long: ${text.length.toLocaleString()} / ${MAX_PAGE_LENGTH.toLocaleString()} characters`
+    ? `Too long: ${[...text].length.toLocaleString()} / ${MAX_PAGE_LENGTH.toLocaleString()} characters`
     : save.isPending || (draft !== null && draft !== saved.current)
       ? "Saving…"
       : waiting

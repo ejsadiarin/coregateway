@@ -165,10 +165,10 @@ export function mediaKind(file: string): "image" | "video" | null {
   return IMAGE.has(e) ? "image" : VIDEO.has(e) ? "video" : null;
 }
 
-// Names: the same rules coreban holds them to.
+// Names: the same rules coreban holds them to, its 200 being bytes.
 const BAD_NAME = /[/\\:*?"<>|#^[\]\p{Cc}]/u;
 export function validName(n: string): boolean {
-  return n.length > 0 && n.length <= 200 && !n.startsWith(".") && n === n.trim() && !n.endsWith(".") && !BAD_NAME.test(n);
+  return n.length > 0 && new TextEncoder().encode(n).length <= 200 && !n.startsWith(".") && n === n.trim() && !n.endsWith(".") && !BAD_NAME.test(n);
 }
 export const NAME_RULE = "A title can't hold / \\ : * ? \" < > | # ^ [ ] or end in a dot.";
 

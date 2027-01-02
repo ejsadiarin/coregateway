@@ -25,6 +25,9 @@ export const noteLimit = (isAdmin: boolean) => (isAdmin ? MAX_ADMIN_NOTE_LENGTH 
 // The most characters a page's text may hold (coreban's cap, coreban#53):
 // a page is read on its own, so it may run longer than a note.
 export const MAX_PAGE_LENGTH = 100_000;
+// longerThan counts as coreban does, by character: an emoji is one, though
+// two in a string's length.
+export const longerThan = (text: string, max: number) => text.length > max && [...text].length > max;
 
 // Thrown when coreban refuses a note the owner can fix (400, 409); the
 // message is coreban's own explanation.

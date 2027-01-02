@@ -15,6 +15,15 @@ export const PREFERENCE_KEYS: { key: string; label: string }[] = [
   { key: "coredraw:focus", label: "Draw focus mode" },
   { key: "coredraw:last-shape", label: "Draw's last shape" },
   { key: "coredraw:recent-inserts", label: "Draw's recent inserts" },
+  { key: "calendar:week-start", label: "First day of the week" },
+  { key: "calendar-mode", label: "Calendar view" },
+  { key: "kanban.subtasks", label: "Subtasks on the board" },
+  { key: "kanban-list-group", label: "List grouping" },
+  { key: "home-shows", label: "Board or calendar on Home" },
+  { key: "home:quotes", label: "Core reminds you" },
+  { key: "home:cities", label: "Cities on Home" },
+  { key: "pages:vim", label: "Vim keys in pages" },
+  { key: "pages:vimrc", label: "Vim settings in pages" },
 ];
 
 const known = new Set(PREFERENCE_KEYS.map((p) => p.key));

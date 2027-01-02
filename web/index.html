@@ -16,6 +16,20 @@
           document.documentElement.dataset.theme = t;
         }
       } catch (e) {}
+      // During a deploy this page can come from one web pod and its script be
+      // asked of the other, which doesn't have it: load the page again, a few
+      // times at most, instead of staying on the logo (coregateway#283, D5).
+      window.addEventListener("error", function (e) {
+        var el = e.target;
+        if (!el || el.tagName !== "SCRIPT" || el.type !== "module" || navigator.onLine === false) return;
+        try {
+          var now = Date.now(), was = (sessionStorage.getItem("core-boot-reloads") || "0:0").split(":");
+          var tries = now - Number(was[1]) < 60000 ? Number(was[0]) : 0;
+          if (tries >= 5) return;
+          sessionStorage.setItem("core-boot-reloads", tries + 1 + ":" + now);
+          setTimeout(function () { location.reload(); }, 2000);
+        } catch (err) {}
+      }, true);
     </script>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

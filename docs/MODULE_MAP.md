@@ -58,7 +58,8 @@ Routes are in `web/src/App.tsx`. A page is loaded with `lazyPage` (`web/src/lib/
 | `web/public/sw.js` | Service worker: offline app, background sending, push | |
 | `web/src/lib/user-timezone.ts`, `web/src/hooks/use-today.ts` | The user's timezone and today in it | Use these for "today", not the device's date |
 | `web/src/lib/format.ts`, `web/src/lib/ledger.ts`, `web/src/lib/exchange.ts`, `web/src/lib/own-rate.ts` | Money: showing it, entries, rates, the owner's own rate | Totals count pesos |
-| `web/src/lib/preferences.ts` | Settings kept on this device | |
+| `web/src/lib/preferences.ts` | Settings kept on this device | A new stored key goes in its list, or in the test's list of those left out of an export |
+| `web/src/lib/owner-day.ts`, `web/src/hooks/use-today.ts` | Today, in the owner's saved timezone | Never the device's own date (`new Date()` formatted): services date by the owner's zone (ADR-0005) |
 | `web/e2e/` | Browser tests; helpers in `web/e2e/fixtures.ts` | `make e2e-up`, `make e2e T=<spec>`, `make e2e-down` |
 
 ## Operations

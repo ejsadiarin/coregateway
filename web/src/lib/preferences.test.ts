@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPreferences, readPreferences } from "@/lib/preferences";
+import { applyPreferences, PREFERENCE_KEYS, readPreferences } from "@/lib/preferences";
 
 function memoryStorage(init: Record<string, string> = {}): Storage {
   const m = new Map(Object.entries(init));
@@ -45,5 +45,36 @@ describe("applyPreferences", () => {
   it("ignores anything that isn't an object", () => {
     expect(applyPreferences(["core-theme"], memoryStorage())).toBe(0);
     expect(applyPreferences(null, memoryStorage())).toBe(0);
+  });
+});
+
+// Every key the app names for the browser's storage is in the list, or here,
+// left out on purpose: caches, sign-in state, and where the owner was.
+const LEFT_OUT = [
+  "core-exchange-rates",
+  "core-reloaded-at",
+  "core.last-account",
+  "core.signed-in",
+  "core:home-sky",
+  "coreban.feed.shown",
+  "home:weather",
+  "money:rest-open",
+  "money:told",
+  "palette:recent",
+  "push:on-for",
+  "speaking:ladder",
+];
+
+describe("PREFERENCE_KEYS", () => {
+  it("has every stored setting", () => {
+    const files = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const named = Object.entries(files)
+      .filter(([path]) => !path.includes(".test."))
+      .flatMap(([, text]) =>
+        [...text.matchAll(/[sS]torage\??\.[gs]etItem\((\w+)[,)]/g)].flatMap(([, name]) => new RegExp(`const ${name} = "([^"]+)"`).exec(text)?.[1] ?? []),
+      );
+    expect(named.length).toBeGreaterThan(20);
+    const listed = new Set([...PREFERENCE_KEYS.map((p) => p.key), ...LEFT_OUT]);
+    expect(named.filter((k) => !listed.has(k))).toEqual([]);
   });
 });

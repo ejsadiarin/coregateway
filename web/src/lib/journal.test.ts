@@ -124,6 +124,9 @@ describe("names", () => {
   it("refuse what coreban refuses", () => {
     for (const n of ["", ".x", "a/b", "a#b", "a[b]", "a|b", "end.", " pad"]) expect(validName(n)).toBe(false);
     expect(validName("20261212 Rain, then sun (finally)")).toBe(true);
+    // 200 bytes, as coreban counts: three for each of these.
+    expect(validName("雨".repeat(66))).toBe(true);
+    expect(validName("雨".repeat(67))).toBe(false);
   });
 });
 
