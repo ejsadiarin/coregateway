@@ -14,6 +14,7 @@ import {
   subWeeks,
 } from "date-fns";
 import type { BudgetPeriod } from "@/types/api";
+import { ownerDay } from "@/lib/owner-day";
 import type { WeekStart } from "@/lib/week-start";
 
 export const BUDGET_PERIODS: BudgetPeriod[] = ["day", "week", "month"];
@@ -26,9 +27,9 @@ export const BUDGET_PERIOD_LABELS: Record<BudgetPeriod, string> = {
 
 export const ISO_DATE = "yyyy-MM-dd";
 
-/** The browser's local calendar date, the owner's day. */
+/** Today in the owner's saved timezone, as corefinance dates it. */
 export function todayISODate(now = new Date()): string {
-  return format(now, ISO_DATE);
+  return ownerDay(now);
 }
 
 export function budgetPeriodFrom(value: string | null): BudgetPeriod {

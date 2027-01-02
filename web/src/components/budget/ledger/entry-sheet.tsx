@@ -2,7 +2,8 @@ import { InPesos } from "@/components/budget/in-pesos";
 import { pesoRate } from "@/lib/exchange";
 import { useExchangeRates } from "@/hooks/use-exchange-rates";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { format, parseISO, subDays } from "date-fns";
+import { format, parseISO } from "date-fns";
+import { addDays } from "@/lib/daily";
 import { CalendarDays, Check, Clock, Plus, Repeat, Tags, Users, X } from "lucide-react";
 import { BottomSheet, Field, Pill, Segmented } from "./bottom-sheet";
 import { useSheetClose } from "./use-sheet-close";
@@ -58,7 +59,7 @@ const CURRENCIES = ["PHP", "USD", "JPY", "EUR"];
 // The Expense/Income switch's fill, as values motion can blend between.
 const KIND_FILL = { expense: "var(--primary)", income: "var(--color-emerald-400)" } as const;
 
-const yesterday = () => format(subDays(new Date(), 1), "yyyy-MM-dd");
+const yesterday = () => addDays(today(), -1);
 const longDate = (d: string) => format(parseISO(d), "EEE, MMM d");
 
 // ShareRow is a share being edited: a saved one keeps its paid state and id.

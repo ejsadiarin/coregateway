@@ -87,3 +87,37 @@ test("an expense captured in the Feed sits at the time it was given", async ({ p
     if (id) await page.request.delete(`${api}/api/budget/expenses/${id}`);
   }
 });
+
+// A phone away from home (coregateway#283, T5): the date offered is the one
+// in the owner's saved zone, as the time beside it is. These two zones are
+// 25 hours apart, so their dates always differ.
+test.describe("on a device in another timezone", () => {
+  test.use({ timezoneId: "Pacific/Kiritimati" });
+
+  test("a new expense is dated today where the owner's account is", async ({ page }) => {
+    const me = await (await page.request.get(`${api}/api/auth/me`)).json();
+    const zone = "Pacific/Pago_Pago";
+    expect((await page.request.put(`${api}/api/users/${me.id}/timezone`, { data: { timezone: zone } })).ok()).toBe(true);
+    const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const description = `Airport lunch ${Date.now().toString(36)}`;
+    let id: string | undefined;
+    try {
+      await page.goto("/dashboard/budget/expenses");
+      await page.getByRole("button", { name: "Expense", exact: true }).click();
+      const sheet = page.getByRole("dialog", { name: "New expense" });
+      await sheet.getByLabel("What was it?").fill(description);
+      await sheet.getByLabel("Amount").fill("75");
+      const created = page.waitForResponse((r) => r.url().includes("/api/budget/expenses") && r.request().method() === "POST");
+      const before = today();
+      await sheet.getByRole("button", { name: /^Add expense/ }).click();
+      const record = await (await created).json();
+      id = record.id;
+      expect([before, today()]).toContain(record.expense_date.slice(0, 10));
+      expect(Math.abs(Date.now() - Date.parse(record.occurred_at))).toBeLessThan(5 * 60_000);
+    } finally {
+      if (id) await page.request.delete(`${api}/api/budget/expenses/${id}`);
+      const back = Intl.DateTimeFormat().resolvedOptions().timeZone; // the test machine's, for the specs after
+      await page.request.put(`${api}/api/users/${me.id}/timezone`, { data: { timezone: back } });
+    }
+  });
+});

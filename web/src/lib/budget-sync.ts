@@ -1,4 +1,5 @@
 import { format, isSameDay } from "date-fns";
+import { ownerToday } from "@/lib/owner-day";
 import { apiBaseUrl, fetchExpenses, fetchIncomes } from "@/lib/api";
 import type { Expense, Income } from "@/types/api";
 import type { BudgetKind } from "@/types/feed";
@@ -55,7 +56,7 @@ export function syncRecordOf(kind: BudgetKind, r: Expense | Income): SyncRecord 
 
 // notYet tells a record dated after today: its note waits for its date,
 // so it never sits below what is posted today.
-export const notYet = (r: SyncRecord, today: string = format(new Date(), "yyyy-MM-dd")) => r.date > today;
+export const notYet = (r: SyncRecord, today: string = ownerToday()) => r.date > today;
 
 export function chunk<T>(items: T[], n: number): T[][] {
   const out: T[][] = [];

@@ -1,6 +1,7 @@
 import { inWeekOrder, useWeekStart } from '@/lib/week-start';
 import { useMemo, useState } from "react";
-import { addDays, addMonths, endOfMonth, format, parseISO } from "date-fns";
+import { addMonths, endOfMonth, format, parseISO } from "date-fns";
+import { addDays } from "@/lib/daily";
 import { BellRing, ChevronLeft, ChevronRight, Pin, Repeat } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { usePeriodBudget } from "@/hooks/use-budget";
@@ -18,7 +19,7 @@ const NONE: never[] = [];
 // withDates pairs each rule with the dates it falls on in the next seven
 // days that it hasn't made an entry for yet.
 const withDates = (rules: Rule[], entries: Entry[]) =>
-  withDueDates(rules, entries, today(), format(addDays(new Date(), 6), "yyyy-MM-dd"));
+  withDueDates(rules, entries, today(), addDays(today(), 6));
 
 const card = "rounded-2xl border border-border bg-card/60 p-4";
 
@@ -37,7 +38,7 @@ export function FeedRail({
   pinned: Note[];
   onPickPinned: (note: Note) => void;
 }) {
-  const [month, setMonth] = useState(() => format(new Date(), "yyyy-MM"));
+  const [month, setMonth] = useState(() => today().slice(0, 7));
   const expenses = useEntries("expense").data ?? NONE;
   const incomes = useEntries("income").data ?? NONE;
   const expenseRules = useRules("expense").data ?? NONE;

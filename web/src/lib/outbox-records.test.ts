@@ -151,6 +151,12 @@ describe("pesoEstimate", () => {
     expect(pesoEstimate(10, "EUR", series)).toBeCloseTo(660);
   });
 
+  it("uses the rate of the record's date, or the latest for one before the series", () => {
+    expect(pesoEstimate(10, "USD", series, "2026-11-27")).toBeCloseTo(500);
+    expect(pesoEstimate(10, "USD", series, "2026-12-05")).toBeCloseTo(600);
+    expect(pesoEstimate(10, "USD", series, "2026-01-01")).toBeCloseTo(600);
+  });
+
   it("has nothing without rates for the currency", () => {
     expect(pesoEstimate(10, "JPY", series)).toBeUndefined();
     expect(pesoEstimate(10, "USD", undefined)).toBeUndefined();

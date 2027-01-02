@@ -1,4 +1,5 @@
 import { addDays, addMonths, addYears, format, getDate, getDaysInMonth, parseISO, setDate } from "date-fns";
+import { ownerToday } from "@/lib/owner-day";
 import { addCurrencyAmount, currencyTotals, phpAmount, type CurrencyTotal, type PHPAmountSource } from "./format";
 import type { Category, Expense, Income } from "@/types/api";
 
@@ -88,6 +89,8 @@ export interface Rule {
   notes: string;
   priority: Priority;
   active: boolean;
+  // corefinance wrote its entries up to this date (RawRule).
+  madeThrough?: string;
 }
 
 // statusOf is a record's status for its date: "pending" means dated after
@@ -221,6 +224,9 @@ export interface RawRule {
   end_date?: string | null;
   priority?: string | null;
   is_active?: boolean;
+  // The last date corefinance wrote the rule's entries up to. A date it has
+  // passed is never written again, though its entry was deleted.
+  materialized_through?: string | null;
 }
 
 export function ruleOf(kind: LedgerKind, r: RawRule): Rule {
@@ -237,11 +243,12 @@ export function ruleOf(kind: LedgerKind, r: RawRule): Rule {
     notes: cleanNotes(r.notes),
     priority: (r.priority as Priority) || "want",
     active: r.is_active ?? true,
+    madeThrough: day(r.materialized_through) || undefined,
   };
 }
 
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
-export const today = () => ymd(new Date());
+export const today = ownerToday;
 
 // nthDue is a rule's nth date from its start. A monthly or yearly rule
 // keeps its start day and falls on a short month's last day, as the
@@ -262,6 +269,9 @@ function nthDue(start: Date, cadence: Cadence, n: number): Date {
     }
   }
 }
+
+// written is whether corefinance is done with a rule's date.
+const written = (rule: Rule, date: string) => rule.madeThrough !== undefined && date <= rule.madeThrough;
 
 // withDueDates pairs each rule with the dates it falls on in the window that
 // it hasn't made an entry for yet.
@@ -293,7 +303,7 @@ export function nextDue(rule: Rule, made: Set<string>, from: string = today()): 
   for (let n = 0; n < 5000; n++) {
     const d = ymd(nthDue(start, rule.cadence, n));
     if (rule.endDate && d > rule.endDate) return undefined;
-    if (d >= from && !made.has(d)) return d;
+    if (d >= from && !written(rule, d) && !made.has(d)) return d;
   }
   return undefined;
 }
@@ -308,7 +318,7 @@ export function dueDatesWithin(rule: Rule, made: Set<string>, from: string, unti
   for (let n = 0; n < 5000; n++) {
     const d = ymd(nthDue(start, rule.cadence, n));
     if (d > until || (rule.endDate && d > rule.endDate)) break;
-    if (d >= from && !made.has(d)) out.push(d);
+    if (d >= from && !written(rule, d) && !made.has(d)) out.push(d);
   }
   return out;
 }

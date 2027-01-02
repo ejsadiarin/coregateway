@@ -257,7 +257,14 @@ export function useSaveEntry(kind: LedgerKind) {
         const changes = changedFields(b as Record<string, unknown>, prev);
         const now = new Date();
         const at = now.toISOString();
-        const amount_php = pesoEstimate(input.amount, input.currency, loadRates()?.series);
+        // While its currency and date stay, so does the rate it has (ADR-0003).
+        const kept =
+          original.conversion && !original.conversion.own && original.currency === input.currency && original.date === input.date
+            ? original.conversion
+            : undefined;
+        const amount_php = kept
+          ? Math.round(input.amount * kept.exchangeRate * 100) / 100
+          : pesoEstimate(input.amount, input.currency, loadRates()?.series, input.date);
         const shown = {
           ...b,
           id,
@@ -265,6 +272,7 @@ export function useSaveEntry(kind: LedgerKind) {
           updated_at: at,
           occurred_at: (input.time && zonedMoment(input.date, input.time, zone)) || null,
           ...(amount_php !== undefined && { amount_php }),
+          ...(kept && { exchange_rate: kept.exchangeRate, rate_date: kept.rateDate }),
           ...ownRecordFields(input.amount, input.date, input.own),
         } as unknown as Expense | Income;
         const items: OutboxItem[] = [];

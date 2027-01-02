@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { isSameDay, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
+import { ownerDay, ownerToday } from "@/lib/owner-day";
 import { fetchFeed, feedKey } from "@/lib/feed";
 import { fetchKanbanBoard, fetchKanbanBoards, fetchKanbanReminders } from "@/lib/kanban";
 import type { Note } from "@/types/feed";
@@ -19,10 +20,9 @@ export interface DueToday {
   cards: DueCard[];
 }
 
-function dueOn(card: KanbanCard, today: Date): boolean {
+function dueOn(card: KanbanCard, today: string): boolean {
   if (!card.due) return false;
-  const date = "date" in card.due ? parseISO(card.due.date) : parseISO(card.due.at);
-  return isSameDay(date, today);
+  return ("date" in card.due ? card.due.date : ownerDay(parseISO(card.due.at))) === today;
 }
 
 const LATEST = 3;
@@ -57,7 +57,7 @@ export function useDueToday() {
   return useQuery<DueToday>({
     queryKey: homeKeys.dueToday(),
     queryFn: async () => {
-      const today = new Date();
+      const today = ownerToday();
       const [reminders, boards] = await Promise.all([
         fetchKanbanReminders(),
         fetchKanbanBoards(),
@@ -78,7 +78,7 @@ export function useDueToday() {
 
       return {
         reminders: reminders.filter(
-          (reminder) => reminder.next_fire_at && isSameDay(parseISO(reminder.next_fire_at), today),
+          (reminder) => reminder.next_fire_at && ownerDay(parseISO(reminder.next_fire_at)) === today,
         ),
         cards,
       };

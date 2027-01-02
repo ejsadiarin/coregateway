@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/auth-context";
+import { setOwnerZone } from "@/lib/owner-day";
 import {
   adoptDeviceTimezone,
   deviceTimezone,
@@ -21,7 +23,7 @@ export const userTimezoneKey = (userId: string | undefined) => ["user", userId, 
 export function useUserTimezone() {
   const { user, isGuest } = useAuth();
   const userId = user?.id;
-  return useQuery<UserTimezone, Error>({
+  const query = useQuery<UserTimezone, Error>({
     queryKey: userTimezoneKey(userId),
     queryFn: async () => {
       const id = userId as string;
@@ -33,4 +35,7 @@ export function useUserTimezone() {
     staleTime: (q) => (q.state.dataUpdatedAt < loadedAt ? 0 : Infinity),
     retry: false,
   });
+  const timezone = query.data?.timezone;
+  useEffect(() => setOwnerZone(timezone), [timezone]);
+  return query;
 }

@@ -1,6 +1,6 @@
 import { ownRecordFields } from "./own-rate";
 import { notYet, syncRecordOf } from "@/lib/budget-sync";
-import { compareRates, type RateSeries } from "@/lib/exchange";
+import { pesoRate, type RateSeries } from "@/lib/exchange";
 import { entryOf, type Entry, type LedgerKind } from "@/lib/ledger";
 import { type OutboxItem, outboxKey } from "@/lib/outbox";
 import type { Expense, Income } from "@/types/api";
@@ -74,12 +74,13 @@ export function zonedMoment(date: string, time: string, zone?: string): string {
   }
 }
 
-// pesoEstimate is amount of currency in pesos at the latest rate in the
-// series this device last saved, or undefined without one.
-export function pesoEstimate(amount: number, currency: string, series: RateSeries | undefined): number | undefined {
+// pesoEstimate is amount of currency in pesos at the rate of date, as
+// corefinance will pick it, in the series this device last saved; at the
+// latest without a date, or for one before the series. Undefined without a rate.
+export function pesoEstimate(amount: number, currency: string, series: RateSeries | undefined, date?: string): number | undefined {
   if (currency === "PHP") return amount;
-  if (!series) return undefined;
-  return compareRates(series, currency, ["PHP"], amount).rows[0]?.converted;
+  const rate = pesoRate(currency, series, date) ?? pesoRate(currency, series);
+  return rate === undefined ? undefined : amount * rate;
 }
 
 // recordItems are the queued writes of one new expense or income: the
@@ -116,7 +117,7 @@ export function recordItems({
   const occurred_at = request.time ? zonedMoment(date, request.time, zone) : undefined;
   const own = ownRecordFields(request.amount, date, request.own_conversion);
   // With the owner's own pesos there is nothing to estimate.
-  const amount_php = request.currency !== "PHP" && !own.own_rate ? (pesoEstimate(request.amount, request.currency, rates) ?? 0) : undefined;
+  const amount_php = request.currency !== "PHP" && !own.own_rate ? (pesoEstimate(request.amount, request.currency, rates, date) ?? 0) : undefined;
   const record = {
     ...request,
     id,

@@ -262,6 +262,15 @@ describe("byCategory", () => {
   });
 });
 
+describe("a date corefinance is done with", () => {
+  // coregateway#283, T11: its entry was deleted today, and is never written again.
+  it("isn't due any more, though no entry has it", () => {
+    const r = { ...rule({}), madeThrough: "2026-11-23" };
+    expect(nextDue(r, new Set(), "2026-11-23")).toBe("2026-12-23");
+    expect(dueDatesWithin(r, new Set(), "2026-11-23", "2026-12-31")).toEqual(["2026-12-23"]);
+  });
+});
+
 describe("nextDue", () => {
   it("is the rule's next date on or after today it hasn't made yet", () => {
     expect(nextDue(rule({}), new Set(), "2026-11-14")).toBe("2026-11-23");
